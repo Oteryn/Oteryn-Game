@@ -48,6 +48,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         (actor, session): (ExactActorRef, GameSessionId),
         command: CommandRef,
         (from, to): (&'static str, &'static str),
+        source: Option<[u8; 16]>,
     ) -> bool {
         let Some((native, slots)) = self
             .active_generation
@@ -85,6 +86,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     from: from.to_owned(),
                     to: to.to_owned(),
                     slots,
+                    source,
                     content_digest: native.source_digest(),
                 },
             )
@@ -92,7 +94,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         drop(writing);
         match exchanged {
             Ok(WornItemExchanged::Exchanged) => {}
-            Ok(WornItemExchanged::NotWorn) => return true,
+            Ok(WornItemExchanged::NotWorn) => {
+                if source.is_some() {
+                    let scripts = quest_scripts::of_uses()
+                        .iter()
+                        .filter(|(on, _)| on.items.iter().any(|item| item == from))
+                        .map(|(_, script)| *script)
+                        .collect::<Vec<_>>();
+                    self.run_own_scripts((actor, session), command, &scripts)
+                        .await;
+                }
+                return true;
+            }
             Ok(WornItemExchanged::Refused) => {
                 oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
                     "event=quest_script_exchange_refused reason=fence",

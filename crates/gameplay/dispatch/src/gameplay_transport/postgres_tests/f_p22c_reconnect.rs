@@ -178,7 +178,7 @@ async fn replay_unread_add(
     let reply = decode_snapshot(&replay).ok_or("tracker replay reply")?;
     let current = owner
         .cyclopedia_tracker(resumed, COMMAND, TrackerRequest::Read)
-        .await
+        .await?
         .ok_or("current tracker reply")?;
     assert_eq!(reply, current);
     assert_eq!(reply.entries.len(), 1);
@@ -377,6 +377,8 @@ async fn update(
             },
         )
         .await
+        .ok()
+        .flatten()
 }
 
 fn rows(snapshot: &TrackerSnapshot) -> Vec<(&str, u32)> {

@@ -61,32 +61,87 @@ ROOMS = {
 }
 
 
-def dedoras_reports():
+def dedoras_starts():
     source = CRYSTAL + "npc/dedoras.lua:98-169"
+    # classic-quest-rewards.json owns the six reports and permission increments.
     leads = [
-        ("museum", "mo_ta", 7, "Ask Gareth about the expansion of the museum in Thais."),
-        ("desert", "darashia", 8, "Investigate the strange statue in the desert near Darashia."),
-        ("fishmen", "liquid_death", 7, "Speak with Spectulus in Edron about the fishmen in Tiquanda."),
-        ("order", "falcon_bastion", 2, "Find out why the Order of the Falcon vanished."),
-        ("asuri", "asuras", 6, "Search for the hidden portal in the palace of the Asuri."),
-        ("isle", "small_islands", 3, "Ask Captain Charles in Port Hope about the island where he ran aground."),
+        ("museum", "mo_ta", ['I have heard that it was recently planned to expand the Museum of Tibian Arts. In the course of these activities unexpected difficulties occurred.']),
+        ("desert", "darashia", ['There are rumors of a mysterious statue in the desert next to Darashia. Nobody really knows the meaning of it.']),
+        ("fishmen", "liquid_death", ['Sightings of strange fishmen in Tiquanda are stirring up the region. You should be careful when investigating this.', 'As far as I know a scholar in Edron already dealt with fish-like creatures before.']),
+        ("order", "falcon_bastion", ['Our world has seen many noble knights and orders throughout the centuries. Most of them vanished a long time ago but only few under such mysterious circumstances as the Order of the Falcon.', 'This noble alliance of honourable knights once resided in Edron to serve the king. Legend has it they vanished practically over night. Rumor has it their disappearance is connected to a forbidden book.']),
+        ("asuri", "asuras", ["There's a beautiful but very dangerous palace in the Tiquandan jungle. The young women who live there are actually demons and they are luring unsuspecting mortals in there.", 'A lucky survivor told me about a portal at the very top of the palace that may lead to another asuri hideout.']),
+        ("isle", "small_islands", ['Talk to Captain Charles in Port Hope. He told me that he once ran ashore on a small island where he discovered a small ruin. The architecture was like nothing he had seen before.']),
     ]
     rows = []
-    for keyword, mission, before, instruction in leads:
+    for keyword, mission, replies in leads:
         base = dict(quest=QUEST, npc="oteryn:npc.dedoras", keywords=[keyword],
                     topic=0, next_topic=0, take=[], give=None, outfit=None, achievement=None,
                     sources=[source, WIKI])
         track = TRACK + mission + "/questline"
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-start",
-                         reply=[instruction],
+                         reply=replies,
                          storage=[dict(track=track, minimum=-1, maximum=0, set=1),
                                   dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
-        rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-report",
-                         reply=["Thank you. This gives us another lead to the Library."],
-                         storage=[dict(track=track, minimum=before, maximum=before, set=before + 1)],
-                         state_ops=[dict(track=TRACK + "library_permission",
-                                         **{"from": dict(kind="between", minimum=-1, maximum=5)},
-                                         effect=dict(kind="add_at_least", value=1, minimum=1))]))
+    return rows
+
+
+def investigation_dialogues():
+    # The chosen route handles daughter at stage 6 and rumours at stage 2.
+    # Keep those events disjoint, even when both investigations are active.
+    chosen = "oteryn:quest-progress/chosen/secret-library/stage"
+    patron = "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission"
+    rows = []
+
+    def add(name, npc, keyword, topic, next_topic, mission, before, after, lines, reply):
+        state = dict(track=TRACK + mission + "/questline", minimum=before, maximum=before, set=after)
+        if before == after:
+            state["preserve"] = True
+        sources = [CRYSTAL + f"npc/{npc}.lua:{lines}", WIKI]
+        row = dict(key=f"oteryn:quest-reward/secret-library/{name}", quest=QUEST,
+                   npc=f"oteryn:npc.{npc}", keywords=[keyword], topic=topic, next_topic=next_topic,
+                   storage=[state], take=[], give=None, outfit=None, achievement=None,
+                   reply=reply, sources=sources)
+        if npc == "gareth" and before == 1:
+            row["requires"] = [dict(track=patron, minimum=2, maximum=2147483647)]
+            sources.append(CRYSTAL + "npc/gareth.lua:81-95")
+        if name in ("daughter", "rumours"):
+            reserved = 6 if name == "daughter" else 2
+            for low, high, suffix in [(-1, reserved - 1, ""), (reserved + 1, 8, "-after-legacy")]:
+                guard = dict(track=chosen, minimum=low, maximum=high, set=low, preserve=True)
+                rows.append(dict(row, key=row["key"] + suffix, storage=[state, guard]))
+        else:
+            rows.append(row)
+
+    add("daughter", "gail", "daughter", 0, 1, "asuras", 3, 4, "79-82", [
+        "I always feared that I lost her. And yet, all those years, I still had a gleam of hope. I'm devastated to learn about her fate - but at least I have certainty now. Thank you for telling me.",
+    ])
+    add("museum-accept", "gareth", "yes", 12, 0, "mo_ta", 1, 2, "131-164", [
+        "You are a true patron of the arts! I have opened the construction site for you. Start your work right now!",
+    ])
+    add("museum-bone", "gareth", "bone", 0, 0, "mo_ta", 4, 5, "131-164", [
+        "Hmm, interesting. Several years ago I have read some books dealing with strange locking mechanisms. I think what you have found here is a bone lever of category 3.",
+        "Normally this is not used because it is not secure. The production failed and the lever can always be activated as follows: back, back, up, right, left. Just have a try, it should work.",
+    ])
+    add("museum-extension", "gareth", "extension", 0, 11, "mo_ta", 1, 1, "131-164", [
+        "It is planned to extend the MOTA. But this will take time, because our workers have faced a little problem.",
+    ])
+    add("museum-problem", "gareth", "problem", 11, 12, "mo_ta", 1, 1, "131-164", [
+        "Well, the situation is this: We have explored a portal, I would say a very aggressive, capriciously and dangerous one. Through this gate monsters entered the construction site and attacked our workers.",
+        "With enormous effort they could have been dispersed. When my fellows tried to fill up the portal, it appeared again and again. So the only thing they could do was to stop working for the moment. Are you eventually interested in further investigations?",
+    ])
+    add("museum-report", "gareth", "extension", 0, 0, "mo_ta", 6, 7, "131-164", [
+        "You have found an inscription I would like to translate for you. The tibianus cipher was used:",
+        "Those who are accorded the honour to visit this exclusive place will smash their blindness and face the truth.",
+        "Astonishingly, Dedoras from Cormaya has recently asked me for these kinds of inscriptions. For sure he is able to bring light into the darkness. You should visit him.",
+    ])
+    add("rumours", "spectulus", "rumours", 0, 25, "liquid_death", 1, 1, "420-426", [
+        "There are rumours of aggressive fishmen in northern Tiquanda. We have to find out if this is even remotely connected to the Njey.",
+        "What's puzzling me is that they were sighted above ground and then retreated into a temple ruin. If we find that ruin, we could find out if there's a relation.",
+        "Are you willing to help me?",
+    ])
+    add("rumours-yes", "spectulus", "yes", 25, 0, "liquid_death", 1, 1, "427-434", [
+        "Excellent, excellent. The rumours pointed to the north of Tiquanda, a sunken temple probably half drowned in water. Return to me if you find anything interesting!",
+    ])
     return rows
 
 
@@ -213,7 +268,16 @@ def documents():
     )
     return {
         "native-reward-placement-aliases/r4_q115_secret_library.json": dict(schema=1, aliases=[scroll_alias]),
-        "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_reports(), postlude, legacy_postlude]),
+        # Offers have no sources field. Fandom WIKI lines 576-578, Crystal
+        # 201189f8 data-global/npc/dedoras.lua:99-103, before any branch.
+        "npc-offers/r4_secret_library.json": dict(schema=1, offers=[dict(
+            npc="oteryn:npc.dedoras", keywords=["search"], topic=0, next_topic=0,
+            storage=[], reply=[
+                "I gathered some lore on my own, but I desperately need more information that you might provide me. ...",
+                "My leads are the {museum} in Thais, something strange in the Darashian {desert}, rumours about {fishmen}, an ancient {order}, the mysterious {asuri}, or a lost {isle}?",
+            ],
+        )]),
+        "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_starts(), postlude, legacy_postlude, *investigation_dialogues()]),
         "world-callbacks/q115-secret-library.json": dict(schema=1, callbacks=callbacks),
         "native-death-bindings/q115-secret-library.json": dict(
             schema=1, runtime_enabled=True, quest=QUEST, rules=rules, tracks=tracks,

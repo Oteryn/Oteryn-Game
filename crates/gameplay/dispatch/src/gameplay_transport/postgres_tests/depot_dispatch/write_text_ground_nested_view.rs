@@ -397,8 +397,8 @@ pub(super) async fn dispatch_ground(
                 .ok_or("restored nested view")?;
             assert_eq!(child.parent_handle, Some(root_handle));
             assert!(child.entries.is_empty());
-            for (owner_lock, command_id) in [(false, 7), (true, 9)] {
-                revalidate_after_lock(
+            for (owner_lock, command_id) in [(false, 7), (true, 10)] {
+                revalidate_beside_a_writer(
                     owner,
                     &mut client,
                     pool,
@@ -409,9 +409,9 @@ pub(super) async fn dispatch_ground(
                 )
                 .await?;
                 client
-                    .write_all(&open(command_id + 1, selected_handle)?)
+                    .write_all(&open(command_id + 2, selected_handle)?)
                     .await?;
-                let restored = read_views(&mut client, command_id + 1, 2).await?;
+                let restored = read_views(&mut client, command_id + 2, 2).await?;
                 let child = restored
                     .views
                     .iter()
@@ -421,20 +421,13 @@ pub(super) async fn dispatch_ground(
                 assert!(child.entries.is_empty());
             }
             // A new connection generation can win while the old connection's
-            // custody read is blocked. Give the existing view-command window
+            // custody read is under way. Give the existing view-command window
             // time to expire before exercising the next commands.
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            revalidate_session_after_lock(
-                owner,
-                admitted,
-                &mut client,
-                pool,
-                root,
-                selected_handle,
-            )
-            .await?;
-            client.write_all(&open(12, selected_handle)?).await?;
-            let restored = read_views(&mut client, 12, 2).await?;
+            revalidate_session_after_pause(owner, admitted, &mut client, pool, selected_handle)
+                .await?;
+            client.write_all(&open(14, selected_handle)?).await?;
+            let restored = read_views(&mut client, 14, 2).await?;
             let child = restored
                 .views
                 .iter()
@@ -459,34 +452,37 @@ pub(super) async fn dispatch_ground(
     let mut result = None;
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        std::future::poll_fn(|cx| {
-            use std::future::Future;
-            use std::task::Poll;
-            if end.is_none()
-                && let Poll::Ready(value) = serving.as_mut().poll(cx)
-            {
-                end = Some(value);
-            }
-            if result.is_none()
-                && let Poll::Ready(value) = exchange.as_mut().poll(cx)
-            {
-                result = Some(value);
-            }
-            if end.is_some() && result.is_some() {
-                Poll::Ready(())
-            } else {
-                Poll::Pending
-            }
-        }),
+        crate::gameplay_transport::loop_move::CONTAINER_USE_CHECKOUT_PROBE.scope(
+            std::cell::Cell::new(None),
+            std::future::poll_fn(|cx| {
+                use std::future::Future;
+                use std::task::Poll;
+                if end.is_none()
+                    && let Poll::Ready(value) = serving.as_mut().poll(cx)
+                {
+                    end = Some(value);
+                }
+                if result.is_none()
+                    && let Poll::Ready(value) = exchange.as_mut().poll(cx)
+                {
+                    result = Some(value);
+                }
+                if end.is_some() && result.is_some() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            }),
+        ),
     )
     .await?;
     result.ok_or("Ground client did not finish")?
 }
 
-/// Observe a real command-21 read waiting on a physical lock, then change only
-/// the root placement in privileged fixture data. An earlier open and a path
-/// read before the wait must not authorize the now-stale Ground placement.
-async fn revalidate_after_lock(
+/// A look at a Ground container reads snapshots and takes no lock: it answers while a writer holds
+/// the root item or the Channel's Ground key and has already moved the root's placement. What that
+/// writer commits refuses the next look, whatever the earlier ones proved.
+async fn revalidate_beside_a_writer(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     client: &mut tokio::io::DuplexStream,
     pool: &sqlx::PgPool,
@@ -496,34 +492,45 @@ async fn revalidate_after_lock(
     owner_lock: bool,
 ) -> TestResult {
     use tokio::io::AsyncWriteExt;
-    let mut blocker = pool.begin().await?;
+    let mut writer = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *blocker)
-        .await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
+        .execute(&mut *writer)
         .await?;
     if owner_lock {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex') || encode($2,'hex'),33))")
             .bind(owner.world_id.as_bytes().as_slice())
             .bind(owner.channel_id.as_bytes().as_slice())
-            .execute(&mut *blocker).await?;
+            .execute(&mut *writer).await?;
     } else {
         sqlx::query("SELECT 1 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE")
-            .bind(root.as_slice()).execute(&mut *blocker).await?;
+            .bind(root.as_slice()).execute(&mut *writer).await?;
     }
     let original: Vec<u8> = sqlx::query_scalar("SELECT native_room_placement_context FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid")
-        .bind(root.as_slice()).fetch_one(&mut *blocker).await?;
-    client.write_all(&open(command_id, handle)?).await?;
-    wait_for_blocker(pool, pid).await?;
+        .bind(root.as_slice()).fetch_one(&mut *writer).await?;
     let mut changed = original.clone();
     *changed
         .first_mut()
         .ok_or("empty Ground placement context")? ^= 1;
     sqlx::query("UPDATE game_item_ground_locations SET native_room_placement_context=$2 WHERE item_instance_id=encode($1,'hex')::uuid")
-        .bind(root.as_slice()).bind(changed).execute(&mut *blocker).await?;
-    blocker.commit().await?;
-    read_outcome(client, command_id, ContainerViewOutcome::Stale).await?;
+        .bind(root.as_slice()).bind(changed).execute(&mut *writer).await?;
+    // The writer is still open, so only a look without its lock can answer here.
+    client.write_all(&open(command_id, handle)?).await?;
+    let before = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        read_views(client, command_id, 2),
+    )
+    .await
+    .map_err(|_| "the Ground look waited for the writer")??;
+    assert!(
+        before
+            .views
+            .iter()
+            .any(|view| view.container_handle == handle)
+    );
+    writer.commit().await?;
+
+    client.write_all(&open(command_id + 1, handle)?).await?;
+    read_outcome(client, command_id + 1, ContainerViewOutcome::Stale).await?;
 
     let mut restoring = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -535,27 +542,26 @@ async fn revalidate_after_lock(
     Ok(())
 }
 
-/// A privileged fixture advances the session only after the real command is
-/// waiting on the root row. The old session must not publish a refreshed view.
-async fn revalidate_session_after_lock(
+/// A privileged fixture advances the session while the real command holds the gameplay lane,
+/// before its custody reads. The old session must not publish a refreshed view.
+async fn revalidate_session_after_pause(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     client: &mut tokio::io::DuplexStream,
     pool: &sqlx::PgPool,
-    root: [u8; 16],
     handle: ItemHandle,
 ) -> TestResult {
+    use crate::gameplay_transport::composed_admission::HolderCheckoutProbe;
+    use crate::gameplay_transport::loop_move::CONTAINER_USE_CHECKOUT_PROBE;
     use std::{future::Future, task::Poll};
     use tokio::io::AsyncWriteExt;
     let session = admitted.game_session_id;
-    let mut blocker = pool.begin().await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
-        .await?;
-    sqlx::query("SELECT 1 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(root.as_slice()).execute(&mut *blocker).await?;
-    client.write_all(&open(11, handle)?).await?;
-    wait_for_blocker(pool, pid).await?;
+    let probe = std::sync::Arc::new(HolderCheckoutProbe::default());
+    CONTAINER_USE_CHECKOUT_PROBE.with(|next| next.set(Some(std::sync::Arc::clone(&probe))));
+    client.write_all(&open(13, handle)?).await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), probe.paused())
+        .await
+        .map_err(|_| "the Ground look never reached its custody read")?;
     // Queue behind the real read while it still owns the gameplay lane. FIFO
     // admission then fences periodic refresh until the temporary fixture session
     // displacement is restored, without suppressing any production refresh check.
@@ -566,11 +572,11 @@ async fn revalidate_session_after_lock(
     })
     .await;
     fixture(pool, "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1 WHERE game_session_id=encode($1,'hex')::uuid", &[*session.as_bytes()]).await?;
-    blocker.commit().await?;
+    probe.proceed();
     let restoring_lane = restoring_lane
         .await
         .map_err(|_| "fixture lane unresolved")?;
-    read_outcome(client, 11, ContainerViewOutcome::Stale).await?;
+    read_outcome(client, 13, ContainerViewOutcome::Stale).await?;
     // Prove a real refresh also waits for the fixture restoration barrier.
     let mut refresh = std::pin::pin!(owner.staff_refresh(admitted));
     std::future::poll_fn(|cx| {
@@ -608,8 +614,8 @@ async fn revalidate_carried_beside_a_writer(
         .execute(&mut *writer)
         .await?;
     // The writer is still open, so only a look without its lock can answer here.
-    client.write_all(&open(13, handle)?).await?;
-    let before = tokio::time::timeout(std::time::Duration::from_secs(5), read_views(client, 13, 3))
+    client.write_all(&open(15, handle)?).await?;
+    let before = tokio::time::timeout(std::time::Duration::from_secs(5), read_views(client, 15, 3))
         .await
         .map_err(|_| "the carried look waited for the writer")??;
     let carried = before
@@ -622,8 +628,8 @@ async fn revalidate_carried_beside_a_writer(
     writer.commit().await?;
 
     // The retained advertised handle cannot substitute for custody.
-    client.write_all(&open(14, handle)?).await?;
-    read_outcome(client, 14, ContainerViewOutcome::Stale).await?;
+    client.write_all(&open(16, handle)?).await?;
+    read_outcome(client, 16, ContainerViewOutcome::Stale).await?;
 
     let mut restoring = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -632,26 +638,12 @@ async fn revalidate_carried_beside_a_writer(
     sqlx::query("INSERT INTO game_item_container_slots SELECT * FROM jsonb_populate_record(NULL::game_item_container_slots,$1)")
         .bind(slot).execute(&mut *restoring).await?;
     restoring.commit().await?;
-    client.write_all(&open(15, handle)?).await?;
-    let restored = read_views(client, 15, 3).await?;
+    client.write_all(&open(17, handle)?).await?;
+    let restored = read_views(client, 17, 3).await?;
     assert_eq!(
         restored, before,
         "unchanged carried entries return after fixture restoration"
     );
-    Ok(())
-}
-
-async fn wait_for_blocker(pool: &sqlx::PgPool, pid: i32) -> TestResult {
-    // The outer exchange driver continues polling serve_admitted while this
-    // future waits. Require an actual database waiter; elapsed time is no proof.
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))")
-                .bind(pid).fetch_one(pool).await?;
-            if blocked { return Ok::<(), sqlx::Error>(()); }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-    }).await??;
     Ok(())
 }
 

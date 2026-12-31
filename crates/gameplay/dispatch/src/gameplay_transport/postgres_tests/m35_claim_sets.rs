@@ -1004,8 +1004,8 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
 
-        // Both quests' authored admissions require a live Premium activation.
-        let premium = if matches!(case, Case::Koshei | Case::Wine) {
+        // Every listed quest's authored admission or chest requires live Premium.
+        let premium = if fire_axe || matches!(case, Case::DoubleHero | Case::Koshei | Case::Wine) {
             use crate::gameplay_transport::spell_premium_coordinator::{
                 SpellPremiumCoordinator, purchase_fixture,
             };
@@ -1102,6 +1102,38 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                     .fetch_one(&h.pool)
                     .await?;
+        }
+        if fire_axe {
+            // The authored admission asks for level 60, and completion for the guardian kill
+            // and the pick passage; the full journey earns both, here they are before-state.
+            let mut owner = deps.owner(&h, &authority);
+            owner.states = std::sync::Arc::clone(&channel_states);
+            owner.clock_origin = clock_origin;
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = catalogue.clone();
+            admitted.runtime_actor = Some(deps.actor);
+            super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+                &h,
+                &owner,
+                admitted.game_session_id,
+            )
+            .await?;
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
+            deps.initialize(&owner).await;
+            super::questpc6_fibula_route_fixtures::level(&owner, &mut admitted, 60).await?;
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                &h,
+                &owner,
+                &admitted,
+                &["s2", "s3"].map(|stage| {
+                    let quest = "oteryn:quest-progress/chosen-source/fire_axe_quest";
+                    (format!("{quest}/{stage}"), 1)
+                }),
+                61,
+            )
+            .await?;
         }
         for index in 0..choices.len() {
             let position_index = if reverse {

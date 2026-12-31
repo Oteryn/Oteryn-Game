@@ -16,36 +16,45 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
-const NAME: &str = "treasure_hunter_before_tamoril";
+const EXPLORER: &str = "dead_explorer_january_transcript";
 
 #[test]
 fn treasure_hunter_before_tamoril() -> TestResult {
+    run_case("treasure_hunter_before_tamoril")
+}
+
+#[test]
+fn dead_explorer_january_transcript() -> TestResult {
+    run_case(EXPLORER)
+}
+
+fn run_case(name: &'static str) -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     let start = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        NAME,
+        name,
         256 << 20,
         move || {
             run(async |admin| {
                 super::reset();
-                let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
-                let result = journey(&h).await;
+                let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
+                let result = journey(&h, name == EXPLORER).await;
                 h.cleanup().await?;
                 result
             })
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
     result
 }
 
-async fn journey(h: &Harness) -> TestResult {
+async fn journey(h: &Harness, explorer_only: bool) -> TestResult {
     let catalog = std::sync::Arc::new(
         loader::load_embedded_quest_state("content-1")
             .map_err(debug)?
@@ -83,10 +92,19 @@ async fn journey(h: &Harness) -> TestResult {
             .ok_or("last chest")?
             .set
     );
+    let explorer = callbacks
+        .iter()
+        .find(|c| c.key.ends_with("/first-dragon-dead-explorer"))
+        .ok_or("Dead Explorer")?;
     let primary = selector(first)?;
     let mut objects = Vec::new();
     let mut cells = Vec::new();
-    for callback in chests.iter().skip(1).copied().chain([final_chest]) {
+    for callback in chests
+        .iter()
+        .skip(1)
+        .copied()
+        .chain([final_chest, explorer])
+    {
         let at = selector(callback)?;
         for padding in 1..at.ordinal {
             objects.push((at.position, 100 + u16::from(padding)));
@@ -220,6 +238,72 @@ async fn journey(h: &Harness) -> TestResult {
         )
         .await
     };
+
+    if explorer_only {
+        let at = selector(explorer)?;
+        relocate(at).await?;
+        let reward = explorer
+            .item_reward()
+            .as_ref()
+            .ok_or("Blurred Transcript")?;
+        let expected = reward
+            .text
+            .as_ref()
+            .and_then(|text| text.root())
+            .ok_or("First Dragon book")?;
+        // UTC January 14 and February 12 are both within Tamoril's window.
+        // Check February before the first claim to isolate the month guard.
+        // The receipt guard of the database reads its own clock; it follows the test clock here.
+        sqlx::query("CREATE TABLE public.test_quest_clock AS SELECT now() AS at")
+            .execute(&h.pool)
+            .await?;
+        sqlx::query("GRANT SELECT ON public.test_quest_clock TO PUBLIC")
+            .execute(&h.pool)
+            .await?;
+        sqlx::query(
+            "DO $$ DECLARE body TEXT := pg_get_functiondef(
+                 'game_quest_reward_effects_valid(jsonb,text[],bigint[],bigint[])'::regprocedure);
+             BEGIN
+                 IF position('transaction_timestamp()' IN body) = 0 THEN
+                     RAISE EXCEPTION 'the receipt guard lost its clock';
+                 END IF;
+                 EXECUTE replace(body, 'transaction_timestamp()',
+                     '(SELECT at FROM public.test_quest_clock)');
+             END $$",
+        )
+        .execute(&h.pool)
+        .await?;
+        for (command, epoch, disposition) in [
+            (1, 1_739_318_400, UseDisposition::Rejected),
+            (2, 1_768_348_800, UseDisposition::Committed),
+            (3, 1_768_348_801, UseDisposition::Rejected),
+        ] {
+            let _clock = h.root.scoped_test_quest_clock(epoch).map_err(debug)?;
+            sqlx::query("UPDATE public.test_quest_clock SET at=to_timestamp($1::bigint)")
+                .bind(epoch)
+                .execute(&h.pool)
+                .await?;
+            assert_eq!(
+                use_chest(&owner, &admitted, command, at).await?,
+                disposition
+            );
+            let texts: Vec<String> = sqlx::query_scalar(
+                "SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id)
+                 JOIN game_item_container_entries e USING(item_instance_id)
+                 WHERE e.character_id=encode($1,'hex')::uuid AND i.definition_production_key=$2 LIMIT 2",
+            )
+            .bind(id(41).as_slice())
+            .bind(&reward.item)
+            .fetch_all(&h.pool)
+            .await?;
+            if command == 1 {
+                assert!(texts.is_empty());
+            } else {
+                assert_eq!(texts, [expected]);
+            }
+        }
+        return Ok(());
+    }
 
     let clock = h
         .root

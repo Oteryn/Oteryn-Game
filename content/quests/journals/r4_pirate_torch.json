@@ -18,11 +18,11 @@
           "stages": [
             {
               "value": 0,
-              "text": "Ask Smaralda to join the crew and take her Scum Bag."
+              "text": "Ask Smaralda to join the crew. With the Scum Bag, look for the Spectral Scum three tiles north and one east of her crystal ball."
             },
             {
               "value": 1,
-              "text": "Catch five Spectral Scum near the lighthouse and report to Smaralda."
+              "text": "Catch five Spectral Scum near the lighthouse, then ask Smaralda to join again."
             },
             {
               "value": 2,

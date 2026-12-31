@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.wyrdins_apprentice",
+      "greet": "Hm? Who's disturbing my perusal! I've just returned from {Yalahar} and have a lot of reading to do - make it short.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdins_apprentice.lua:77-79"
+      ]
+    }
+  ]
+}

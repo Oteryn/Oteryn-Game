@@ -1,5 +1,6 @@
 //! I10 concrete player scenario: house construction kits (capability 207/737).
-//! 1. Outside a house, wrap and unwrap answer `NotInHouse` and change nothing carried.
+//! 1. Outside a house, the furniture list and unwrapping the carried kit answer `NotInHouse`, wrapping
+//!    the kit answers `Stale`, and nothing carried changes.
 //! 2. In the player's own house, unwrap a carried oven kit on a free tile: the kit leaves the
 //!    backpack and the oven stands on the map.
 //! 3. Wrap the oven with an outdated revision: `Stale`, the oven stays and no kit appears.
@@ -68,6 +69,26 @@ async fn refused(
     Ok(())
 }
 
+/// The served catalogue names an item only inside a house, so its stored id is read here.
+async fn carried_kit(clients: &SeamClients<'_>) -> TestResult<[u8; 16]> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let id: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(i.item_instance_id) FROM game_item_instances i
+          WHERE i.lifecycle=1 AND i.definition_production_key=$2
+            AND i.item_instance_id IN (
+                SELECT item_instance_id FROM game_item_container_slots
+                 WHERE character_id=encode($1,'hex')::uuid
+                UNION
+                SELECT item_instance_id FROM game_item_container_entries
+                 WHERE character_id=encode($1,'hex')::uuid)",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(format!("oteryn:item.tibia.i{}", full_row_a10::KIT))
+    .fetch_one(&mut database)
+    .await?;
+    Ok(id.as_slice().try_into()?)
+}
+
 async fn relog(
     client: DevClientSession,
     clients: &SeamClients<'_>,
@@ -133,15 +154,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         let before = client.inventory().cloned();
         let at = client.world_spatial().actor_position;
-        for action in [wrap::Action::Wrap, wrap::Action::Unwrap] {
+        let query = wrap::encode_catalogue_query(0).ok_or("furniture catalogue page")?;
+        let reply = character_prep::command_unless_busy(
+            &mut client,
+            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            wrap::COMMAND_WRAP,
+            &query,
+        )
+        .await?;
+        if wrap::Reply::decode(&reply.payload)
+            != Some(wrap::Reply::Refused(wrap::Refusal::NotInHouse))
+        {
+            return Err(format!("step=outside-catalogue observed={reply:?}").into());
+        }
+        let kit = provisioning::item_reference(&provisioning::item_index()?, full_row_a10::KIT)?;
+        let handle = full_row_e09::item(&client, kit)?.handle;
+        // The real kit is refused for the place. As a wrap it names no furniture on the map.
+        let item = carried_kit(clients).await?;
+        for (action, refusal) in [
+            (wrap::Action::Unwrap, wrap::Refusal::NotInHouse),
+            (wrap::Action::Wrap, wrap::Refusal::Stale),
+        ] {
             let request = wrap::Request {
                 action,
-                item: [0; 16],
+                item,
                 expected_revision: 0,
                 acl_revision: 0,
                 position: [at.x, at.y, i32::from(at.floor)],
             };
-            refused(&mut client, request, None, wrap::Refusal::NotInHouse).await?;
+            refused(&mut client, request, Some(handle), refusal).await?;
         }
         if client.inventory() != before.as_ref() {
             return Err("step=outside-refusal observed=inventory-changed".into());

@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.cranky_lizard_crone",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "reward_order": "before",
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/l6/spirit/stage",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Yez, yez, I could need your azziztanze indeed. I am all alone, all on my own. But ZEY will not leave me in peaze. Zeir {zpiritz}, zey haunt me. Zeir {ghoztz} long for me. ...",
+        "I need... you to bring me what zey are zearching. Zomezing I can give to zem zat ztopz zem from haunting me. In ziz beautiful {village} I have... lozt zomezing, yez. My {memory}, you know. ...",
+        "Zere are 3 {cheztz} zomewhere in zeze gorgeouz houzez you zee around you. You zee zem, don't you? My eyezight, you know. It iz fading. And I can't remember... which houzez zey were in. ...",
+        "But YOU are young, YOU can zee, YOU can find zem. Each of ze cheztz containz a... paper. A {will}. From memberz of my poor dezeazed family. Pleaze get zem for me, child. Will you help me?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cranky_lizard_crone",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/l6/spirit/stage",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Good, good, pleaze hurry. Don't take zo long, will you child."
+      ],
+      "transition": "oteryn:quest-reward/l6-spirit-accept"
+    },
+    {
+      "npc": "oteryn:npc.cranky_lizard_crone",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "reward_order": "before",
+      "next_topic": 4,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/l6/spirit/stage",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "You have returned, I azzume you found ze lazt of ze lazt willz, yez my child? Have you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cranky_lizard_crone",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "failure_topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/l6/spirit/stage",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Hahahahahahahaaaaaa. You did it. You brought it back. You did what I could not. What I waz forbidden to do. Bound to ziz plaze. Ze very ground I ztood on when dizazter ztruck. ...",
+        "When everyzing waz ztill bright, ze houzez tidy, ze blozzomz blazing, ze waterz pure - I killed zem. ...",
+        "I took care of zeir houzeholdz for zo long, zeir roomz, zeir bedz, zeir offzpring. I had enough. I could not ztand zeir fazez anymore. Ztaring down on me, adorning zemzelvez wiz decadenze. ...",
+        "Yez, I took care of zem one lazt time, each of zem. ...",
+        "And when I waz done and it waz all water under ze bridge, I returned, to collect my reward. My merit, my payoff. If I got my hand on each lazt will, none would benefit from zeir wealz. And I would have my revenge. ...",
+        "AND IT WAZ TAKEN FROM ME. ...",
+        "Zuddenly zomezing happened, ze zky darkened, ze world around me changed, all inhabitantz of ziz poor decal of a village died in ziz horrible cataztrophe. ...",
+        "To zink zat I would've only had to WAIT. Inztead I ended up BURIED under ze remnantz of ziz dump. ...",
+        "My goal moving infinitely far out of reach, I finally breazed my lazt. I died here all zoze yearz ago az well. ...",
+        "Bound to ziz zoil I waz reztlezz wiz ziz unfinished affair. And YOU, YOU achieved what I could not. You retrieved ze lozt willz and NOW I AM THE GAINER. ...",
+        "Haha, ha... ha. ...",
+        "Why... why do I not dizappear? What'z happening? ...",
+        "Hmmm... what? Ziz lazt document readz zat... large partz of ziz one'z heir were meant for... me? He didn't know ...",
+        "Zo ziz iz not about my revenge? I am here for... punishment? PUNISHMENT? ZIZ IZ YOUR FAULT HUMAN! BEGONE. LEAVE. Leave me. Leave me... alone."
+      ],
+      "transition": "oteryn:quest-reward/l6-spirit-confession"
+    }
+  ]
+}

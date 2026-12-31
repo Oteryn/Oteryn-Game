@@ -224,11 +224,29 @@ fn journey() -> TestResult {
             .as_str()
             .ok_or("goblet text")?
             .replace("{}", name.as_str());
+        let catalogue_id = admitted.continuity.next_command_id;
+        let (status, catalogue) = super::guild_wire_fixtures::exchange(
+            &owner,
+            &mut admitted,
+            catalogue_id,
+            wire::COMMAND_TYPE_ARENA_CATALOGUE,
+            &[],
+        )
+        .await?;
+        assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+        let challenges = wire::decode_catalogue(&catalogue).map_err(debug)?;
+        assert_eq!(challenges.len(), donor::ACHIEVEMENTS.len());
         let pits = 1..=u8::try_from(donor::CENTERS.len())?;
         for (i, achievement) in donor::ACHIEVEMENTS.iter().enumerate() {
             let rank = u8::try_from(i + 1)?;
             let entry = command(&owner, &mut admitted, A::Enter).await?;
             assert_eq!(entry.disposition, D::Applied);
+            // https://tibia.fandom.com/wiki/Svargrond_Arena#Battling includes the portal step.
+            assert_eq!(challenges[i].room_seconds, wire::SVARGROND_PIT_SECONDS);
+            assert_eq!(
+                entry.state.remaining_seconds,
+                u32::from(challenges[i].room_seconds)
+            );
             assert_eq!(
                 (
                     entry.state.active_rank,

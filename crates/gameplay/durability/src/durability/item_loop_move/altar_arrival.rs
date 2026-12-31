@@ -1,6 +1,7 @@
 //! M49: retire the exact arriving corpse and retain a pending boss in the move's transaction.
 mod fields;
 mod lifecycle;
+mod pending_look;
 pub use fields::AltarFieldRead;
 pub use lifecycle::PendingAltarRealization;
 

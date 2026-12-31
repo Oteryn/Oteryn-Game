@@ -15,12 +15,14 @@ pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
 pub(super) use movement::{HOUSE_RESUME_COLLISION_BUSY, HOUSE_STEP_BUSY};
 pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::TransferResult;
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::handoff_continuity;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::{
     HOUSE_CHECKOUT_BARRIER, HOUSE_CLOCK_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN,
     HOUSE_TRANSFER_LOST_RESPONSES, HouseCheckoutBarrier, HouseTransferLostResponses,
     RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
+};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::{
+    channel_entry_continuity, handoff_continuity,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {

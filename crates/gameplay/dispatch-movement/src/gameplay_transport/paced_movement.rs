@@ -28,6 +28,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
 pub use field_step_turn::{FieldStepTurn, return_unused_field_step_pass};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::destination;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use special_movement::DoorClose;
 use std::cell::Cell;
@@ -140,7 +141,7 @@ pub struct StepPublication<'a> {
 }
 
 impl StepPublication<'_> {
-    /// The detached read ended before any movement or gameplay write.
+    /// Requalify an unpublished step at the same origin. A snow write reuses its departure event.
     pub fn recollect_from_origin(&mut self) {
         *self.recollect_from = self
             .origin
@@ -468,7 +469,61 @@ async fn repeats_overtaken_read(
     }
 }
 
+/// What the tries of one step know about the stored tile.
+#[derive(Default)]
+struct TileRead {
+    /// The tile is one that only the store can answer for, and no connection was free.
+    asks_store: bool,
+    /// Another owner changed the Channel while the tile was read.
+    overtaken: bool,
+}
+
 impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
+    /// The connection of a step that reads the tile it goes to. It does not wait for one.
+    fn take_field_step_pass(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        snow: bool,
+    ) -> crate::durability::CheckoutOutcome<
+        crate::durability::IssuedSemanticPass,
+        crate::gameplay_transport::host::AdmissionRefusal,
+    > {
+        use crate::durability::CheckoutOutcome;
+        use crate::gameplay_transport::host::AdmissionRefusal::Rejected;
+        // The fallback field path cannot use a pass for an unknown origin.
+        // Avoid parking its asynchronous return ahead of the door callback.
+        let cells = &self.movement_cells;
+        if !snow
+            && !crate::movement::source_floor_change::is_source_profile(cells)
+            && runtime.read_actor_position(actor).is_ok_and(|origin| {
+                let at = origin.position();
+                matches!(
+                    cells.spell_tiles().lookup(
+                        cells.scope(),
+                        crate::content::LogicalCell {
+                            x: at.x,
+                            y: at.y,
+                            z: i32::from(at.floor),
+                        },
+                    ),
+                    Err(crate::content::SpellTileLookupError::Unknown)
+                )
+            })
+        {
+            CheckoutOutcome::Failed(Rejected)
+        } else {
+            match self.checkout_field_step_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => CheckoutOutcome::Acquired(pass),
+                CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+                CheckoutOutcome::Failed(error) => {
+                    report_checkout_failure(&error);
+                    CheckoutOutcome::Failed(Rejected)
+                }
+            }
+        }
+    }
+
     pub async fn ordinary_paced_step(
         &self,
         actor: ExactActorRef,
@@ -484,8 +539,10 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             let mut overtaken = false;
             let mut expected = expected;
             let mut expected_generation = None;
+            let mut tile_read = TileRead::default();
             loop {
                 let mut recollect_from = None;
+                let asked = tile_read.asks_store;
                 let result = self
                     .ordinary_paced_step_at(
                         actor,
@@ -496,11 +553,19 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                         witness,
                         &mut moved,
                         &mut recollect_from,
+                        &mut tile_read,
                     )
                     .await;
                 let Some((origin, generation)) = recollect_from else {
                     return result;
                 };
+                if tile_read.asks_store && !asked {
+                    // Nothing was overtaken: this step only learned that it needs a connection.
+                    expected = Some(origin);
+                    expected_generation = Some(generation);
+                    continue;
+                }
+                tile_read.overtaken = true;
                 let retry =
                     retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
                 if moved.is_some() {
@@ -534,6 +599,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         witness: Option<MovementWitness>,
         moved: &mut Option<StepAcknowledgement>,
         recollect_from: &mut Option<(MovementPositionSnapshot, u64)>,
+        tile_read: &mut TileRead,
     ) -> (StepOutcome, Option<Duration>) {
         // Ownership of this Channel is no longer proven: it takes no step until it is again.
         if self.states.owner_copies.holds() {
@@ -689,18 +755,23 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
         let field_step_room = self.rooms.gate_field_step_ingress().is_some();
         let needs_objects = needs_field_pass || (!source_doors && self.host.bundle_map().is_none());
-        let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
+        let world_mode = match self.observe_special_movement_world(actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
                 return super::park_step(busy);
             }
         };
+        use crate::durability::spell_field_policy::FieldWorldType;
+        let optional_pvp = world_mode.map(|mode| mode == FieldWorldType::NoPvp);
         let erayo_approach = self
             .host
             .bundle_map()
             .zip(position)
             .filter(|(map, origin)| self.host.is_erayo_hut_approach(map, origin.position()));
-        let (permit, mut runtime, mut states, objects, field_pass, erayo_ring) = loop {
+        // The cells that a step reads from the store, as the background knows them. While it is
+        // valid, only a step onto one of them takes a connection.
+        let mut step_ground;
+        let (permit, mut runtime, mut states, objects, mut field_pass, erayo_ring) = loop {
             let permit = match self.host.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
                 CheckoutOutcome::Busy(_)
@@ -792,57 +863,39 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 None
             };
             let snow = self.host.bundle_map().is_some_and(|map| {
-                runtime
-                    .read_actor_position(actor)
-                    .is_ok_and(|origin| snow_at(map, origin.position()))
+                runtime.read_actor_position(actor).is_ok_and(|origin| {
+                    snow_at(
+                        map,
+                        origin.position(),
+                        runtime
+                            .actor_staff_visibility(actor)
+                            .is_ok_and(|(ghost, _, _)| ghost),
+                    )
+                })
             });
             // Decided for this step before a connection is taken: only a step that may meet a
             // blood listener, a cloak-blood cell or a player field reads the ground.
-            let no_ground_read = herald.is_none()
-                && self.host.bundle_map().is_some()
-                && (!field_step_room
-                    || (states.cloak_blood_cells.is_empty()
-                        && !self
-                            .active_generation
-                            .and_then(|active| active.native_gameplay())
-                            .is_some_and(|native| qualifies_source(&runtime, native))))
-                && self
-                    .required_capabilities
-                    .effective()
-                    .binary_search(&30)
-                    .is_err();
+            step_ground = (herald.is_none()
+                && !tile_read.asks_store
+                && !crate::movement::source_floor_change::is_source_profile(&self.movement_cells))
+            .then(|| self.step_ground_now(&runtime))
+            .flatten();
+            let no_ground_read = step_ground.is_some()
+                || (herald.is_none()
+                    && self.host.bundle_map().is_some()
+                    && (!field_step_room
+                        || (states.cloak_blood_cells.is_empty()
+                            && !self
+                                .active_generation
+                                .and_then(|active| active.native_gameplay())
+                                .is_some_and(|native| qualifies_source(&runtime, native))))
+                    && self
+                        .required_capabilities
+                        .effective()
+                        .binary_search(&30)
+                        .is_err());
             let pass = if (needs_field_pass && !no_ground_read) || snow {
-                // The fallback field path cannot use a pass for an unknown origin.
-                // Avoid parking its asynchronous return ahead of the door callback.
-                let cells = &self.movement_cells;
-                if !snow
-                    && !crate::movement::source_floor_change::is_source_profile(cells)
-                    && runtime.read_actor_position(actor).is_ok_and(|origin| {
-                        let at = origin.position();
-                        matches!(
-                            cells.spell_tiles().lookup(
-                                cells.scope(),
-                                crate::content::LogicalCell {
-                                    x: at.x,
-                                    y: at.y,
-                                    z: i32::from(at.floor),
-                                },
-                            ),
-                            Err(crate::content::SpellTileLookupError::Unknown)
-                        )
-                    })
-                {
-                    CheckoutOutcome::Failed(Rejected)
-                } else {
-                    match self.checkout_field_step_pass().checkout_outcome() {
-                        CheckoutOutcome::Acquired(pass) => CheckoutOutcome::Acquired(pass),
-                        CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
-                        CheckoutOutcome::Failed(error) => {
-                            report_checkout_failure(&error);
-                            CheckoutOutcome::Failed(Rejected)
-                        }
-                    }
-                }
+                self.take_field_step_pass(&runtime, actor, snow)
             } else {
                 CheckoutOutcome::Failed(Rejected)
             };
@@ -1039,6 +1092,10 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             states.pale_count_access,
             runtime.binding().scope_generation(),
             origin.map(|origin| origin.position()),
+            matches!(
+                world_mode,
+                Some(FieldWorldType::NoPvp | FieldWorldType::Pvp)
+            ),
         );
         let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
         let equipped_speed_delta = equipment
@@ -1093,26 +1150,63 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 self.states.test_owner_time.store(commit_time, Relaxed);
             }
         }
-        let ordinary_step = herald.is_none()
-            && self.host.bundle_map().is_some()
-            && !native_blood_listener
-            && !(field_step_room
-                && origin.is_some_and(|origin| {
-                    states.cloak_blood_ingress_needed(
-                        &runtime,
-                        &self.movement_cells,
-                        actor,
-                        session,
-                        origin,
-                        cardinal,
-                        blocking,
-                    )
-                }))
-            && self
-                .required_capabilities
-                .effective()
-                .binary_search(&30)
-                .is_err();
+        // The tile is decided only now: doors, stairs and a drunk step change where it leads. A
+        // write that commits after this look comes after the step.
+        if let Some(ground) = step_ground.as_ref()
+            && let Some(origin) = origin
+            && let Ok(at) = destination(
+                &runtime,
+                &self.movement_cells,
+                actor,
+                session,
+                origin,
+                cardinal,
+                blocking,
+            )
+            && (ground.asks_store(at.x, at.y, at.floor)
+                || (field_step_room && states.cloak_blood_cells.contains(&(at.x, at.y, at.floor)))
+                || self.step_ground_now(&runtime).is_none())
+        {
+            step_ground = None;
+            if field_pass.is_err() {
+                let taken = match self.take_field_step_pass(&runtime, actor, false) {
+                    CheckoutOutcome::Acquired(pass) => Some(Ok(pass)),
+                    CheckoutOutcome::Failed(refusal) => Some(Err(refusal)),
+                    CheckoutOutcome::Busy(_) => None,
+                };
+                let Some(taken) = taken else {
+                    // The repeat waits for the connection without any guard, and parks the
+                    // command when none comes free. This answer is not the last one.
+                    drop((objects, states, runtime, permit));
+                    tile_read.asks_store = true;
+                    *recollect_from = Some((origin, generation));
+                    operator_event("event=step_rejected_tile_read_waits");
+                    return (StepOutcome::rejected(), None);
+                };
+                field_pass = taken;
+            }
+        }
+        let ordinary_step = step_ground.is_some()
+            || herald.is_none()
+                && self.host.bundle_map().is_some()
+                && !native_blood_listener
+                && !(field_step_room
+                    && origin.is_some_and(|origin| {
+                        states.cloak_blood_ingress_needed(
+                            &runtime,
+                            &self.movement_cells,
+                            actor,
+                            session,
+                            origin,
+                            cardinal,
+                            blocking,
+                        )
+                    }))
+                && self
+                    .required_capabilities
+                    .effective()
+                    .binary_search(&30)
+                    .is_err();
         let mut turn = Some(FieldStepTurn {
             permit,
             runtime,
@@ -1123,7 +1217,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             herald,
             moved,
             recollect_from,
-            keep_lane: expected_generation.is_some(),
+            keep_lane: tile_read.overtaken,
             transport_generation: generation,
             actor,
             session,
@@ -1203,11 +1297,17 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 })()
             }
         } else if ordinary_step {
+            let ghost = turn.as_ref().is_some_and(|current| {
+                current
+                    .runtime
+                    .actor_staff_visibility(actor)
+                    .is_ok_and(|(ghost, _, _)| ghost)
+            });
             let snow = self
                 .host
                 .bundle_map()
                 .zip(origin)
-                .is_some_and(|(map, origin)| snow_at(map, origin.position()));
+                .is_some_and(|(map, origin)| snow_at(map, origin.position(), ghost));
             let mut pass = Some(field_pass);
             if !snow && pass.as_ref().is_some_and(Result::is_ok) {
                 let Some(previous) = turn.take() else {
@@ -1913,8 +2013,9 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));
     assert!(!park_step.contains("operator_event("));
     // q115 train 2 adds the Make-Believe arrival wait as a terminal step rejection.
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 23);
-    assert_eq!(body.matches("operator_event(").count(), 23);
+    // A step that learns late that its tile is in the store ends its try and begins again.
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 24);
+    assert_eq!(body.matches("operator_event(").count(), 24);
 
     // A parked attempt carries a rejection-shaped placeholder. The command owner
     // consumes the park and retries it, so only terminal exits emit a rejection.
@@ -1989,6 +2090,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             ("source_boss_publication", 2),
             ("source_map", 2),
             ("stale_position", 3),
+            ("tile_read_waits", 1),
         ])
     );
     assert!(

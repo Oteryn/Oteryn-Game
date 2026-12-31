@@ -313,8 +313,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             // Bundle spell facts deliberately become unknown over movable items and doors.
             // Movement instead owns complete floor-change facts in the booted floor table.
             let ordinary = if let Some(floors) = crate::map::floor::table_of(cells) {
-                crate::content::bundle_spell_tiles::tile_pos(cell)
-                    .is_some_and(|pos| !floors.contains(pos))
+                crate::map::floor::is_level_route_cell(cells, floors, cell)
             } else {
                 match cells.spell_tiles().lookup(cells.scope(), cell) {
                     Ok(tile) => !tile.flags().floor_change,

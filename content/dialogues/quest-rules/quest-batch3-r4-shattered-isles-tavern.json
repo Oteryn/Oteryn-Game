@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "program_key": "oteryn:quest-npc-program.shattered-isles-tavern",
+  "quest": "oteryn:quest.the_shattered_isles_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/rays_mission3",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vulturenose.lua:56-68"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/yavern_door",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vulturenose.lua:56-68"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/shattered-isles-tavern/vulturenose/enter-disguised",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "npc": "oteryn:npc.vulturenose",
+      "trigger": "say",
+      "keywords": [
+        "enter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/rays_mission3",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/yavern_door",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "equipped",
+          "slot": "head",
+          "item": "oteryn:item.tibia.i6096"
+        },
+        {
+          "kind": "equipped",
+          "slot": "armor",
+          "item": "oteryn:item.tibia.i6095"
+        },
+        {
+          "kind": "equipped",
+          "slot": "legs",
+          "item": "oteryn:item.tibia.i5918"
+        },
+        {
+          "kind": "equipped",
+          "slot": "feet",
+          "item": "oteryn:item.tibia.i5461"
+        }
+      ],
+      "reply": [
+        "That's a fine pirate outfit. In you go, matey!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/yavern_door",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vulturenose.lua:56-68"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shattered-isles-tavern/vulturenose/enter-denied",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "npc": "oteryn:npc.vulturenose",
+      "trigger": "say",
+      "keywords": [
+        "enter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/rays_mission3",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/yavern_door",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You don't look like a pirate. You're staying outside."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vulturenose.lua:56-68"
+      ]
+    }
+  ]
+}

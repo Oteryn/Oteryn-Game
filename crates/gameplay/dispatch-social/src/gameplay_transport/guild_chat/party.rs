@@ -78,6 +78,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         candidate: &ChatLine,
         destination: crate::chat::egress::PartyChatDestination,
     ) -> Result<Option<ChatLine>, LineKept> {
+        let mut taken = false;
         let accepted = if self.host.chat().party.matches(&admitted)
             && admitted
                 .continuity
@@ -94,17 +95,24 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         fence,
                         Some(destination.sent_at_micros),
                         |party, _| {
-                            self.host.chat().accept_party_line(
+                            let line = self.host.chat().accept_party_line(
                                 &admitted,
                                 candidate,
                                 destination,
                                 party == Some(destination.party_id),
-                            )
+                            );
+                            taken = line.is_some();
+                            line
                         },
                     )
                     .await
                 {
                     Ok(accepted) => accepted,
+                    // The pass failed after the line was taken, and nobody has seen it.
+                    Err(_) if taken => {
+                        self.host.chat().put_back_line(admitted.game_session_id);
+                        return Err(LineKept);
+                    }
                     Err(error) if custody_is_transient(&error) => return Err(LineKept),
                     Err(_) => None,
                 }

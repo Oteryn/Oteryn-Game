@@ -272,7 +272,7 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(pending(&h).await?, 1);
                 let mut hold = FenceHold::new(session, TransitionFence::GraceExpiry(1));
                 assert!(matches!(
-                    owner.fence_transition(actor, &mut hold, false).await,
+                    owner.fence_transition(actor, &mut hold, false, true).await,
                     FenceStep::Fenced
                 ));
                 match case {

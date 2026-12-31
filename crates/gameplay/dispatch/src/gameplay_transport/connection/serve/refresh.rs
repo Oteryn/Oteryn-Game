@@ -827,9 +827,9 @@ async fn retired_by_activity_switch<A: FreshAdmissionAuthority>(
     authority: &A,
     source: AdmittedSession,
 ) -> bool {
-    Box::pin(authority.settle_activity_connection(source))
+    Box::pin(super::activity_transfer::settle_retained(authority, source))
         .await
-        .is_ok_and(|current| current.game_session_id != source.game_session_id)
+        .is_some_and(|current| current.game_session_id != source.game_session_id)
         && authority
             .pending_activity_switch(source)
             .await
@@ -975,6 +975,10 @@ where
     session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     Ok(())
 }
+
+/// One picture that the next refresh reads again anyway. Several of them share the liveness
+/// window of one refresh, and a stalled database must not use it up: that ends the session.
+pub(super) const OPTIONAL_READ: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub(super) async fn visibility<S, A>(
     stream: &mut S,

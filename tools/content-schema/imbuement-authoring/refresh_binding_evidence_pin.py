@@ -54,6 +54,24 @@ def verify_reference_only(previous, current, path=()):
         raise ValueError("BINDING_EVIDENCE_NONREFERENCE_CHANGE: " + str(path))
 
 
+def accept_named_items(previous, fresh):
+    """An Item that only the revisioned wiki proved may gain its canonical name.
+
+    The canonical name must equal the client name; every other field, the bound
+    Item included, still has to match in verify_reference_only."""
+    for before, after in zip(previous["items"], fresh["items"], strict=True):
+        name = after["identity_evidence"].get("canonical_name")
+        if (
+            before["binding_status"] == "CLIENT_AND_REVISIONED_WIKI_CANONICAL_EXISTS"
+            and before["identity_evidence"].get("canonical_name") is None
+            and after["binding_status"] == "CLIENT_AND_CANONICAL_NAME"
+            and isinstance(name, str)
+            and name.casefold() == before["name"].casefold()
+        ):
+            before["binding_status"] = after["binding_status"]
+            before["identity_evidence"]["canonical_name"] = name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="HEAD")
@@ -132,6 +150,8 @@ def main():
             if previous["inputs"]["test_wiki_facts_sha256"] != prior_digest:
                 raise ValueError("PROPOSAL_WIKI_BASE_PIN")
             previous["inputs"]["test_wiki_facts_sha256"] = item_facts["sha256"]
+        if path == ELIGIBILITY:
+            accept_named_items(previous, fresh)
         # Evidence still byte-equal to the Git base names the pre-re-key facts digest.
         verify_reference_only(
             json.loads(old) if existing == old else previous, existing_document

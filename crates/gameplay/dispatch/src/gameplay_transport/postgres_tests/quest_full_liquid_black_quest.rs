@@ -1,14 +1,22 @@
 //! Premium and travel between regions are prepared. All Visitor progress and
 //! the notes come from game commands against the published world placements.
 use super::TestResult;
+use super::fixture::debug;
 use super::the_way_of_the_monk_journey_fixtures::{self as journey, Journey};
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     world_callbacks::{self, Position},
 };
 use oteryn_protocol_oteryn::{
-    npc_service::NpcIntentDisposition,
-    world_object::UseDisposition::{Committed, Rejected},
+    npc_service::{
+        COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+        decode_npc_intent_result, encode_npc_talk_intent,
+    },
+    quest_log::{QuestLogQuery, QuestLogView},
+    world_object::{
+        UseDisposition::{Committed, Rejected},
+        UseIntent, UseTarget, encode_item_use_intent,
+    },
     world_spatial::StepDirection::{North, South},
 };
 
@@ -46,7 +54,42 @@ async fn stage(j: &Journey<'_, '_, '_>, value: i64) -> TestResult {
     assert_eq!(line.missions.len(), 1);
     assert_eq!(mission["name"], line.missions[0].name);
     assert_eq!(expected["text"], line.missions[0].text);
-    assert_eq!(line.completed, mission["end_value"] == value);
+    // movements_shortcut.lua:12 finishes Visitor alone. Guardian credit
+    // and the book collection are independent of unlocking this shortcut.
+    assert_eq!(line.missions[0].done, mission["end_value"] == value);
+    assert!(
+        !line.completed,
+        "Visitor alone cannot complete Liquid Black"
+    );
+    Ok(())
+}
+
+async fn read_notes(j: &mut Journey<'_, '_, '_>, item: &str) -> TestResult {
+    let notes = j
+        .owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|index| index.definition_ref("Item", item, "definition-r1"))
+        .ok_or("notes definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(notes),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    j.advance_clock(2)?;
+    let (next, disposition, _) = super::item_craft_fixtures::exchange(
+        &j.owner,
+        j.admitted,
+        j.admitted.continuity.next_command_id,
+        &payload,
+        Some(notes),
+    )
+    .await?;
+    j.admitted = next;
+    assert_eq!(disposition, Committed);
     Ok(())
 }
 
@@ -132,6 +175,17 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             );
             stage(j, 1).await?;
 
+            // Crystal movements_ladder.lua returns an unequipped player to the approach.
+            let approach = Position {
+                y: stairs.y - 1,
+                ..stairs
+            };
+            j.seat(approach).await?;
+            j.step(South).await?;
+            assert_eq!(j.position().await?, approach);
+            stage(j, 1).await?;
+            assert!(j.inventory().await?.is_empty());
+
             // The machine cannot be used before acquiring the notes.
             let cave = Position {
                 x: chair.position.x + 1,
@@ -148,6 +202,9 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             j.use_at(chest.position, chest.ordinal, Rejected).await?;
             assert_eq!(j.inventory().await?, notes);
             stage(j, 2).await?;
+            read_notes(j, &notes[0].0).await?;
+            assert_eq!(j.inventory().await?, notes);
+            stage(j, 2).await?;
             j.use_at(chair.position, chair.ordinal, Committed).await?;
             assert_eq!(j.position().await?, tower);
             stage(j, 3).await?;
@@ -159,18 +216,48 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             stage(j, 3).await?;
-            // Each talk opens a new conversation, so the third yes needs the first two again.
-            assert_eq!(
-                j.talk(inventor, &["hi", facts.machine_word, yes, yes, yes])
-                    .await?,
-                NpcIntentDisposition::Ok
-            );
-            stage(j, 4).await?;
-            j.seat(Position {
-                y: stairs.y - 1,
-                ..stairs
-            })
+            // Reopen after the interrupted conversation. Keep all three answers on
+            // one connection and separate the greeting from the four mission intents.
+            j.advance_clock(2)?;
+            let first = j.admitted.continuity.next_command_id;
+            let commands = ["hi", facts.machine_word, yes, yes, yes]
+                .into_iter()
+                .enumerate()
+                .map(|(offset, text)| {
+                    let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                        npc_actor: inventor,
+                        text: text.into(),
+                    })
+                    .map_err(debug)?;
+                    Ok((
+                        first + u64::try_from(offset)?,
+                        COMMAND_TYPE_NPC_TALK_INTENT,
+                        payload,
+                    ))
+                })
+                .collect::<TestResult<Vec<_>>>()?;
+            super::questl2_fixture::wire_sequence_observed(
+                &j.owner,
+                &mut j.admitted,
+                commands,
+                async |index, payload: &[u8]| {
+                    assert_eq!(
+                        decode_npc_intent_result(payload).map_err(debug)?,
+                        NpcIntentDisposition::Ok,
+                        "Spectulus intent {index}"
+                    );
+                    if index == 0 {
+                        tokio::time::sleep(std::time::Duration::from_micros(
+                            oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
+                        ))
+                        .await;
+                    }
+                    Ok(())
+                },
+            )
             .await?;
+            stage(j, 4).await?;
+            j.seat(approach).await?;
             j.step(South).await?;
             assert_eq!(j.position().await?, lower);
             stage(j, 4).await?;
@@ -193,7 +280,27 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             j.step(North).await?;
             assert_eq!(j.position().await?, statue);
             stage(j, 5).await?;
-            j.assert_completed_log_on_wire().await
+            let expected = j.journal().await?.ok_or("Visitor log after return")?;
+            let QuestLogView::Line(line) = super::full_world_support::journey_log(
+                &j.owner,
+                &mut j.admitted,
+                QuestLogQuery::Quest {
+                    quest_index: expected.index,
+                },
+            )
+            .await?
+            else {
+                return Err("missing Liquid Black quest line".into());
+            };
+            assert_eq!(line.quest_index, expected.index);
+            assert!(!line.completed);
+            assert_eq!(line.missions.len(), 1);
+            let visitor = &line.missions[0];
+            assert!(visitor.done);
+            assert_eq!(visitor.mission_index, expected.missions[0].index);
+            assert_eq!(visitor.name, expected.missions[0].name);
+            assert_eq!(visitor.text, expected.missions[0].text);
+            Ok(())
         },
     )
 }

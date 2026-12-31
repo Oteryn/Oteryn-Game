@@ -44,6 +44,8 @@
       "key": "oteryn:quest-reward/ferumbras-mazarius/essence",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
       "keywords": [
         "demonic essence",
         "demonic essences",
@@ -70,6 +72,8 @@
         "You already have access to the Abodes of Torment."
       ],
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:94-96"
       ]
     },
@@ -77,10 +81,13 @@
       "key": "oteryn:quest-reward/ferumbras-mazarius/exchange",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
       "keywords": [
         "yes"
       ],
       "topic": 3,
+      "failure_topic": 0,
       "next_topic": 0,
       "storage": [
         {
@@ -110,6 +117,8 @@
         "You need 30 demonic essences for the exchange."
       ],
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-108",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:243-250",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:831-837",
@@ -121,6 +130,8 @@
       "key": "oteryn:quest-reward/ferumbras-mazarius/mission",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
       "keywords": [
         "yes"
       ],
@@ -145,6 +156,8 @@
         "You already have access to the Abodes of Torment."
       ],
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:92-93"
       ]
     },
@@ -152,6 +165,8 @@
       "key": "oteryn:quest-reward/ferumbras-mazarius/short",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
       "keywords": [
         "short"
       ],
@@ -170,12 +185,16 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Ferumbras is close to becoming a god. Will you retrieve the parts of the Godbreaker?"
+        "My studies indicate that without all doubt Ferumbras the fiendish is in the process of accumulating nearly godlike powers. We have to stop him. ...",
+        "Therefore I need you to enter a hellish dimension and acquire the parts of a weapon, the {godbreaker}, powerful enough to stop him once and for all. Are you willing to help me in this dire mission?"
       ],
       "failure_reply": [
         "You already have access to the Abodes of Torment."
       ],
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
+        "tibiawiki-fandom:Mazarius/Transcripts:2015-11-12:short",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:86-91"
       ]
     },

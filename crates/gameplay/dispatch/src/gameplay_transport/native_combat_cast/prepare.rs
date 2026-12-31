@@ -4,8 +4,6 @@ use super::*;
 #[cfg(test)]
 use crate::spell::native::CompiledNativeSpellPlanExt;
 #[cfg(test)]
-use oteryn_gameplay_spell_rules::native_actor_states::EquipmentFacts;
-#[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{native_aim, qualify_magnitude};
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{paid_combat, wheel_combat_footprint};

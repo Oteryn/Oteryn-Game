@@ -245,6 +245,10 @@ mod tests {
                 MailOutcome::UnknownRecipient,
             ),
             (
+                MailPostOutcome::Refused(MailPostRefusal::RecipientCannotReceiveParcels),
+                MailOutcome::RecipientCannotReceiveParcels,
+            ),
+            (
                 MailPostOutcome::Refused(MailPostRefusal::NotMailable),
                 MailOutcome::NotMailable,
             ),

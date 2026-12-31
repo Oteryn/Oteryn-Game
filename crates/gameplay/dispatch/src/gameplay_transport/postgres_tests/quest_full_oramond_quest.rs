@@ -1,0 +1,522 @@
+//! Fresh Premium character and empty starter backpack. Arrange NPC proximity
+//! and travel between native sites. All quest items and progress are earned.
+use super::classic_quest_native_fixtures::{use_object, walkable};
+use super::classic_quests_fixtures::{install, talk};
+use super::fixture::{Harness, debug, id, run};
+use super::m39_bone_journey_fixtures::carried;
+use super::quest_collect_owed_fixtures::{move_item, track};
+use super::quest_world_callbacks_fixtures::callback;
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
+use crate::foundation::{ChannelContentPin, WorldId};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_quests::quest::{
+    dark_trails,
+    world_callbacks::{NativeSelector, Position, embedded_callbacks},
+};
+
+use super::l6_paradox_native_fixtures::at;
+use crate::gameplay_transport::{
+    connection::UseCommand,
+    item_move::{LoopMoveResult, LoopTarget},
+    item_view::ItemKey,
+};
+use oteryn_protocol_oteryn::{
+    item_view::WorldTilePosition,
+    world_object::{UseIntent, UseTarget},
+};
+use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
+use std::time::Instant;
+
+#[test]
+fn oramond_votes_and_pollen_slice() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "oramond-votes",
+        256 << 20,
+        || {
+            run(async |admin| {
+                let h = Harness::create_with_admission_seed(admin, "oramond_votes", true, false)
+                    .await?;
+                let result = scenario(&h).await;
+                h.cleanup().await?;
+                result
+            })
+        },
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED oramond-votes duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+fn tile(pos: Position) -> TilePos {
+    TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    }
+}
+
+async fn scenario(h: &Harness) -> TestResult {
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, activated) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            world_id,
+            "content-1",
+        )?;
+    let generation = controller.active().ok_or("generation")?;
+
+    let roots = (1..=5)
+        .map(|i| callback(&format!("oramond/native-roots-{i}")))
+        .collect::<TestResult<Vec<_>>>()?;
+    let first = roots[0].selector.position.ok_or("first root")?;
+    let start = Position {
+        y: first.y + 1,
+        ..first
+    };
+    let sites = |prefix: &str| -> TestResult<Vec<&'static NativeSelector>> {
+        Ok(embedded_callbacks()?
+            .iter()
+            .filter(|row| row.key.starts_with(prefix))
+            .filter_map(|row| row.selector.native.as_ref())
+            .filter(|site| site.position.y / 256 == start.y / 256)
+            .collect())
+    };
+    let flowers = sites("oteryn:quest-callback/dark-trails/pollen-")?;
+    let repairs = sites("oteryn:quest-callback/oramond/sewer-repair-")?;
+
+    let detector = callback("oramond/survey-detector")?;
+    let area = detector.effects.survey.as_ref().ok_or("survey")?.areas[1];
+    let mut min = tile(start);
+    let mut max = min;
+    for pos in roots
+        .iter()
+        .filter_map(|r| r.selector.position)
+        .chain(flowers.iter().chain(&repairs).map(|site| site.position))
+        .chain([area.min, area.max])
+    {
+        min.floor = min.floor.min(pos.floor);
+        min.x = min.x.min(pos.x - 1);
+        min.y = min.y.min(pos.y - 1);
+        max.x = max.x.max(pos.x + 1);
+        max.y = max.y.max(pos.y + 1);
+    }
+    let map = super::source_world_crop::compile_regions(
+        min,
+        max,
+        tile(start),
+        generation.native_gameplay().ok_or("native")?,
+        |d| d.x == start.x && d.y == start.y && d.floor == start.floor,
+    )?;
+    let cells = map
+        .movement_cells(activated.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = map.frame_binding_digest(world_id);
+    let entry = (
+        i32::from(start.x),
+        i32::from(start.y),
+        -i16::from(start.floor),
+    );
+    let room = activated
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: entry.0,
+                y: entry.1,
+                floor: entry.2,
+            },
+        )
+        .ok_or("bundle room")?;
+    let pin = ChannelContentPin::from_activation(
+        world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        frame,
+        map.map_revision_digest(),
+        entry,
+    );
+    let deps = Dependencies::with_content_and_capacity(
+        pin,
+        crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        8,
+    )?;
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
+    owner.quest_catalogue = Some(std::sync::Arc::new(
+        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?
+            .catalogue()
+            .clone(),
+    ));
+    let mut admitted = deps.admitted;
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), admitted.game_session_id);
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice())
+        .bind(generation.identity().server_artifact_digest().as_slice())
+        .bind(generation.identity().client_artifact_digest().as_slice())
+        .bind(frame.as_slice()).execute(&h.pool).await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
+    super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
+    // Wire capabilities from support/classic_quest_native_fixtures.rs:903-918.
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                4,
+                6,
+                11,
+                oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+                15,
+                18,
+                oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
+            ],
+        )
+        .ok_or("classic quest capabilities")?;
+    let o = &mut owner;
+    let a = &mut admitted;
+
+    let [chavis, doubleday, jacob, barnabas] = install(
+        o,
+        a,
+        [
+            "oteryn:npc.chavis",
+            "oteryn:npc.doubleday",
+            "oteryn:npc.jacob",
+            "oteryn:npc.barnabas_dee",
+        ],
+    )
+    .await?;
+    let oramond =
+        |suffix: &str| format!("oteryn:quest-progress/quest/u10_50/oramond_quest/{suffix}");
+    say(o, a, chavis, 120, &["hi", "food", "bye"]).await?;
+    let count = oramond("to_take_roots/count");
+    for (i, root) in (1_i64..).zip(roots) {
+        let native = root.selector.native.ok_or("native plant")?;
+        approach(o, a, native.position).await?;
+        assert_eq!(
+            use_object(o, a, native.position, native.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(track(h, &count).await?, i);
+        assert_eq!(carried(h, 21291).await?, i);
+    }
+    relocate(o, a, start).await?;
+    say(o, a, chavis, 130, &["hi", "food", "yes"]).await?;
+    let votes = oramond("voting_points");
+    assert_eq!(track(h, &votes).await?, 1);
+    assert_eq!(track(h, &count).await?, 0);
+    assert_eq!(carried(h, 21291).await?, 0);
+    assert_eq!(track(h, &oramond("to_take_roots/door")).await?, 1);
+    // Chavis still answers, but the finished delivery neither pays nor takes again.
+    talk(o, a, chavis, 133, "yes").await?;
+    assert_eq!(track(h, &votes).await?, 1);
+
+    talk(o, a, chavis, 134, "bye").await?;
+    // Fandom Oramond Quest/Spoiler, Probing and Exchanging Votes with Doubleday.
+    say(o, a, doubleday, 140, &["hi", "probe", "yes"]).await?;
+    let mission = oramond("probing/mission");
+    assert_eq!(track(h, &mission).await?, 1);
+    assert_eq!(
+        talk(o, a, doubleday, 143, "detector").await?,
+        ["You must wait until the detector is ready again."]
+    );
+    talk(o, a, doubleday, 144, "bye").await?;
+    assert_eq!(carried(h, 21192).await?, 1);
+    assert_eq!(carried(h, 21208).await?, 1);
+    survey(o, a, h).await?;
+    assert_eq!(track(h, &mission).await?, 2);
+    relocate(o, a, start).await?;
+    say(o, a, doubleday, 160, &["hi", "probe"]).await?;
+    assert_eq!(track(h, &mission).await?, 3);
+    say(o, a, doubleday, 162, &["exchange", "2", "yes"]).await?;
+    assert_eq!(track(h, &votes).await?, 1);
+    say(o, a, doubleday, 165, &["exchange", "1", "yes"]).await?;
+    assert_eq!(track(h, &mission).await?, -1);
+    assert_eq!(track(h, &votes).await?, 2);
+    say(o, a, doubleday, 168, &["yes", "bye"]).await?;
+    assert_eq!(track(h, &votes).await?, 2);
+
+    let sewer = oramond("the_ancient_sewers/mission");
+    say(o, a, jacob, 180, &["hi", "mission", "yes", "bye"]).await?;
+    assert_eq!(track(h, &sewer).await?, 1);
+    assert_eq!(track(h, &oramond("the_ancient_sewers/door")).await?, 1);
+    gather(o, a, h, repairs, &sewer, 1, 20).await?;
+    relocate(o, a, start).await?;
+    say(o, a, jacob, 190, &["hi", "mission", "ok", "bye"]).await?;
+    assert_eq!(track(h, &sewer).await?, 22);
+    assert_eq!(track(h, &votes).await?, 3);
+
+    say(o, a, barnabas, 200, &["hi", "mission", "bye"]).await?;
+    let powder = oramond("the_powder_of_the_stars/mission");
+    assert_eq!(track(h, &powder).await?, 1);
+    let pollen = format!("{}blue_pollen", dark_trails::TRACK_PREFIX);
+    gather(o, a, h, flowers, &pollen, 0, 15).await?;
+    assert_eq!(carried(h, 21089).await?, 15);
+    relocate(o, a, start).await?;
+    // The Dark Trails séance is separate from the standalone vote.
+    say(o, a, barnabas, 210, &["hi", "mission", "yes"]).await?;
+    assert_eq!(track(h, &votes).await?, 4);
+    assert_eq!(track(h, &powder).await?, -1);
+    assert_eq!(track(h, &pollen).await?, 0);
+    // Fandom requires personal harvests, not possession of the item.
+    assert_eq!(carried(h, 21089).await?, 15);
+    talk(o, a, barnabas, 213, "yes").await?;
+    assert_eq!(track(h, &votes).await?, 4);
+    Ok(())
+}
+
+async fn gather(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    sites: Vec<&NativeSelector>,
+    key: &str,
+    initial: i64,
+    required: i64,
+) -> TestResult {
+    let mut used = 0;
+    for site in sites {
+        let Some(near) = approach_cell(o, site.position) else {
+            continue;
+        };
+        relocate(o, a, near).await?;
+        assert_eq!(
+            use_object(o, a, site.position, site.ordinal).await?,
+            UseDisposition::Committed
+        );
+        used += 1;
+        assert_eq!(track(h, key).await?, initial + used);
+        if used == required {
+            break;
+        }
+    }
+
+    assert_eq!(used, required);
+    Ok(())
+}
+
+async fn say(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    npc: EntityRef,
+    first: u64,
+    words: &[&str],
+) -> TestResult {
+    for (command, word) in (first..).zip(words) {
+        talk(o, a, npc, command, word).await?;
+    }
+    Ok(())
+}
+
+async fn relocate(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    pos: Position,
+) -> TestResult {
+    super::l6_native_signs_fixtures::relocate(
+        o,
+        a.runtime_actor.ok_or("actor")?,
+        a.game_session_id,
+        pos,
+    )
+    .await
+}
+
+async fn approach(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    pos: Position,
+) -> TestResult {
+    let near = approach_cell(o, pos).ok_or_else(|| format!("no approach to {pos:?}"))?;
+    relocate(o, a, near).await
+}
+
+fn approach_cell(o: &ComposedFreshAdmission<'_, '_, '_>, pos: Position) -> Option<Position> {
+    [
+        Position {
+            x: pos.x - 1,
+            ..pos
+        },
+        Position {
+            x: pos.x + 1,
+            ..pos
+        },
+        Position {
+            y: pos.y - 1,
+            ..pos
+        },
+        Position {
+            y: pos.y + 1,
+            ..pos
+        },
+    ]
+    .into_iter()
+    .find(|&cell| walkable(o, cell))
+}
+
+async fn instance(h: &Harness, item: u16) -> TestResult<[u8; 16]> {
+    let bytes: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances
+         WHERE lifecycle=1 AND definition_production_key=$1 LIMIT 1",
+    )
+    .bind(format!("oteryn:item.tibia.i{item}"))
+    .fetch_one(&h.pool)
+    .await?;
+    bytes.try_into().map_err(|_| "item uuid".into())
+}
+
+async fn drop_target(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+) -> TestResult<LoopTarget> {
+    let pos = at(o, a).await?;
+    Ok(LoopTarget::Ground(WorldTilePosition {
+        x: pos.x.into(),
+        y: pos.y.into(),
+        floor: pos.floor.into(),
+    }))
+}
+// content/quests/world-callbacks/oramond-survey.json:5,78. The detector
+// chooses a random target. Use its actual detection radius to find a floor tile.
+
+async fn survey(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let detector = callback("oramond/survey-detector")?;
+    let tool = detector.effects.survey.as_ref().ok_or("survey")?;
+    let area = tool.areas[1];
+
+    let site = |target: Option<i64>| {
+        (0..area.size())
+            .map(|i| area.position(i))
+            .find(|&pos| target.is_none_or(|t| tool.detects(t, pos)) && walkable(o, pos))
+            .ok_or("survey floor")
+    };
+    relocate(o, a, site(None)?).await?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let use_item = async |source, command_id| -> TestResult<UseDisposition> {
+        let intent = UseIntent {
+            target: UseTarget::Item(std::num::NonZeroU64::MIN),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        };
+        let command = UseCommand {
+            game_session_id: a.game_session_id,
+            command_id,
+            item_fence: a.item_fence,
+        };
+        Ok(o.use_carried_quest_item(
+            actor,
+            command,
+            &intent,
+            Some(ItemKey::Instance(source)),
+            None,
+            None,
+            false,
+        )
+        .await
+        .map_err(debug)?
+        .ok_or("survey use")?
+        .disposition)
+    };
+    let probe = instance(h, 21208).await?;
+    assert_eq!(use_item(probe, 150).await?, UseDisposition::Rejected);
+    assert_eq!(
+        use_item(instance(h, 21192).await?, 151).await?,
+        UseDisposition::Committed
+    );
+    let target = track(h, &tool.target_track).await?;
+    assert!(target > 0);
+    relocate(o, a, site(Some(target))?).await?;
+    assert_eq!(
+        move_item(
+            o,
+            actor,
+            a.item_fence.ok_or("fence")?,
+            152,
+            probe,
+            drop_target(o, a).await?
+        )
+        .await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(use_item(probe, 153).await?, UseDisposition::Committed);
+
+    assert_eq!(track(h, &tool.target_track).await?, 0);
+    assert_eq!(carried(h, 21192).await?, 1);
+    assert_eq!(carried(h, 21208).await?, 0);
+    Ok(())
+}

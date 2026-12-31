@@ -29,6 +29,7 @@ mod tests {
         };
         let ordinary = std::collections::BTreeSet::new();
         let blocker = PaleCountBlocker {
+            party_walkthrough: None,
             inner: &ordinary,
             closed_lair: PaleCountBlocker::closed_lair_from(None, generation, None),
         };

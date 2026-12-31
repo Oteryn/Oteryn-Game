@@ -1376,7 +1376,11 @@ fn citadel_journal_tracks_javalas_key_and_entry_to_the_lower_halls() -> Result<(
         .ok_or("Shards journal")?;
     for (stage, expected, done) in [
         (7, "Try the stone door", false),
-        (8, "Follow the voice to Javala", false),
+        (
+            8,
+            "Use the red door to the left and follow the voice north to Javala.",
+            false,
+        ),
         (9, "Use Javala's key", false),
         (10, "You used Javala's key", true),
     ] {

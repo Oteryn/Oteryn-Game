@@ -528,8 +528,8 @@ pub struct ActivityReturnPlacement {
     pub destination_scope: RuntimeScopeRefV1,
     pub destination_generation: ScopeOwnershipGeneration,
     pub exit_position: LastPositionRecord,
-    /// Only a retained boss-room record authorizes its donor forced exit.
-    pub boss_room: bool,
+    /// A retained boss-room or Soulpit record authorizes stacking on its authored exit.
+    pub authored_exit: bool,
 }
 
 impl ActivityHandoffOwner {
@@ -582,7 +582,8 @@ impl ActivityHandoffOwner {
             if retained_participant(&mut tx,&root,source).await?.is_none() || assert_item_only_fence(&mut tx,&source,&node).await?.is_err(){return Ok(None);}
             let row=sqlx::query("SELECT uuid_send(g.handoff_id) AS handoff,uuid_send(p.account_id) AS account,uuid_send(p.origin_channel_id) AS origin,a.ownership_generation::text AS generation, \
                 q.exit_x,q.exit_y,q.exit_floor,q.exit_coordinate_frame_digest,q.exit_map_revision_digest,q.exit_server_artifact_digest, \
-                EXISTS(SELECT 1 FROM game_boss_room_activities b WHERE b.admission=g.handoff_id) AS boss_room \
+                (EXISTS(SELECT 1 FROM game_boss_room_activities b WHERE b.admission=g.handoff_id) \
+                  OR (g.activity_key=$6 AND EXISTS(SELECT 1 FROM game_soulpit_encounters f WHERE f.handoff_id=g.handoff_id))) AS authored_exit \
                 FROM game_activity_handoff_groups g JOIN game_activity_handoff_participants p USING(handoff_id) JOIN game_activity_runtime_placements q USING(handoff_id,character_id) \
                 JOIN game_runtime_scope_assignments a ON a.scope_key='\\x01'::bytea || uuid_send(p.world_id) || uuid_send(p.origin_channel_id) \
                 WHERE g.world_id=encode($1,'hex')::uuid AND g.instance_id=encode($2,'hex')::uuid AND g.ownership_generation=$3::text::numeric AND g.state=2 \
@@ -590,20 +591,21 @@ impl ActivityHandoffOwner {
                   AND NOT EXISTS(SELECT 1 FROM game_activity_runtime_returns r WHERE (r.handoff_id,r.character_id)=(p.handoff_id,p.character_id)) \
                 FOR SHARE OF g,p,q,a")
                 .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).bind(source.scope_ownership_generation.get().to_string())
-                .bind(source.character_id.as_bytes().as_slice()).bind(source.game_session_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                .bind(source.character_id.as_bytes().as_slice()).bind(source.game_session_id.as_bytes().as_slice())
+                .bind(super::super::soulpit::SOULPIT_ACTIVITY_KEY).fetch_optional(&mut *tx).await?;
             let Some(row)=row else{return Ok(None);};
             let channel=crate::foundation::ChannelId::decode(&bytes16(row.try_get("origin")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
             let destination_scope=RuntimeScopeRefV1::channel(world_id,channel);
             let destination_generation=ScopeOwnershipGeneration::new(parse_u64(row.try_get("generation")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
             if !assert_runtime_scope_fence(&mut tx,destination_scope,destination_generation,&node).await? {return Ok(None);}
-            let mut result=ActivityReturnPlacement{handoff_id:bytes16(row.try_get("handoff")?)?,account_id:bytes16(row.try_get("account")?)?,destination_scope,destination_generation,boss_room:row.try_get("boss_room")?,
+            let mut result=ActivityReturnPlacement{handoff_id:bytes16(row.try_get("handoff")?)?,account_id:bytes16(row.try_get("account")?)?,destination_scope,destination_generation,authored_exit:row.try_get("authored_exit")?,
                 exit_position:LastPositionRecord{world_id,cell:LastPositionCell{x:row.try_get("exit_x")?,y:row.try_get("exit_y")?,floor:row.try_get("exit_floor")?},
                     coordinate_frame_digest:bytes32(row.try_get("exit_coordinate_frame_digest")?)?,map_revision_digest:bytes32(row.try_get("exit_map_revision_digest")?)?,
                     server_artifact_digest:bytes32(row.try_get("exit_server_artifact_digest")?)?,vitals:None,rest:None}};
             if let Some(occurrence)=death {
                 let Some(cell)=death_return_cell(&mut tx,source,occurrence).await? else{return Ok(None);};
                 result.exit_position.cell=cell;
-                result.boss_room=false;
+                result.authored_exit=false;
             }
             commit_semantic_read(tx,deadline).await?;Ok(Some(result))
         })).await

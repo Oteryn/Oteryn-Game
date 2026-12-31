@@ -511,6 +511,7 @@ impl PreparedPlayerFieldEntry {
             content: read.content_digest(),
             target: read.target().clone(),
             receipts,
+            snow_events: Vec::new(),
             cycle,
             binding,
             locks,

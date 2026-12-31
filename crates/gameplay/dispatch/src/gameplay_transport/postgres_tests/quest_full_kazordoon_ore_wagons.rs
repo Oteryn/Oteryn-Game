@@ -1,15 +1,21 @@
-//! Slice through both blocked starts. No NPC grants the city stamp, and the
-//! native house guard excludes the Lost Cavern entrance from quest USE.
+//! Ticketless city refusal, a free Lost Cavern ride, then a weekly stamp and the first paid ride.
 use super::TestResult;
+use super::classic_quests_fixtures::install;
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
-use super::quest_world_callbacks_fixtures::wire;
+use super::qd_world_fixtures::select_talk_capabilities;
+
+use super::quest_world_callbacks_fixtures::{wire, wire_npc_commands};
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_progression::achievement_catalogue::{SHARDS, parse_shards};
-use oteryn_gameplay_quests::quest::reward_callbacks::StateCondition;
+use oteryn_gameplay_quests::quest::reward_callbacks::{self, StateCondition};
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, embedded_callbacks};
+use oteryn_protocol_oteryn::npc_service::{
+    CAPABILITY_NPC_SERVICE_V1, COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+    decode_npc_intent_result, encode_npc_talk_intent,
+};
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_intent,
 };
@@ -45,7 +51,7 @@ async fn use_wagon(
     let target = j.target(tile(at), ordinal)?;
     let command = j.admitted.continuity.next_command_id;
     j.use_at(tile(at), ordinal, expected).await?;
-    // Replaying the refused command must not create a ride or achievement.
+    // Replaying a command must not double count a ride.
     let payload = encode_use_intent(&target).map_err(debug)?;
     let reply = wire(
         &j.owner,
@@ -116,7 +122,8 @@ fn kazordoon_ore_wagons_slice() -> TestResult {
             start,
             ground_loot: &[],
             level: None,
-            tools: &[],
+            // Five platinum coins cover two purchases, so funds cannot explain a refusal.
+            tools: &[("oteryn:item.tibia.i3035", 5)],
         };
         run_journey(route, async move |j| {
             use_wagon(j, paid, UseDisposition::Rejected, false).await?;
@@ -124,12 +131,15 @@ fn kazordoon_ore_wagons_slice() -> TestResult {
             // Only the approach from the northern station to Lost Cavern is prepared.
             relocate(&j.owner, &j.admitted, outside).await?;
             assert!(enter.state_ops.is_empty());
-            // quest_callback_matches rejects house tiles before checking the selector.
-            use_wagon(j, enter, UseDisposition::NothingToUse, true).await?;
             j.assert_at(tile(outside)).await?;
-            let (tracks, grants, requests): (i64, i64, i64) = sqlx::query_as(
+            // Crystal ore_wagons.lua exempts Lost Cavern from tickets. The wagon
+            // transports its user without changing the house tile.
+            use_wagon(j, enter, UseDisposition::Committed, true).await?;
+            j.assert_at(tile(inside)).await?;
+            let (tickets, rides, grants, requests): (i64, i64, i64, i64) = sqlx::query_as(
                 "SELECT
-                   (SELECT count(*) FROM game_character_quest_tracks WHERE track_key IN ($1,$2)),
+                   (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1),
+                   (SELECT value FROM game_character_quest_tracks WHERE track_key=$2),
                    (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$3),
                    (SELECT count(*) FROM game_account_achievement_grant_requests
                      WHERE achievement_key=$3)",
@@ -139,9 +149,73 @@ fn kazordoon_ore_wagons_slice() -> TestResult {
             .bind(reward)
             .fetch_one(&j.h.pool)
             .await?;
-            assert_eq!((tracks, grants, requests), (0, 0, 0));
+            assert_eq!((tickets, rides, grants, requests), (0, 1, 0, 0));
+            let sale = reward_callbacks::load()?
+                .into_iter()
+                .find(|row| row.quest == paid.quest && row.npc == "oteryn:npc.dukosch")
+                .ok_or("Dukosch wagon stamp")?;
+            select_talk_capabilities(&j.owner, &mut j.admitted, &[CAPABILITY_NPC_SERVICE_V1])?;
+            relocate(
+                &j.owner,
+                &j.admitted,
+                Position {
+                    x: start.x,
+                    y: start.y,
+                    floor: start.floor,
+                },
+            )
+            .await?;
+            let [seller] = install(&j.owner, &j.admitted, [&sale.npc]).await?;
+            // Ask again while the ticket is active. The fee ledger must show one sale.
+            let first = j.admitted.continuity.next_command_id;
+            let mut commands = Vec::new();
+            for text in ["hi", "ticket", "yes", "ticket", "yes"] {
+                let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                    npc_actor: seller,
+                    text: text.into(),
+                })
+                .map_err(debug)?;
+                commands.push((
+                    first + u64::try_from(commands.len())?,
+                    COMMAND_TYPE_NPC_TALK_INTENT,
+                    payload,
+                ));
+            }
+            let answers = wire_npc_commands(&mut j.owner, &mut j.admitted, commands).await?;
+            assert_eq!(answers.len(), 5);
+            for reply in &answers[..3] {
+                assert_eq!(
+                    decode_npc_intent_result(reply).map_err(debug)?,
+                    NpcIntentDisposition::Ok
+                );
+            }
+            let harness = j.h;
+            let pool = &harness.pool;
+            let stamp = async || -> TestResult<i64> {
+                Ok(sqlx::query_scalar(
+                    "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
+                )
+                .bind(&ticket.track)
+                .fetch_one(pool)
+                .await?)
+            };
+            let purchased = stamp().await?;
+            assert!(purchased > 0);
+            use_wagon(j, paid, UseDisposition::Committed, false).await?;
+            j.assert_at(tile(paid.teleport.ok_or("paid destination")?))
+                .await?;
+            assert_eq!(stamp().await?, purchased);
+            let (rides, fees, gold): (i64, i64, i64) = sqlx::query_as(
+                "SELECT value, (SELECT count(*) FROM game_item_fee_burns),
+                 (SELECT sum(fee_gold_units)::bigint FROM game_item_fee_burns)
+                 FROM game_character_quest_tracks WHERE track_key=$1",
+            )
+            .bind(&guard.track)
+            .fetch_one(&j.h.pool)
+            .await?;
+            assert_eq!((rides, fees, gold), (2, 1, 250));
             eprintln!(
-                "POSTGRES_WAGONS_SLICE city and house refused, replays inert, no credit or achievement"
+                "POSTGRES_WAGONS_SLICE city refused, one free ride, one stamp, one paid ride including replay"
             );
             Ok(())
         })

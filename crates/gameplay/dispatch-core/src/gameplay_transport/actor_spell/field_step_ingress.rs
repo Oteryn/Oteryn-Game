@@ -28,6 +28,7 @@ pub trait StepFieldEntry: Send + Sync + 'static {
 
 /// The recorded effect of a player field until the step installs it.
 pub trait StepFieldReceipt: Send + Sync + 'static {
+    fn retain_snow_events(&mut self, events: Vec<[u8; 16]>);
     fn retain_step_cooldowns(&mut self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates);
     fn reserve_install(&self, states: &mut ChannelSpellStates) -> Result<(), DurabilityError>;
     fn matches_current(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool;

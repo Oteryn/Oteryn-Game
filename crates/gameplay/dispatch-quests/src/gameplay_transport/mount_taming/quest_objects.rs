@@ -39,6 +39,7 @@ pub fn matches_source(
 pub struct ToolRoutes {
     pub dig: String,
     pub callbacks: [String; 2],
+    pub any_tool_prefix: String,
     pub selected_quest: String,
     pub admission_quests: [String; 2],
     pub selected_callbacks: std::collections::HashSet<String>,
@@ -111,6 +112,8 @@ pub fn accepts(callback: &Callback) -> bool {
                     .any(|(quest, prefix)| {
                         callback.quest == *quest && callback.key.starts_with(prefix)
                     })))
+            // Any carried tool of these rows will do, so no exact instance has to be named.
+            || callback.key.starts_with(&ROUTES.any_tool_prefix)
             || callback.effects.weapon_destruction.is_some()
             || live_targets::of(&callback.key).is_some()
             || rottin_walls::accepts(callback)
@@ -304,7 +307,7 @@ mod tests {
                     && callback.item_on_target.is_some()
             })
             .collect();
-        assert_eq!(tools.len(), 132);
+        assert_eq!(tools.len(), 138);
         assert!(tools.iter().all(|callback| accepts(callback)));
         let mut unrelated = tools[0].clone();
         unrelated.quest = "oteryn:quest.tibia_tales".into();

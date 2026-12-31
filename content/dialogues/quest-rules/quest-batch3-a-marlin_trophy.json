@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "quest": "oteryn:quest.marlin_trophy_quest",
+  "premium_required": true,
   "tracks": [
     {
       "key": "oteryn:quest-progress/quest/u7_8/marlin_trophy",

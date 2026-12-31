@@ -304,7 +304,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             return Turn::NotFromMemory;
         };
         // From here to the installation nothing waits, and only the list can refuse the cast.
-        if let Err(reason) = journal.record_item(entry, carried, after) {
+        if let Err(reason) = journal.record_item(entry.with_values(), carried, after) {
             release(runtime, states, &attempt);
             return unrecorded(reason);
         }

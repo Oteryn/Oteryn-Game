@@ -6,6 +6,11 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
+        "position": {
+          "x": 32208,
+          "y": 32033,
+          "floor": -13
+        },
         "native": {
           "position": {
             "x": 32208,
@@ -24,12 +29,32 @@
         "y": 32026,
         "floor": -13
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
       "offerings": [],
       "return_on_failure": true,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_access_teleports.lua:24-66,100-114"
-      ]
+      ],
+      "effects": {
+        "step_in_transition": {
+          "teleport": {
+            "destination": {
+              "x": 32208,
+              "y": 32026,
+              "floor": -13
+            }
+          }
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/dream-courts/egg-32690-32257-9-29310",

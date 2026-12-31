@@ -686,7 +686,20 @@ async fn play(route: &mut Route<'_, '_, '_>, h: &Harness) -> TestResult {
     let join = find("l10-nightmare-join-after-report")?;
     let report = find("dreamers-challenge/report")?;
     let rank = &join.storage.first().ok_or("join rank")?.track;
-    let at = world_callbacks::load_for(&catalogue)?
+    let world = world_callbacks::load_for(&catalogue)?;
+    let altar = |label: &str| {
+        let key = format!("oteryn:quest-callback/nightmare-document-{label}");
+        world
+            .iter()
+            .find(|c| c.key == key)
+            .and_then(|c| c.offerings.first())
+            .map(|o| o.position)
+            .ok_or_else(|| format!("missing {label} altar"))
+    };
+    let (north, west, south) = (altar("follower")?, altar("officer")?, altar("leader")?);
+    assert!(west.x < north.x && west.x < south.x);
+    assert!(north.y < west.y && west.y < south.y);
+    let at = world
         .into_iter()
         .find(|c| c.key.ends_with("/dreamers-challenge/nightmare-passage"))
         .and_then(|c| c.teleport)
@@ -825,11 +838,11 @@ async fn play(route: &mut Route<'_, '_, '_>, h: &Harness) -> TestResult {
         .await?;
         assert_eq!(complete, level == 4);
         if document != 0 {
-            // The published Crystal branch awards Walker on payment. Fandom
-            // puts it on the final addon instead. Expose this difference.
-            let early = achievement(h, "nightmare_walker").await?;
-            assert_eq!(early, i64::from(level == 3));
-            eprintln!("rank {level} before document USE: Nightmare Walker={early}");
+            assert_eq!(
+                achievement(h, "nightmare_walker").await?,
+                0,
+                "payment for the {stage} document must not award Nightmare Walker"
+            );
             let claim = find(&format!("l10-nightmare-use-{stage}"))?;
             assert_eq!(quantity(h, document).await?, 1);
             use_native(owner, admitted, document, UseDisposition::Committed).await?;

@@ -219,6 +219,12 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .ok_or("journey capabilities")?;
     deps.initialize(&owner).await;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     owner.states.chat.admit(
@@ -426,6 +432,80 @@ async fn exercise(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(grants, 3);
+
+    // Crystal actions_lever_brotherhood.lua:2-3,19-54. Visit both altars
+    // as Dread Lord with a purchased small diamond for each independent claim.
+    let levers = oteryn_gameplay_quests::quest::world_callbacks::load_for(lowered.catalogue())?;
+    let mut player = Parent { owner, admitted };
+    for (uid, output, approach) in [(3045, 7844, 1_i16), (3046, 7846, -1)] {
+        let lever = levers
+            .iter()
+            .find(|row| row.quest == join.quest && row.selector.unique == Some(uid))
+            .ok_or("Brotherhood lever")?;
+        let source = lever.selector.native.as_ref().ok_or("native lever")?;
+        let [diamond] = lever.offerings.as_slice() else {
+            return Err("one diamond offering".into());
+        };
+        assert_eq!((&diamond.item, diamond.count), (&item_key(3028), 1));
+        let altar = diamond.position;
+        super::l6_native_signs_fixtures::relocate(
+            &player.owner,
+            player.admitted.runtime_actor.ok_or("actor")?,
+            player.admitted.game_session_id,
+            Position {
+                y: altar
+                    .y
+                    .checked_add_signed(approach)
+                    .ok_or("altar approach")?,
+                ..altar
+            },
+        )
+        .await?;
+        input_item(
+            &player.owner,
+            fence.item_fence(),
+            diamond,
+            u64::from(uid),
+            true,
+        )
+        .await?;
+        player.drop_item(altar, 3028, 1).await?;
+        player
+            .use_item(source.position, source.appearance, None)
+            .await?;
+        let entries = player
+            .owner
+            .bundle_map()
+            .ok_or("world")?
+            .facts
+            .movement_item_entries();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|(pos, entry)| {
+                    (pos.x, pos.y, pos.floor) == (altar.x, altar.y, altar.floor)
+                        && entry.facts.appearance_id == output
+                })
+                .count(),
+            1,
+            "ground output for {uid}"
+        );
+        let [rank, claim] = lever.storage.as_slice() else {
+            return Err("rank and claim".into());
+        };
+        for (guard, expected) in [(rank, 4), (claim, 1)] {
+            assert_eq!(
+                super::classic_quests_fixtures::progress(
+                    &player.owner,
+                    &player.admitted,
+                    &authority,
+                    &guard.track
+                )
+                .await?,
+                expected
+            );
+        }
+    }
     eprintln!(
         "Brotherhood verified original Follower, three appearance grants, completion, Dread Lord and rejected repeat"
     );
@@ -464,6 +544,37 @@ struct Parent<'a, 'f, 's> {
     admitted: AdmittedSession,
 }
 impl Parent<'_, '_, '_> {
+    async fn pillows(&self, control: u16) -> TestResult<[u16; 6]> {
+        use crate::gameplay_transport::{item_ref_admission::pinned_index, loop_move::loop_ground};
+        let map = self.owner.bundle_map().ok_or("colour room")?;
+        let index = {
+            let runtime = self.owner.runtime.lock().await;
+            pinned_index(&runtime, self.owner.active_generation).ok_or("item index")?
+        };
+        let ground = loop_ground(&self.owner, map.overlay.base(), Some(index))
+            .await
+            .ok_or("pillow ground")?;
+        let facts = ground.facts(&map.facts);
+        let mut line = [0; 6];
+        for (offset, appearance) in line.iter_mut().enumerate() {
+            let offset = u16::try_from(offset)?;
+            let (x, y) = if control < 6 {
+                (32818 + offset, 32334 + control)
+            } else {
+                (32818 + control - 6, 32334 + offset)
+            };
+            let at = crate::map::overlay::TilePos { x, y, floor: -9 };
+            let stack = crate::map::view::compose_tile(ground.overlay(), &facts, at)
+                .map_err(debug)?
+                .ok_or("board tile")?;
+            let [_, pillow] = stack.entries.as_slice() else {
+                return Err(format!("pillow stack at {at:?}").into());
+            };
+            *appearance = pillow.facts.appearance_id;
+        }
+        Ok(line)
+    }
+
     async fn puzzles(&mut self) -> TestResult {
         self.walk(pos(32861, 32239, 9), 0).await?;
         self.arrived(pos(32861, 32235, 9)).await?;
@@ -496,9 +607,23 @@ impl Parent<'_, '_, '_> {
                 )
                 .await?;
             }
+            let mut before = self.pillows(control).await?;
             for _ in 0..count {
+                // Crystal movement_riddle.lua rotates one row east or one column south.
+                // A STEP can succeed while the atomic ground move rolls back. Press
+                // once more only if the player can see the line did not move.
+                let mut expected = before;
+                expected.rotate_right(1);
                 self.walk(plate, 0).await?;
                 self.walk(beside, 0).await?;
+                let mut after = self.pillows(control).await?;
+                if after == before && after != expected {
+                    self.walk(plate, 0).await?;
+                    self.walk(beside, 0).await?;
+                    after = self.pillows(control).await?;
+                }
+                assert_eq!(after, expected, "pillow control {control}");
+                before = after;
             }
         }
         self.walk(pos(32826, 32347, 9), 0).await?;

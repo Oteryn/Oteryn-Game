@@ -204,7 +204,14 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         if released.is_err() {
             return Err(KillDrainError::local(()));
         }
-        self.states.loop_ground.invalidate();
+        self.states.loop_ground.corpse_laid(
+            self.active_generation
+                .and_then(|active| active.native_gameplay()),
+            Some((
+                &pending.request.item.production_key,
+                &pending.request.item.revision_ref,
+            )),
+        );
         states.source_death_corpse = None;
         Ok(KillOutcome::Worked)
     }

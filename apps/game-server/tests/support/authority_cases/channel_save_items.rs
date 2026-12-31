@@ -2458,11 +2458,19 @@ fn a_short_outage_delays_the_play_and_loses_nothing() -> TestResult {
             stage.carry(A, 4, STONE, 1).await?,
         ];
         let memory = stage.stored().await?;
-        let outage = [(
-            "game_channel_batches",
-            "TRIGGER channel_save_kill BEFORE UPDATE ON game_channel_batches \
-             FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
-        )];
+        // Also a save that ends early, after one item action and before any place, takes no number.
+        let outage = [
+            (
+                "game_channel_batches",
+                "TRIGGER channel_save_kill BEFORE UPDATE ON game_channel_batches \
+                 FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
+            ),
+            (
+                "game_item_loop_move_receipts",
+                "TRIGGER channel_save_kill BEFORE INSERT ON game_item_loop_move_receipts \
+                 FOR EACH ROW",
+            ),
+        ];
         let journal = ChannelJournal::new(
             true,
             scope_of(CHANNEL)?,

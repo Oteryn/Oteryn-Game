@@ -355,7 +355,7 @@ jobs:
           if grep -qFx 'DEFAULT_FAMILY_SHARDS = 6' "$checker" 2>/dev/null; then
             shards=7
             current_planner_sha=1a251d1620f4ae9d5f80470dbd600f20c765c330cebf0540dd7a2276dccad841
-            current_affinity_sha=0e1b7f8eb43046f1b2bb2fcb08372b7945494a6bedf9e70686d1d517cf37a813
+            current_affinity_sha=835877edf3a5471ef7cab96e043767b9b33d11cf10341bd41b064ad1600367da
             planner_sha="$current_planner_sha"
             affinity_sha="$current_affinity_sha"
           elif grep -qFx 'DEFAULT_FAMILY_SHARDS = 4' "$checker" 2>/dev/null; then
@@ -423,12 +423,12 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}-merge-queue
 

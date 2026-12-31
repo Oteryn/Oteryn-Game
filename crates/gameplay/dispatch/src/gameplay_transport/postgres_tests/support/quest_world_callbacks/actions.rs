@@ -49,8 +49,12 @@ pub(in super::super) async fn exercise(
     assert_eq!(counts, (0, 0));
     let catalogue = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
     let track = &callback.storage[0];
-    if callback.key == "oteryn:quest-callback/fish-napping-key" {
-        // Mission 6 is now owned by NPC and World callbacks. Load the
+    if matches!(
+        callback.key.as_str(),
+        "oteryn:quest-callback/fish-napping-key"
+            | "oteryn:quest-callback/travelling-trader-delivery"
+    ) {
+        // These missions are now owned by NPC and World callbacks. Load the
         // predecessor as saved progress for this isolated USE test.
         super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
             h,
@@ -64,11 +68,7 @@ pub(in super::super) async fn exercise(
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
     } else {
-        let steps: &[&str] = if callback.item_on_target.is_some() {
-            &["npc_3"]
-        } else {
-            &["npc_1", "npc_6", "npc_6"]
-        };
+        let steps = ["npc_3"];
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         for (n, step) in steps.iter().enumerate() {
             let transition_key = format!(

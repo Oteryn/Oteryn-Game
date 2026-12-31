@@ -4,6 +4,179 @@ tokio::task_local! {
         std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
 }
 
+/// Whether the session of a view that commits nothing is still the one that asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewSession {
+    /// It is, and its actor stands here now.
+    Here(oteryn_protocol_oteryn::world_spatial::ActorPosition),
+    Gone,
+    /// Neither memory nor a read connection can tell. The write connection decides.
+    Unknown,
+}
+
+/// Prove the session of a finished view without the write connection. Memory knows the exact
+/// connection for one visibility round after its last read, else one snapshot on a read
+/// connection tells. This never permits a write: each write proves its fence again.
+pub async fn prove_view_session(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+) -> ViewSession {
+    let connected = admission.states.owner_copies.ordinary(&fence);
+    let remembered = {
+        let runtime = admission.runtime.lock().await;
+        if runtime
+            .player_control_facts(actor, fence.game_session_id)
+            .is_err()
+        {
+            return ViewSession::Gone;
+        }
+        connected
+            && runtime.binding().runtime_scope() == fence.runtime_scope
+            && runtime.binding().scope_generation() == fence.scope_ownership_generation
+            && runtime
+                .bound_attacker_lease(actor, fence.game_session_id)
+                .is_ok_and(|lease| lease.generation() == fence.character_lease_generation)
+    };
+    if !remembered {
+        if !admission.root.has_read_connections() {
+            return ViewSession::Unknown;
+        }
+        let Ok(current) = super::FreshAdmissionStore::from_root(admission.root.clone())
+            .observe_current_session(fence.game_session_id)
+            .await
+        else {
+            return ViewSession::Unknown;
+        };
+        if current.session_state() != super::GameSessionState::Active
+            || super::item_fence_of(current) != Some(fence)
+        {
+            return ViewSession::Gone;
+        }
+    }
+    // The actor may have left while the view was read, so its place is taken last.
+    let mut runtime = admission.runtime.lock().await;
+    if runtime
+        .player_control_facts(actor, fence.game_session_id)
+        .is_err()
+    {
+        return ViewSession::Gone;
+    }
+    super::bundle_map_position::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
+        .map_or(ViewSession::Unknown, |at| ViewSession::Here(at.at))
+}
+
+/// The view of a stored container without the Channel lane, and without the session passes on the
+/// write connection. `None`: the route under the lane decides. `Some(None)`: a read was refused.
+async fn observe_container_beside_lane(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    container: [u8; 16],
+) -> Option<Option<ContainerObservation>> {
+    if !admission.root.has_read_connections() {
+        return None;
+    }
+    let index = {
+        let runtime = admission.runtime.lock().await;
+        if runtime
+            .player_control_facts(actor, fence.game_session_id)
+            .is_err()
+        {
+            return Some(Some(ContainerObservation::Gone));
+        }
+        pinned_index(&runtime, admission.active_generation)?
+    };
+    let native = admission.active_generation?.native_gameplay()?;
+    // One snapshot on a read connection holds the custody and the entries together.
+    let carried = admission
+        .root
+        .read_item_loop_container(admission.character, fence.character_id, container)
+        .await
+        .ok()?;
+    if let Some(read) = carried {
+        if admission
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, fence.game_session_id)
+            .is_err()
+        {
+            return Some(Some(ContainerObservation::Gone));
+        }
+        return Some(shown_container(native, index, &read, true, true, None));
+    }
+    let (base, content_revision, placement_context) = {
+        let mut runtime = admission.runtime.lock().await;
+        let pin = runtime.content_pin();
+        let content_revision = sha256_revision(pin.server_artifact_digest());
+        let placement_context = pin.frame_binding_digest().to_vec();
+        let at = super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            &admission.movement_cells,
+            actor,
+        )?;
+        (
+            at.map.overlay.base().clone(),
+            content_revision,
+            placement_context,
+        )
+    };
+    // Only a container that lies on the Ground itself: it is its own root, so the pass that looks
+    // for the root is not needed. The read below proves this exact place again.
+    let ground = live_ground::live_ground(admission, &base, index).await?;
+    let (cell, _) = ground.ground_entry(&container)?;
+    let read = match admission
+        .root
+        .read_item_loop_ground_container(
+            admission.character,
+            fence,
+            container,
+            container,
+            LoopGround {
+                spatial_position: ground_cell(
+                    i32::from(cell.x),
+                    i32::from(cell.y),
+                    i16::from(cell.floor),
+                ),
+                map_revision: map_revision(&base),
+                content_revision,
+                placement_context,
+            },
+        )
+        .await
+    {
+        // The picture may be older than the last move of the container.
+        Ok(read) => read?,
+        Err(error) => {
+            super::flag_checkout(error);
+            return Some(None);
+        }
+    };
+    let at = match prove_view_session(admission, actor, fence).await {
+        ViewSession::Here(at) => at,
+        ViewSession::Gone => return Some(Some(ContainerObservation::Gone)),
+        ViewSession::Unknown => return None,
+    };
+    let reachable = in_reach(
+        (at.x, at.y, at.floor),
+        (i32::from(cell.x), i32::from(cell.y), i16::from(cell.floor)),
+    );
+    let field = ItemKey::BrowseField {
+        x: i32::from(cell.x),
+        y: i32::from(cell.y),
+        floor: -i16::from(cell.floor),
+    };
+    Some(shown_container(
+        native,
+        index,
+        &read,
+        false,
+        reachable,
+        Some(field),
+    ))
+}
+
 async fn observe_loop_container(
     admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
@@ -27,6 +200,9 @@ async fn observe_loop_container(
         }
         Remembered::Behind => return None,
         Remembered::Stored => {}
+    }
+    if let Some(seen) = observe_container_beside_lane(admission, actor, fence, container).await {
+        return seen;
     }
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.

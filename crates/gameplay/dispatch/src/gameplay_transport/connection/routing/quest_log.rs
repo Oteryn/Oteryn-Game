@@ -69,7 +69,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         let domain = result.ok()?;
         if !authority
             .save_quest_tracker(*admitted, true, selection)
-            .await
+            .await?
         {
             return Some(Dispatch::Unregistered);
         }
@@ -126,7 +126,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             let domain = result.ok()?;
             if !authority
                 .save_quest_tracker(*admitted, false, selection)
-                .await
+                .await?
             {
                 return Some(Dispatch::Unregistered);
             }

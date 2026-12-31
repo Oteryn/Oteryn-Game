@@ -119,6 +119,18 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                 active.swamp_fever =
                     Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
             }
+            if key == "warpath" {
+                use oteryn_gameplay_world_change::recipes::{Selected, chance_permille};
+                // DailyWorldChanges::roll leaves the committed reset variants empty.
+                assert_eq!(chance_permille(key), Some(373));
+                assert_eq!(entry["trigger"]["chance_permille"], 373);
+                assert!(!is_active(&active, key));
+                active.recipes = Selected::select(|_| 0)?;
+                let binding = &entry["binding"];
+                assert_eq!(binding["kind"], "reset_variant");
+                assert_eq!(binding["active"], "warpath/east_femor_hills");
+                assert!(is_active(&active, "warpath/east_femor_hills"));
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -139,7 +151,8 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     // READY: train 3's world change plus nomads and the mummy's curse. QUALIFIED: the
     // staging 12, train 3's additions and one each from the q115 wagons poacher_caves,
     // roshamuul, spirit_grounds, spring_into_life, thornfire and twisted_waters.
-    assert_eq!((ready, qualified, contribution_services), (3, 24, 1));
+    // Warpath moved from HELD to QUALIFIED with the East Femor Hills reset variant.
+    assert_eq!((ready, qualified, contribution_services), (3, 25, 1));
     assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",

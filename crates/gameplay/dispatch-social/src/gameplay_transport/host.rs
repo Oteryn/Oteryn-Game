@@ -42,7 +42,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write:
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
 pub(crate) use crate::durability::CheckoutOutcome;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{canonical_uuid, checkout_outcome, format_connection_trace, park_command};
-pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{record_read_failed, record_use_error};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_use_error;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::stall_commit;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::diagnostic_connection_trace;

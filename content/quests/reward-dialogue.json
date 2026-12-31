@@ -146,7 +146,7 @@
   "amulet": "amulet",
   "amulet_track": "oteryn:quest-progress/qnpcfx/koshei/amulet",
   "amulet_timer": "oteryn:quest-progress/qnpcfx/koshei/amulet_started_at",
-  "amulet_owned": "Lil' one already has mighty amulet. Big Ben no make another!",
+  "amulet_owned": "Big Ben no has it more! When you also no have it, you have lost mighty, mighty amulet! Stupid li'l one!",
   "ape_start": "oteryn:quest-reward/ape-city/start",
   "ape_progress": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
   "melchior": "oteryn:npc.melchior",

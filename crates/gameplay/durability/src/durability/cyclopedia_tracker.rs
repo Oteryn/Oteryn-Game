@@ -152,6 +152,7 @@ impl DurabilityRoot {
     /// an add past the wire bound, or a new Bestiary entry past its gameplay cap.
     /// A new Bestiary entry reconciles retired rows using `is_known` before counting slots.
     /// A refusal writes nothing.
+    #[allow(clippy::too_many_arguments)]
     pub async fn cyclopedia_tracker(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -159,6 +160,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         kind: TrackerKind,
         change: Option<(TrackerAction, &str)>,
+        permit: super::spell_owner_commit::SpellLanePermit,
         mut is_known: impl Fn(&str) -> bool + Send,
     ) -> Result<Option<Vec<TrackedCreature>>, DurabilityError> {
         let recovery = authority
@@ -166,16 +168,20 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let change = change.map(|(action, key)| (action, key.to_owned()));
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
+        let mut execute = async |observe: bool| {
+            let recovery = recovery.clone();
+            let node = node.clone();
+            let change = change.clone();
+            self.issue_semantic_pass_in_turn().await?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if !tracker_session_current(&mut tx, &node, &fence, change.is_none()).await? {
-                return Ok(None);
+                return if observe { Err(DurabilityError::CommitOutcomeUnknown) } else { Ok(None) };
             }
             let character = fence.character_id.as_bytes().as_slice();
             let limit = tracker_row_limit()?;
-            if let Some((action, key)) = &change {
+            if !observe && let Some((action, key)) = &change {
                 if kind == TrackerKind::Bosstiary {
                     let killed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 AND kill_count>0)")
                         .bind(character).bind(key).fetch_one(&mut *tx).await?;
@@ -216,9 +222,29 @@ impl DurabilityRoot {
                 }
             }
             let rows = load_tracker_rows(&mut tx, character, kind, limit).await?;
-            commit_semantic_transaction(tx, deadline).await?;
+            if observe || change.is_none() {
+                commit_semantic_read(tx, deadline).await?;
+                if let Some((action, key)) = &change
+                    && rows.iter().any(|row| &row.creature_key == key) != matches!(action, TrackerAction::Add)
+                {
+                    return Ok(None);
+                }
+            } else {
+                commit_semantic_transaction(tx, deadline).await?;
+            }
             Ok(Some(rows))
-        })).await
+            })).await
+        };
+        let result = execute(false).await;
+        // The write is over. A receipt probe may now wait for a replacement holder.
+        drop(permit);
+        match result {
+            Err(
+                error @ (DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootPassDeadlineExceeded),
+            ) if change.is_some() => execute(true).await.map_err(|_| error),
+            result => result,
+        }
     }
 }
 

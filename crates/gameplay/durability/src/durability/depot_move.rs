@@ -2,6 +2,7 @@
 use super::*;
 use crate::domain::premium::PremiumGate;
 use oteryn_gameplay_items::depot::{DEPOT_BOXES, DEPOT_FREE_ENTRIES, DEPOT_HARD_ENTRIES};
+use oteryn_gameplay_items::quick_loot::Recipient;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct DepotMove {
@@ -79,6 +80,31 @@ pub(super) async fn place(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// The container that Obtain assigns to `definition`. The caller checks Premium.
+/// `None`: the main backpack takes it.
+pub(super) async fn obtain_destination<C: ItemLoopContent>(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    world: [u8; 16],
+    content: &C,
+    definition: &TypedDefinitionRef,
+) -> LoopResult<Option<LoopDestination>> {
+    let targets = super::super::character_quick_loot::load_obtain(tx, character.as_bytes()).await?;
+    let category = preferred_category(content, definition, |category| {
+        targets.contains_key(&Some(category))
+    });
+    let target = targets.get(&Some(category)).or_else(|| targets.get(&None));
+    let Some(target @ Recipient::Container(_)) = target.copied() else {
+        return Ok(None);
+    };
+    match quick_loot::recipient(tx, character, world, content, target).await {
+        Ok(destination) => Ok(Some(destination)),
+        // The container is gone or no longer carried.
+        Err(LoopError::Refused(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 impl DurabilityRoot {

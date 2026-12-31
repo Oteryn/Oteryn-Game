@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "program": "oteryn:quest-npc-program.markwin"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.markwin"
+    }
+  ]
+}

@@ -235,6 +235,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         #[cfg(any(test, feature = "test-support"))]
         native_owner_turn(room, "profile_start", "entered");
         let execution_now = now;
+        states.source_death_stop = Some("profile_start");
         runtime.drive_protected_boss(now).map_err(|_| ())?;
         let native_pending = states.native_profile_pass.pending();
         let primal_pending = states.primal_callbacks.normal_pending();
@@ -253,11 +254,13 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             },
             |pending| pending.batch().observed_at_us(),
         );
+        states.source_death_stop = Some("profile_time");
         if now > execution_now {
             #[cfg(any(test, feature = "test-support"))]
             native_owner_turn(room, "profile_time", "future_original");
             return Err(ProfileTurnStop::Unavailable);
         }
+        states.source_death_stop = Some("primal_pending");
         if primal_pending
             .as_ref()
             .is_some_and(|pending| !pending.source_ready() || !pending.batch().current_for(runtime))
@@ -266,6 +269,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             native_owner_turn(room, "profile_start", "primal_pending_refused");
             return Err(ProfileTurnStop::Unavailable);
         }
+        states.source_death_stop = Some("movement_time");
         runtime
             .note_rotten_movement_time(execution_now)
             .inspect_err(|_| {
@@ -273,6 +277,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 native_owner_turn(room, "profile_time", "movement_monotonic");
             })
             .map_err(|_| ())?;
+        states.source_death_stop = Some("profile_resume");
         let resume_profile = self
             .source_profile_pass_can_resume(runtime, states, native, execution_now)
             .inspect(|_resume| {
@@ -287,6 +292,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 #[cfg(any(test, feature = "test-support"))]
                 native_owner_turn(room, "profile_source", "resume_refused");
             })?;
+        states.source_death_stop = Some("source_work");
         let has_due_source = self
             .host
             .next_source_work_due(runtime, states, native)
@@ -307,6 +313,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 native_owner_turn(room, "profile_source", "work_refused");
             })?
             .is_some_and(|due| due <= execution_now);
+        states.source_death_stop = Some("death_selection");
         if native_pending.is_none()
             && self
                 .host
@@ -354,6 +361,11 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 Err(ProfileTurnStop::Unavailable)
             };
         }
+        states.source_death_stop = Some(if native_pending.is_some() {
+            "profile_pending"
+        } else {
+            "earlier_work"
+        });
         if resume_profile
             && let Some(pending) = native_pending.as_ref()
             && crate::gameplay_transport::monster_profile_cycle::physical_spell::is_detached_ghulosh_beam(runtime, states, native, pending)?

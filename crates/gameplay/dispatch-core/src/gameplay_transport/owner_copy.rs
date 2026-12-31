@@ -19,6 +19,7 @@ use crate::durability::owner_watch::OwnerIdentity;
 use crate::durability::owner_watch::OwnerStanding;
 use crate::durability::owner_watch::OwnerWatch;
 use crate::durability::owner_watch::WatchedSession;
+use crate::durability::spell_field_policy::FieldWorldType;
 use crate::durability::spell_items_abi::DurableInventoryConsumption;
 use crate::durability::spell_items_abi::InventoryCustody;
 use crate::durability::task_board::BountyTalismanSnapshot;
@@ -390,7 +391,7 @@ impl Entry {
 pub struct World {
     drops: u64,
     pub publication: Option<String>,
-    pub optional_pvp: Option<bool>,
+    pub field_mode: Option<FieldWorldType>,
     /// The city of the World's robbery, as the last proof read found it.
     pub robbed_city: Option<String>,
 }
@@ -928,20 +929,25 @@ impl OwnerCopies {
         WorldNote(self.proven().map(|copies| copies.world.drops))
     }
 
-    pub fn install_world(&self, note: WorldNote, optional_pvp: bool) {
+    pub fn install_world(&self, note: WorldNote, mode: FieldWorldType) {
         if let Some(mut copies) = self.proven()
             && note.0 == Some(copies.world.drops)
         {
-            copies.world.optional_pvp = Some(optional_pvp);
+            copies.world.field_mode = Some(mode);
         }
     }
 
     /// Whether the World's policy makes PvP optional. Only for a session whose authority a
     /// proof read confirms.
     pub fn optional_pvp(&self, session: GameSessionId) -> Option<bool> {
+        self.field_mode(session)
+            .map(|mode| mode == FieldWorldType::NoPvp)
+    }
+
+    pub fn field_mode(&self, session: GameSessionId) -> Option<FieldWorldType> {
         let copies = self.proven()?;
         copies.sessions.get(&session)?.identity?;
-        copies.world.optional_pvp
+        copies.world.field_mode
     }
 
     /// Whether the World's current robbery concerns `city`. `None` while nothing is proven: the
@@ -1021,7 +1027,7 @@ impl OwnerCopies {
                 entry.identity = None;
             }
             copies.world.drops = copies.drops;
-            copies.world.optional_pvp = None;
+            copies.world.field_mode = None;
             copies.world.robbed_city = None;
             copies.proven = None;
             copies.replaced |= watch.standing == OwnerStanding::Replaced;
@@ -1031,7 +1037,7 @@ impl OwnerCopies {
         copies.world.robbed_city.clone_from(&watch.robbed_city);
         if copies.world.publication != watch.publication {
             copies.world.drops = copies.next_drop();
-            copies.world.optional_pvp = None;
+            copies.world.field_mode = None;
             copies.world.publication.clone_from(&watch.publication);
         }
         copies.sessions.retain(|_, entry| {

@@ -179,6 +179,125 @@ pub async fn reconcile_drag_equipment(
     }
 }
 
+/// A move that the carried writer refused, when its item or its destination lies in a container on
+/// the Ground: both containers must be in the current Ground picture and in reach. `None` when
+/// neither is on the Ground. The lane is held from that picture to the commit, so no unsaved drop
+/// or pickup of the container comes between.
+async fn move_in_ground_container(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    actor: ExactActorRef,
+    (fence, command): (CurrentCharacterItemFence, CommandRef),
+    (native, index): (
+        &crate::content::native_gameplay::NativeGameplayState,
+        Option<&ItemDefinitionIndex>,
+    ),
+    encounter_pending: bool,
+    (request, slot): (LoopMoveRequest, Option<u32>),
+) -> Option<LoopMoveResult> {
+    let container = match request.destination {
+        LoopDestination::Container(container) => Some(container),
+        _ => None,
+    };
+    let checkout = |error: &crate::durability::DurabilityError| {
+        super::checkout_outcome(error).map_or(LoopMoveResult::Busy, LoopMoveResult::HolderBusy)
+    };
+    let index = index?;
+    // Nothing is written yet, so each failure below may be tried again.
+    let roots = match admission
+        .root
+        .read_ground_container_roots(admission.character, request.item, container)
+        .await
+    {
+        Ok(roots) => roots,
+        Err(error) => return Some(checkout(&error)),
+    };
+    if roots == [None, None] {
+        return None;
+    }
+    let permit = match move_lane(admission, None).await {
+        Ok(permit) => permit,
+        Err(result) => return Some(result),
+    };
+    let (base, at, content_revision, placement_context) = {
+        let (mut runtime, states) = ground_teleport::move_guards(admission).await;
+        if admission.host.source_boss_publishing(fence.game_session_id)
+            || !item_move_current(
+                admission,
+                &runtime,
+                &states,
+                actor,
+                fence,
+                native,
+                encounter_pending,
+            )
+        {
+            return Some(LoopMoveResult::Refused(LoopMoveRefusal::Stale));
+        }
+        drop(states);
+        let pin = runtime.content_pin();
+        let content_revision = sha256_revision(pin.server_artifact_digest());
+        let placement_context = pin.frame_binding_digest().to_vec();
+        let at = super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            &admission.movement_cells,
+            actor,
+        )?;
+        (
+            at.map.overlay.base().clone(),
+            (at.at.x, at.at.y, at.at.floor),
+            content_revision,
+            placement_context,
+        )
+    };
+    let overlay = match loop_ground_in_lane(admission, &permit, &base, index).await {
+        Ok(overlay) => overlay,
+        Err(LaneGroundError::HolderBusy(busy)) => return Some(LoopMoveResult::HolderBusy(busy)),
+        Err(LaneGroundError::Unavailable) => {
+            return Some(LoopMoveResult::Refused(LoopMoveRefusal::Stale));
+        }
+    };
+    for root in roots.iter().flatten() {
+        let Some((cell, _)) = overlay.ground_entry(root) else {
+            return Some(LoopMoveResult::Refused(LoopMoveRefusal::Stale));
+        };
+        if !in_reach(
+            at,
+            (i32::from(cell.x), i32::from(cell.y), i16::from(cell.floor)),
+        ) {
+            return Some(LoopMoveResult::TooFar);
+        }
+    }
+    let committed = admission
+        .root
+        .commit_ground_container_item_loop_move(
+            &permit,
+            admission.character,
+            admission.holder,
+            (&fence, command),
+            &NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id),
+            (
+                request,
+                slot,
+                &LoopGround {
+                    spatial_position: ground_cell(at.0, at.1, at.2),
+                    map_revision: map_revision(&base),
+                    content_revision,
+                    placement_context,
+                },
+            ),
+        )
+        .await;
+    if matches!(committed, Ok(Ok(_))) {
+        admission
+            .states
+            .attack
+            .lock()
+            .await
+            .forget_weapon(actor, fence.game_session_id);
+    }
+    Some(loop_move_commit_result(committed))
+}
+
 fn loop_move_commit_result(
     committed: Result<
         Result<crate::durability::item_loop_move::LoopMoveReceipt, LoopMoveRefusal>,

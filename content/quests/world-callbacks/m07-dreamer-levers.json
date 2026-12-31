@@ -870,6 +870,192 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/dreamer-brotherhood-scroll-3045",
+      "quest": "oteryn:quest.brotherhood_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32785,
+          "y": 32222,
+          "floor": -14
+        },
+        "unique": 3045,
+        "action": null,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32785,
+            "y": 32222,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 2,
+          "maximum": 5,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3045_claim",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 32784,
+            "y": 32222,
+            "floor": -14
+          },
+          "item": "oteryn:item.tibia.i3028",
+          "count": 1
+        }
+      ],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:19-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3045_claim": 0
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "reset_after_ms": 4000,
+        "magic": {
+          "position": {
+            "x": 32784,
+            "y": 32222,
+            "floor": -14
+          },
+          "effect": 11
+        },
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32784,
+                "y": 32222,
+                "floor": -14
+              },
+              "create": 7844,
+              "passable": true
+            }
+          ],
+          "close": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dreamer-brotherhood-scroll-3046",
+      "quest": "oteryn:quest.brotherhood_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32784,
+          "y": 32230,
+          "floor": -14
+        },
+        "unique": 3046,
+        "action": null,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32784,
+            "y": 32230,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3046_claim",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 32785,
+            "y": 32230,
+            "floor": -14
+          },
+          "item": "oteryn:item.tibia.i3028",
+          "count": 1
+        }
+      ],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:37-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3046_claim": 0
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "reset_after_ms": 4000,
+        "magic": {
+          "position": {
+            "x": 32785,
+            "y": 32230,
+            "floor": -14
+          },
+          "effect": 11
+        },
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32785,
+                "y": 32230,
+                "floor": -14
+              },
+              "create": 7846,
+              "passable": true
+            }
+          ],
+          "close": []
+        }
+      }
+    },
+    {
       "key": "oteryn:quest-callback/dreamer-dread-lord-scroll",
       "quest": "oteryn:quest.brotherhood_outfits_quest",
       "trigger": "use",

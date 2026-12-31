@@ -20,7 +20,17 @@ class InventoryGrantSources(unittest.TestCase):
             row["production_definition"]["production_key"]: row
             for row in provider["records"]
         }
-        for item, weight in ((27498, 500), (28709, 180), (31370, 3200), (31372, 1600)):
+        for item, weight in (
+            (20057, 100),
+            (22190, 390),
+            (22650, 390),
+            (22651, 390),
+            (25297, 510),
+            (27498, 500),
+            (28709, 180),
+            (31370, 3200),
+            (31372, 1600),
+        ):
             with self.subTest(item=item):
                 key = f"{grants.PREFIX}{item}"
                 definition = definitions[key]
@@ -42,6 +52,12 @@ class InventoryGrantSources(unittest.TestCase):
                     self.assertEqual(
                         physical[field], {"state": "KNOWN", "value": value}
                     )
+
+        temporal = profiles[f"{grants.PREFIX}25297"]["semantics"]["temporal"]["value"]
+        self.assertEqual(temporal["duration"]["value"], 300_000)
+        self.assertEqual(
+            temporal["decay_target"]["value"]["key"], f"{grants.PREFIX}25296"
+        )
 
 
 if __name__ == "__main__":

@@ -444,7 +444,7 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // QENGINE2 captures 394 source-qualified Items (qengine_reward_item_profiles.IDS).
+    // QENGINE2 captures 398 source-qualified Items (qengine_reward_item_profiles.IDS).
     // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
@@ -467,9 +467,10 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
 // q115 quest Items that ITEMCAP admitted with unknown speed and the q115 item-profile
 // providers now qualify. Crystal 201189f8 items.xml declares no speed for any of them.
 // 397, 9201, 9234, 9308, 9390 and 12057 are the Isle of Evil quest Items.
-const Q115_ZERO_SPEED_IDS: [u32; 23] = [
-    397, 4049, 4050, 6018, 9114, 9115, 9201, 9234, 9308, 9390, 9696, 9697, 9698, 9699, 12057,
-    12252, 12557, 20053, 20054, 20169, 20170, 21192, 21208,
+// 4838, 4846 and 6124 are the Explorer Society powder, parchment and logbook.
+const Q115_ZERO_SPEED_IDS: [u32; 26] = [
+    397, 4049, 4050, 4838, 4846, 6018, 6124, 9114, 9115, 9201, 9234, 9308, 9390, 9696, 9697, 9698,
+    9699, 12057, 12252, 12557, 20053, 20054, 20169, 20170, 21192, 21208,
 ];
 
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
@@ -496,8 +497,11 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         // are not equipment and carry no speed.
         | "oteryn:item.tibia.i20047"
         | "oteryn:item.tibia.i20094"
+        | "oteryn:item.tibia.i20138"
+        | "oteryn:item.tibia.i20139"
         | "oteryn:item.tibia.i20189"
         | "oteryn:item.tibia.i20190"
+        | "oteryn:item.tibia.i20210"
         // Crystal 201189f8 items.xml key fragments 27263-27269 are not equipment and
         // carry no speed.
         | "oteryn:item.tibia.i27263"
@@ -553,7 +557,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 394);
+    assert_eq!(added_keys.len(), 398);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
@@ -702,9 +706,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i19391",
             "oteryn:item.tibia.i20029",
             "oteryn:item.tibia.i20047",
+            "oteryn:item.tibia.i20062",
             "oteryn:item.tibia.i20094",
+            "oteryn:item.tibia.i20138",
+            "oteryn:item.tibia.i20139",
             "oteryn:item.tibia.i20189",
             "oteryn:item.tibia.i20190",
+            "oteryn:item.tibia.i20210",
             "oteryn:item.tibia.i20275",
             "oteryn:item.tibia.i20276",
             "oteryn:item.tibia.i21124",
@@ -1127,7 +1135,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .sum::<usize>();
     assert_eq!(later_main_profiles, 2603);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 341);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 345);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -1193,7 +1201,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // W18 rotation adds 27 source rows with a qualified zero speed bonus.
         ("house-decoration-profiles.json", 2153),
         ("seasonal-item-profiles.json", 55),
-        ("qengine-reward-item-profiles.json", 394),
+        ("qengine-reward-item-profiles.json", 398),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1385,24 +1393,24 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
     // xdecay's equipment stages retain their Crystal slots. The other stages
     // carry no equipment, and the provider leaves their raw speed unqualified.
     let decay_equipment = [
-        2918, 2919, 2921, 2923, 2925, 2926, 5812, 9098, 9099, 9392, 9394, 9395, 9398, 9446, 9447,
-        9802, 9803, 11585, 12731, 12732, 12733, 12741, 22114, 22889, 22890, 28915, 28916, 28917,
-        28918, 37111, 37112, 37113, 37114, 39697, 39698, 39700, 39702, 39703, 50192,
+        2918, 2919, 2921, 2923, 2925, 2926, 5812, 9039, 9098, 9099, 9392, 9394, 9395, 9398, 9446,
+        9447, 9802, 9803, 11585, 12731, 12732, 12733, 12741, 22114, 22889, 22890, 28915, 28916,
+        28917, 28918, 37111, 37112, 37113, 37114, 39697, 39698, 39700, 39702, 39703, 50192,
     ]
     .map(|id| format!("oteryn:item.tibia.i{id}"));
     let decay_non_equipment = [
         181, 182, 183, 188, 189, 197, 198, 211, 316, 321, 325, 326, 327, 328, 329, 331, 332, 333,
         334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 1066, 1067, 1080, 2074,
         2131, 2888, 2889, 2890, 2891, 5468, 5469, 5512, 5513, 6494, 6497, 7174, 7175, 7176, 7177,
-        7359, 7360, 7925, 7926, 7927, 7928, 7929, 7930, 7931, 8157, 8325, 8326, 8982, 9039, 9069,
-        9070, 9071, 9072, 9073, 9074, 9075, 9076, 9077, 9078, 10799, 11361, 11754, 14030, 15701,
-        15704, 15705, 15706, 15707, 15708, 15709, 15796, 15797, 15798, 15799, 15800, 15816, 15826,
-        15829, 15830, 15831, 16169, 16170, 16171, 19075, 19076, 19208, 19209, 19210, 19211, 19212,
-        19213, 19217, 19379, 21104, 21105, 21106, 21107, 21125, 21126, 21127, 21128, 21129, 21130,
-        21131, 21132, 21161, 21163, 21387, 21396, 21743, 21744, 21851, 21852, 21854, 21855, 21971,
-        21972, 22683, 22684, 22689, 22690, 22696, 22697, 33782, 33783, 33790, 33791, 37558, 37560,
-        39232, 39696, 42075, 43792, 43793, 43794, 43795, 43796, 43797, 43798, 43799, 43800, 43801,
-        43810, 43811, 50242, 50244, 54636,
+        7359, 7360, 7925, 7926, 7927, 7928, 7929, 7930, 7931, 8157, 8325, 8326, 8982, 9069, 9070,
+        9071, 9072, 9073, 9074, 9075, 9076, 9077, 9078, 10799, 11361, 11754, 14030, 15701, 15704,
+        15705, 15706, 15707, 15708, 15709, 15796, 15797, 15798, 15799, 15800, 15816, 15826, 15829,
+        15830, 15831, 16169, 16170, 16171, 19075, 19076, 19208, 19209, 19210, 19211, 19212, 19213,
+        19217, 19379, 21104, 21105, 21106, 21107, 21125, 21126, 21127, 21128, 21129, 21130, 21131,
+        21132, 21161, 21163, 21387, 21396, 21743, 21744, 21851, 21852, 21854, 21855, 21971, 21972,
+        22683, 22684, 22689, 22690, 22696, 22697, 33782, 33783, 33790, 33791, 37558, 37560, 39232,
+        39696, 42075, 43792, 43793, 43794, 43795, 43796, 43797, 43798, 43799, 43800, 43801, 43810,
+        43811, 50242, 50244, 54636,
     ]
     .map(|id| format!("oteryn:item.tibia.i{id}"));
 
@@ -1509,11 +1517,11 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         .chain(
             [
-                347, 401, 635, 636, 2815, 2821, 2827, 2833, 2835, 2842, 3505, 3507, 4100,
-                5785, 5799, 5805, 5806, 5807, 5956, 6386, 6538, 8150, 8151, 8155, 8156, 8737, 9206,
-                9207, 9208, 9209, 9210, 9211, 9212, 9213, 9214, 9215, 9216, 9217, 9218, 9219, 9220,
-                9221, 9222, 9223, 9224, 9538, 9614, 15276, 15633, 19072, 19073, 19074, 21445,
-                27932, 27933, 27934, 28572, 31266, 31268,
+                347, 401, 635, 636, 2815, 2821, 2827, 2833, 2835, 2842, 3505, 3507, 4100, 5785,
+                5799, 5805, 5806, 5807, 5956, 6386, 6538, 8150, 8151, 8155, 8156, 8737, 9206, 9207,
+                9208, 9209, 9210, 9211, 9212, 9213, 9214, 9215, 9216, 9217, 9218, 9219, 9220, 9221,
+                9222, 9223, 9224, 9538, 9614, 15276, 15633, 19072, 19073, 19074, 21445, 27932,
+                27933, 27934, 28572, 31266, 31268,
             ]
             .map(|id| format!("oteryn:item.tibia.i{id}")),
         )
@@ -1521,19 +1529,17 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // equipment speed fact.
         .chain(
             [
-                2127, 4388, 5997, 6009, 6018, 6038, 6051, 6057, 6061, 6062, 6073, 6076,
-                6301, 6347, 8113, 8744, 8961, 8965, 9092, 10393, 10430, 12325, 12658, 12717,
-                12823, 12834, 13801, 13860, 13979, 13983, 15865, 15907, 16186, 16193, 17421,
-                17622, 18225, 18226, 18242, 18246, 18250, 18261, 18273, 18306, 18937,
-                18961, 19049, 19059, 20058, 20144, 21099,
-                21446, 21977, 22023, 22776, 23553, 23561, 24256, 25071, 25827, 25831, 25866,
-                27521, 27536, 27555, 27633, 27637, 27641, 27722, 28617, 28639, 28664, 28667,
-                28786, 28794, 28802, 30069, 30099, 30159, 31386, 31409, 31413, 31551, 32702,
-                32733, 32737, 32741, 32744, 33977, 33981, 34184, 34185, 34245, 35600, 35686,
-                36434, 36612, 36684, 36688, 36692, 36843, 36963, 39212, 39275, 39279, 39295,
-                39307, 39331, 39712, 42247, 43754, 43762, 43771, 44656, 48349, 48353, 48362,
-                48378, 49120, 49124, 49990, 50002, 51546, 51556, 51572, 51595, 52841, 53119, 54647,
-                54667, 54670,
+                2127, 4388, 5997, 6009, 6018, 6038, 6051, 6057, 6061, 6062, 6073, 6076, 6301, 6347,
+                8113, 8744, 8961, 8965, 9092, 10393, 10430, 12325, 12658, 12717, 12823, 12834,
+                13801, 13860, 13979, 13983, 15865, 15907, 16186, 16193, 17421, 17622, 18225, 18226,
+                18242, 18246, 18250, 18261, 18273, 18306, 18937, 18961, 19049, 19059, 20058, 20144,
+                21099, 21446, 21977, 22023, 22776, 23553, 23561, 24256, 25071, 25827, 25831, 25866,
+                27521, 27536, 27555, 27633, 27637, 27641, 27722, 28617, 28639, 28664, 28667, 28786,
+                28794, 28802, 30069, 30099, 30159, 31386, 31409, 31413, 31551, 32702, 32733, 32737,
+                32741, 32744, 33977, 33981, 34184, 34185, 34245, 35600, 35686, 36434, 36612, 36684,
+                36688, 36692, 36843, 36963, 39212, 39275, 39279, 39295, 39307, 39331, 39712, 42247,
+                43754, 43762, 43771, 44656, 48349, 48353, 48362, 48378, 49120, 49124, 49990, 50002,
+                51546, 51556, 51572, 51595, 52841, 53119, 54647, 54667, 54670,
             ]
             .map(|id| format!("oteryn:item.tibia.i{id}")),
         )
@@ -1555,18 +1561,17 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // identities with physical and use policies and no qualified speed.
         .chain(
             [
-                229, 646, 836, 904, 3584, 3591, 3726, 3727, 3729, 3730, 3731, 5678,
-                6125, 6278, 6392, 7373, 7374, 7376, 8012, 8177, 8255, 8256, 8257, 8258,
-                8357, 8358, 8359, 8360, 10219, 11459, 11460, 11461, 11462, 11681, 11683, 11705,
-                11708, 11714, 11716, 12310, 13992, 14084, 14085, 17152, 17457, 17820, 17821, 18025,
-                18026, 21145, 22185, 22187, 22502, 22503, 22504, 22505, 24382, 24383, 24396, 24903,
-                24948, 25692, 28520, 30035, 30036, 30039, 30040, 30049, 30050, 30051, 30052, 30198,
-                30202, 30833, 30834, 30835, 30836, 30837, 30838, 30849, 30850, 30851, 30852, 30853,
-                30854, 30855, 30856, 31494, 31495, 31496, 31497, 32069, 33632, 33633, 33634, 33635,
-                33636, 33637, 39660, 39661, 39666, 39667, 39934, 39935, 39936, 39937, 39938, 39939,
-                48116, 48495, 48498, 48499, 48502, 48520, 48522, 48524, 48526, 48528, 48531, 49678,
-                49679, 49680, 49683, 49684, 49685, 49686, 49689, 49731, 49732, 49733, 49734, 49735,
-                49736,
+                229, 646, 836, 904, 3584, 3591, 3726, 3727, 3729, 3730, 3731, 5678, 6125, 6278,
+                6392, 7373, 7374, 7376, 8012, 8177, 8255, 8256, 8257, 8258, 8357, 8358, 8359, 8360,
+                10219, 11459, 11460, 11461, 11462, 11681, 11683, 11705, 11708, 11714, 11716, 12310,
+                13992, 14084, 14085, 17152, 17457, 17820, 17821, 18025, 18026, 21145, 22185, 22187,
+                22502, 22503, 22504, 22505, 24382, 24383, 24396, 24903, 24948, 25692, 28520, 30035,
+                30036, 30039, 30040, 30049, 30050, 30051, 30052, 30198, 30202, 30833, 30834, 30835,
+                30836, 30837, 30838, 30849, 30850, 30851, 30852, 30853, 30854, 30855, 30856, 31494,
+                31495, 31496, 31497, 32069, 33632, 33633, 33634, 33635, 33636, 33637, 39660, 39661,
+                39666, 39667, 39934, 39935, 39936, 39937, 39938, 39939, 48116, 48495, 48498, 48499,
+                48502, 48520, 48522, 48524, 48526, 48528, 48531, 49678, 49679, 49680, 49683, 49684,
+                49685, 49686, 49689, 49731, 49732, 49733, 49734, 49735, 49736,
             ]
             .map(|id| format!("oteryn:item.tibia.i{id}")),
         )
@@ -1574,8 +1579,10 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .chain([9595, 9597, 9599].map(|id| format!("oteryn:item.tibia.i{id}")))
         // The Radiant creature products and imbuement utilities have no qualified speed.
         .chain(
-            [51442, 51443, 54355, 54356, 54357, 54358, 54359, 54360, 54362]
-                .map(|id| format!("oteryn:item.tibia.i{id}")),
+            [
+                51442, 51443, 54355, 54356, 54357, 54358, 54359, 54360, 54362
+            ]
+            .map(|id| format!("oteryn:item.tibia.i{id}")),
         )
         // ITEMCAP portable admissions carry no qualified speed.
         .chain(itemcap_equipment.into_keys())
@@ -1676,6 +1683,34 @@ fn equipment_effects_owner_inactive_skill_rings_take_worn_skill_only_in_ring_slo
             };
             assert_eq!(effects.skills, expected, "{base} slot {slot}");
         }
+    }
+    Ok(())
+}
+
+/// The stored and the worn form state the same bonuses; each counts once, also for the leech.
+#[test]
+fn equipment_effects_owner_worn_form_replaces_the_stored_form() -> TestResult {
+    use oteryn_gameplay_content::content::item_abilities::AbilitySkill;
+    let content = native(&input()?)?;
+    for (base, slot, skills, life_leech) in [
+        (
+            50147,
+            8,
+            vec![(AbilitySkill::Fist, 3), (AbilitySkill::MagicLevel, 2)],
+            200,
+        ),
+        (
+            50154,
+            7,
+            vec![(AbilitySkill::Fist, 3), (AbilitySkill::MagicLevel, 1)],
+            0,
+        ),
+    ] {
+        let equipment = snapshot(&content, &format!("oteryn:item.tibia.i{base}"), slot);
+        let effects = equipment_effects(&equipment, &content).ok_or("effects")?;
+        assert_eq!(effects.skills, skills.into_iter().collect(), "{base}");
+        let offence = equipped_offence(&equipment, &content).ok_or("offence")?;
+        assert_eq!(offence.life_leech, life_leech, "{base}");
     }
     Ok(())
 }

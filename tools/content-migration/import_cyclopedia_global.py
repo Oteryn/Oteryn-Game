@@ -678,19 +678,13 @@ QUEST_SHOP_REGISTRIES = (
 
 
 # Capture merchants left without a plain gold shop, each with its reason.
-# BR Parcel 433364 and Letter 433362 confirm both Postman tiers. The shop
-# registry admits one price per item and direction (quest_shops.rs:122).
-_MAIL = "Postman completion changes parcel 15 to 10 and letter 8 to 5; no tiered price support"
 CAPTURE_SHOP_HELD = {
     "ash_sentry": "no NPC declaration or Blood Cinder balance; four pillars unlock stock (BR 451699)",
-    "cillia": "Sunday exhibition only (BR 386433); D13 excludes an always-open replica shop",
-    "gerib": _MAIL + "; Paradise Lost access also required (BR 398199)",
+    "gerib": "Postman price tiers also require Paradise Lost access (BR 398199)",
     "grizzly_adams": "Paw and Fur ranks own stock; no rank for trophies at items.jsonl:4834-4836,4872",
     "hireling": "house trader upgrade uses the Hireling catalogue, no static NPC (BR 429305)",
     "jondrin": "Dark Trails grants the necrometer; replacement gate unknown (qengine_rewards.py:2057-2080)",
     "jorge": "questpc7 tokens programme gates souvenir exchanges; plain token trade bypasses it",
-    "kaya": _MAIL,
-    "lokur": _MAIL,
     "minzy": "Favour is a balance, not an item currency (BR 408078, items.jsonl:45-50)",
     "proprietor_piers": "Event Points have no settlement item (items.jsonl:6238-6296)",
     "ruprecht": "Christmas token exchanges use token_exchanges.py; no profile for 55891",

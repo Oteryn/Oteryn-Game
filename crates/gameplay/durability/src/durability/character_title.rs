@@ -897,6 +897,10 @@ mod summary_tests {
             CREATE TEMP TABLE game_item_keys(item_instance_id uuid,key_number integer);
             CREATE TEMP TABLE game_item_fluid_states(item_instance_id uuid,fluid_subtype smallint);
             CREATE TEMP TABLE game_item_bindings(item_instance_id uuid);
+            CREATE TEMP TABLE game_spell_item_temporal_schedules(item_instance_id uuid);
+            CREATE TEMP TABLE game_spell_field_temporal_schedules(item_instance_id uuid);
+            CREATE TEMP TABLE game_item_timed_states(item_instance_id uuid,charges bigint,remaining_ms bigint,deadline_at bigint);
+            CREATE TEMP TABLE game_item_timed_definitions(definition_family text,definition_production_key text,definition_revision_ref text,full_charges bigint,full_remaining_ms bigint,lit_continuous boolean);
             CREATE TEMP TABLE game_character_depot_box_counters(character_id uuid,committed bigint);
             CREATE TEMP TABLE game_character_inbox_counters(character_id uuid,committed bigint);
             CREATE TEMP TABLE game_character_stash_balances(character_id uuid,quantity bigint);

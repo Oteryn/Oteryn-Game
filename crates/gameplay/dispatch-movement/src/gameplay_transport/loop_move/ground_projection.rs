@@ -147,7 +147,7 @@ pub async fn reconcile_cask_collision(
             generation,
             bundle: base.digest(),
             reset_epoch: admission.reset_epoch,
-            cache_epoch: state.epoch,
+            cask_epoch: state.cask_epoch,
         };
         if state.cask_collision.as_ref() == Some(&pin) {
             return Acquired(());
@@ -208,7 +208,7 @@ pub async fn reconcile_cask_collision(
     let Ok(mut state) = cache.state.lock() else {
         return Failed(crate::durability::DurabilityError::RootTaskFailed.into());
     };
-    if state.epoch == pin.cache_epoch {
+    if state.cask_epoch == pin.cask_epoch {
         state.cask_collision = Some(pin);
     }
     Acquired(())
@@ -281,10 +281,16 @@ enum GroundRead {
 }
 
 /// The scope and the pin that a projection of the Ground belongs to now.
-async fn ground_pin(
+pub(super) async fn ground_pin(
     admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
 ) -> (crate::foundation::RuntimeScopeRefV1, GroundPin) {
-    let runtime = admission.runtime.lock().await;
+    pin_of(&*admission.runtime.lock().await)
+}
+
+/// [`ground_pin`] for an owner that has the runtime already.
+pub(super) fn pin_of(
+    runtime: &ChannelRuntimeV1,
+) -> (crate::foundation::RuntimeScopeRefV1, GroundPin) {
     (
         runtime.binding().runtime_scope(),
         (

@@ -159,6 +159,15 @@ impl AdmissionOwners<'_, '_, '_> {
     async fn save_monk_state_of(&self, session: GameSessionId, actor: ExactActorRef) -> MonkSave {
         #[cfg(any(test, feature = "test-support"))]
         test_hooks::record_save_attempt();
+        // The values of dropped play are in memory alone. The stored ones stay.
+        if self
+            .states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.went_back(session))
+        {
+            return MonkSave::FencedOut;
+        }
         let mut wait = LogoutFenceWait::for_save("monk_save");
         for attempt in 0..RECONCILE_ATTEMPTS {
             if attempt > 0 {

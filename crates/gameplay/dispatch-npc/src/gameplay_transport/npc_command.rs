@@ -65,6 +65,8 @@ impl NpcReadRefusal {
                 "event=session_durability_failed stage={stage} kind={}",
                 host::durability_failure_kind(error)
             ));
+        } else if matches!(self, Self::Unavailable) {
+            host::operator_event(&format!("event=npc_talk_unverified stage={stage}"));
         }
         let (disposition, line) = match self {
             Self::Durability(ref error)
@@ -90,6 +92,18 @@ impl NpcReadRefusal {
             ..NpcConversations::bank_reply(intent, line.into())
         }
     }
+}
+
+/// The answer to a talk that ends without a line, and where it ended.
+#[track_caller]
+pub fn refused_talk() -> NpcTalkOutcome {
+    let site = std::panic::Location::caller();
+    host::operator_event(&format!(
+        "event=npc_talk_refused at={}:{}",
+        site.file(),
+        site.line()
+    ));
+    NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
 }
 
 /// The holder was refused, so this talk sent nothing. `restore` puts back what the attempt
@@ -397,7 +411,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
         unknown: true,
         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let reply = |text| NpcConversations::bank_reply(&intent, text);
     let reference = CommandId::new(command.command_id)
         .ok()
@@ -704,7 +718,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
             || conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
                 != context
         {
-            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+            return crate::gameplay_transport::npc_command::refused_talk();
         }
         if let Some(remaining) = admission
             .host
@@ -1721,7 +1735,9 @@ async fn settle_bank_talk<H: NpcHost>(
     {
         Ok(None) => guild_bank::resume(admission, fence, reference, original_npc)
             .await
-            .or_else(|| original_npc.map(|_| NpcTalkOutcome::only(NpcIntentDisposition::Rejected))),
+            .or_else(|| {
+                original_npc.map(|_| crate::gameplay_transport::npc_command::refused_talk())
+            }),
         Ok(Some(completion)) => {
             let intent = NpcTalkIntent {
                 npc_actor: EntityRef {

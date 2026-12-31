@@ -37,7 +37,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    // The player and both NPCs hold one actor slot each.
+    // Reserve an actor slot for the player and each of the three NPCs.
     let world_id = WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         world_id,
@@ -47,7 +47,7 @@ async fn exercise(h: &Harness) -> TestResult {
         pin.into_channel_pin(),
         crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        3,
+        4,
     )?;
     let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
     let callbacks = offered_rows(loaded.catalogue())?;
@@ -120,9 +120,12 @@ async fn exercise(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     // Fernlor asks for level 250 and Premium.
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 250).await?;
-    let [fernlor_actor, lai_actor] =
-        super::classic_quests_fixtures::install(&owner, &admitted, [&fernlor.npc, &lai.npc])
-            .await?;
+    let [fernlor_actor, lai_actor, ortelio] = super::classic_quests_fixtures::install(
+        &owner,
+        &admitted,
+        [fernlor.npc.as_str(), lai.npc.as_str(), "oteryn:npc.ortelio"],
+    )
+    .await?;
 
     owner
         .refresh_quest_session(admitted.game_session_id, true)
@@ -184,6 +187,29 @@ async fn exercise(h: &Harness) -> TestResult {
         assert_eq!(
             super::qengine_voucher_stories_fixtures::quantity(h, item).await?,
             remaining
+        );
+    }
+
+    // Dialogue only. The fixture places Ortelio nearby because the timed wards
+    // and prison route are missing. No rescue credit is prepared or claimed.
+    let first = admitted.continuity.next_command_id;
+    for (offset, word) in ["hi", "out", "open"].into_iter().enumerate() {
+        let lines = super::classic_quests_fixtures::talk(
+            &mut owner,
+            &admitted,
+            ortelio,
+            first + u64::try_from(offset)?,
+            word,
+        )
+        .await?;
+        let clue = if word == "hi" {
+            "Don't waste time."
+        } else {
+            "mummified demon finger"
+        };
+        assert!(
+            lines.iter().any(|line| line.contains(clue)),
+            "{word}: {lines:?}"
         );
     }
     Ok(())

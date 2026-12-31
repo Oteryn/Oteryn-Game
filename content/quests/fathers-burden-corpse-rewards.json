@@ -3,12 +3,12 @@
     "creature": "oteryn:creature.glitterscale",
     "claim": "oteryn:reward-claim.fathers-burden-scale",
     "item": "oteryn:item.tibia.i11550",
-    "message": "You recovered a flexible dragon scale from Glitterscale."
+    "message": "You acquired Glitterscale's scale."
   },
   "oteryn:item.tibia.i11590": {
     "creature": "oteryn:creature.heoni",
     "claim": "oteryn:reward-claim.fathers-burden-sinew",
     "item": "oteryn:item.tibia.i11548",
-    "message": "You recovered a strong sinew from Heoni."
+    "message": "You acquired Heoni's sinew"
   }
 }

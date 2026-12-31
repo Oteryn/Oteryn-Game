@@ -35,6 +35,14 @@ pub enum HouseOwnershipError {
     Unavailable(DurabilityError),
 }
 
+impl HouseOwnershipError {
+    /// The write connection was busy: nothing ran, and the same request may be repeated.
+    #[must_use]
+    pub fn is_holder_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable(error) if error.is_holder_unavailable())
+    }
+}
+
 impl From<sqlx::Error> for HouseOwnershipError {
     fn from(error: sqlx::Error) -> Self {
         Self::Unavailable(error.into())

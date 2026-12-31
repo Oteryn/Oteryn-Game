@@ -1160,7 +1160,7 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "The Mutated Pumpkin"
       ],
@@ -1168,22 +1168,19 @@
         "despawn_after_ms": null,
         "kind": "until_reset"
       },
-      "inactive_reasons": [
-        "calendar_firing_anchor_unbound:server_open"
-      ],
+      "inactive_reasons": [],
       "key": "oteryn:raid.northern_darama_raids.the_mutated_pumpkin",
       "kind": "calendar",
       "name": "The Mutated Pumpkin",
       "schedule": {
-        "interval_ms": null,
-        "kind": "calendar",
+        "interval_ms": 14400000,
+        "kind": "save_interval",
         "observations": {
           "end": "November 3 server save",
           "initial_spawn": "seconds after server open, not server save",
           "interval_hours": 4,
           "start": "October 31 server save"
         },
-        "repeat": false,
         "window": {
           "end_day": 2,
           "end_month": 11,
@@ -14206,7 +14203,7 @@
         {
           "evidence": "OTERYN_AUTHORED_POLICY",
           "policy": "content/encounters/world-changes/owner-catalogue.json",
-          "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+          "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
         }
       ],
       "variant_group": null,
@@ -14218,7 +14215,7 @@
             {
               "evidence": "OTERYN_AUTHORED_POLICY",
               "policy": "content/encounters/world-changes/owner-catalogue.json",
-              "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+              "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
             }
           ],
           "unresolved": [],
@@ -14258,7 +14255,7 @@
                   "source": {
                     "evidence": "OTERYN_AUTHORED_POLICY",
                     "policy": "content/encounters/world-changes/owner-catalogue.json",
-                    "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+                    "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
                   },
                   "source_name": "Dragon Hatchling",
                   "spawn_mode": "area"
@@ -14314,7 +14311,7 @@
         {
           "evidence": "OTERYN_AUTHORED_POLICY",
           "policy": "content/encounters/world-changes/owner-catalogue.json",
-          "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+          "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
         }
       ],
       "variant_group": null,
@@ -14326,7 +14323,7 @@
             {
               "evidence": "OTERYN_AUTHORED_POLICY",
               "policy": "content/encounters/world-changes/owner-catalogue.json",
-              "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+              "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
             }
           ],
           "unresolved": [],
@@ -14366,7 +14363,7 @@
                   "source": {
                     "evidence": "OTERYN_AUTHORED_POLICY",
                     "policy": "content/encounters/world-changes/owner-catalogue.json",
-                    "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+                    "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
                   },
                   "source_name": "Dragon Hatchling",
                   "spawn_mode": "area"
@@ -27317,13 +27314,15 @@
       ]
     },
     {
-      "active": true,
+      "active": false,
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
       },
-      "inactive_reasons": [],
+      "inactive_reasons": [
+        "world_change_owned:their_masters_voice"
+      ],
       "key": "raid:edron.madmage",
       "kind": "boss",
       "name": "edron.madmage",
@@ -27515,7 +27514,9 @@
       ],
       "wiki_area": "",
       "wiki_records": [],
-      "wiki_sources": []
+      "wiki_sources": [
+        "https://tibia.fandom.com/index.php?curid=55047&oldid=1110638"
+      ]
     },
     {
       "active": true,
@@ -54442,11 +54443,11 @@
       "total": 101
     },
     "boss": {
-      "active": 76,
+      "active": 75,
       "total": 89
     },
     "calendar": {
-      "active": 9,
+      "active": 10,
       "total": 10
     },
     "city": {

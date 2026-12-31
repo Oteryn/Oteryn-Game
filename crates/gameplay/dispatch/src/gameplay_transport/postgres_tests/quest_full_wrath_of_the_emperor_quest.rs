@@ -150,6 +150,7 @@ async fn exercise(
     eprintln!("POSTGRES_WRATH_PREREQUISITE_AND_PREMATURE_CRATE_REFUSED");
     let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
     opening_rules(catalogue, start)?;
+    sceptre_rules(catalogue)?;
     reward_rules(catalogue)
 }
 
@@ -192,6 +193,40 @@ fn opening_rules(catalogue: &QuestStateCatalogue, start: &RewardCallback) -> Tes
         Err(QuestRefusal::StageMismatch)
     );
     Ok(())
+}
+
+// Exercise the catalogue guards independently of the missing Keeper corpse route.
+fn sceptre_rules(catalogue: &QuestStateCatalogue) -> TestResult {
+    let line = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline";
+    let mut tracks = std::collections::BTreeMap::from([(line.to_owned(), 9)]);
+    let mut advance = |key: &str, stage: i64| -> TestResult {
+        let transition = catalogue
+            .transition(key)
+            .ok_or_else(|| format!("missing {key}"))?;
+        for change in catalogue.evaluate(transition, &tracks, 0).map_err(debug)? {
+            tracks.insert(change.track, change.after);
+        }
+        assert_eq!(tracks.get(line), Some(&stage));
+        assert_eq!(
+            catalogue.evaluate(transition, &tracks, 0),
+            Err(QuestRefusal::StageMismatch)
+        );
+        Ok(())
+    };
+    advance("oteryn:quest-reward/wrath-city/sceptre-briefing", 10)?;
+    for (priest, part) in [(1, 11368), (2, 11369), (3, 11370)] {
+        let row = callback(&format!(
+            "oteryn:quest-reward/wrath-city/priest-{priest}-purchase"
+        ))?;
+        let fee = row.fee.as_ref().ok_or("priest donation")?;
+        assert_eq!((fee.gold, fee.include_bank), (5000, true));
+        let reward = row.give.as_ref().ok_or("sceptre part")?;
+        assert_eq!(reward.item, format!("oteryn:item.tibia.i{part}"));
+        assert_eq!(reward.count, 1);
+        advance(&row.key, 10)?;
+    }
+    advance("oteryn:quest-callback/wrath-sceptre-altar", 11)?;
+    advance("oteryn:quest-reward/wrath-city/sceptre-report", 12)
 }
 
 // Isolate the final dialogue guards from the unplayable middle of the quest.

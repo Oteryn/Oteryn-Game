@@ -368,8 +368,14 @@ impl PlayerSpellState {
         }
         let mut next = self.clone();
         next.health = damage.health_after;
+        next.recent_damage.record_with_latest(damage.applied);
         next.revision = next.revision.checked_add(1)?;
         Some((next, damage))
+    }
+
+    /// All damage taken in the five minutes that end at the latest hit.
+    pub fn recent_damage_total(&self) -> u64 {
+        self.recent_damage.total()
     }
 
     /// Recovery raises a living player's health to their Character-owned maximum.
@@ -753,6 +759,7 @@ impl PlayerSpellState {
     ) -> Option<Self> {
         let mut next = self.clone();
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
+        next.recent_damage = Default::default();
         next.skip_dead_wear_through(now.get() / 1_000);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;

@@ -33,7 +33,7 @@
       },
       "achievement": "oteryn:achievement/exalted_battle_mage",
       "reply": [
-        "Thank you for your help."
+        "Very good! You gained the first addon to the battle mage outfit."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:198-216:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1",
@@ -94,7 +94,7 @@
       },
       "achievement": "oteryn:achievement/exalted_battle_mage",
       "reply": [
-        "Thank you for your help."
+        "Very good! You gained the second addon to the battle mage outfit."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:198-216:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1",

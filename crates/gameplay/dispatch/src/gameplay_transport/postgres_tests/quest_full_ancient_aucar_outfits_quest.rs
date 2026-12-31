@@ -84,8 +84,8 @@ async fn play(
         .authored_bindings()
         .and_then(|b| b.quests.iter().find(|q| q.quest == QUEST))
         .ok_or("Ancient Aucar")?;
-    let [first, one, two] = quest.stages.as_slice() else {
-        return Err("expected three kill bindings".into());
+    let [first, one, two, ahau, mitmah] = quest.stages.as_slice() else {
+        return Err("expected five kill bindings".into());
     };
     let (
         Trigger::Kill { counter: route },
@@ -95,7 +95,19 @@ async fn play(
         Trigger::Kill {
             counter: second_addon,
         },
-    ) = (&first.trigger, &one.trigger, &two.trigger)
+        Trigger::Kill {
+            counter: finish_ahau,
+        },
+        Trigger::Kill {
+            counter: finish_mitmah,
+        },
+    ) = (
+        &first.trigger,
+        &one.trigger,
+        &two.trigger,
+        &ahau.trigger,
+        &mitmah.trigger,
+    )
     else {
         return Err("kill counters".into());
     };
@@ -143,11 +155,13 @@ async fn play(
     let receipts = || {
         sqlx::query_scalar::<_, String>(
             "SELECT transition_key FROM game_character_quest_receipts
-             WHERE transition_key IN ($1,$2,$3) ORDER BY transition_key",
+             WHERE transition_key IN ($1,$2,$3,$4,$5) ORDER BY transition_key",
         )
         .bind(&route.key)
         .bind(&first_addon.key)
         .bind(&second_addon.key)
+        .bind(&finish_ahau.key)
+        .bind(&finish_mitmah.key)
         .fetch_all(&h.pool)
     };
     assert_eq!(receipts().await?, [route.key.as_str()]);
@@ -284,6 +298,15 @@ async fn play(
         super::quest_world_callbacks_fixtures::local(at),
     )
     .await?;
+    let completion = || {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT completed_character_revision::text FROM game_character_quest_states WHERE quest_key=$1",
+        )
+        .bind(QUEST)
+        .fetch_one(&h.pool)
+    };
+    assert_eq!(completion().await?, None);
+    let mut completed_at = None;
     for command in [62_001, 62_002] {
         super::creature_death_fixtures::death(owner, admitted, &second_addon.creature, command)
             .await?;
@@ -296,11 +319,16 @@ async fn play(
             [
                 first_addon.key.as_str(),
                 second_addon.key.as_str(),
-                route.key.as_str()
+                route.key.as_str(),
+                finish_mitmah.key.as_str(),
             ]
         );
+        let revision = completion().await?.ok_or("missing s6 completion")?;
+        assert_eq!(
+            completed_at.get_or_insert_with(|| revision.clone()),
+            &revision
+        );
     }
-    // The binding ends here. No completion transition or Warrior of the Iks award is authored.
     Ok(())
 }
 

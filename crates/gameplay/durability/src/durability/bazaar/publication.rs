@@ -228,7 +228,7 @@ impl DurabilityRoot {
             if let Some(content)=&content {content.bind(&mut policy);}
             // Acquire canonical content/admission serialization before any
             // projection state, outbox or signing-trust row lock.
-            sqlx::query("LOCK TABLE game_content_activations IN SHARE MODE").execute(&mut *tx).await?;
+            sqlx::query("SELECT game_bazaar_content_lock()").execute(&mut *tx).await?;
             super::super::db::lock_admission_relations(&mut tx).await?;
             let epoch=recovery.recovery_generation;
             sqlx::query("INSERT INTO game_bazaar_projection_state(singleton,source,epoch,enumeration_cursor,enumeration_done,started_at) VALUES(true,$1,$2::numeric,'',false,$3) ON CONFLICT(singleton) DO NOTHING").bind(&source).bind(epoch.to_string()).bind(now).execute(&mut *tx).await?;
@@ -329,7 +329,7 @@ impl DurabilityRoot {
         self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
-            if let Some(row)=sqlx::query("SELECT command,receipt_digest,recovery_generation::text,convert_from(receipt,'UTF8')::jsonb->>'outcome' AS outcome FROM game_bazaar_decisions WHERE issuer=$1 AND operation_id=$2::uuid FOR SHARE").bind(wire::ISSUER).bind(&remote.operation_id).fetch_optional(&mut *tx).await?{
+            if let Some(row)=sqlx::query("SELECT command,receipt_digest,recovery_generation::text,convert_from(receipt,'UTF8')::jsonb->>'outcome' AS outcome FROM game_bazaar_decisions WHERE issuer=$1 AND operation_id=$2::uuid").bind(wire::ISSUER).bind(&remote.operation_id).fetch_optional(&mut *tx).await?{
                 let same=row.try_get::<String,_>("command")?==remote.command;
                 let pending=matches!(remote.state.as_str(),"PENDING"|"REOPENED");
                 let matching=row.try_get::<String,_>("outcome")?==remote.state && remote.receipt_digest.as_ref().is_some_and(|hash|hex(&row.get::<Vec<u8>,_>("receipt_digest"))==hash.as_str())

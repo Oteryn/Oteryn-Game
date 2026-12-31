@@ -325,6 +325,8 @@ async fn play(h: &Harness) -> TestResult {
         let expected = board[message].as_str().ok_or("board text")?;
         assert!(lines.iter().any(|line| line == expected));
         let current = scene((epoch, layer))?;
+        // Each reset boots a different layer under the same bundle digest.
+        owner.states.loop_ground.invalidate();
         owner.movement_cells = Arc::new(
             current
                 .movement_cells(activated.qualified_room().movement_cells())
@@ -465,7 +467,25 @@ async fn play(h: &Harness) -> TestResult {
         super::engworldchg_journals_fixtures::value(h, &goal.counter).await?,
         i64::from(goal.count)
     );
-    // The source drawers currently pay through the separate Nightmare Teddy Quest.
+    // Sources for claim-sets/r4_qa_nightmare_isles_mini_world_change.json
+    // Crystal 201189f8 data-global/startup/tables/chest.lua:2877-2885 and
+    // https://tibia.fandom.com/wiki/Nightmare_Teddy_Quest/Spoiler identify the drawers.
+    // quests-00100-00199.json record 73, chosen stages s4-s6, requires the hunt and teddy.
+    let completed = async || -> TestResult<bool> {
+        let state = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        Ok(state
+            .states()
+            .get(&goal.quest)
+            .is_some_and(|row| row.completed))
+    };
+    assert!(
+        !completed().await?,
+        "the hunt alone cannot complete the journey"
+    );
     seat(&owner, &admitted, east(drawer)).await?;
     let ordinal = pinned::ordinal(
         world.base().tile(x, y, floor).ok_or("drawers")?,
@@ -474,7 +494,11 @@ async fn play(h: &Harness) -> TestResult {
     )?;
     classic::reward(&mut owner, &mut admitted, drawer, ordinal).await?;
     classic::reload_reward(&owner, &admitted, h, &chest.claim, &chest.root).await?;
-    let completed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL)").bind(&goal.quest).fetch_one(&h.pool).await?;
+    let completed = completed().await?;
+    assert!(
+        completed,
+        "the hunt and the once-only teddy must complete the journey"
+    );
     eprintln!(
         "POSTGRES nightmare native kills={} reward={} mini_world_change_completed={completed}",
         goal.count, chest.root

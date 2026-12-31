@@ -108,6 +108,15 @@ pub struct SoulpitKernel<'a> {
     pub scene: &'a dyn ActivityHandoffScene,
 }
 
+impl SoulpitKernel<'_> {
+    fn current_oppressor_target(&self, source: ExactActorRef) -> Option<ExactActorRef> {
+        // The scene may have captured the target before the actor left the Instance.
+        self.scene
+            .attack_target(source)
+            .filter(|target| self.carrier.lookup(self.continuity, target.0).is_ok())
+    }
+}
+
 pub fn occurrence(binding: SoulpitActivityBinding, purpose: &[u8], ordinal: u64) -> [u8; 16] {
     let digest = Sha256::new()
         .chain_update(b"oteryn.soulpit.runtime.v1")
@@ -365,7 +374,7 @@ pub fn next_soulpit_deadline(
         else {
             continue;
         };
-        if actor.health > 0 && kernel.scene.attack_target(actor.actor).is_some() {
+        if actor.health > 0 && kernel.current_oppressor_target(actor.actor).is_some() {
             due = due.min(boss.next_oppressor_at_micros);
         }
     }
@@ -655,18 +664,34 @@ pub async fn drive(
         if stacks != wave_stacks(wave).map_err(|_| SoulpitRuntimeError::InvalidState)? {
             return Err(SoulpitRuntimeError::InvalidState);
         }
-        let actors = owner.with_kernel(|mut kernel| {
+        let (actors, registrations) = owner.with_kernel(|mut kernel| {
             let mut plan = retain_wave_plan(&mut kernel, binding, &stored)?;
             plan.now_micros = now_micros;
-            Ok(kernel.carrier.spawn_native_soulpit_wave(
+            let actors = kernel.carrier.spawn_native_soulpit_wave(
                 kernel.continuity,
                 kernel.content,
                 kernel.native,
                 plan,
                 |at| kernel.scene.permits_spawn(at),
-            )?)
+            )?;
+            // AI admission is live-only. Spawned still acknowledges every receipt ID.
+            let registrations = actors
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|actor| {
+                    !kernel
+                        .carrier
+                        .soulpit_defeated(kernel.continuity, actor.actor)
+                        .is_ok_and(|tag| {
+                            tag.handoff_id == binding.handoff_id
+                                && tag.monster_id == actor.monster_id
+                        })
+                })
+                .collect::<Vec<_>>();
+            Ok((actors, registrations))
         })?;
-        owner.register_creatures(&actors.iter().flatten().copied().collect::<Vec<_>>())?;
+        owner.register_creatures(&registrations)?;
         let action = SoulpitAction::Spawned {
             wave,
             monster_ids: actors.map(|actor| actor.map(|actor| actor.monster_id)),
@@ -711,6 +736,9 @@ pub async fn drive(
             if actor.health <= 0 || now_micros < boss.next_oppressor_at_micros {
                 continue;
             }
+            let Some(target) = kernel.current_oppressor_target(actor.actor) else {
+                continue;
+            };
             let root = kernel.content.server_artifact_digest();
             let id = occurrence(binding, b"oppressor", boss.ordinal);
             let mut draws = [0; 3];
@@ -719,7 +747,7 @@ pub async fn drive(
             }
             let cast = SoulpitOppressorCast {
                 source: actor.actor,
-                current_target: kernel.scene.attack_target(actor.actor),
+                current_target: Some(target),
                 now_micros,
                 draws,
                 decision_root: root,

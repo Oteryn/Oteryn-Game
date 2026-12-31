@@ -135,6 +135,9 @@ fn loads_novelty_item_uses() -> Result<(), serde_json::Error> {
     Ok(())
 }
 
+// GAME-ITEM-01 durable equipment keys. The embedded profile retains its source slot values.
+pub const AMULET_SLOT: u8 = 7;
+pub const CLAW_SLOT: u8 = 8;
 const DAY_MS: u64 = PROFILE.worn_item_rest_ms;
 pub(super) const BLESSING_ALREADY_HELD: &str = PROFILE.blessing_already_held;
 
@@ -421,7 +424,7 @@ fn ferumbras_amulet() -> ItemUse {
         speech: Some(speech),
         change: Some(change),
         cooldown: Some((PROFILE.amulet_rest_key, DAY_MS, Some(LINES.amulet_wait))),
-        worn: Some((PROFILE.amulet_slot, Some(LINES.amulet_equip))),
+        worn: Some((AMULET_SLOT, Some(LINES.amulet_equip))),
         ..NOTHING
     };
     ItemUse {
@@ -446,7 +449,7 @@ fn claw_of_the_noxious_spawn() -> ItemUse {
         cue: Some(cue),
         change: Some(change),
         cooldown: Some((PROFILE.claw_rest_key, rest_ms, None)),
-        worn: Some((PROFILE.claw_slot, None)),
+        worn: Some((CLAW_SLOT, None)),
         ..NOTHING
     };
     ItemUse {

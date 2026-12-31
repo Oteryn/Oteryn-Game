@@ -44,34 +44,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = admitted.item_fence?;
         if fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
-            || fence.runtime_scope != actor.runtime_scope()
         {
             return None;
         }
         let mut runtime = self.runtime.lock().await;
-        if fence.scope_ownership_generation != runtime.binding().scope_generation() {
-            return None;
-        }
-        let lease = runtime
-            .bound_attacker_lease(actor, admitted.game_session_id)
-            .ok()?;
-        if lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            || lease.generation() != fence.character_lease_generation
-            || runtime
-                .player_control_facts(actor, admitted.game_session_id)
-                .ok()?
-                .control_loss
-                .is_some()
-        {
-            return None;
-        }
-        let inside = super::actor_spell::qualified_protection_zone(
-            &mut runtime,
-            self.movement_cells(),
-            actor,
-        )?;
         let states = self.states.spell_states.try_lock().ok()?;
-        let state = states.get(&runtime, actor, admitted.game_session_id)?;
+        let (state, inside) = if fence.runtime_scope != actor.runtime_scope() {
+            // House cadence does not award the Channel resting-area bonuses.
+            (
+                states.house_spell_state(&runtime, actor, admitted.game_session_id, fence)?,
+                false,
+            )
+        } else {
+            if fence.scope_ownership_generation != runtime.binding().scope_generation() {
+                return None;
+            }
+            let lease = runtime
+                .bound_attacker_lease(actor, admitted.game_session_id)
+                .ok()?;
+            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation
+                || runtime
+                    .player_control_facts(actor, admitted.game_session_id)
+                    .ok()?
+                    .control_loss
+                    .is_some()
+            {
+                return None;
+            }
+            let inside = super::actor_spell::qualified_protection_zone(
+                &mut runtime,
+                self.movement_cells(),
+                actor,
+            )?;
+            (
+                states.get(&runtime, actor, admitted.game_session_id)?,
+                inside,
+            )
+        };
         // Sample after acquiring the owner state: a condition installed during the
         // runtime-lock wait must not be observed against an earlier clock.
         let now = self.owner_now().get();

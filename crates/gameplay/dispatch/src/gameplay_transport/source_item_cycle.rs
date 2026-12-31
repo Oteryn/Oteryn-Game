@@ -541,6 +541,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
+    /// The Channel's sweep ends items. A player's refresh does it only when the sweep, which is
+    /// background work, did not get its turn for a second.
+    pub(super) async fn drain_overdue_item_deadlines(&self) {
+        let due = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us;
+        if deadline_clock_us(self.clock_origin) >= due.saturating_add(1_000_000) {
+            self.drain_source_item_deadlines().await;
+        }
+    }
+
     pub(super) async fn drain_source_item_deadlines(&self) {
         self.items().drain_source_item_deadlines().await;
     }

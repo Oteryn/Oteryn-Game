@@ -45,6 +45,7 @@ oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core",
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", features = ["test-support"] }
 oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests", features = ["test-support"] }
 oteryn-gameplay-world = { version = "=0.1.0", path = "../../gameplay/world", features = ["test-support"] }
+tokio = { workspace = true, features = ["test-util", "macros"] }
 
 [lints]
 workspace = true

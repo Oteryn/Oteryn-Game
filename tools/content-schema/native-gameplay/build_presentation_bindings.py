@@ -158,6 +158,9 @@ def content_keys(content, extra):
 
     def walk(value):
         if isinstance(value, dict):
+            # NPC reward cues name source constants directly (quest/npc_magic.rs).
+            for cue in value.get('magic_effects', []):
+                walk(effect_key(cue['effect']))
             for item in value.values():
                 walk(item)
         elif isinstance(value, list):

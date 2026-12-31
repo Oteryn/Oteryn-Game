@@ -1,6 +1,6 @@
 //! Fresh Premium character, starter backpack and nearby NPCs. Travel between
-//! the five native plants is arranged. No quest state or roots are supplied.
-use super::classic_quest_native_fixtures::{use_object, walkable};
+//! native plants, repairs and the ritual is arranged. No quest state or items are supplied.
+use super::classic_quest_native_fixtures::{expect_step, use_object, walkable};
 use super::classic_quests_fixtures::{install_with_offsets, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
@@ -15,7 +15,11 @@ use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_quests::quest::{dark_trails, world_callbacks::Position};
+use oteryn_gameplay_quests::quest::{
+    dark_trails,
+    world_callbacks::{NativeSelector, Position, embedded_callbacks},
+};
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
 use std::time::Instant;
 
@@ -78,10 +82,30 @@ async fn scenario(h: &Harness) -> TestResult {
         y: first.y + 1,
         ..first
     };
+    let sites = |prefix: &str| -> TestResult<Vec<&'static NativeSelector>> {
+        Ok(embedded_callbacks()?
+            .iter()
+            .filter(|row| row.key.starts_with(prefix))
+            .filter_map(|row| row.selector.native.as_ref())
+            .filter(|site| site.position.y / 256 == start.y / 256)
+            .collect())
+    };
+    let flowers = sites("oteryn:quest-callback/dark-trails/pollen-")?;
+    let repairs = sites("oteryn:quest-callback/oramond/sewer-repair-")?;
+    let ritual = callback("authored-dark-trails-ritual-site-33418")?
+        .selector
+        .native
+        .ok_or("ritual tile")?
+        .position;
     let mut min = tile(start);
     let mut max = min;
-    for root in &roots {
-        let pos = root.selector.position.ok_or("root position")?;
+    for pos in roots
+        .iter()
+        .filter_map(|r| r.selector.position)
+        .chain(flowers.iter().chain(&repairs).map(|site| site.position))
+        .chain([ritual])
+    {
+        min.floor = min.floor.min(pos.floor);
         min.x = min.x.min(pos.x - 1);
         min.y = min.y.min(pos.y - 1);
         max.x = max.x.max(pos.x + 1);
@@ -221,7 +245,7 @@ async fn scenario(h: &Harness) -> TestResult {
             .map(|r| r.npc.as_str())
             .ok_or("Dark Trails NPC")
     };
-    let [ezebeth, beggar, chavis, king, jacob] = install_with_offsets(
+    let [ezebeth, beggar, chavis, king, jacob, historian] = install_with_offsets(
         o,
         a,
         [
@@ -230,8 +254,9 @@ async fn scenario(h: &Harness) -> TestResult {
             "oteryn:npc.chavis",
             "oteryn:npc.the_beggar_king",
             npc("jacob-investigate")?,
+            npc("barazbaz-ritual")?,
         ],
-        Some([(-2, 1), (-1, 1), (0, 1), (1, 1), (2, 1)]),
+        Some([(-2, 1), (-1, 1), (0, 1), (1, 1), (2, 1), (0, 2)]),
     )
     .await?;
     let mission = |number: u8| format!("{}mission{number:02}", dark_trails::TRACK_PREFIX);
@@ -272,15 +297,17 @@ async fn scenario(h: &Harness) -> TestResult {
     // Chavis still answers, but the finished delivery neither pays nor takes again.
     talk(o, a, chavis, 133, "yes").await?;
     assert_eq!(track(h, &votes).await?, 1);
-    assert_eq!(
-        receipts(
-            h,
-            "oteryn:quest-reward/oramond/native-roots-report-food",
-            None
-        )
-        .await?,
-        1
-    );
+    // The dialogue rule (quest-batch3-b-oramond.json) owns "food" then "yes"; exactly
+    // one delivery route records the single hand-in.
+    let mut delivered = 0;
+    for key in [
+        "oteryn:quest-npc/oramond_quest/chavis/food-handin-first",
+        "oteryn:quest-npc/oramond_quest/chavis/food-handin-repeat",
+        "oteryn:quest-reward/oramond/native-roots-report-food",
+    ] {
+        delivered += receipts(h, key, None).await?;
+    }
+    assert_eq!(delivered, 1);
 
     say(
         o,
@@ -313,10 +340,62 @@ async fn scenario(h: &Harness) -> TestResult {
         .await?,
         0
     );
-    // Crystal actions_the_ancient_sewers.lua:29-38 writes mission03 on
-    // repair 20. No native USE binding does so. Do not skip to the report.
+    // Access remains closed before repairs.
     assert_eq!(track(h, &mission(3)).await?, 0);
     assert_eq!(track(h, &mission(4)).await?, 0);
+    talk(o, a, jacob, 154, "bye").await?;
+    let sewer = oramond("the_ancient_sewers/mission");
+    let pollen = format!("{}blue_pollen", dark_trails::TRACK_PREFIX);
+    // Fandom permits gathering the pollen ahead of the séance. Check both
+    // personal harvest credit and physical custody before the sewer report.
+    for (sites, required, key, initial) in [(flowers, 15, &pollen, 0), (repairs, 20, &sewer, 1)] {
+        let mut used = 0;
+        for site in sites {
+            let Some(near) = approach_cell(o, site.position) else {
+                continue;
+            };
+            relocate(o, a, near).await?;
+            assert_eq!(
+                use_object(o, a, site.position, site.ordinal).await?,
+                UseDisposition::Committed
+            );
+            used += 1;
+            assert_eq!(track(h, key).await?, initial + used);
+            if used == required {
+                break;
+            }
+        }
+        assert_eq!(used, required, "{key}");
+    }
+    assert_eq!(carried(h, 21089).await?, 15);
+    relocate(o, a, start).await?;
+    say(o, a, jacob, 160, &["hi", "mission", "ok"]).await?;
+    assert_eq!(track(h, &sewer).await?, 22);
+    assert_eq!(track(h, &votes).await?, 2);
+    talk(o, a, jacob, 163, "abandoned sewers").await?;
+    assert_eq!(track(h, &mission(4)).await?, 1);
+    assert_eq!(track(h, &sewer).await?, -1);
+    talk(o, a, jacob, 164, "bye").await?;
+    relocate(
+        o,
+        a,
+        Position {
+            x: ritual.x + 1,
+            ..ritual
+        },
+    )
+    .await?;
+    expect_step(o, a, StepDirection::West, StepDisposition::Moved).await?;
+    assert_eq!(track(h, &mission(5)).await?, 1);
+    relocate(o, a, start).await?;
+    say(o, a, jacob, 170, &["hi", "abandoned sewers", "report"]).await?;
+    assert_eq!(track(h, &mission(6)).await?, 1);
+    talk(o, a, historian, 180, "hi").await?;
+    assert_eq!(
+        talk(o, a, historian, 181, "abandoned sewers").await?,
+        book.replies["barazbaz-ritual"].lines
+    );
+    assert_eq!(track(h, &mission(7)).await?, 1);
     Ok(())
 }
 
@@ -352,7 +431,12 @@ async fn approach(
     a: &AdmittedSession,
     pos: Position,
 ) -> TestResult {
-    let near = [
+    let near = approach_cell(o, pos).ok_or_else(|| format!("no approach to {pos:?}"))?;
+    relocate(o, a, near).await
+}
+
+fn approach_cell(o: &ComposedFreshAdmission<'_, '_, '_>, pos: Position) -> Option<Position> {
+    [
         Position {
             x: pos.x - 1,
             ..pos
@@ -372,6 +456,4 @@ async fn approach(
     ]
     .into_iter()
     .find(|&cell| walkable(o, cell))
-    .ok_or_else(|| format!("no approach to {pos:?}"))?;
-    relocate(o, a, near).await
 }

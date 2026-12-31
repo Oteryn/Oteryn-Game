@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/primal-ordeal/challenger",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "npc": "oteryn:npc.gnominer",
+      "keywords": [
+        "challenger"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "We are exploring this underground island and are gathering the abundant resources found here. Recently we have run into trouble though ... You see, the jungle was never a cosy place to begin with but recently something seems to have sired the wildlife into a frenzy. ...",
+        "Our head scientist Gnomadness has some disturbing theories about it. Not that his other theories are less disturbing, mind you. ... Right now the seismic activity around the volcano is more of a concern for us though. I have sent out some fairy scouts to scan the area. ...",
+        "You'd expect as tiny as they are they must be brilliant, no offense to you huge people meant, but they are unreliable at best ... At least seven of them have gone missing recently and our need for the data they collected is urgent. ...",
+        "I need you to get some candy, that is how we pay the fairies. Then find the missing scouts and use the candy to remind them of their duty. They are only accustomed to the candy that Gomefurry sells, nothing else will probably work. You'll find him somewhere in the south.",
+        "Keep in mind that the candy melts after some time so better hurry or buy some new one."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/primal-ordeal/fairy-report",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "npc": "oteryn:npc.gnominer",
+      "keywords": [
+        "challenger"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-1",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-2",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-3",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-4",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-5",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-6",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-7",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The seven scouts are back. Go to excavation site Moss and bring three flame charges to the energy extractor."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Raiders_of_the_Lost_Flame!"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/primal-ordeal/join",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "npc": "oteryn:npc.gnomcruiter",
+      "keywords": [
+        "join"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "minimum_level": 250,
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Great! Consider yourself conscripted. ...",
+        "So get to the steamboat on that isle ... I guess you call it Cormaya, and ask for a passage to Gnomprona. ...",
+        "Talk to Gnominer, the leader of our operations in Gnomprona. He will tell you where your help is needed most."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#The_Island_that_time_forgot!",
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest"
+      ]
+    }
+  ]
+}

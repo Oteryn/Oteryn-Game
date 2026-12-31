@@ -415,6 +415,7 @@ impl FreshAdmissionAuthority for Authority {
             cosmetics_digest: [7; 32],
         };
         Some(Observation {
+            content_revision: "r1".into(),
             catalogue: Catalogue {
                 context,
                 root_revision: 1,

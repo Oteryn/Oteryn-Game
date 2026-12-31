@@ -645,7 +645,8 @@ GAME_SOURCE=/fixture/game
 WORLD_REGIONS=126,125
 WORK=.
 '''
-        for profile, command in [('town', 'compile-town-qualification'), ('quests', 'compile-regions')]:
+        for profile, command in [('town', 'compile-town-qualification'), ('quests', 'compile-regions'),
+                                 ('full', 'compile')]:
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as work:
                 result = bash(setup + compile_world, {'NODE_BOOT_WORLD_PROFILE': profile}, cwd=work)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -682,7 +683,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 99), ('W11.full', 100)):
+        for w11_rows, count in (('', 100), ('W11.full', 101)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')

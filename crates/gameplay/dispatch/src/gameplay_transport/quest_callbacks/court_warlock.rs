@@ -4,7 +4,7 @@ use crate::durability::DurabilityError;
 #[cfg(test)]
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 #[cfg(test)]
-use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge};
+use crate::gameplay_transport::encounter_phases::KillCharge;
 
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_warlock::{PRE_SOURCE_BOSS_CHARGE, SOURCE_BOSS_COMMIT_ACK_LOST, SOURCE_BOSS_PAID};

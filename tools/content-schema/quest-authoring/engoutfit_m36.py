@@ -28,6 +28,11 @@ def append(add, storage, callbacks, offers, declarations, source):
             words, states, take=[] if item is None else [(item, 1)],
             outfit=('deepling', 1) if suffix == 'weapon' else None, topic=topic)
         callbacks[-1].update(reply=replies[suffix], sources=[source])
+        if suffix in ('first', 'second'):
+            callbacks[-1]['failure_reply'] = ['You dont have the required items!']
+            callbacks[-1]['sources'].append(
+                'https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rock_steady.lua#L92-L102'
+            )
     for stage, lines in [
         (1, ['I collect everything that reflects light in strange ways. However, I am bored by my collection. And there wasn\'t anything new to add for years. ...',
              "I like pearls for example - but I have already enough. I also like shells - but I can't even count how many I already own. ...",

@@ -1354,6 +1354,17 @@ async fn apply_resolved_equipment_in_transaction(
             1_i16
         }
     };
+    let entering: Vec<[u8; 16]> = item
+        .filter(|_| from.is_some() && managed_destination.is_none())
+        .into_iter()
+        .chain(swap.iter().map(|(old, _)| old.item_instance_id))
+        .chain(
+            hand_displacement
+                .iter()
+                .map(|(old, _)| old.item_instance_id),
+        )
+        .collect();
+    hotkey::tree_room(tx, authority, &entering, item.filter(|_| to.is_some())).await?;
     if let Some(source_parent) = nested_source_parent {
         envelope["nested_source"] = json!({"parent":source_parent,"ordinal":ordinal});
     }
@@ -2090,6 +2101,14 @@ pub enum EquipmentMoveReplay {
     Conflicting,
 }
 
+/// The event, destination slot and definition of a committed equip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommittedEquip {
+    pub event_id: [u8; 16],
+    pub slot: u8,
+    pub definition: TypedDefinitionRef,
+}
+
 /// The §4 result of a rejection the owner raised inside the transaction.
 fn move_refusal(reason: &'static str) -> EquipmentMoveRefusal {
     match reason {
@@ -2630,13 +2649,14 @@ impl DurabilityRoot {
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of `command`, read by its CommandRef
-    /// alone, so a move that committed before a reconnect answers `MOVED`.
+    /// alone, so a move that committed before a reconnect answers `MOVED`. An equip also returns
+    /// what its one-shot effect needs, if the answer of its COMMIT was lost.
     pub async fn checkout_equipment_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: crate::domain::CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<EquipmentMoveReplay> {
+    ) -> super::CheckoutResult<(EquipmentMoveReplay, Option<CommittedEquip>)> {
         use super::{CheckoutOutcome, CheckoutResult};
         let Ok(record) = recovery.record_for(self) else {
             return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
@@ -2660,21 +2680,36 @@ impl DurabilityRoot {
                     // An attempt of the same CommandRef still in flight holds this lock until it
                     // commits or rolls back, so `Absent` proves no attempt is in flight.
                     lock_equipment_command(&mut tx, command).await?;
-                    let row = sqlx::query("SELECT character_id::text,operation FROM game_character_equipment_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric(20,0)")
+                    let row = sqlx::query("SELECT r.character_id::text,r.operation,r.event_id::text,r.to_slot,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_character_equipment_receipts r LEFT JOIN game_item_instances i USING(item_instance_id) WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric(20,0)")
                         .bind(command.game_session_id().as_bytes().as_slice())
                         .bind(command.command_id().get().to_string())
                         .fetch_optional(&mut *tx)
                         .await?;
                     let replay = match row {
-                        None => EquipmentMoveReplay::Absent,
+                        None => (EquipmentMoveReplay::Absent, None),
                         Some(row) => {
                             let owner = uuid(row.try_get("character_id")?)
                                 .map_err(|_| DurabilityError::InvalidStoredState)?;
                             let operation: i16 = row.try_get("operation")?;
                             if owner == *character_id.as_bytes() && operation == 1 {
-                                EquipmentMoveReplay::Moved
+                                let equipped = match row.try_get::<Option<i16>, _>("to_slot")? {
+                                    Some(slot) => Some(CommittedEquip {
+                                        event_id: uuid(row.try_get("event_id")?)
+                                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                                        slot: u8::try_from(slot)
+                                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                                        definition: TypedDefinitionRef {
+                                            family: row.try_get("definition_family")?,
+                                            production_key: row
+                                                .try_get("definition_production_key")?,
+                                            revision_ref: row.try_get("definition_revision_ref")?,
+                                        },
+                                    }),
+                                    None => None,
+                                };
+                                (EquipmentMoveReplay::Moved, equipped)
                             } else {
-                                EquipmentMoveReplay::Conflicting
+                                (EquipmentMoveReplay::Conflicting, None)
                             }
                         }
                     };
@@ -2703,8 +2738,13 @@ async fn unhosted_timed_item<C: EquipmentMoveContent>(
     if !content.supports_absolute_deadline(key, revision) {
         return Ok(true);
     }
-    let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id JOIN game_floor_transform_recipes p ON p.recipe=r.recipe WHERE d.item_instance_id=encode($1,'hex')::uuid AND p.output_key=$2 AND $3='definition-r1') OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
-        .bind(item.as_slice()).bind(key).bind(revision).fetch_one(&mut **tx).await?;
+    let recipes: Vec<&str> = oteryn_gameplay_items::floor_assembly::TRANSFORMS
+        .iter()
+        .filter(|recipe| recipe.output == key && revision == "definition-r1")
+        .map(|recipe| recipe.key)
+        .collect();
+    let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id WHERE d.item_instance_id=encode($1,'hex')::uuid AND r.recipe=ANY($4)) OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
+        .bind(item.as_slice()).bind(key).bind(revision).bind(&recipes).fetch_one(&mut **tx).await?;
     Ok(!hosted)
 }
 

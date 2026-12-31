@@ -322,8 +322,9 @@ fn dialogue_triggers_match(said: &[String], triggers: &[String]) -> bool {
             .all(|trigger| contains_words(said, &words(trigger)))
 }
 
+/// A topic that only answers, in one line or several, and changes nothing of the talk.
 fn literal_keyword(keyword: &crate::content::ProjectV2DialogueKeyword) -> bool {
-    keyword.reply.len() == 1
+    !keyword.reply.is_empty()
         && keyword.children.is_empty()
         && !keyword.fallback
         && !keyword.only_unfocus
@@ -849,7 +850,8 @@ impl NpcTalkBook {
                     .into_iter()
                     .flat_map(|dialogue| &dialogue.keywords)
                     .filter(|keyword| {
-                        literal_keyword(keyword) && !keyword.reply[0].contains("|TIME|")
+                        literal_keyword(keyword)
+                            && !keyword.reply.iter().any(|line| line.contains("|TIME|"))
                     })
             };
             let mut merged_regional_keywords = false;
@@ -869,8 +871,8 @@ impl NpcTalkBook {
             } else if has(Role::AuthoredLore) && npc.services.is_empty() {
                 // SUMMER: the model's historical `bank_dialogue` carrier holds the
                 // admitted messages for every Dialogue-backed NPC. Only these Summer NPCs'
-                // literal, single-line lore is qualified here. Quest callbacks and
-                // multipart/stateful branches remain outside the talk consumer.
+                // literal lore is qualified here. Quest callbacks and
+                // stateful branches remain outside the talk consumer.
                 let Some(dialogue) = &npc.bank_dialogue else {
                     continue;
                 };
@@ -932,7 +934,7 @@ impl NpcTalkBook {
                 )
             } else if rune_shop || literal_shop_focus {
                 // Use source focus messages and Crystal's handler defaults.
-                // Only literal, single-line keywords are supported here.
+                // Only literal keywords are supported here.
                 let Some(dialogue) = &npc.bank_dialogue else {
                     continue;
                 };
@@ -1335,11 +1337,7 @@ impl NpcTalkBook {
                             })
                             .or_else(|| {
                                 regional.map(|contact| {
-                                    contact
-                                        .walkaway
-                                        .as_deref()
-                                        .unwrap_or(LINES.goodbye)
-                                        .into()
+                                    contact.walkaway.as_deref().unwrap_or(LINES.goodbye).into()
                                 })
                             })
                     },
@@ -2127,12 +2125,12 @@ mod tests {
             .ok_or("Cael has no focus entry")?;
         use crate::content::npc_catalogue::quest_shops;
         let shops = quest_shops::shops()?;
-        for (item, price, tome_count) in [
-            (2965, 5000, 6),
-            (2966, 1000, 6),
-            (10216, 2500, 11),
-            (10288, 5000, 12),
-        ] {
+        // The dragon statue (i10216) and throne (i10288) kits are not sold: Cael makes them
+        // from a red lantern and a red cloth (npc-callbacks/m39-stories.json, Fandom).
+        for kit in ["oteryn:item.tibia.i10216", "oteryn:item.tibia.i10288"] {
+            assert!(cael.offers().iter().all(|offer| offer.item.key != kit));
+        }
+        for (item, price, tome_count) in [(2965, 5000, 6), (2966, 1000, 6)] {
             let item = format!("oteryn:item.tibia.i{item}");
             let Some(offer) = cael
                 .offers()
@@ -2759,21 +2757,28 @@ mod summer_dialogue_tests {
                 .find(|(reference, _)| reference.key == key)
                 .and_then(|(_, npc)| npc.bank_dialogue.as_ref())
                 .expect("authored Dialogue");
-            let held = source
-                .keywords
-                .iter()
-                .filter(|keyword| !literal_keyword(keyword))
-                .collect::<Vec<_>>();
+            // An answer of several lines is lore like one of a single line, with every line kept.
             assert!(
-                !held.is_empty(),
-                "the source has multipart branches outside this slice"
+                source
+                    .keywords
+                    .iter()
+                    .any(|keyword| keyword.reply.len() > 1)
             );
-            for keyword in held {
-                assert!(
-                    !npc.dialogue_keywords
-                        .iter()
-                        .any(|admitted| admitted.key == keyword.key)
-                );
+            for keyword in &source.keywords {
+                let admitted = npc
+                    .dialogue_keywords
+                    .iter()
+                    .find(|admitted| admitted.key == keyword.key);
+                if literal_keyword(keyword) {
+                    assert_eq!(
+                        admitted.map(|admitted| &admitted.reply),
+                        Some(&keyword.reply),
+                        "{key} {}",
+                        keyword.key
+                    );
+                } else {
+                    assert!(admitted.is_none(), "{key} {}", keyword.key);
+                }
             }
         }
         // NPC-TRAVEL-1 already exposes Corsarah's passage service. That talk entry

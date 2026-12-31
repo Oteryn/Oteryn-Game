@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/dark-trails-barazbaz-sewers",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.barazbaz",
+      "keywords": [
+        "abandoned sewers"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission07",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ancient structures in the sewers you say? Well, our city has had a certain bloody past, even before it has been city at all. But to investigate the archives for what you may have found is a time-consuming process. ...",
+        "Usually, I'm too much bound to my duties to the city to sacrifice time for such an endeavour. ...",
+        "But on the other hand, just now is the time of an important decision of the magistrate concerning the funding of the archives. It is a matter easily overlooked by our good citizens. ...",
+        "If you'd be so kind to place just one of your votes for the funding of the archives, I would be inclined to take the time for your investigation in turn. ...",
+        "Just go to Marvin in the magistrate and vote for a greater funding of the archives. Afterwards, I might be able to present you with some first results of my investigations on your behalf."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barazbaz.lua:57-66",
+        "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Talk_to_Barazbaz,_Marvin_and_Jondrin"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission06",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    }
+  ]
+}

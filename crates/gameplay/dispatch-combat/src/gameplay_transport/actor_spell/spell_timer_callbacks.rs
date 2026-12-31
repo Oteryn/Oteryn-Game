@@ -5,7 +5,9 @@ use crate::foundation::GameSessionState;
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 pub mod strikes;
 
-use crate::spell::delayed_execution::{Error, FireReport, NativeAiTimerSource, TimerPayload};
+use crate::spell::delayed_execution::{
+    Error, FireReport, NativeAiTimerSource, SpellTimerOwner, TimerPayload,
+};
 use crate::spell::ordinary_timer::OrdinaryCastBinding;
 use crate::spell::{Execution, SpellBook};
 
@@ -109,6 +111,48 @@ pub fn active_profile(book: &SpellBook, source: &NativeAiTimerSource) -> bool {
         index = next;
     }
     false
+}
+
+/// Whether a turn at `now` would change nothing: no timer is due and none has lost its target,
+/// which a turn drops before its deadline.
+fn only_waits(
+    timer: &SpellTimerOwner,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    now: crate::foundation::owner_timer::SemanticTimeMicros,
+) -> bool {
+    if timer.prepared_due.is_some()
+        || timer.next_due_time().is_some_and(|due| due <= now)
+        || timer.payloads.iter().any(|pending| {
+            pending.payload.target().is_some() && !pending.payload.target_current(runtime)
+        })
+    {
+        return false;
+    }
+    let Ok(fence) = runtime.owner_fence() else {
+        return false;
+    };
+    // The other targets in the lane are familiars that came back with their owner.
+    let mut current = true;
+    let due = timer.lane.clone().drain_due(
+        &crate::foundation::owner_timer::VirtualOwnerClock::new(now),
+        fence,
+        |target| {
+            current &= timer
+                .payloads
+                .iter()
+                .any(|pending| pending.payload.target() == Some(target))
+                || runtime.companion_snapshot(target).is_ok_and(|familiar| {
+                    familiar.state.policy.is_familiar
+                        && familiar.state.master.as_ref().is_some_and(|master| {
+                            runtime
+                                .player_control_facts(master.actor, master.session)
+                                .is_ok()
+                        })
+                });
+            true
+        },
+    );
+    current && due.is_empty()
 }
 
 /// Constructed only from this Channel's actual committed timer lane while its
@@ -395,12 +439,15 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             let Some(timer) = states.spell_timers.as_ref() else {
                 return Ok(FireReport::default());
             };
-            timer
-                .next_due_payload(
-                    &runtime,
-                    crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get()),
-                )?
-                .map(|payload| payload.binding().command)
+            let at = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get());
+            let selected = timer
+                .next_due_payload(&runtime, at)?
+                .map(|payload| payload.binding().command);
+            // Most turns end here, without the lane and without the database.
+            if selected.is_none() && only_waits(timer, &runtime, at) {
+                return Ok(FireReport::default());
+            }
+            selected
         };
         // Refresh external access before taking the Channel owner locks: refresh
         // itself reads those owners and must never recursively acquire the turn.

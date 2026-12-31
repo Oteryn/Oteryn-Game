@@ -236,24 +236,51 @@ pub(super) async fn walk_rat_route(
             return Err(format!("P01 route enters reserved tile {landing:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let Some((_, occupant)) = route_occupants(client).find(|(at, _)| *at == landing) else {
-                break;
-            };
-            if tokio::time::Instant::now() >= deadline {
-                return Err(LandingOccupied(format!(
-                    "P01 landing {landing:?} occupied by {:?} {:?}",
-                    occupant.kind, occupant.entity
-                ))
-                .into());
+        let step_wait_ms = loop {
+            let occupant = route_occupants(client).find(|(at, _)| *at == landing);
+            if let Some((_, occupant)) = occupant {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(LandingOccupied(format!(
+                        "P01 landing {landing:?} occupied by {:?} {:?}",
+                        occupant.kind, occupant.entity
+                    ))
+                    .into());
+                }
+                client.service_liveness(VISIBILITY_TICK).await?;
+                client.take_events().iter().for_each(&mut observe);
+                continue;
             }
-            client.service_liveness(VISIBILITY_TICK).await?;
-            client.take_events().iter().for_each(&mut observe);
-        }
-        let step_wait_ms =
-            harness_support::route_step_observed(client, direction, before, landing)
-                .await?
-                .step_wait_ms;
+            match harness_support::route_step_observed(client, direction, before, landing).await {
+                Ok(outcome) => break outcome.step_wait_ms,
+                // The occupant left between the refusal and this view; the step was not taken.
+                Err(error)
+                    if error.to_string().contains("has no visible occupant")
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    client.service_liveness(VISIBILITY_TICK).await?;
+                    client.take_events().iter().for_each(&mut observe);
+                }
+                // A creature stepped onto the landing first; it is waited for like any other.
+                Err(error)
+                    if error.to_string().contains("planned step blocked by")
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    evidence(&format!("P01_ROUTE wait={error}"));
+                    client.service_liveness(VISIBILITY_TICK).await?;
+                    client.take_events().iter().for_each(&mut observe);
+                }
+                // A plain refusal names no obstacle and moved nobody: a player presses again.
+                Err(error)
+                    if error.to_string().contains("disposition: Rejected")
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    evidence(&format!("P01_ROUTE resend={error}"));
+                    client.service_liveness(Duration::from_millis(500)).await?;
+                    client.take_events().iter().for_each(&mut observe);
+                }
+                Err(error) => return Err(error),
+            }
+        };
         verdict::Harness::global().progress("p01-walk");
         client.take_events().iter().for_each(&mut observe);
         client
@@ -270,6 +297,7 @@ async fn verify_rat_kill(
     race: NonZeroU32,
     corpse: client_hunt::CorpseStage,
 ) -> TestResult {
+    let expected = expected_award(client, 5).await?;
     let kill = full_row_p01::hunt_exact_creature(
         client,
         target,
@@ -280,10 +308,29 @@ async fn verify_rat_kill(
         full_row_p01::HuntEvidence::Principal(clients),
     )
     .await?;
-    if kill.race != race || kill.raw_xp != 5 || kill.gained_xp != 5 || kill.fire_damage {
+    if kill.race != race || kill.raw_xp != 5 || Some(kill.gained_xp) != expected || kill.fire_damage
+    {
         return Err(format!("P01.client Rat XP or credit mismatch: {kill:?}").into());
     }
     Ok(())
+}
+
+fn adjacent_rat(client: &DevClientSession) -> TestResult<Option<WorldSpatialEntity>> {
+    let here = tile(client.world_spatial().actor_position)?;
+    Ok(route_occupants(client)
+        .find(|(at, entity)| {
+            at.floor == here.floor
+                && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 1
+                && creature_sweep::creature_named(entity, "Rat")
+        })
+        .map(|(_, entity)| entity))
+}
+
+/// The XP of one kill: a Premium hunter with full stamina earns half as much again.
+async fn expected_award(client: &mut DevClientSession, raw: u64) -> TestResult<Option<u64>> {
+    let premium = full_e2ef18::premium_active(client).await?;
+    let stats = full_row_p09::xp_stats(client).await?;
+    Ok(full_row_a16::award(raw, 0, stats, premium))
 }
 
 async fn logout_from_protected_ground(
@@ -308,13 +355,35 @@ async fn logout_from_protected_ground(
                 .tile(at.x, at.y, at.floor)
                 .is_some_and(|tile| tile.protection_zone())
     };
-    let from = tile(client.world_spatial().actor_position)?;
-    let occupied = occupied_rat_route_tiles(client);
-    let path = route_avoiding(world, from, protected, |at| {
-        !occupied.contains(&at) && !reserved.contains(&at)
-    })
-    .ok_or_else(|| format!("no walkable route from {from:?} to {PROTECTED_LOGOUT:?}"))?;
-    walk_rat_route(client, world, &path, &reserved, |_| {}).await?;
+    // Rats that followed the hunter can close the way for a while.
+    let closed_until = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let occupied = occupied_rat_route_tiles(client);
+        let path = route_avoiding(world, from, protected, |at| {
+            !occupied.contains(&at) && !reserved.contains(&at)
+        });
+        let waiting = tokio::time::Instant::now() < closed_until;
+        match path {
+            Some(path) => match walk_rat_route(client, world, &path, &reserved, |_| {}).await {
+                Ok(()) => break,
+                Err(error) if error.is::<LandingOccupied>() && waiting => {
+                    evidence(&format!("P01_ROUTE logout detour={error}"));
+                }
+                Err(error) => return Err(error),
+            },
+            None if waiting => {
+                client.service_liveness(Duration::from_millis(500)).await?;
+                client.take_events();
+            }
+            None => {
+                return Err(format!(
+                    "no walkable route from {from:?} to {PROTECTED_LOGOUT:?} occupied={occupied:?}"
+                )
+                .into());
+            }
+        }
+    }
     let reached = tile(client.world_spatial().actor_position)?;
     if !protected(reached) {
         return Err(format!("client logout ground is not protected: {reached:?}").into());
@@ -375,6 +444,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     let troll_corpse = provisioning::item_reference(&provisioning::item_index()?, 5960)?.get();
+    let expected = expected_award(&mut client, 20).await?;
     let troll_kill = full_row_p01::hunt_exact_creature(
         &mut client,
         troll,
@@ -385,7 +455,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         full_row_p01::HuntEvidence::Principal(clients),
     )
     .await?;
-    if troll_kill.raw_xp != 20 || troll_kill.gained_xp != 20 || troll_kill.fire_damage {
+    if troll_kill.raw_xp != 20 || Some(troll_kill.gained_xp) != expected || troll_kill.fire_damage {
         return Err(format!("unassigned Troll control mismatch: {troll_kill:?}").into());
     }
     let initial = send(
@@ -494,7 +564,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     evidence("P01_CHECK client-locked-assign PASS completed-race independent-query no-gold-debit");
     client.service_liveness(VISIBILITY_TICK).await?;
-    let (_, target) = full_row_p01::authored_target(
+    let distant = full_row_p01::authored_target(
         &mut client,
         world,
         &metadata.spawns,
@@ -502,7 +572,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "Rat",
         Some(RAT_SPAWNS[1]),
     )
-    .await?;
+    .await;
+    let target = match distant {
+        Ok((_, target)) => target,
+        // Rats that ring the hunter close every way out; a player fights the nearest one.
+        Err(error) => {
+            let target = adjacent_rat(&client)?.ok_or(error)?;
+            evidence(&format!("P01_ROUTE ringed second-rat={:?}", target.entity));
+            target
+        }
+    };
     verify_rat_kill(&mut client, clients, target, race, corpse_stage).await?;
     let after = send(
         &mut client,
@@ -525,8 +604,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     evidence("P01_CHECK client-second-rat-delta PASS one-to-two exact-views");
-    if full_row_p01::refusal_wallet(&client, clients).await? != wallet {
-        return Err("P01.client wallet changed before logout after the refusal".into());
+    // The hunt takes the Rat's loot, at most four gold; nothing else may move the wallet.
+    let held = full_row_p01::refusal_wallet(&client, clients).await?;
+    let ([gold, platinum, crystal], bank) = wallet;
+    if held.1 != bank
+        || held.0[1..] != [platinum, crystal]
+        || !(gold..=gold + 4).contains(&held.0[0])
+    {
+        return Err(format!(
+            "P01.client wallet changed before logout after the refusal: before={wallet:?} now={held:?}"
+        )
+        .into());
     }
     let old_session = client.join_snapshot().game_session_id;
     logout_from_protected_ground(&mut client, clients, world, &metadata.spawns).await?;
@@ -545,7 +633,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable != expected_after {
         return Err(format!("P01.client relog lost the changed views: {durable:?}").into());
     }
-    if full_row_p01::refusal_wallet(&fresh, clients).await? != wallet {
+    if full_row_p01::refusal_wallet(&fresh, clients).await? != held {
         return Err("P01.client refused assignment changed the wallet across relog".into());
     }
     evidence("P01_CHECK client-refusal-durable-wallet PASS carried-and-bank-unchanged");

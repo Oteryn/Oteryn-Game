@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.the_tainted_soul",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/chosen-source/the_tainted_soul/s3",
+      "initial": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/the_tainted_soul/s4",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/the_tainted_soul/s5",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.ekatrix",
+      "transition": "oteryn:quest-transition/native/the-tainted-soul/defeat-ekatrix",
+      "define_transition": true,
+      "requires_damage": true,
+      "completes": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_tainted_soul/s3",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 20
+          },
+          "set": 20
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_tainted_soul/s4",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_tainted_soul/s5",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Tainted_Souls_Quest/Spoiler?oldid=1127765#Freeing_the_Souls",
+        "content/quests/definitions/quests-00200-00299.json:1#/records/43/definition/oteryn_recipe/payload/recipe/adaptations",
+        "content/quests/missions/quest-state-completion-candidate.json:1#the_tainted_soul/s3-s5"
+      ]
+    }
+  ]
+}

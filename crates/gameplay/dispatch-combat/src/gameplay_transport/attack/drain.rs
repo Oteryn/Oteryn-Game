@@ -345,7 +345,7 @@ pub fn finish_pvp_swing(
     now: SemanticTimeMicros,
     trained: &mut TrainingDue,
 ) {
-    if !hit.extension {
+    if !hit.extension && !hit.missed {
         publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
     }
     train_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
@@ -375,7 +375,7 @@ pub fn train_pvp_swing(
                 hit.session,
                 oteryn_gameplay_progression::hit_training::SkillFamily::Distance,
                 now.get(),
-                |hits| hits.distance_shot(Some(block)),
+                |hits| hits.distance_shot((!hit.missed).then_some(block)),
                 trained,
             );
         }
@@ -1055,7 +1055,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// PVP-DEFENCE-1 (`Creature::blockHit`, `Player::getDefense`): a PvP swing spends one of the
     /// target's blocks and meets the defence of what the target's hands hold, then the target's
     /// worn armor. A block trains the target's shielding (SKILL-TRAIN-1), and the attacker trains
-    /// by what is left: a swing they stop commits nothing and trains as blocked.
+    /// by what is left: a swing they stop settles aggression and trains as blocked.
     #[allow(clippy::too_many_arguments)]
     pub fn land_pvp_swing<'a>(
         &self,
@@ -1162,7 +1162,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         else {
             return PvpLanding::Done(true);
         };
-        if (components.0 > 0 || components.1 > 0)
+        let dodged = (components.0 > 0 || components.1 > 0)
             && states
                 .get(runtime, hit.target, target_session)
                 .is_some_and(|target| {
@@ -1173,12 +1173,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         occurrence.id().as_str().as_bytes(),
                         0,
                     )
-                })
-        {
-            self.spend_pvp_charge(hit);
-            finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
-            return PvpLanding::Done(true);
-        }
+                });
         let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
             ranged_player_damage(
                 ranged,
@@ -1193,7 +1188,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let (physical_raw, secondary_raw, converted_element) = components;
         // The physical primary meets a block even on a pure elemental swing.
         let spell = hit.companion.and_then(|companion| companion.spell);
-        let block = if hit.weapon.ranged.is_some() || spell.is_some() {
+        let block = if dodged || hit.weapon.ranged.is_some() || spell.is_some() {
             None
         } else {
             attack.preview_pvp_block(runtime, states, hit.target, target_session, now)
@@ -1257,7 +1252,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         ) else {
             return PvpLanding::Done(true);
         };
-        let parts = if hit.weapon.ranged.is_some() {
+        let mut parts = if hit.weapon.ranged.is_some() {
             let Some(read) = &ranged_damage else {
                 return PvpLanding::Done(true);
             };
@@ -1297,6 +1292,13 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     },
                 ),
             }
+        };
+        let perfect_damage = if dodged || hit.missed {
+            parts.primary.0 = 0;
+            parts.secondary.0 = 0;
+            0
+        } else {
+            perfect_damage
         };
         let Some(attacker) = states.get(runtime, hit.actor, hit.session) else {
             return PvpLanding::Done(true);
@@ -1364,19 +1366,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             return PvpLanding::Done(true);
         };
         let magnitude = i64::from(damage.magnitude());
-        if magnitude == 0 && spends.is_empty() {
-            finish_pvp_block(
-                runtime,
-                states,
-                attack,
-                content,
-                (hit.target, block, now),
-                trained,
-            );
-            self.spend_pvp_charge(hit);
-            finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
-            return PvpLanding::Done(true);
-        }
         let atom = actor_atom(hit.target);
         let mut conditions = hit
             .conditions
@@ -2733,18 +2722,22 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         100 + state.virtue_party_bonuses(now.get()).auto_attack,
                     )) / 100;
                 }
-                if damage < 0 {
-                    due.settled();
-                    crate::gameplay_transport::attack::ranged::train_distance(
-                        &mut states,
-                        &runtime,
-                        content,
-                        entry,
-                        None,
-                        now,
-                        &mut trained,
-                    );
-                    continue;
+                let missed = damage < 0;
+                if missed {
+                    if runtime.contains_live_creature(target) {
+                        due.settled();
+                        crate::gameplay_transport::attack::ranged::train_distance(
+                            &mut states,
+                            &runtime,
+                            content,
+                            entry,
+                            None,
+                            now,
+                            &mut trained,
+                        );
+                        continue;
+                    }
+                    damage = 0;
                 }
                 let Some((physical, secondary, element)) =
                     (if let Some(ranged) = &selected.weapon.ranged {
@@ -2869,6 +2862,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         session: entry.session,
                         extension,
                         train,
+                        missed,
                         target,
                         lineage: swing.lineage,
                         ordinal,

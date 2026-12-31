@@ -95,6 +95,15 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
         {
             operator_event("event=channel_save_positions_late");
             journal.values_left_out();
+            // A step may wait since the last look that saw its player. That age holds play like the
+            // age of an entry, and the next whole look ends it.
+            let left = self
+                .owner
+                .states
+                .last_positions
+                .due(std::time::Instant::now(), true);
+            let since = left.iter().map(|(_, track)| track.unsaved_since()).min();
+            journal.unsaved_beside(since.map(Into::into));
         }
         let training = self.owner.record_everybody_s_training(journal);
         if tokio::time::timeout(TRAINING_WITHIN, training)
@@ -233,7 +242,9 @@ impl Log {
                 characters.len(),
                 reason.key()
             )),
-            SaveReport::LostRight => Some("event=channel_save_right_lost".into()),
+            SaveReport::LostRight { site } => {
+                Some(format!("event=channel_save_right_lost site={site}"))
+            }
             // It has a line of its own.
             SaveReport::BodiesLeft { .. } => None,
         };

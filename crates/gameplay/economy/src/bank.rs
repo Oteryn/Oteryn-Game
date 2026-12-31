@@ -86,7 +86,7 @@ pub struct BankCoinLine {
 /// island (D119, DAWNPORT-1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StarterIslandFact {
-    /// No starter island and departure fact exist yet: no character is junior.
+    /// The character was not created on the starter island: it is not junior.
     NoStarterIsland,
     OnIsland,
     Departed,

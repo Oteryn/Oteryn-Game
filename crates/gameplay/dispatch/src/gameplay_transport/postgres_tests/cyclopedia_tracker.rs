@@ -719,6 +719,19 @@ fn scenario(verify_ordering: bool) -> TestResult {
                 let mut runtime = owner.runtime.lock().await;
                 super::bosstiary_fixtures::death(&mut runtime, fence)?
             };
+            // Commit the receipt without publishing the live effect, as after a lost COMMIT reply.
+            let occurrence =
+                crate::durability::bestiary_progress::BestiaryKillOccurrence::from_bytes(
+                    facts.occurrence,
+                )
+                .map_err(debug)?;
+            assert!(
+                harness
+                    .root
+                    .credit_bosstiary_kill(&authority, &harness.node, fence, occurrence, &boss)
+                    .await
+                    .map_err(debug)?
+            );
             super::bosstiary_fixtures::settle(&owner, facts, &boss).await?;
             let (revision, refreshed) = client.next_delta().await?;
             assert_eq!(revision, if verify_ordering { 2 } else { 3 });
@@ -760,7 +773,7 @@ fn scenario(verify_ordering: bool) -> TestResult {
                         creature_key: key.to_owned(),
                     },
                 )
-                .await
+                .await?
                 .ok_or("remove")?;
             assert!(removed.entries.is_empty());
         }

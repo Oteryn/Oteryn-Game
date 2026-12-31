@@ -189,22 +189,7 @@ where
     // in the wider map view. Carried views remain open. The view set is bounded
     // by MAX_CONTAINER_VIEWS; with no open views there are no owner reads.
     if let (Some(views), Some(view)) = (container_views, item_view.as_deref_mut()) {
-        let refreshed = super::super::within_operation(
-            share(reads),
-            super::super::container_view::refresh::refresh(
-                authority,
-                actor,
-                Some(*admitted),
-                views,
-                view,
-            ),
-        )
-        .await;
-        let refreshed = refreshed.unwrap_or_else(|_| {
-            view.inventory_refresh_pending = true;
-            Ok(None)
-        });
-        admitted.continuity.item_view = view.continuity();
+        let refreshed = reobserve_containers(authority, actor, admitted, views, view, reads).await;
         if let Some(delta) = refreshed.map_err(|_| "containers")? {
             let (delta_sequence, frame) =
                 item_view_delta(generation, *sequence, &delta).ok_or("containers")?;
@@ -232,4 +217,31 @@ where
         }
     }
     Ok(())
+}
+
+pub(super) async fn reobserve_containers<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    views: &mut ContainerViewState,
+    view: &mut SessionItemView,
+    reads: tokio::time::Instant,
+) -> Result<Option<ItemViewDelta>, crate::gameplay_transport::item_view::ItemViewError> {
+    let refreshed = super::super::within_operation(
+        share(reads),
+        super::super::container_view::refresh::refresh(
+            authority,
+            actor,
+            Some(*admitted),
+            views,
+            view,
+        ),
+    )
+    .await;
+    let refreshed = refreshed.unwrap_or_else(|_| {
+        view.inventory_refresh_pending = true;
+        Ok(None)
+    });
+    admitted.continuity.item_view = view.continuity();
+    refreshed
 }

@@ -18,7 +18,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: super::connection::AdmittedSession,
         mission_tracking: bool,
         selection: Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>>,
-    ) -> Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>> {
+    ) -> Result<
+        Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>>,
+        crate::durability::DurabilityError,
+    > {
         self.quests()
             .quest_tracker_preference(admitted, mission_tracking, selection)
             .await

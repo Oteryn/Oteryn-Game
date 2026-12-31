@@ -159,6 +159,39 @@ pub fn source_death_held(
     true
 }
 
+/// Report once per death that its owner turns ended without an error and left it queued. A held
+/// death has its own line. `head` is that of the queue.
+pub fn source_death_silent(
+    runtime: &ChannelRuntimeV1,
+    states: &mut oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates,
+    native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+    head: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathNotice,
+) {
+    let death = Some(head.death_key());
+    if states.source_death_held == death || states.source_death_silent == death {
+        return;
+    }
+    states.source_death_silent = death;
+    let cause = match states.source_death_stop {
+        // Name the family whose work comes first.
+        None | Some("earlier_work") => native
+            .and_then(|native| next_source_work(runtime, states, native).ok().flatten())
+            .filter(|(_, due)| head.enqueued_at_us().is_some_and(|death| *due <= death))
+            .map(|(family, _)| family.earlier()),
+        stop => stop,
+    };
+    let creature = runtime
+        .companion_snapshot_including_dead(head.actor())
+        .map_or_else(
+            |_| "unknown".to_owned(),
+            |snapshot| snapshot.state.policy.definition_key.clone(),
+        );
+    oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+        "event=source_death_silent creature={creature} cause={}",
+        cause.or(states.source_death_stop).unwrap_or("not_reached")
+    ));
+}
+
 pub type FinishSourceDeath =
     fn(
         &mut ChannelRuntimeV1,
@@ -215,6 +248,23 @@ pub enum SourceWorkFamily {
     CreatureStep,
     Detached,
     Profile,
+}
+
+impl SourceWorkFamily {
+    /// The word of the log for work of this family that comes before a death.
+    const fn earlier(self) -> &'static str {
+        match self {
+            Self::Native => "earlier_native",
+            Self::TaintOne => "earlier_taint_one",
+            Self::SoulWarAttack => "earlier_soul_war_attack",
+            Self::Greed => "earlier_greed",
+            Self::Physical => "earlier_physical",
+            Self::RottenBlood => "earlier_rotten_blood",
+            Self::CreatureStep => "earlier_creature_step",
+            Self::Detached => "earlier_detached",
+            Self::Profile => "earlier_profile",
+        }
+    }
 }
 
 /// Compare original causal deadlines. Scheduler retry wakes and busy-lock
@@ -574,9 +624,12 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         let Some(notice) = runtime.next_source_creature_death().map_err(|_| ())? else {
             return Ok(true);
         };
-        let begin = runtime
-            .begin_source_creature_death(&notice)
-            .map_err(|_| ())?;
+        let Ok(begin) = runtime.begin_source_creature_death(&notice) else {
+            let holder = runtime.actor_reservation_holder(notice.actor());
+            states.source_death_stop = Some(holder.unwrap_or("begin"));
+            return Err(());
+        };
+        states.source_death_stop = Some("drop_profile");
         attack
             .kills()
             .freeze_source_drop_profile(runtime, &begin, native)?;
@@ -586,6 +639,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             == room.frame_binding().digest()
             && runtime.map_revision_digest() == room.map_revision_digest();
         let role = room.pinned_activity_source_room();
+        states.source_death_stop = Some("callback");
         while let Some(index) =
             next_owned_death_event(runtime, &begin, |home| own_room && role != Some(home))?
         {
@@ -607,9 +661,11 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             }
             if let Some(action) = &states.source_death_action {
                 if !action.current_for(runtime) {
+                    states.source_death_stop = Some("action_stale");
                     return Err(());
                 }
             } else {
+                states.source_death_stop = Some("capture");
                 let action = match capture_source_death_action(
                     self, runtime, states, attack, native, &begin, now,
                 ) {
@@ -648,6 +704,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             // SPECIFIC copied handler, after all previous handler effects.
             // Retain the chosen values in the same canonical event state before
             // any async side effect; replay must never resample them.
+            states.source_death_stop = Some("script");
             let mut unported = false;
             let handled = if let Some(subscriber) = H::death_subscribers()
                 .copied
@@ -704,29 +761,34 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 };
                 if prepared == SourceDeathPreparation::Ready {
                     if states.source_death_action_reservation.is_none() {
-                        states.source_death_action_reservation = Some(
-                            runtime
-                                .reserve_source_death_action(
-                                    action.begin(),
-                                    action.event(),
-                                    action.heart.as_ref().map_or_else(
-                                        || {
-                                            if let Some(reward) = &action.prepare_reward {
-                                                reward.actors()
-                                            } else {
-                                                action.soul_war.as_ref().map_or(
-                                                    &[] as &[ExactActorRef],
-                                                    SoulWarAction::actors,
-                                                )
-                                            }
-                                        },
-                                        |heart| heart.actors(),
-                                    ),
-                                )
-                                .map_err(|_| ())?,
+                        let affected = action.heart.as_ref().map_or_else(
+                            || {
+                                if let Some(reward) = &action.prepare_reward {
+                                    reward.actors()
+                                } else {
+                                    action
+                                        .soul_war
+                                        .as_ref()
+                                        .map_or(&[] as &[ExactActorRef], SoulWarAction::actors)
+                                }
+                            },
+                            |heart| heart.actors(),
                         );
+                        let Ok(reservation) = runtime.reserve_source_death_action(
+                            action.begin(),
+                            action.event(),
+                            affected,
+                        ) else {
+                            let holder = std::iter::once(begin.actor())
+                                .chain(affected.iter().copied())
+                                .find_map(|actor| runtime.actor_reservation_holder(actor));
+                            states.source_death_stop = Some(holder.unwrap_or("reserve"));
+                            return Err(());
+                        };
+                        states.source_death_action_reservation = Some(reservation);
                     }
                     states.source_death_action_ready = true;
+                    states.source_death_stop = Some("action_ready");
                 }
                 // Preparation never acknowledges a copied event. Its physical
                 // writer runs only in the detached outer phase above.
@@ -744,7 +806,9 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             if unported {
                 source_death_unported(begin.definition_key(), event.name());
             }
+            states.source_death_stop = Some("callback");
         }
+        states.source_death_stop = Some("finish");
         let queued_drop = attack.kills().has_source_drop(&begin);
         // The Ghulosh activity installs this vector only on its transient
         // helpers. Keep their completed death evidence for the corpse owner,

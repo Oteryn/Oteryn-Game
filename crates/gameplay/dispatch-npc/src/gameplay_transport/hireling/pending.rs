@@ -77,6 +77,7 @@ pub(super) async fn run_parked<H: NpcHost>(
             pending.input.binding(),
         )
         .await
+        .inspect_err(log_unplaced)
         .ok()?
     {
         HirelingReceiptRead::Found(reply) => reply,
@@ -130,14 +131,15 @@ pub(super) async fn run_parked<H: NpcHost>(
             {
                 Ok(reply) => reply,
                 Err(
-                    crate::durability::DurabilityError::CommitTransactionTimeout
-                    | crate::durability::DurabilityError::CommitRejected,
+                    error @ (crate::durability::DurabilityError::CommitTransactionTimeout
+                    | crate::durability::DurabilityError::CommitRejected),
                 ) => {
+                    log_unplaced(&error);
                     super::super::npc_command::host::record_definitive_refusal();
                     Reply::Refused(Refusal::Conflict)
                 }
                 // This read serializes behind the original writer's CommandRef lock.
-                Err(_) => match owner
+                Err(error) => match owner
                     .root
                     .read_hireling_receipt_state(
                         owner.character,
@@ -146,10 +148,12 @@ pub(super) async fn run_parked<H: NpcHost>(
                         pending.input.binding(),
                     )
                     .await
+                    .inspect_err(log_unplaced)
                     .ok()?
                 {
                     HirelingReceiptRead::Found(reply) => reply,
                     HirelingReceiptRead::Conflict | HirelingReceiptRead::Missing => {
+                        log_unplaced(&error);
                         super::super::npc_command::host::record_definitive_refusal();
                         Reply::Refused(Refusal::Conflict)
                     }
@@ -158,6 +162,13 @@ pub(super) async fn run_parked<H: NpcHost>(
         }
     };
     finish(owner, actor, session, reply).await
+}
+
+/// The player only sees "refused": the log names what kept the hireling in its lamp.
+pub(super) fn log_unplaced(error: &crate::durability::DurabilityError) {
+    super::super::npc_command::host::operator_event(&format!(
+        "event=hireling_summon_unplaced error={error:?}"
+    ));
 }
 
 async fn finish<H: NpcHost>(

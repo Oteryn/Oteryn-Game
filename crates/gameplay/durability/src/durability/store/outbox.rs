@@ -102,18 +102,8 @@ impl DurabilityRoot {
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let decided_at = sqlx::query_scalar(
-                "WITH latest AS (
-                     SELECT recovery_generation, predecessor_generation, reconciled_at
-                     FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1
-                 ), restored AS (
-                     SELECT reconciled_at FROM latest
-                     WHERE recovery_generation=$2::text::numeric AND predecessor_generation>0
-                 ), marked AS (
-                     INSERT INTO game_store_restore_conflicts(operation_id,delivery_operation_id)
-                     SELECT encode($1,'hex')::uuid,encode($3,'hex')::uuid FROM restored
-                     ON CONFLICT DO NOTHING
-                 ) SELECT reconciled_at / 1000 FROM restored",
-            ).bind(operation.as_slice()).bind(generation.to_string()).bind(delivery.as_ref().map(|id| id.as_slice())).fetch_optional(&mut *tx).await?;
+                "SELECT game_store_restore_conflict_record(encode($1,'hex')::uuid,$2::text::numeric,encode($3::bytea,'hex')::uuid)",
+            ).bind(operation.as_slice()).bind(generation.to_string()).bind(delivery.as_ref().map(|id| id.as_slice())).fetch_one(&mut *tx).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(Ok(decided_at))
         })).await?

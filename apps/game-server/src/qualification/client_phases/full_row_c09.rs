@@ -567,6 +567,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let meat = provisioning::item_reference(&provisioning::item_index()?, 3577)?;
+    let own =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_SORCERER_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &own.0,
+        characters: &own.1,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "C09.full",
+        "a level 100 sorcerer",
+        "a starter dies in the sewer den on the way back to the meal",
+    );
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let mut client = connect_world(clients, 0xc9).await?;
     // Seven meats can fill the 20-minute stomach. Keep an additional unit
     // available to exercise the refusal after allowing the regeneration ticks.

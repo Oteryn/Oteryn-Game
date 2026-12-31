@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.dragon_ancestor_spirit",
+      "greet": "This one knows you came here for the disturbance of the {spirit} world!",
+      "farewell": "The winds of time carry you away... for now.",
+      "walkaway": "Flee, mortal. Perhaps you are not ready.",
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dragon_ancestor_spirit.lua:80-81"
+      ]
+    }
+  ]
+}

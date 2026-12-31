@@ -1,0 +1,804 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para A Pirate's Tail Quest
+← A Pirate's Tail Quest
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name        = A Pirate's Tail Quest
+| reward      = [[Arquivo:Outfit Rascoohan Male.gif|link=]][[Arquivo:Outfit Rascoohan Female.gif|link=]]</br>[[Rascoohan Outfits]], possibilidade de enfrentar bosses diários, a montaria [[Krakoloss]], acesso a [[Rascacoon]], [[The Wreckoning]], [[Achievements]], 01 dessas Figurines de acordo com a sua vocação: uma [[Sandscourge Figurine]] para [[Paladin]]s, uma [[Snowbash Figurine]] para [[Knight]]s, uma [[Mossmasher Figurine]] para [[Druid]]s, uma [[Bladespark Figurine]] para [[Sorcerer]]s ou uma [[Moonhunter Figurine]] para [[Monk]]s que permitem obter novos [[Familiares]].
+| location    = [[Darashia]], [[Issavi]], [[Krailos]], [[Liberty Bay]], [[Plains of Havoc]], [[Rascacoon]], [[Thais]], [[The Wreckoning]], [[Tiquanda]], [[Venore]].
+| questloc    = Mainland
+| lvl         = 200
+| lvlreq      =
+| duration    = Longa
+| team        = 1 jogador
+| teamnote    = 5 para os bosses
+| dif         = 3
+| imgleg      = Portal (Rascacoon) 2
+| quests      =
+| premium     = sim
+| dangers     =  [[Exotic Bat]], [[Exotic Cave Spider]], [[Pirat Bombardier]], [[Pirat Cutthroat]], [[Pirat Mate]] e [[Pirat Scoundrel]]
+| questdangers = [[Angry Elemental]], [[Cheese Thief]], [[Elite Pirat]], [[Mintwarella Cheese]], [[Spy Rat]], [[Elite Pirat]], [[Spyrat]], [[Quara Saboteur]], [[Gust Of Wind]], [[Mean Termite]]
+| mini        = [[1st Mate Ratticus]], [[Mister Catkiller]] e [[Rateye Ric]].
+| bosses      = [[Ratmiral Blackwhiskers]] e [[Tentugly's Head]].
+| legend      = Os Coryms, considerados uma praga por muitos, descobriram antigos ensinamentos piratas e agora ameaçam as cidades litorâneas de todo o mundo tibiano. Ajude Eustacio em Venore e os cidadãos da recém descoberta Rascacoon a vencer esta nova ameaça.
+| implemented = 12.60
+| expanded1   = 15.00.249ccc
+| spoiler     =
+= Requerimentos =
+'''Pirat Ship Raid'''
+* [[Greenish Flintstone]].
+* [[Pick]].
+'''Spyrat Raid'''</br>
+* [[Magical Water Orb]].
+'''Requerimentos Gerais'''
+* [[Rope]].
+* [[Shovel]].
+* [[Fire Bug]] (Opcional).
+* Uma arma de [[Melee|dano físico]].
+
+{{DASH|'''Nota:''' A quest é divida em duas missões: ''A Pirate's Tail'' e ''Hidden Treasure'', que podem ser feitas paralelamente, porém em determinado momento a missão ''Hidden Treasure'' exigirá que você complete os 1.500 pontos do Eustacio que são obtidos na '''missão''' ''A Pirate's Tail'' para dar continuidade. Após obter acesso a ilha de [[Rascacoon]], o acesso ao teleport da task ''The Trekkie's Journey'' (jangada) só será possível se você realizar todas as partes anteriores da missão ''Hidden Treasure'', para saber mais clique [[#Hidden Treasure|aqui]].}}
+
+{{Legendas}}
+
+= História & Método =
+<span class="titulo-quest">'''Ler história:'''</span></br>
+<spoiler><div style="text-align:justify">
+[[Eustacio]] é um aspirante a empresário, que se esforça para galgar a escada do sucesso na sociedade venoriana, em busca de fazer sua fortuna e caminhar de baixo para cima, mesmo que leve algumas décadas. Como um recém-chegado ao sindicato de comerciantes venorianos, seu objetivo é subir na hierarquia dos comerciantes locais e se tornar um nome a ser respeitado. Para alcançar o seu objetivo elevado, ele precisa de algumas realizações para anexar ao seu nome e recentemente uma oportunidade surgiu, um novo tipo de pirata apareceu e está ameaçando as rotas de navegação. No momento, os outros barões do comércio ainda estão em negação, com medo de assustar os investidores em potencial.</br>
+
+É aí que [[Eustacio]] pode colocar seu pé na porta, lutando com sucesso contra essa nova ameaça. Os novos piratas são alguns clãs Corym que se uniram e coletaram alguns destroços de navios para criar uma pequena armada. Eles parecem empregar uma nova magia poderosa para dominar os navios em batalhas marítimas. É preciso expulsar a base deles e atacá-los lá, interrompendo suas linhas de abastecimento e coordenação. O primeiro passo nessa luta é interromper suas operações, na esperança de causar tumulto suficiente entre eles, para que outros agentes possam obter algumas novas informações vitais sobre seus esconderijos e linhas de abastecimento.</br>
+
+Lidar com os barões do comércio pode ser como nadar em uma piscina de tubarões. Eles são os tubarões de nossa sociedade. Se eles perceberem que você está sangrando, você está praticamente acabado. Os negócios são sempre um campo de especialização difícil e perigoso, especialmente em Venore. Os barões do comércio não gostam muito de competição.
+</div></spoiler>
+== [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] A Pirate's Tail [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ==
+Para iniciar essa aventura, dirija-se a [[Venore]]. Saindo do barco, vá para o sul e desça um andar, você encontrará [[Eustacio]], ({{mapa|32934,32031,7:2|aqui}}). Diga '''hi - mission - yes'''. Ele contará que possui informações sobre os '''Pirats''' mas só compartilhará essas informações com você se ajudá-lo a desestabilizar as operações deles. </br>
+
+<gallery mode="nolines" widths="246px" heights="246px">
+Arquivo:A Pirates Tale 1-1.png
+Arquivo:A Pirates Tale 1-2.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Eustacio.png|Encontrando Eustacio
+</gallery>
+
+{{Transcrições|npc=Eustacio|texto=
+''Jogador:'' '''Hi'''<br>
+'''Eustacio:''' Hello my friend. What a delight to see you, even on a busy day.<br>
+''Jogador:'' '''Mission'''<br>
+'''Eustacio:''' Yes, yes, reports of Pirats came in. My goal is to weaken them significantly to get more information. ...<br>
+'''Eustacio:''' Can you help me defend the cities and coasts against them? I will share all further details I gathered as soon as I can trust you!<br>
+''Jogador:'' '''Yes'''<br>
+'''Eustacio:''' That lifts a burden off my shoulders. Ask me about a flintstone and an orb then I will give them to you. ...<br>
+'''Eustacio:''' They are supposed to help you to fend off the pirats. You also might want to take a pick! ...<br>
+'''Eustacio:''' Check in with me any time if you want to know about your status or whether my agents have new information about the location of the occurring pirat attacks. ...<br>
+'''Eustacio:''' Find them, kill them and destroy their ship!}}
+
+Para isto, você deverá combater as invasões dos Pirats, as quais acontecem em diversas cidades do Tibia. Sua participação, será registrada em forma de '''pontos''', para saber onde a invasão atual está acontecendo, diga '''location''' para [[Eustacio]]. Assim, ele informará para onde ir, as invasões podem ocorrer em: [[Liberty Bay]], [[Krailos]], [[Thais]], [[Darashia]] e [[Tiquanda]]. Você deverá acumular um total de '''1500 pontos''' para conquistar a confiança de [[Eustacio]].
+
+Irão surgir três tipos de invasões diferentes de forma randômica e os itens para realizar as mecânicas das invasões podem ser obtidos falando '''Hi - Flintstone''' e/ou '''Hi - Orb''' com [[Eustacio]]. Cada um destes items podem ser obtidos a cada 30 minutos.
+
+* '''Primeiro Tipo - Invasão de Pirats na Água:'''
+** '''Pontuação máxima: 300 pontos.'''
+** Neste tipo de invasão os [[Spyrat]]s estarão mergulhados na água e você precisará da [[Magical Water Orb]] [[Arquivo:Magical Water Orb.gif|link=]] que ao ser usada na água, cria um caminho para você chegar até os pirats e matá-los. Você '''NÃO''' precisa causar o maior dano para receber pontos e a invasão acabará após '''60 Spyrats''' serem mortos.
+'''OBS:''' Muitas vezes não percebemos que a invasão esta ocorrendo, utilize a Orb na borda da grama/areia para adentrar na água e avistar os Spyrats.
+
+
+* '''Segundo Tipo - Invasão do Navio Pirat:'''
+** '''Pontuação máxima: 300 pontos.'''
+** Neste tipo de invasão, você verá um barco e algumas catapultas ao redor, agora você precisará usar uma [[Pick]] nas pedras cinzas próximas das catapultas para obter um [[Ballistic Boulder]]s [[Arquivo:Ballistic Boulder.gif|link=]] que deverão ser colocados nas catapultas, para isso dê "''Use With''..." nas pedras em seguida clique na catapulta, você verá que a pedra foi carregada, depois acenda a catapulta com a [[Greenish Flintstone]] [[Arquivo:Greenish Flintstone.gif|link=]], e por último de ''Use'' na catapulta para lançar o ataque contra o barco. A invasão acabará após '''50 catapultas''' serem utilizadas.
+
+
+* '''Terceiro Tipo - Invasão de Pirats Regular:'''
+** '''Pontuação máxima: 300 pontos.'''
+** Neste tipo de invasão, Pirats de todos os tipos ([[Pirat Bombardier|Bombardier]], [[Pirat Cutthroat|Cutthroat]], [[Pirat Mate|Mate]] e [[Pirat Scoundrel|Scoundrel]]) surgirão próximo à área da invasão. Seu objetivo será eliminar todos os Pirats. Você '''NÃO''' precisa causar o maior dano para receber pontos e a invasão acabará após '''100 Pirats''' serem mortos.
+
+{{DASH|'''Notas:'''
+* Apenas um tipo de invasão acontecerá por vez, e em apenas uma cidade;
+* As invasões só desaparecerão quando concluídas;
+* Um novo ataque ocorrerá 30 minutos após o atual ser concluído;
+* [[Eustacio]] pode dar dicas de onde os piratas atacam se você perguntar a ele por uma localização falando '''location''';
+* As invasões não são mostradas no Mapa da [[Cyclopedia]];
+* Para pegar o item de cada invasão basta dizer '''Flintstone''' ou '''Orb''';
+* Ao concluir a meta em cada invasão, você verá a mensagem laranja "The city is safe now";
+* Para cada '''criatura acertada''', morta, ou mecânica realizada com sucesso, nas invasões você receberá uma determinada pontuação.}}
+
+<gallery mode="nolines" widths="190px" heights="190px">
+Arquivo:A Pirates Tail 1-3-1 Darashia.png|Local da raid em Darashia
+Arquivo:A Pirates Tail 1-3-1 Krailos.png|Local da raid em Krailos
+Arquivo:A Pirates Tail 1-3-1 Liberty Bay.png|Local da raid em Liberty Bay
+Arquivo:A Pirates Tail 1-3-1 Port Hope.png|Local da raid em Port Hope
+Arquivo:A Pirates Tail 1-3-1 Thais.png|Local da raid em Thais
+</gallery>
+
+Após conseguir os 1500 pontos, fale '''Hi - Status''' novamente com [[Eustacio]]. Ele te contará que há uma passagem secreta abaixo de [[Issavi]].
+
+'''Reportando a missão'''
+
+{{transcrições|npc=Eustacio|texto=
+''Jogador:'' '''hi'''</br>
+'''Eustacio:''' Hello my friend. What a delight to see you, even on a busy day. You can check your status or ask me about the location of the ongoing raids.</br>
+''Jogador:'' '''status'''</br>
+'''Eustacio:''' I am surprised. Due to your tireless effort and because I like numbers, I can proudly tell you that you reached a score of 1500. ...</br>
+'''Eustacio:''' I know from my agents that there is a secret passage below Kilmaresh which leads you to their home. But they might not be what you expect. ...</br>
+'''Eustacio:''' The entrance can be found on the coast next to the temple. You have to use a certain shell lying in the sand.}}
+
+{{DASH|[[Arquivo:Achievement.gif|link=]] Ao matar 1000 pirats para Eustacio, o jogador irá receber o achievement '''"{{Achievement|Pied Piper}}"'''.}}
+
+=== [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] Rascacoon Tasks [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ===
+Dirija-se ao norte do depot de Issavi. Existe uma pequena concha no chão ({{mapa|33917,31471,7:2|aqui}}), que na verdade é um interruptor. Clique nela e você será levado para uma caverna subterrânea. '''Esteja preparado''', você enfrentará: [[Exotic Cave Spider]]s, [[Exotic Bat]]s, [[Pirat Bombardier|Pirats Bombardiers]], [[Pirat Cutthroat|Pirats Cutthroats]], [[Pirat Scoundrel|Pirats Scoundrels]]</br></br>
+Siga o caminho nos mapas abaixo até chegar a superfície de [[Rascacoon]].
+
+{{DASH|'''Atenção:''' Clique na concha localizada na praia e tome cuidado para não entrar no buraco mais ao norte que dá acesso ao bueiro de Issavi.}}
+
+<gallery mode="nolines" widths="190px" heights="190px">
+Arquivo:A Pirates Tale 1-4.png
+Arquivo:A Pirates Tale 1-5.png
+Arquivo:A Pirates Tale 1-6.png
+Arquivo:A Pirates Tale 1-7.png
+Arquivo:A Pirates Tale 1-8.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tale Issavi Beach.png|Concha que dá acesso a [[Trail to Rascacoon]].
+</gallery>
+
+Após chegar à ilha, vá para oeste e encontre-se com [[Tik'hi Tak'he]]. Diga '''Hi - Mission - Yes''', ele dirá que seu povo e os Pirats, antes conhecidos como Coryms, viviam em relativa paz, porém isso mudou a partir do momento em que o Coryms encontraram um livro de ensinamentos piratas e adotaram isso como modo de vida. [[Tik'hi Tak'he]] dirá que antes de mais nada, você precisará provar que é alguém que se possa confiar, portanto você deverá realizar algumas tarefas para conquistar '''1200 Trust Points'''.
+
+'''Falando com Tik'hi Tak'he'''
+
+{{transcrições|npc=Tik'hi Tak'he|texto=
+''Jogador:'' '''Hi'''</br>
+'''Tik'hi Tak'he:''' Hail, visitor! Welcome!</br>
+''Jogador:'' '''Mission'''</br>
+'''Tik'hi Tak'he:''' Do you want to help our colony, to earn our trust and respect?</br>
+''Jogador:'' '''Yes'''</br>
+'''Tik'hi Tak'he:''' Go ahead then. You will get what I like to call 'trust points' for different tasks.</br>
+''Jogador:'' '''Trust Points'''</br>
+'''Tik'hi Tak'he:''' No, I don't trust you yet. You have 0 trust points right now.</br>
+''Jogador:'' '''Tasks'''</br>
+'''Tik'hi Tak'he:''' Look all over Rascacoon and the isle to find opportunities to help us out. Even back in the Corym caves you might find something useful to do.</br>
+''Jogador:'' '''Bye'''</br>
+'''Tik'hi Tak'he:''' Farewell!}}
+
+{{DASH|
+'''Atenção:''' A partir de agora você poderá utilizar o atalho entre [[Rascacoon]] e [[Venore]] clicando na corda do barco localizado próximo ao NPC [[Captain Coohan]], ({{mapa|33774,31348,7:2|aqui}}). Para retornar para [[Rascacoon]] fale '''Hi - Shortcut - Yes''' para [[Eustacio]].
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Rascacoon Shortcut.png|Clique na corda pra ir para Venore
+Arquivo:A Pirates Tail Venore Shortcut.png|Pedindo passagem para Eustacio em Venore.
+</gallery>}}
+
+{{{!}} class="wikitable" style="margin-left:auto; margin-right:auto;"
+{{!}}-
+! Task !! NPC !! Trust Points !! Cooldown
+{{!}}-
+{{!}} width="150px" {{!}} Memory Test
+{{!}} width="150px" {{!}} [[Tik'hi Tak'he]]
+{{!}} width="150px" {{!}} 50 Pontos*
+{{!}} width="150px" {{!}} 2 Horas
+{{!}}-
+{{!}} width="150px" {{!}} Supply Mission
+{{!}} width="150px" {{!}} [[Om'Wake Naha]]
+{{!}} width="100px" {{!}} 200 Pontos
+{{!}} width="150px" {{!}} 20 Horas
+{{!}}-
+{{!}} width="150px" {{!}} Stealth Mission
+{{!}} width="150px" {{!}} [[Eustacios Spy Rat]]
+{{!}} width="150px" {{!}} 200 Pontos
+{{!}} width="150px" {{!}} 20 Horas
+{{!}}-
+{{!}} width="150px" {{!}} The Trekkie's Journey**
+{{!}} width="150px" {{!}} [[Captain Coohan]]
+{{!}} width="150px" {{!}} 200 Pontos
+{{!}} width="150px" {{!}} 20 Horas
+{{!}}-
+{{!}} colspan="4" align="center" {{!}} ''* 50 Pontos caso o jogador acerte todos os padrões (5 Pontos para cada padrão feito corretamente).''<br>
+''** Essa Task só será liberada após fazer o acesso "Hidden Treasure" que esta localizado ao final deste spoiler.''
+{{!}}}
+
+{{Menu Quest
+| qtdBtn            = 3
+| altura            = 30
+| boss              = não
+<!------------------------------------------------------------------------------------------------------------------------------->
+| imgBtn01          = Tik'hi Tak'he
+| imgBtnSize01      = 80
+| txtBtn01          = Memory Test
+| tituloTxtBtn01    = Memory Test
+| spoilerTxtBtn01   =
+<!------------------------------- INÍCIO DO TEXTO DO SPOILER P/ O BOTÂO Nº 01 --------------------------------------------------->
+<span class="titulo-quest">Memory Test</span></br>
+{{DASH|'''Atenção:''' Devido ao floor reset da sala desta task não é recomendado jogar qualquer equipamento ou item que você considere valioso no chão pois o mesmo será destruído instantaneamente.}}
+
+Um dos testes, é um jogo de memória, feito pelo próprio [[Tik'hi Tak'he]]. Dirija-se até {{mapa|33760,31299,7:2|este local}} para começar, o jogo consiste em lembrar o padrão de corais no centro e então ficar '''próximo ao mesmo padrão''' quando o do centro sumir. O jogo conta com 10 rodadas. Fique próximo a ilha central de modo que você consiga ver todos os SQMs, após alguns segundos, mensagens avisarão que o jogo está prestes a começar. Quando começar você verá um padrão de corais aparecer na ilha central, memorize este padrão e procure pelo mesmo padrão e quando encontrá-lo, fique no sqm central do padrão para garantir a pontuação. Caso você erre o padrão será expulso imediatamente!
+
+[[Arquivo:A Pirates Tail Memory Test.png|thumb|center]]
+
+<span class="titulo-quest">'''Recompensa'''</span></br>
+{{DASH|
+* Ao acertar as 10 rodadas, você receberá um total de '''50 pontos''';
+* Este jogo pode ser repetido a cada '''2 horas'''.}}
+{{Separador}}
+<!--------------------------------- FIM DO TEXTO DO SPOILER P/ O BOTÂO Nº 01 ---------------------------------------------------->
+| imgBtn02          = Om'Wake Naha
+| imgBtnSize02      = 80
+| txtBtn02          = Supply Task
+| tituloTxtBtn02    = Supply Task
+| spoilerTxtBtn02   =
+<!------------------------------- INÍCIO DO TEXTO DO SPOILER P/ O BOTÂO Nº 02 --------------------------------------------------->
+<span class="titulo-quest">Supply Task</span></br>
+Nessa missão, você e seu time (máximo de 5 jogadores) deverão proteger os [[Mintwarella Cheese|queijos]] [[Arquivo:Mintwarella Cheese.gif|link=]] dos [[Spy Rat]]s ao mesmo tempo em que devem jogar os queijos no [[Open Trapdoor|calabouço]] [[Arquivo:Open Trapdoor.gif|link=]]. Para acessar o portal da missão, vá até o NPC [[Om'Wake Naha]] e fale '''Hi - Helping - Cheese''' e em seguida acesse o teleport para sala da alavanca.
+
+'''Falando com Om'Wake Naha'''
+
+{{transcrições|npc=Om'Wake Naha|texto=
+''Jogador:'' '''Hi'''</br>
+'''Om'Wake Naha:''' Hello, traveller! Be welcome!</br>
+''Jogador:'' '''Helping'''</br>
+'''Om'Wake Naha:''' The pirats use transformation magic to enter my cheese cellar as rats and they devour and steal our precious cheese.</br>
+''Jogador:'' '''Cheese'''</br>
+'''Om'Wake Naha:''' Push as many cheese as you can into the cheese larder in the center of the cellar. Use the staffs that our shaman supplied to dispel the disguise of the rats to fight the intruders.}}
+
+Ao entrar na sala você deverá obter um [[Rascoohan Rat Revealer]] [[Arquivo:Rascoohan Rat Revealer.gif|link=]] em um baú próximo ao teleport da sala, sua pontuação e de seu time estará em 15, e seu objetivo inicial será arrastar os [[Mintwarella Cheese]] ao alçapão no centro da sala para que sua pontuação aumente (Lembre-se que estas criaturas são lentas e o processo é demorado). Durante alguns momentos [[Spy Rat]]s [[Arquivo:Spy Rat.gif|link=]] aparecerão pela sala, use o [[Rascoohan Rat Revealer]] neles para que eles se transformem em [[Cheese Thief|Cheese Thieves]] <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px; vertical-align:30px;">[[Arquivo:Cheese Thief.gif|link=]]</span> e assim fiquem vulneráveis a qualquer tipo de dano, mate-os imediatamente. Caso algum [[Mintwarella Cheese]] morra todos perderão 5 pontos.
+
+Você também pode evitar que os ratos comam o queijo fazendo com que eles passem em cima dos [[Hole (Rock)|buracos]] [[Arquivo:Hole (Rock).gif|link=]] da sala, ao passar por estes buracos, os ratos serão teleportados para outro ponto da sala, assim permitindo que outro membro do time o transforme em [[Cheese Thief]] e o mate.
+
+Após um período de aproximadamente 3 minutos mantendo sua pontuação acima de 5 pontos, sua missão será bem sucedida. Caso a pontuação chegue a zero o time é expulso.
+
+<span class="titulo-quest">'''Recompensa'''</span></br>
+{{DASH|
+* Ao completar a task, você receberá um total de '''200 pontos'''.
+* Este jogo pode ser repetido a cada '''20 horas'''.}}
+{{Separador}}
+<!--------------------------------- FIM DO TEXTO DO SPOILER P/ O BOTÂO Nº 02 ---------------------------------------------------->
+| imgBtn03          = Eustacios Spy Rat
+| imgBtnSize03      = 85
+| txtBtn03          = Stealth Task
+| tituloTxtBtn03    = Stealth Task
+| spoilerTxtBtn03   =
+<!------------------------------- INÍCIO DO TEXTO DO SPOILER P/ O BOTÂO Nº 03 --------------------------------------------------->
+<span class="titulo-quest">Stealth Task</span></br>
+Nessa missão, você e seu time (máximo de 03 jogadores) deverão se disfarçar de ratos e passar por um labirinto guardado por [[Elite Pirat]]s sem ser visto e encontrar o laboratório que os pirats construíram para refinar a pólvora fabricada a partir do mofo do queijo e adquirir uma amostra para o espião de [[Eustacio]], o NPC [[Eustacios Spy Rat]]. Você pode encontrar o NPC nas minas do pirats, ao encontrá-lo fale '''Hi - Loud - Job - People - Assistance - Disguise - Convincing - Advantage''' e entre no portal próximo ao NPC para acessar a sala da alavanca.
+
+<span class="titulo-quest">'''Recompensa'''</span></br>
+{{DASH|
+* Ao completar a task, você receberá um total de '''200 pontos'''.
+* Este jogo pode ser repetido a cada '''20 horas'''.}}
+{{Separador}}
+<!--------------------------------- FIM DO TEXTO DO SPOILER P/ O BOTÂO Nº 03 ---------------------------------------------------->
+}}
+
+Após conquistar '''1200 Trust Points''', Fale '''Hi - Trust Points''' para [[Tik'hi Tak'he]], ele irá dizer que você é digno de confiança.
+
+'''Falando com Tik'hi Tak'he'''
+
+{{transcrições|npc=Tik'hi Tak'he|texto=
+''Jogador:'' '''Hi'''</br>
+'''Tik'hi Tak'he:''' Hail, visitor! Welcome! You can ask me about your 'trust points'!</br>
+''Jogador:'' '''Trust Points'''</br>
+'''Tik'hi Tak'he:''' You held out for a long time. I think you earned our trust. ...</br>
+'''Tik'hi Tak'he:''' Listen closely. There is a teleporter in the east of the island. It is used by pirats to go on board of their ship. ...</br>
+'''Tik'hi Tak'he:''' If you really want to help against the pirats, go through it and find out what's going on. But there is one catch! ...</br>
+'''Tik'hi Tak'he:''' You need to look like a pirat to go thorugh the teleporter. For 1200 trust points, I will cast a permanent entchantment on you that transforms you into a pirat for fifteen minutes every time you step through the teleporter. ...</br>
+'''Tik'hi Tak'he:''' I will also grant you access to my special assortment of rascoohan wares after you reached the pirats hideout. Do you want to advance?</br>
+''Jogador:'' '''Yes'''</br>
+'''Tik'hi Tak'he:''' I hereby name you trusted friend of the Rascoohan people!}}
+
+Ele dirá agora que é chegada a hora de investigar e sabotar as operações dos Pirats, para isso ele pedirá que você vá para um teleport [[Arquivo:Magic Forcefield (Cyan).gif|link=]] no sudeste da ilha ({{mapa|33800,31358,7:2|aqui}}) e irá usar uma magia que transformará você em um Pirat <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px; vertical-align:30px;">[[Arquivo:Pirat Player.gif|link=]]</span> ('''você só será transformado quando passar pelo teleport''').
+
+{{DASH|'''Nota:''' Ao dizer '''Yes''' você irá gastar seus '''1200 pontos''', para conseguir negociar novamente com Tik'hi Tak'he, você deverá continuar acumulando pontos através das tasks da ilha e derrotar pelo menos uma vez o boss [[Ratmiral Blackwhiskers]].}}
+
+<gallery mode="nolines" widths="246px" heights="246px">
+Arquivo:A Pirates Tail 1-9.png|Siga até a marcação de bandeira para encontrar o portal.
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Pirat Portal.png|Portal de acesso ao barco.
+Arquivo:A Pirates Tail Captain Jack Rat.png|Encontrando o capitão Jack Rat
+</gallery>
+
+Ao passar pelo teleport você estará em um navio que levará você até o lar dos Pirats, conhecido como [[The Wreckoning]], porém muitos perigos se escondem nos oceanos e quando menos esperar você e seu time serão atacados pelo boss [[Tentugly's Head]], para enfrentá-lo passe pela porta selada e puxe a alavanca quando seu time estiver pronto.
+
+<span class="titulo-quest">'''Tentugly's Head'''</span>[[Arquivo:Tentugly.gif|link=]]</br>
+Ao aparecer no navio, o boss [[Tentugly's Head]] já estará no centro da sala junto com alguns [[Servant of Tentugly|Servants of Tentugly]] [[Arquivo:Servant of Tentugly.gif|link=]] que estarão espalhados pela sala, eles não são muito fortes, portanto o time deve focar em atacar o boss nesta etapa.
+
+<gallery mode="nolines">
+Arquivo:Boss Tentugly's Head.png|Time lutando com o boss.
+</gallery>
+
+Após determinado momento o boss irá desaparecer e seus [[Tentacle|tentáculos]] <span style="display:inline-block; width:40px; margin: -22px 15px 0px -20px; vertical-align:text-bottom;">[[Arquivo:Tentacle.gif|50px|link=]]</span> irão aparecer para "agarrar" ainda mais o navio, a vida destes tentáculos é dividida pela quantidade de sqms que ocupam ou seja cada sqm é uma vida do tentáculo que deve ser derrotada individualmente até que ele se "desprenda" da embarcação, '''os tentáculos também irão aparecer no andar de cima do navio'''.
+
+Recomenda-se que o time mate todos os tentáculos do andar inicial e então subam pela escada no canto sudeste da sala para matar os tentáculos restantes. Quando todos os tentáculos forem derrotados, o boss [[Tentugly's Head]] irá reaparecer e o time deve prosseguir atacando o boss até que seja derrotado.
+
+{{DASH|[[Arquivo:Achievement.gif|link=]] Ao matar o boss [[Tentugly's Head]], o jogador irá receber o achievement '''"{{Achievement|Release the Kraken}}"'''.}}
+
+<span class="titulo-quest">'''Krakoloss Mount'''</span></br>
+
+Ao derrotar o boss Tentugly's Head, você receberá um [[Krakoloss]].</br>
+
+'''Montaria:'''</br>
+[[Arquivo:Krakoloss.gif|link=]]</br>
+
+Na primeira vez que fizer o boss você irá ganhar uma [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]], guarde ela pois será necessária mais a frente. Após alguns instantes na sala ou se entrarem no teleport na parte esquerda da sala, você e seu time serão teleportados para o [[The Wreckoning]], obtendo o acesso permanente a esta área.
+
+{{DASH|'''Nota:''' Para acessar [[The Wreckoning]] a partir de Rascacoon após derrotar o boss [[Tentugly's Head]] basta falar '''Hi - Sail - Safe - Yes''' ao npc [[Captain Jack Rat]] que está localizado ao norte da alavanca do boss [[Tentugly's Head]].}}
+
+Siga os mapas abaixo até chegar a alavanca do boss [[Ratmiral Blackwhiskers]].
+
+<gallery mode="nolines" widths="246px" heights="246px">
+Arquivo:A Pirates Tail The Wreckoning 1-0.png
+Arquivo:A Pirates Tail The Wreckoning 1-1.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail The Wreckoning Boss Teleport 1-3.png|Teleport para a sala da alavanca.
+</gallery>
+
+<span class="titulo-quest"> '''Ratmiral Blackwhiskers'''</span> [[Arquivo:Ratmiral Blackwhiskers.gif|link=]]</br>
+Após derrotar o [[Tentugly's Head]], você chegará em [[The Wreckoning]]. Se você estiver preparado para o boss, siga para o teleporte ({{mapa|33892,31196,7:2|aqui}}). Se você decidir sair da ilha, você pode retornar à [[The Wreckoning]] através do [[Captain Jack Rat]], falando '''Hi - Sail - Safe - Yes'''.
+
+Para derrotar o boss, é necessário passar por suas quatro fases. Durante as três primeiras fases da haverão mini bosses que desaparecem antes de morrer. Na última fase, todos aparecerão para auxiliar o boss final.
+
+'''Primeira Fase – Rateye Ric'''
+
+Inicialmente, seu objetivo é derrotar o [[Weak Spot]] que é o portão ao norte da sala. Para fazer isso, você deverá arrastar o [[Rum Barrel]] até o sqm em frente ao portão, você pode matar o barril de três formas:
+* Mantendo-se próximo ao barril na posição final e recebendo danos em área dos [[Pirat Artillerist]].
+* Sumonando um [[Demon Skeleton]] com alvo travado no [[Weak Spot]], caso o [[Rum Barrel]] esteja no caminho o summon o destruirá instantaneamente.
+* Conduzir o [[Rateye Ric]] em direção ao [[Rum Barrel]] após posicioná-lo em frente ao [[Weak Spot]], ele o destruirá imediatamente ao tocá-lo.
+
+Assim que o barril for destruído o [[Weak Spot]] tomará um grande dano, este último morre após realizado 2 vezes esta mecânica.
+
+Enquanto você tenta quebrar o portão, você também terá que lutar contra o [[Rateye Ric]] assim como diversos [[Elite Pirat]]. Além disso, evite andar ao redor dos [[Smelly Cheese]], pois eles dão um dano considerável ao redor deles.
+
+A ''estratégia mais rápida'' é fazer com que todos os players fiquem próximos ou encostados no portão, enquanto um player empurra o barril para perto do portão. Assim, apenas um Rum Barrel é necessário, pois o [[Weak Spot]] tomará tanto o dano do barril quanto dos [[Pirat Artillerist]]. Esse método pode ser bem perigoso para players low level e especialmente para mages, pois o dano de todos os monstros na sala ficará concentrado em um só lugar.
+
+A ''estratégia mais segura'' é fazer com que cada player fiquem longe um dos outros (dois a leste, dois a oeste e o blocker no meio). Dessa forma, o dano tomado por cada player será bem menor, mas você provavelmente terá que arrastar dois Rum Barrel para o portão.
+
+'''Segunda Fase - Mister Catkiller'''
+
+Após passar pelo portão, siga para o norte do navio. Aqui você enfrentará o [[Mister Catkiller]]. Essa fase é bem rápida e deverá durar apenas 30 segundos, basta atacar o [[Mister Catkiller]] até que uma escada para o andar superior apareça.
+
+Durante essa fase, você deverá tomar cuidado com os [[Elite Pirat]] e [[Smelly Cheese]].
+
+'''Terceira Fase - 1st Mate Ratticus'''
+
+Após subir as escadas para o andar principal do navio, você encontrará o [[1st Mate Ratticus]]. Essa fase também é bem rápido, ataque-o até que ele desapareça e a fase final do boss irá começar.
+
+'''Quarta Fase - Ratmiral Blackwhiskers'''
+
+Agora é hora de lutar contra o [[Ratmiral Blackwhiskers]] que aparecerá assim que o [[1st Mate Ratticus]] desaparecer. Para essa luta, a única mecanica especial é evitar as fire waves do boss.
+
+A noroeste da sala se encontra uma [[Bath Tub]]. Ao usar ela, cada player receberá 6 cargas de água que te protegerão do dano de fogo do boss. Para pegar essa proteção, o [[Ratmiral Blackwhiskers]] não poderá estar próximo à [[Bath Tub]], então o blocker deverá lurar o boss para leste da sala e rapidamente correr para a [[Bath Tub]] para recarregar quando for necessário.
+
+Quando o [[Ratmiral Blackwhiskers]] atingir a meta da vida, todos os mini bosses aparecerão, é recomendado derrotá-los rapidamente para tornar a batalha mais segura, mas seu objetivo principal continua sendo matar o [[Ratmiral Blackwhiskers]].
+
+Assim como nos mini bosses anteriores, você deverá lidar com [[Smelly Cheese]], [[Elite Pirat]] e danos de life drain dos [[Pirat Artillerist]] que estarão espalhados pela sala.
+
+
+Ao derrotar o boss [[Ratmiral Blackwhiskers]] e reportar a missão para [[Tik'hi Tak'he]] você receberá o [[Rascoohan Outfits|Rascoohan Outfit]]. Você também receberá '''100 trust points''' toda vez que derrotar o [[Ratmiral Blackwhiskers]].
+
+'''Falando com Tik'hi Tak'he'''
+
+{{transcrições|npc=Tik'hi Tak'he|texto=
+''Jogador:'' '''Hi'''</br>
+'''Tik'hi Tak'he:''' Hail, visitor! Welcome! You can ask me about your 'trust points'!</br>
+''Jogador:'' '''Mission'''</br>
+'''Tik'hi Tak'he:''' You did it. You defeated Ratmiral Blackwhiskers, earned the right to be a honorary Rascoohan and wear this wonderful Rascoohan outfit as a token of our gratitude!}}
+
+<span class="titulo-quest">'''Rascoohan Outfits'''</span></br>
+
+'''Male/Female:'''
+
+[[Arquivo:Outfit Rascoohan Male.gif|link=]][[Arquivo:Outfit Rascoohan Female.gif|link=]]
+
+== [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] Hidden Treasure [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ==
+<span class="titulo-quest">'''Liberty Bay'''</span></br>
+Para iniciar essa missão você terá que procurar uma pista no [[Corym Black Market]] que fica abaixo de Liberty Bay. A entrada fica ({{mapa|32268,32837,7:2|aqui}}). Desça ao andar -4 e encontre a [[Rita's Letter]] [[Arquivo:Rita's Letter.gif|link=]] ({{mapa|32301,32790,11:2|aqui}}).
+
+Seguindo a história que Rita nos conta em sua carta, ela e seus irmãos [[Ra'Clette]], [[Sniff]] e Queso encontraram um tesouro em uma ilha e tinham medo de um capitão-guaxinim suspeito, que também vagava pelo mar ao redor da ilha. [[Ra'Clette]], que é uma poderosa bruxa, teve a ótima ideia de selar o portal mágico que dava acesso ao tesouro.
+
+Eles então pensaram em um rima com 4 versos e a usaram como senha secreta para o portal. Para garantir que nenhum deles fosse até lá sozinho, cada um dos irmãos anotou 1 verso em um papel. A bruxa lançou um feitiço que os fez esquecer a rima. Rita não tinha boa memória e com medo de alguém encontrar seu papel com seu verso anotado, não o manteve e ensinou seu verso ao seu papagaio. Sua missão é recuperar os 4 versos da rima e ter o acesso para o portal do crânio.
+
+No mesmo andar onde encontrou a carta, caminhe para a esquerda ({{mapa|32268,32811,11:2|aqui}}) e encontrará [[Larry]]. Conversando com ele, diga '''Hi - Rita''' e ele te dirá o primeiro verso:</br>
+
+"'''Cheddar is spicy!'''" (Cheddar é picante!).</br>
+
+Agora é hora de encontrar os outros 03 irmãos.</br>
+
+<gallery mode="nolines" widths="190px" heights="190px">
+Arquivo:A Pirates Tail Treasure 1-1.png
+Arquivo:A Pirates Tail Treasure 1-2.png
+Arquivo:A Pirates Tail Treasure 1-3.png
+Arquivo:A Pirates Tail Treasure 1-4.png
+Arquivo:A Pirates Tail Treasure 1-5.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Rita's Letter.png|Encontrando a carta de Rita
+Arquivo:A Pirates Tail Larry.png|Encontrando Larry
+</gallery>
+
+'''Falando com Larry'''
+
+{{transcrições|npc=Larry|texto=
+''Jogador:'' '''Hi'''</br>
+'''Larry:''' Ship ahoy!</br>
+''Jogador:'' '''Rita'''</br>
+'''Larry:''' Cheddar is spicy! Cheddar is spicy!</br>
+''Jogador:'' '''Sniff'''</br>
+'''Larry:''' Venore! Smuggler! Venore!</br>
+''Jogador:'' '''Ra'Clette'''</br>
+'''Larry:''' Witch! Powerful! Witch!</br>
+''Jogador:'' '''Queso'''</br>
+'''Larry:''' Krah! Poor Queso! Krah!}}
+
+<span class="titulo-quest">'''Venore'''</span></br>
+Dirija-se a Venore e procure por [[Sniff]], ({{mapa|33002,32097,7:2|aqui}}). Diga '''Hi - Help - Yes'''. Ele te explicará que é um comerciante rico e importante. Tinha um pequeno barco que afundou em uma forte tempestade na costa sul de [[Plains of Havoc]], perdendo assim os seus bens. Sniff não é corajoso o suficiente para enfrentar os tubarões e nadar até suas mercadorias que estão em um barril ali. Ele pede sua ajuda para isso.
+
+<gallery mode="nolines" widths="246px" heights="246px">
+Arquivo:A Pirates Tail Treasure 1-6.png
+Arquivo:A Pirates Tail Treasure 1-7.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Sniff.png|Encontrando Sniff
+</gallery>
+
+'''Falando com Sniff'''
+
+{{transcrições|npc=Sniff|texto=
+''Jogador:'' '''Hi'''</br>
+'''Sniff:''' Ahoy, matey!</br>
+''Jogador:'' '''Help'''</br>
+'''Sniff:''' Yes, there something. Some small problem me has right now. Want to help?</br>
+''Jogador:'' '''Yes'''</br>
+'''Sniff:'''  Good choice, you! Listen: Me has bad luck lately. Me had small boat, but heavy storm came ... boat sinks. And with it my goods. Me a merchant, you know. Rich and important corym merchant. ...</br>
+'''Sniff:''' Without my goods, me will be poor and miserable merchant. You get back my goods, me tells you line. Boat sank on southern coast of Plains of Havoc. Small bay there. ...</br>
+'''Sniff:''' Goods are in barrel between wreckage, me seen them from the shore! But many sharks in the water! Me not brave enough to swim there. But you look brave. You can do! ...</br>
+'''Sniff:''' Be careful. Can't swim everywhere without being attacked by sharks. Some spots safe, others not.}}
+
+Vá para [[Plains of Havoc]] e ande até ({{mapa|32756,32389,7:2|aqui}}). Atravesse o mar com cuidado. Se você nadar muito perto dos tubarões, eles vão te "morder" e você terá que reiniciar tudo. Siga o caminho da imagem abaixo para chegar ao barril e recuperar as mercadorias de Sniff. </br>
+
+<gallery mode="nolines" heights="246px">
+Arquivo:A Pirates Tail Shark Game.png|Siga o caminho.
+</gallery>
+
+Com a [[Bag of Smuggled Goods]] [[Arquivo:Bag of Smuggled Goods.gif|link=]] em mãos, retorne e entregue-a a Sniff dizendo '''Hi - Help - Yes'''. Ele te contará o segundo verso da rima: "'''Mould is blue!'''" (Mofo é azul!) e te manda falar com sua irmã [[Ra'Clette]] que se encontra acima do acampamento dos charlatões ali perto.
+
+'''Reportando a missão'''
+
+{{transcrições|npc=Sniff|texto=
+''Jogador:'' '''Hi'''</br>
+'''Sniff:''' Ahoy, matey!</br>
+''Jogador:'' '''help'''</br>
+'''Sniff:''' Found my precious goods?</br>
+''Jogador:'' '''yes'''</br>
+'''Sniff:''' There they are, precious goods! Thank you! As promised, I tell you line now: 'Mould is blue!' Don't forget! '''Ra'Clette''' knows third part.</br>
+''Jogador:'' '''Ra'Clette'''
+'''Sniff:''' You brought back my goods. Perhaps me can trust you now. Listen, oldest sister, she a powerful witch. Works together with the charlatans now, the little ones. You find her above their camp.}}
+
+Encontre [[Ra'Clette]] a direita de [[Venore]], caminhe até {{mapa|33007,32133,7:2|o pântano}} e suba 2 andares ({{mapa|33029,32139,5:2|aqui}}). Diga '''Hi - Help - Yes'''. Ela contará que [[Eustacio]] a irrita repetidamente dizendo que ela não é uma bruxa de verdade. Para dar-lhe uma lição, ela está fazendo um boneco voodoo mas precisa de algo pessoal de Eustacio. Ela pede que você encontre algo útil na casa dele.
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Ra'Clette.png|Encontrando Ra'Clette
+</gallery>
+
+'''Falando com Ra'Clette'''
+
+{{transcrições|npc=Ra'Clette|texto=
+''Jogador:'' '''Hi'''</br>
+'''Ra'Clette:''' Ahoy, handsome!</br>
+''Jogador:'' '''Help'''</br>
+'''Ra'Clette:'''  Yes, this pretty witch needs some help. Spiritual help. What do you say?</br>
+''Jogador:'' '''Yes'''</br>
+'''Ra'Clette:''' A merchant, he annoys this pretty rat lady again and again. This witch has to teach him a lesson. Already made a nice little voodoo doll to do so. But this rat lady needs something personal. ...</br>
+'''Ra'Clette:''' Something that belongs to the merchant. His name is Eustacio. Maybe you find something of use in his house. Go, bring some of his belongings, then this pretty rat will tell you more about the treasure.}}
+
+Para conseguir acesso precisamos da permissão de [[Eustacio]] ({{mapa|32937,32030,7|aqui}}), vá até ele pergunte sobre '''Hi - Home''', ele dirá que confia em você e diz que sua casa estará sempre aberta para você.</br>
+
+{{DASH|'''Atenção:''' Eustacio só dará permissão para que você entre em sua casa caso você já tenha conseguido os '''1500 pontos''' que ele exige para entrar em Rascacoon.}}
+
+'''Falando com Eustacio'''
+
+{{transcrições|npc=Eustacio|texto=
+''Jogador:'' '''Hi'''</br>
+'''Eustacio:''' Hello my friend. What a delight to see you, even on a busy day. I see you already talked to my agent. I'm willing to lend you my boat if you want to take a shortcut. ...</br>
+''Jogador:'' '''Home'''</br>
+'''Eustacio:''' I have to say, you did an amazing job with those pirats. Very courageous and determined, my friend! May I call you a friend? I'm sure, I may! ...</br>
+'''Eustacio:''' Maybe I can call upon you for a favour in the future? Friends help each other, don't they? In return for possible future services, I grant you access to my home. ...</br>
+'''Eustacio:''' Just in case you ever need lodging whilst in Venore. You can find it in the southern part of the city. I marked it on your map.}}
+
+Siga para lá, ({{mapa|32920,32142,6:2|aqui}}), pegue o [[Lace-Trimmed Handkerchief]] [[Arquivo:Lace-Trimmed Handkerchief.gif|link=]] clicando em uma [[Chest of Drawers|cômoda]] [[Arquivo:Chest of Drawers.gif|link=]] e leve-o para [[Ra'Clette]], fale '''Hi - Help - Yes'''. Ela ficará agradecida e irá lhe dizer mais uma parte do verso da rima: "'''You look like a donkey'''" (Você parece um burro) e diz que a quarta e última parte está com seu irmão '''Queso''' mas infelizmente ele foi pego roubando nas ruas de Thais e está preso na cadeia da cidade.
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Lace-Trimmed Handkerchief.png|Encontrando o Lace-Trimmed Handkerchief de Eustacio em sua casa
+</gallery>
+
+'''Reportando a missão'''
+
+{{transcrições|npc=Ra'Clette|texto=
+''Jogador:'' '''Hi'''</br>
+'''Ra'Clette:''' Ahoy, handsome!</br>
+''Jogador:'' '''Help'''</br>
+'''Ra'Clette:''' Do you have something personal from Eustacio?</br>
+''Jogador:'' '''Yes'''</br>
+'''Ra'Clette:''' You did it! Thank you, this ruffian has another thing coming now! As promised, this pretty rat lady tells you what you want to know: 'You look like a donkey'. ...</br>
+'''Ra'Clette:''' Yes, you do. But that's the line, understand?. Don't forget this! Little brother '''Queso''' knows another part.</br>
+''Jogador:'' '''Queso'''</br>
+'''Ra'Clette:''' You helped this pretty rat lady with the merchant. So listen: Little brother Queso, he got caught smuggling. Went to jail in Thais. You find him there, the poor boy.}}
+
+<span class="titulo-quest">'''Thais'''</span></br>
+Vá para prisão de Thais, a mesma onde se encontra o NPC [[Henricus]], e procure por uma cela com escritas na parede. A cela fica logo a esquerda da escada ({{mapa|32314,32272,8:2|aqui}}). Ao clicar nas escritas teremos a quarta e última parte verso da rima: "'''and smell like one, too.'''" (e fede como um, também.).
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Queso.png|Escritas na parede na cela de Queso em Thais.
+</gallery>
+
+Com a rima completa e a [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]] (que obtivemos ao matar o boss [[Tentugly's Head]]) será possível passar pelo portal da caveira na ilha do tesouro mas para chegar lá precisaremos encarar mais uma jornada pelos mares e só existe um Capitão bom o suficiente para isso em [[Rascacoon]], o capitão guaxinim mencionado na carta de Rita, o NPC [[Captain Coohan]]!.
+
+=== [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] The Trekkie's Journey [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ===
+Vá para [[Rascacoon]] e entre no portal localizado no norte da ilha, ({{mapa|33734,31273,7:2|aqui}}). Após passar o portal você e seu time estarão na sala da alavanca, ao puxar ela vocês serão teleportados para jangada do NPC [[Captain Coohan]] que estará pilotando a embarcação. Durante a viagem que dura '''10 minutos''' ele irá avisar quais são as ameaças iminentes a integridade da jangada, você e seu time devem acabar com essas ameaças e garantir que todos cheguem a ilha do tesouro. Existem no total 6 tipos de ameaças possíveis durante a viagem:
+
+<span class="titulo-quest">'''Gusts Of Wind'''</span> [[Arquivo:Gust Of Wind.gif|link=]]</br>
+Estas rajadas de vento são relativamente fortes, para derrotá-las rapidamente, faça com que andem sobre o [[Wind Catcher]] [[Arquivo:Wind Catcher.gif|link=]] para que sejam "sugadas" e assim aumentem a pontuação da jangada em 5 pontos de vida, você pode saber a pontuação atual através do contador que aparece abaixo do seu nome, ele também representa a "vida" da jangada.
+
+<span class="titulo-quest">'''Angry Elementals'''</span> [[Arquivo:Angry Elemental.gif|link=]]</br>
+Angry Elementals são [[Water Elemental]]s mais fortes que irão aparecer em grande quantidade, eles não causam nenhum dano a jangada. Para derrotá-los o time deve fazer com que fiquem o mais próximo possível uns dos outros e utilizar magias de área para matá-los rapidamente.
+
+<span class="titulo-quest">'''Quara Saboteur'''</span> [[Arquivo:Quara Saboteur.gif|link=]]</br>
+Em determinado momento estas Quaras irão aparecer e invadir a jangada, é fundamental que o time e principalmente os knights utilizem a magia ''Exeta Res'' para impedir que elas ataquem os [[Raccoon Supplies|suprimentos]] [[Arquivo:Raccoon Supplies.gif|link=]], para cada caixa que for destrúida, a jangada irá perder 5 pontos de vida.
+
+<span class="titulo-quest">'''Mean Termites'''</span> [[Arquivo:Mean Termite.gif|link=]]</br>
+Em determinado momento, Termites irão aparecer e invadir a jangada, o objetivo delas é causar dano a jangada "danificando" a madeira da embarcação. Elas sempre andarão para longe de você portanto é recomendável que o time use firebomb runes por toda jangada para que as larvas tomem mais dano enquanto fogem do jogador. Durante a invasão, as Termites serão teleportadas para mesmo SQM do mastro da jangada que é onde elas de fato causarão dano, portanto um dos membros do time deve ficar ao lado do mastro para que as Termites saiam de perto do mastro o mais rápido possível. Cada termite que atacar a jangada fará com que a mesma perca 1 ponto de vida.
+
+<span class="titulo-quest">'''Sea Serpents'''</span> [[Arquivo:Sea Serpent.gif|link=]]</br>
+Durante as invasões citadas acima é possível que uma ou mais [[Sea Serpent]]s apareçam ao lado da jangada (norte e sul da "sala"), elas não podem ser atacadas, sua única opção é desviar das waves que ela dispara pois estas podem causar danos de até 2000 nos jogadores.
+
+<span class="titulo-quest">'''Trash & Reefs'''</span> [[Arquivo:Floating Crate.gif|link=]]</br>
+Também durante as invasões citadas acima, detritos e recifes apareçam ao lado da jangada (norte, sul e/ou oeste da "sala"), eles devem ser atacados/destruídos com os [[Coohan Cannon|canhões]] <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px;
+ vertical-align:text-bottom;">[[Arquivo:Coohan Cannon.gif|link=]]</span>, para cada um desses detritos e recifes que atingir a jangada, ela irá perder 5 pontos de vida.</br></br>
+
+<span class="titulo-quest">'''Recompensa'''</span></br>
+Após completar corretamente todas as mecânicas durante a jornada da ''The Trekkie'' você e seu time finalmente chegaram a ilha do tesouro, agora que sabemos a senha dos quatro irmãos Pirats basta passar o [[Portal (Rascacoon)|portal da caveira]] [[Arquivo:Portal (Rascacoon).gif|40px|link=]] e você encontrará dois baús, ao clicar no primeiro [[Arquivo:Brass-Shod Chest.gif|link=]] você receberá aletoriamente uma dessas recompensas:
+
+* [[Giant Sapphire]] [[Arquivo:Giant Sapphire.gif|link=]]
+* [[Giant Shimmering Pearl]] [[Arquivo:Giant Shimmering Pearl.gif|link=]]
+* [[Tiara]] [[Arquivo:Tiara.gif|link=]]
+* [[White Gem]] [[Arquivo:White Gem.gif|link=]]
+
+Para o segundo baú [[Arquivo:Dragon Chest.gif|40px|link=]] você precisará da [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]] que adquiriu ao matar o boss Tentugly, basta ter a chave em sua backpack e dar ''use'' no baú para que você receba 01 dessas figurines de acordo com a sua vocação, ganhando também um novo [[Familiares|Familiar]]. Para sair, entre no vortex [[Arquivo:Sand Vortex.gif|link=]] e vá para o barco ao norte e clique na ponta esquerda para retornar a Rascacoon.
+* [[Mossmasher Figurine]] [[Arquivo:Mossmasher Figurine.gif|link=]]
+* [[Snowbash Figurine]] [[Arquivo:Snowbash Figurine.gif|link=]]
+* [[Moonhunter Figurine]] [[Arquivo:Moonhunter Figurine.gif|link=]]
+* [[Sandscourge Figurine]] [[Arquivo:Sandscourge Figurine.gif|link=]]
+* [[Bladespark Figurine]] [[Arquivo:Bladespark Figurine.gif|link=]]</br>
+
+<gallery mode="nolines">
+Arquivo:A Pirates Tail Treasure Reward 1.png|Passe pela caveira para entrar na área dos baús.
+Arquivo:A Pirates Tail Treasure Reward 2.png|Ao conseguir a figurine da sua vocação, você obtém um novo Familiar.
+Arquivo:A Pirates Tail Treasure Reward 3.png|Clique na ponta esquerda do barco para retornar a Rascacoon.
+Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
+</gallery>
+
+<table style="width:100%; border-spacing:8px;">
+      <tr>
+         <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #ABD4A5; background-color:#D5E9D2;">
+            <table style="width:100%;">
+                  <tr>
+                     <td style="width:100%; text-align:left; border-bottom:1px solid #ABD4A5;">[[Arquivo:Druid.gif|link=]]<span class="titulo-quest">'''Druids'''</span></td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:left;">'''Recompensa:'''<br>
+* 01 [[Mossmasher Figurine]] [[Arquivo:Mossmasher Figurine.gif|link=]]
+* É possível utilizar uma nova aparência para seu familiar.
+                     </td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:center;">[[Arquivo:Mossmasher.gif|link=]]</td>
+                  </tr>
+            </table>
+         </td>
+         <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #A8CBE2; background-color:#D3E5F0;">
+            <table style="width:100%;">
+                  <tr>
+                     <td style="width:100%; text-align:left; border-bottom: 1px solid #A8CBE2;">[[Arquivo:Knight.gif|link=]]<span class="titulo-quest">'''Knights'''</span></td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:left;">'''Recompensa:'''<br>
+* 01 [[Snowbash Figurine]] [[Arquivo:Snowbash Figurine.gif|link=]]
+* É possível utilizar uma nova aparência para seu familiar.
+                     </td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:center;">[[Arquivo:Snowbash.gif|link=]]</td>
+                  </tr>
+            </table>
+         </td>
+         <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #FFB07F; background-color:#FFE0CC;">
+            <table style="width:100%;">
+                  <tr>
+                     <td style="width:100%; text-align:left; border-bottom: 1px solid #FFB07F;">[[Arquivo:Monk.gif|link=]]<span class="titulo-quest">'''Monks'''</span>
+                     </td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:left;">'''Recompensa:'''<br>
+* 01 [[Moonhunter Figurine]] [[Arquivo:Moonhunter Figurine.gif|link=]]
+* É possível utilizar uma nova aparência para seu familiar.
+                     </td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:center;">[[Arquivo:Moonhunter.gif|link=]]</td>
+                  </tr>
+            </table>
+         </td>
+         <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #FACF87; background-color:#FCE7C3;">
+            <table style="width:100%;">
+                  <tr>
+                     <td style="width:100%; text-align:left; border-bottom: 1px solid #FACF87;">[[Arquivo:Paladin.gif|link=]]<span class="titulo-quest">'''Paladins'''</span></td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:left;">'''Recompensa:'''<br>
+* 01 [[Sandscourge Figurine]] [[Arquivo:Sandscourge Figurine.gif|link=]]
+* É possível utilizar uma nova aparência para seu familiar.
+                     </td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:center;">[[Arquivo:Sandscourge.gif|link=]]</td>
+                  </tr>
+            </table>
+         </td>
+         <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #CDB4E7; background-color:#E6D9F3;">
+            <table style="width:100%;">
+                  <tr>
+                     <td style="width:100%; text-align:left; border-bottom: 1px solid #CDB4E7;">[[Arquivo:Sorcerer.gif|link=]]<span class="titulo-quest">'''Sorcerers'''</span></td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:left;">'''Recompensa:'''<br>
+* 01 [[Bladespark Figurine]] [[Arquivo:Bladespark Figurine.gif|link=]]
+* É possível utilizar uma nova aparência para seu familiar.
+                     </td>
+                  </tr>
+                  <tr>
+                     <td style="width:100%; text-align:center;">[[Arquivo:Bladespark.gif|link=]]</td>
+                  </tr>
+            </table>
+         </td>
+      </tr>
+</table>
+
+= Extras =
+<span class="titulo-quest">'''Parabéns, você concluiu a quest!'''</span></br>
+
+Para addons do outfit, confira outros spoilers:
+
+* Addons 1 & 2: [[Rascoohan Outfits Quest]].
+}}
+
+Predefinições usadas nesta página:
+￼
+Predefinição:Achievement (ver código-fonte) (protegida)
+￼
+Predefinição:DASH (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/Categoria Boss Quest (ver código-fonte)
+￼
+Predefinição:Infobox Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Legendas (ver código-fonte) (protegida)
+￼
+Predefinição:Mapa (ver código-fonte) (protegida)
+￼
+Predefinição:Menu Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Separador (ver código-fonte) (protegida)
+￼
+Predefinição:Tip2 (ver código-fonte) (protegida)
+￼
+Predefinição:Transcrições (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+￼
+Predefinição:Vídeos (ver código-fonte) (protegida)
+Retornar para A Pirate's Tail Quest.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼

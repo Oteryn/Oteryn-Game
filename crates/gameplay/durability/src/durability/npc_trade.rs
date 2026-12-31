@@ -98,6 +98,7 @@ struct TradeCommitOptions<'a> {
     /// Source coordinates captured from the exact live NPC by the normal trade caller.
     yasir_position: Option<(u16, u16, i8)>,
     yeo_position: Option<(u16, u16, i8)>,
+    shop_premium: Option<&'a dyn super::bed_regen::BedPremiumGate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,7 +305,7 @@ impl std::fmt::Display for NpcTradeError {
 }
 
 use oteryn_gameplay_content::content::npc_catalogue::quest_shops::{
-    ALBINIUS, BLANK_IMBUEMENT_SCROLL, FORGOTTEN_KNOWLEDGE, HEAVY_OLD_TOME,
+    ALBINIUS, BLANK_IMBUEMENT_SCROLL, FORGOTTEN_KNOWLEDGE,
 };
 
 #[derive(serde::Deserialize)]
@@ -358,34 +359,25 @@ fn is_albinius_blank_scroll(request: &NpcTradeRequest) -> bool {
 async fn albinius_blank_scroll_gate(
     tx: &mut Type2Transaction<'_>,
     character: CharacterId,
-    backpack: &[u8; 16],
-) -> std::result::Result<bool, sqlx::Error> {
-    let completed: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_character_quest_states \
-          WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 \
-            AND completed_character_revision IS NOT NULL)",
+    premium: Option<&dyn super::bed_regen::BedPremiumGate>,
+) -> std::result::Result<bool, DurabilityError> {
+    let Some(premium) = premium else {
+        return Ok(false);
+    };
+    let account: Option<sqlx::types::Uuid> = sqlx::query_scalar(
+        "SELECT root.account_id FROM game_character_roots root \
+          JOIN game_character_quest_states quest USING(character_id) \
+          WHERE root.character_id=encode($1,'hex')::uuid AND quest.quest_key=$2 \
+            AND quest.completed_character_revision IS NOT NULL",
     )
     .bind(character.as_bytes().as_slice())
     .bind(FORGOTTEN_KNOWLEDGE)
-    .fetch_one(&mut ***tx)
+    .fetch_optional(&mut ***tx)
     .await?;
-    if !completed {
-        return Ok(false);
+    match account {
+        Some(account) => premium.current(tx, *account.as_bytes()).await,
+        None => Ok(false),
     }
-    let tome_stacks: Vec<i64> = sqlx::query_scalar(
-        "SELECT i.quantity::bigint FROM game_item_container_entries e \
-           JOIN game_item_instances i USING(item_instance_id,world_id) \
-          WHERE e.character_id=encode($1,'hex')::uuid \
-            AND e.parent_item_instance_id=encode($2,'hex')::uuid \
-            AND i.lifecycle=1 AND i.definition_family='Item' \
-            AND i.definition_production_key=$3 FOR UPDATE OF i,e",
-    )
-    .bind(character.as_bytes().as_slice())
-    .bind(backpack.as_slice())
-    .bind(HEAVY_OLD_TOME)
-    .fetch_all(&mut ***tx)
-    .await?;
-    Ok(tome_stacks.into_iter().sum::<i64>() >= 5)
 }
 
 impl std::error::Error for NpcTradeError {}
@@ -925,6 +917,7 @@ impl DurabilityRoot {
     }
 
     /// Commit a live shop purchase with the active content's carry-weight lookup.
+    #[allow(clippy::too_many_arguments, reason = "shop writes take separate item, placement and Premium proofs")]
     pub async fn commit_npc_shop_buy(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -933,6 +926,7 @@ impl DurabilityRoot {
         request: NpcTradeRequest,
         weights: &dyn super::item_transfer::ItemWeightLookup,
         yasir_position: Option<(u16, u16, i8)>,
+        shop_premium: Option<&dyn super::bed_regen::BedPremiumGate>,
     ) -> Result<NpcTradeOutcome> {
         if request.cause.side != NpcTradeSide::Buy
             || yasir_position.is_some_and(|source| {
@@ -949,6 +943,7 @@ impl DurabilityRoot {
             TradeCommitOptions {
                 weights: Some(weights),
                 yasir_position,
+                shop_premium,
                 ..TradeCommitOptions::default()
             },
         )
@@ -1146,6 +1141,7 @@ impl DurabilityRoot {
             currency,
             yasir_position,
             yeo_position,
+            shop_premium,
         } = options;
         let (world_id, channel_id) = if let Some(source) = &hireling {
             source.validate(&request, sell_all)?;
@@ -1287,16 +1283,13 @@ impl DurabilityRoot {
                     let Some(backpack) = backpack else {
                         return Ok(Err(NpcTradeError::NoBackpack));
                     };
-                    let backpack_id = uuid_text(
-                        &backpack.try_get::<String, _>("item_instance_id")?,
-                    )?;
                     if request.cause.npc_key == ALBINIUS
                         && request.item.definition.production_key == BLANK_IMBUEMENT_SCROLL
                         && (!is_albinius_blank_scroll(&request)
                             || !albinius_blank_scroll_gate(
                                 &mut tx,
                                 fence.character_id,
-                                &backpack_id,
+                                shop_premium,
                             )
                             .await?)
                     {

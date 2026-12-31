@@ -1691,8 +1691,9 @@ class FeasterRouteOwnership(unittest.TestCase):
         # merge base 107, q115 train 1 +64, q115 train 3 +55 (non-Feaster
         # rows of questpc7-world-callbacks.json, counted at each head).
         # The four Grave Danger boss levers and the crackler room lever add five,
-        # the Scarlett alcove wall one, the Grave Danger ways back thirteen.
-        self.assertEqual(len(unrelated), 245)
+        # the Scarlett alcove wall one, the Grave Danger ways back thirteen,
+        # the eighth Hero of Rathleton lava machine one.
+        self.assertEqual(len(unrelated), 246)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1714,8 +1715,8 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        # The 245 unrelated rows plus the 11 Feaster world callbacks.
-        self.assertEqual((len(main), len(phase)), (256, 2))
+        # The 246 unrelated rows plus the 11 Feaster world callbacks.
+        self.assertEqual((len(main), len(phase)), (257, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1724,8 +1725,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        # The 256 main rows plus the 2 phase rows, all keys distinct.
-        self.assertEqual(len(main_keys | phase_keys), 258)
+        # The 257 main rows plus the 2 phase rows, all keys distinct.
+        self.assertEqual(len(main_keys | phase_keys), 259)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

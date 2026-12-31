@@ -419,14 +419,20 @@ fn plan<C: ItemLoopContent>(
 
     let entries = tree.entries(parent);
     let here = from == Some(parent);
+    let bound = inventory.bound.contains(&request.item);
     let receiver = entries
         .iter()
         .find(|entry| {
             entry.item.item_instance_id != request.item
                 && entry.item.definition == *definition
                 && entry.item.quantity < maximum
+                && inventory.bound.contains(&entry.item.item_instance_id) == bound
         })
         .filter(|_| stackable && !(partial && here));
+    // Two bound stacks may be bound by different causes. Only the stored rows know them.
+    if bound && receiver.is_some() {
+        return Ok(None);
+    }
     let topup = receiver.map_or(0, |entry| count.min(maximum - entry.item.quantity));
     let rest = count - topup;
     let occupied = entries.len() - usize::from(here && !partial);
@@ -452,6 +458,9 @@ fn plan<C: ItemLoopContent>(
     let fresh_id = partial.then_some(ids.fresh);
     if partial && rest > 0 {
         lines.push((ids.fresh, 0, rest));
+    }
+    if lines.iter().any(|(item, _, _)| inventory.clock_runs(item)) {
+        return Ok(None);
     }
     let mut touches: Vec<_> = lines.iter().map(|(item, _, _)| *item).collect();
     touches.push(parent);
@@ -495,8 +504,8 @@ fn plan<C: ItemLoopContent>(
 }
 
 /// Put a carried stack, or a part of it, on a tile. What the stored rows know better is left to
-/// the transaction: a container and what lies in it, a fluid that spills, a key, a bound item and
-/// one that breaks.
+/// the transaction: a container and what lies in it, a fluid that spills, a key, a bound item,
+/// one that breaks and one on which a clock runs.
 fn plan_drop<C: ItemLoopContent>(
     inventory: &ItemUseInventory,
     content: &C,
@@ -528,6 +537,7 @@ fn plan_drop<C: ItemLoopContent>(
         || facts.container_capacity.is_some()
         || inventory.fluids.contains_key(&request.item)
         || inventory.bound.contains(&request.item)
+        || inventory.clock_runs(&request.item)
         || inventory.key_action(request.item).is_some()
         || oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
             &definition.production_key,
@@ -746,6 +756,7 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedMove<C> {
             None,
             None,
             Some(&self.prepared),
+            None,
         )
         .await?;
         if let Some((slot, parent)) = self.slot.zip(self.prepared.parent) {
@@ -773,10 +784,21 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedItemWrite for QueuedMove<
         Box::pin(async move {
             match self.run(tx, context).await {
                 Ok(()) => Ok(()),
-                Err(error) => Err(match loop_error(error) {
-                    Ok(_) => QueuedItemError::Refused,
-                    Err(error) => QueuedItemError::Unavailable(error),
-                }),
+                Err(error) => {
+                    let constraint = match &error {
+                        LoopError::Database(sqlx::Error::Database(database)) => Some(format!(
+                            "constraint:{}",
+                            database.constraint().unwrap_or("none")
+                        )),
+                        _ => None,
+                    };
+                    Err(match loop_error(error) {
+                        Ok(refusal) => QueuedItemError::because(
+                            constraint.unwrap_or_else(|| super::refused_at(refusal)),
+                        ),
+                        Err(error) => QueuedItemError::Unavailable(error),
+                    })
+                }
             }
         })
     }

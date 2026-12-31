@@ -12,6 +12,8 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admis
 #[derive(Default)]
 pub(super) struct FirstEntryLaneProbe {
     pub(super) casts: usize,
+    /// Asks for the connection under the kept lane that still find it busy.
+    pub(super) refusals: std::cell::Cell<u32>,
     /// Complete state loads started so far.
     pub(super) loads: std::cell::Cell<u32>,
     /// `loads` at each cast.

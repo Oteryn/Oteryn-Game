@@ -419,6 +419,16 @@ impl Queue {
         }
     }
 
+    /// No command waits here for its result.
+    pub(in crate::gameplay_transport::connection::serve) fn is_quiet(&self) -> bool {
+        self.buffered.is_none() && self.podium.is_none() && self.held.is_empty()
+    }
+
+    /// The unread input of the socket, for the scope that follows.
+    pub(in crate::gameplay_transport::connection::serve) fn take_frames(&mut self) -> FrameReader {
+        std::mem::take(&mut self.frames)
+    }
+
     pub(in crate::gameplay_transport::connection::serve) fn set_podium_park(
         &mut self,
         earliest: tokio::time::Instant,

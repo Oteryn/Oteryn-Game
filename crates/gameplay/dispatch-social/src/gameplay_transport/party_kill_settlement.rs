@@ -185,11 +185,19 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                 )
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-                let current = plan_shared_xp_in_transaction(
+                let current = match plan_shared_xp_in_transaction(
                     &mut tx, owner.root, &scope, runtime, states, entry,
                 )
                 .await
-                .map_err(|_| DurabilityError::Unavailable)?;
+                {
+                    Ok(current) => current,
+                    Err(item_tx::SpellItemError::Rejected(_)) => {
+                        let _ = entry.task_board_recipients.set(Vec::new());
+                        tx.rollback().await?;
+                        return Ok(());
+                    }
+                    Err(_) => return Err(DurabilityError::Unavailable),
+                };
                 let identity = |member: &crate::gameplay_transport::party_xp::XpParticipant| {
                     (
                         member.character,
@@ -244,7 +252,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
     ) -> Result<PartyXpPlan, CharacterProgressionError> {
         self.discover_party_xp_plan(permit, entry)
             .await?
-            .map_err(|()| CharacterProgressionError::Unavailable(DurabilityError::Unavailable))
+            .map_err(|()| rejected())
     }
 
     /// `Ok(Err(()))` means the shared-XP plan itself refused this death
@@ -566,11 +574,15 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         publish_stamina(states, runtime, previous, entry, &awards);
                         return Ok(Ok((awards, None)));
                     }
-                    let current = plan_shared_xp_in_transaction(
+                    let current = match plan_shared_xp_in_transaction(
                         &mut tx, owner.root, &scope, runtime, states, entry,
                     )
                     .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
+                    {
+                        Ok(current) => current,
+                        Err(item_tx::SpellItemError::Rejected(_)) => return Ok(Err(rejected())),
+                        Err(_) => return Err(DurabilityError::Unavailable),
+                    };
                     if current.source.party_id != previous.source.party_id
                         || current.source.revision != previous.source.revision
                         || current

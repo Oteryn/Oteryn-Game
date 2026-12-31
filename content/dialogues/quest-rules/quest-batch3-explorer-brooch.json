@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.explorer_brooch_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+      "quest": "oteryn:quest.explorer_brooch_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:609-613",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:587-591"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/explorer_brooch_quest/angus/offer",
+      "quest": "oteryn:quest.explorer_brooch_quest",
+      "npc": "oteryn:npc.angus",
+      "trigger": "say",
+      "keywords": [
+        "brooch"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+          "op": "lt",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i4871",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 36
+        }
+      ],
+      "reply": [
+        "Our members travel to far away places and cross dangerous areas, many fall prey to enemies or the land ...",
+        "Sometimes the personal explorer brooches can be recovered. That way we learn about the fate of our members ...",
+        "We offer a reward for each brooch returned to us. Have you found an explorer brooch?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:641-647"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/explorer_brooch_quest/angus/return",
+      "quest": "oteryn:quest.explorer_brooch_quest",
+      "npc": "oteryn:npc.angus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        36
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+          "op": "lt",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i4871",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i4871",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3031",
+          "count": 50
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "It's always a sad day when we learn about the death of a member. But at least we learnt about his fate. Thank you, here is your reward."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:609-613",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:693-695"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/explorer_brooch_quest/mortimer/offer",
+      "quest": "oteryn:quest.explorer_brooch_quest",
+      "npc": "oteryn:npc.mortimer",
+      "trigger": "say",
+      "keywords": [
+        "brooch"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+          "op": "lt",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i4871",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 36
+        }
+      ],
+      "reply": [
+        "Our members travel to far away places and cross dangerous areas, many fall prey to enemies or the land ...",
+        "Sometimes the personal explorer brooches can be recovered. That way we learn about the fate of our members ...",
+        "We offer a reward for each brooch returned to us. Have you found an explorer brooch?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:619-625"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/explorer_brooch_quest/mortimer/return",
+      "quest": "oteryn:quest.explorer_brooch_quest",
+      "npc": "oteryn:npc.mortimer",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        36
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+          "op": "lt",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i4871",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i4871",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3031",
+          "count": 50
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "It's always a sad day when we learn about the death of a member. But at least we learnt about his fate. Thank you, here is your reward."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:587-591",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:691-693"
+      ]
+    }
+  ],
+  "source_files": [
+    {
+      "path": "data-global/npc/angus.lua",
+      "sha256": "2ccf415295de02ee773aeca9e0859afb1676d59175590824c37b24a786aff35f",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/mortimer.lua",
+      "sha256": "faf48aefb54604c94216f6394ee3e3d6381a07840fdf666d9551f7ea1f822d2b",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    }
+  ]
+}

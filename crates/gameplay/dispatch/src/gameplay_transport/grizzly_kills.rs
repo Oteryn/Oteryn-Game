@@ -28,8 +28,6 @@ use crate::foundation::PartySnapshot;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::TaskSnapshot;
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::participants;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::{
     EncounterCredit, FrozenGrizzlyDeath,
 };

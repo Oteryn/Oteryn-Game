@@ -374,6 +374,7 @@ impl DurabilityRoot {
                 None,
                 None,
                 equipped_slot,
+                None,
             )
             .await,
         )

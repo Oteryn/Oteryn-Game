@@ -96,7 +96,11 @@ async fn client_journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=field-cast observed={disposition:?} need=Committed-and-field-delta").into());
     }
     let placed = field_frame(&mut client, target, field, true, cast_sequence, Duration::from_secs(5)).await?;
-    inventory_count(&mut client, reference, before_count - 1).await?;
+    // The debit frame may have come before the field frame, so the held count is read, not the frame.
+    character_prep::await_state(&mut client, "the spent rune", |client, _| {
+        (quantity(client, reference).ok()? == before_count - 1).then_some(())
+    })
+    .await?;
     check("attack-rune", placed);
 
     let step = client.step_retrying(direction).await?;

@@ -373,13 +373,15 @@ pub(super) async fn record(
     Ok(())
 }
 
+/// Changes the corpse into the spent one that `record` wrote in this transaction.
 pub(super) async fn transform(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
-    prepared: &Prepared,
     transaction: &str,
 ) -> Result<(), DurabilityError> {
-    sqlx::query("UPDATE game_item_instances SET definition_production_key=$2,definition_revision_ref=$3,state_revision=state_revision+1,last_transaction_id=$4::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
-        .bind(prepared.corpse.as_slice()).bind(&prepared.spent.production_key).bind(&prepared.spent.revision_ref).bind(transaction).execute(&mut ***tx).await?;
+    sqlx::query("SELECT game_corpse_skinning_transform($1::uuid)")
+        .bind(transaction)
+        .execute(&mut ***tx)
+        .await?;
     Ok(())
 }
 

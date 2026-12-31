@@ -457,6 +457,15 @@ pub(super) async fn drive(
         })
         .await
         .map_err(|_| "shared-enemy friendly fire did not damage the party member")??;
+        assert!(
+            !crate::gameplay_transport::pvp_live::pz_blocked(
+                &*owner.states.spell_states.lock().await,
+                actor,
+                session,
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(0),
+            ),
+            "a friendly-fire hit must not install a fresh runtime PZ block"
+        );
         target(client, 5, None, Accepted).await?;
         sqlx::query("UPDATE game_character_pvp_aggression SET until_at=clock_timestamp()")
             .execute(pool)
@@ -627,8 +636,7 @@ pub(super) async fn drive(
             2,
             COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
             &encode_expert_fight_modes(&modes(ExpertMode::RedFist)),
-        )
-        .await?;
+        ).await?;
         use oteryn_protocol_oteryn::refusal_detail::{
             RefusalDetail, split_command_refusal_detail,
         };
@@ -640,7 +648,8 @@ pub(super) async fn drive(
             2,
             COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
             &encode_expert_fight_modes(&modes(ExpertMode::RedFist)),
-        ).await?;
+        )
+        .await?;
         assert_eq!(replay, result);
 
         // Black skull and in-fight blocks do not prevent a peaceful mode switch.

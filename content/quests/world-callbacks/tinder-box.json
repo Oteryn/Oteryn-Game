@@ -56,7 +56,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/movements_prohibit_entry.lua:9-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3087-3103"
       ],
-      "success_message": "You cannot pass here outside the period from April 1 to May 1.",
+      "success_message": "You cannot pass here outside the period from April 1st to May 1st.",
       "effects": {
         "annual_window": {
           "start": [
@@ -122,7 +122,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/movements_prohibit_entry.lua:9-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3087-3103"
       ],
-      "success_message": "You cannot pass here outside the period from April 1 to May 1.",
+      "success_message": "You cannot pass here outside the period from April 1st to May 1st.",
       "effects": {
         "annual_window": {
           "start": [

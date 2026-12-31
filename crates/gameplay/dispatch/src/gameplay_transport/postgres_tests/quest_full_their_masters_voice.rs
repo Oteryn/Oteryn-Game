@@ -361,7 +361,7 @@ async fn exercise(harness: &Harness) -> TestResult {
             .await?;
             assert_eq!(
                 result,
-                UseDisposition::Rejected,
+                UseDisposition::Exhausted,
                 "exhaustion on a fresh tile"
             );
             admitted = next;

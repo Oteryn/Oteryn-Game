@@ -202,9 +202,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .ok_or(ActivityRefusal::ContentUnavailable)?;
         active
             .qualify_soul_war_activity_template(room, revision, kind)
-            .map_err(|_error| {
-                #[cfg(any(test, feature = "test-support"))]
-                eprintln!("PR3056_SOUL_WAR_ENTRY stage=qualified_template refusal={_error:?}");
+            .map_err(|error| {
+                use oteryn_error_codes::{FieldValue, Level, Line};
+                oteryn_error_codes::emit(
+                    "oteryn-game-server",
+                    &Line::new(
+                        Level::Warn,
+                        "gameplay_transport",
+                        "soul_war_room_unavailable",
+                    )
+                    .field("room", FieldValue::Owned(kind.name().to_owned()))
+                    .field("reason", FieldValue::Owned(format!("{error:?}"))),
+                );
                 ActivityRefusal::ContentUnavailable
             })
     }

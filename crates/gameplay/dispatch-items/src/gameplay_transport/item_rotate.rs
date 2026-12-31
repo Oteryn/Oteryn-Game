@@ -55,7 +55,12 @@ pub async fn execute(
             }
             Ok(Some(_)) => return Some(Reply::StaleState),
             Ok(None) => {}
-            Err(_) => return Some(Reply::Rejected),
+            Err(error) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error),
+                );
+                return Some(Reply::Rejected);
+            }
         }
     }
     if fence.game_session_id != admitted.game_session_id

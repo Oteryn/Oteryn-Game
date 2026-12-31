@@ -527,6 +527,10 @@ async fn live<A: FreshAdmissionAuthority>(
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
     let commands = SessionCommandStream::open(authority.session_commands(), admitted);
     let Some(commands) = commands else {
+        operator_event(&format!(
+            "event=command_stream_refused command_id={}",
+            admitted.continuity.next_command_id
+        ));
         return Err(ServeEnd::Disconnected);
     };
     let frames = FrameReader::default();

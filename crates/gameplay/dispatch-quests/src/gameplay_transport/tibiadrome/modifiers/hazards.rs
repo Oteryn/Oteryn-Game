@@ -50,11 +50,17 @@ pub fn snapshot(
     let live = owner.states.tibiadrome.live.lock().ok()?;
     let current = live.get(&session).filter(|current| !current.ended)?;
     let battle = current.battle.lock().ok()?;
+    snapshot_battle(&battle, owner.owner_now().get())
+}
+
+pub(in crate::gameplay_transport::tibiadrome) fn snapshot_battle(
+    battle: &oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::Battle,
+    now: u64,
+) -> Option<wire::DromeHazards> {
     if battle.ended {
         return None;
     }
     let modifiers = battle.modifiers.as_ref()?;
-    let now = owner.owner_now().get();
     Some(wire::DromeHazards {
         selected: modifiers.selected().map(|kind| match kind {
             DromeModifier::Somersault => 1,

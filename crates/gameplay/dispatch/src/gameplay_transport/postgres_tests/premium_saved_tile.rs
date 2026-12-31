@@ -2,7 +2,7 @@ use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 
-use crate::durability::character_last_position::LastPositionWrite;
+use crate::durability::character_last_position::{LastPositionWrite, LastVitals};
 use crate::durability::premium_fence::EntitlementState;
 use crate::foundation::{
     AuthenticatedTransportRefV1, ChannelContentPin, MessageType, MovementLocalPosition,
@@ -43,7 +43,7 @@ fn p20_lapsed_free_hometown_character_on_premium_tile_enters_free_temple() -> Te
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_large_stack(admin, EntitlementState::Expired)
+    on_large_stack(admin, EntitlementState::Expired, false)
 }
 
 #[test]
@@ -51,10 +51,19 @@ fn p20_premium_character_keeps_same_saved_tile() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_large_stack(admin, EntitlementState::Active)
+    on_large_stack(admin, EntitlementState::Active, false)
 }
 
-fn on_large_stack(admin: String, state: EntitlementState) -> TestResult {
+/// The first attempt placed the actor in the temple and its position write got no answer.
+#[test]
+fn p20_a_repeated_relocation_keeps_the_saved_health_and_mana() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_large_stack(admin, EntitlementState::Expired, true)
+}
+
+fn on_large_stack(admin: String, state: EntitlementState, repeated: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -63,7 +72,7 @@ fn on_large_stack(admin: String, state: EntitlementState) -> TestResult {
                 .build()
                 .map_err(|error| error.to_string())?;
             runtime
-                .block_on(Box::pin(scenario(admin, state)))
+                .block_on(Box::pin(scenario(admin, state, repeated)))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -71,7 +80,7 @@ fn on_large_stack(admin: String, state: EntitlementState) -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String, state: EntitlementState) -> TestResult {
+async fn scenario(admin: String, state: EntitlementState, repeated: bool) -> TestResult {
     reset();
     let tag = if state == EntitlementState::Expired {
         "p20_tile_expired"
@@ -190,8 +199,11 @@ async fn scenario(admin: String, state: EntitlementState) -> TestResult {
     assert_eq!(owner.home_town(session, None).await, Some(8));
     let saved = {
         let runtime = deps.runtime.lock().await;
-        owner.placed_record(&runtime, position(SAVED))
+        let mut saved = owner.placed_record(&runtime, position(SAVED));
+        saved.record.vitals = LastVitals::new(50, 5);
+        saved
     };
+    assert!(saved.record.vitals.is_some());
     let fence = owner
         .current_quest_fence(session)
         .await
@@ -210,6 +222,13 @@ async fn scenario(admin: String, state: EntitlementState) -> TestResult {
         LastPositionWrite::Written,
     );
 
+    if repeated {
+        deps.runtime
+            .lock()
+            .await
+            .initialize_pinned_test_position(deps.actor, position(THAIS))
+            .map_err(debug)?;
+    }
     let (outcome, item_fence, _) = Box::pin(owner.initialize_first_entry(
         &request,
         session,
@@ -217,7 +236,14 @@ async fn scenario(admin: String, state: EntitlementState) -> TestResult {
         deps.actor,
     ))
     .await;
-    assert_eq!(outcome, FirstEntryOutcome::Positioned);
+    assert_eq!(
+        outcome,
+        if repeated {
+            FirstEntryOutcome::Reconciled
+        } else {
+            FirstEntryOutcome::Positioned
+        }
+    );
     let expected = if state == EntitlementState::Expired {
         THAIS
     } else {
@@ -237,6 +263,7 @@ async fn scenario(admin: String, state: EntitlementState) -> TestResult {
         .read_character_last_position(&authority, owner.holder, fence)
         .await?
         .ok_or("durable position")?;
+    assert_eq!(stored.record.vitals, LastVitals::new(50, 5));
     assert_eq!(
         (
             stored.record.cell.x,
@@ -250,7 +277,7 @@ async fn scenario(admin: String, state: EntitlementState) -> TestResult {
         )
     );
     assert_eq!(owner.home_town(session, None).await, Some(8));
-    if state == EntitlementState::Expired {
+    if state == EntitlementState::Expired && !repeated {
         assert!(
             !owner.states.chat.knows(session),
             "CHAT starts with the login snapshot"

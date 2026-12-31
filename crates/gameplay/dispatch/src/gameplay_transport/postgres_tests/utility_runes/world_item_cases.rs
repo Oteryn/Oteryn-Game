@@ -811,7 +811,7 @@ async fn send_use_with_cancelled_receipt(
     send_use(client, id, payload).await?;
     // `pg_stat_activity` keeps the first 1024 bytes of a statement, so match its start.
     cancel_command_read(
-        harness, blocker, "%SELECT proof,item_instance_id,ingress FROM (%", id,
+        harness, blocker, "%WITH asked AS (%SELECT encode($1%", id,
     ).await
 }
 

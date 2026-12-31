@@ -2185,6 +2185,22 @@ pub struct SettleReport {
     pub no_progression: bool,
 }
 
+impl SettleReport {
+    /// The outcome is unknown and the entry is settled again. Logs the line that asked for it.
+    #[must_use]
+    #[track_caller]
+    pub fn retry() -> Self {
+        operator_event(&format!(
+            "event=kill_settlement_retry at={}",
+            std::panic::Location::caller()
+        ));
+        Self {
+            verdict: SettleVerdict::Retry,
+            no_progression: false,
+        }
+    }
+}
+
 /// The result of [`KillSettlementQueue::seal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seal {

@@ -97,9 +97,15 @@ impl ServeEnd {
             _ => String::new(),
         };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
+        // Without its build directory, which would push the line number out of the log field.
+        let caller = std::panic::Location::caller();
+        let file = caller
+            .file()
+            .rsplit_once("gameplay_transport/")
+            .map_or(caller.file(), |(_, file)| file);
         operator_event(&format!(
             "event=serve_end reason={reason}{path}{phase} source={} next_command_id={} server_sequence={}",
-            std::panic::Location::caller(),
+            format_args!("{file}:{}", caller.line()),
             admitted.continuity.next_command_id,
             admitted.continuity.server_sequence,
         ));

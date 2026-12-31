@@ -46,6 +46,12 @@
           "maximum": 99
         },
         {
+          "key": "oteryn:quest-progress/podzilla/heart-reported",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/podzilla/sprout-defense",
           "initial": 0,
           "minimum": 0,
@@ -689,8 +695,50 @@
                   32100,
                   6
                 ]
-              },
-              "advance_gate_to": 9
+              }
+            }
+          }
+        },
+        {
+          "key": "report-bloom",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/report-bloom",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.two_lips",
+              "keywords": [
+                "report"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 9
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/bloom-defense",
+                  "minimum": 100,
+                  "maximum": 100,
+                  "set": 100,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Bloom is safe! Use dew to soothe the burning Plant Heart, then report back to me."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
             }
           }
         },
@@ -756,6 +804,56 @@
           }
         },
         {
+          "key": "report-heart",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/report-heart",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.two_lips",
+              "keywords": [
+                "report"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/dew",
+                  "minimum": 99,
+                  "maximum": 99,
+                  "set": 99,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/heart-reported",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The fire is out! Offer Sprout Sentinel your help."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
+            }
+          }
+        },
+        {
           "key": "sprout",
           "completes": false,
           "trigger": {
@@ -782,6 +880,13 @@
                   "maximum": 99,
                   "set": 99,
                   "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/heart-reported",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
                 }
               ],
               "take": [],
@@ -789,7 +894,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Protect the sprouts from the Rootthing Bug Trackers. Then find the cocoons."
+                "Protect the sprouts from the Rootthing Bug Trackers. Then report back to me."
               ],
               "sources": [
                 "https://www.tibiawiki.com.br/index.php?oldid=445577",
@@ -821,8 +926,50 @@
                   32100,
                   9
                 ]
-              },
-              "advance_gate_to": 11
+              }
+            }
+          }
+        },
+        {
+          "key": "report-sprout",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/report-sprout",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.sprout_sentinel",
+              "keywords": [
+                "report"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 11
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/sprout-defense",
+                  "minimum": 100,
+                  "maximum": 100,
+                  "set": 100,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The sprouts are safe, but the Crimson Death Blossom has spread Rootthing Cocoons. Destroy twenty and report back."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
             }
           }
         },
@@ -849,8 +996,50 @@
                   32100,
                   9
                 ]
-              },
-              "advance_gate_to": 12
+              }
+            }
+          }
+        },
+        {
+          "key": "report-symbiosis",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/report-symbiosis",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.sprout_sentinel",
+              "keywords": [
+                "report"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 11,
+                  "maximum": 11,
+                  "set": 12
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/cocoons",
+                  "minimum": 20,
+                  "maximum": 20,
+                  "set": 20,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Now break through Doctor Marrow's barrier and use a gold coin on the generator."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
             }
           }
         },
@@ -1187,13 +1376,6 @@
               "reversible": false,
               "passages": [],
               "storage": [
-                {
-                  "track": "oteryn:quest-progress/podzilla/journey",
-                  "minimum": 13,
-                  "maximum": 13,
-                  "set": 13,
-                  "preserve": true
-                },
                 {
                   "track": "oteryn:quest-progress/podzilla/generator",
                   "minimum": 0,

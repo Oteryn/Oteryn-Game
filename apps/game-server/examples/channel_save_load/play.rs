@@ -245,7 +245,9 @@ impl ChannelOwner for Owner<'_> {
             SaveReport::Dropped { kinds, reason, .. } => {
                 self.fail(format!("a save was dropped ({kinds}): {reason:?}"));
             }
-            SaveReport::LostRight => self.fail("the Channel lost its right".into()),
+            SaveReport::LostRight { site } => {
+                self.fail(format!("the Channel lost its right: {site}"));
+            }
             _ => {}
         }
     }

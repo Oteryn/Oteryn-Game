@@ -21,18 +21,8 @@ use oteryn_gameplay_quests::quest::{
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
 use std::{sync::Arc, time::Instant};
 
-fn placement(key: &str, shard: &str) -> TestResult<Position> {
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../../content/world/npc-placements/placements-{shard}.json"
-    ));
-    let placements: serde_json::Value = serde_json::from_slice(&std::fs::read(file)?)?;
-    let row = placements["records"]
-        .as_array()
-        .ok_or("NPC placements")?
-        .iter()
-        .map(|r| &r["declaration"])
-        .find(|r| r["npc"] == key)
-        .ok_or("NPC placement")?;
+fn placement(key: &str) -> TestResult<Position> {
+    let row = super::npc_placement_fixtures::published(key)?.ok_or("NPC placement")?;
     let mut pos: Position = serde_json::from_value(row["cell"].clone())?;
     pos.floor = -pos.floor;
     Ok(pos)
@@ -106,9 +96,9 @@ async fn play(h: &Harness) -> TestResult {
     assert!(join.requires_premium);
     let npcs: [&str; 3] = ["oteryn:npc.myzzi", &join.npc, "oteryn:npc.andrew_lyze"];
     let spots = [
-        placement(npcs[0], "00500-00999")?,
-        placement(npcs[1], "01000-01201")?,
-        placement(npcs[2], "00000-00055")?,
+        placement(npcs[0])?,
+        placement(npcs[1])?,
+        placement(npcs[2])?,
     ];
     let all = world_callbacks::embedded_callbacks()?;
     let find = |suffix: &str| {

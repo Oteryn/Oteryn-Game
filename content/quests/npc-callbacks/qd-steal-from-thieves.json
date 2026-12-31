@@ -39,9 +39,11 @@
    "outfit": null,
    "achievement": null,
    "reply": [
-    "Of course you do! Go hunt down the thieves and bring back the stuff they have stolen from me. I saw them running out of town and then to the north. Maybe they hide at the oasis."
+    "Of course you do! Go hunt down the thieves and bring back the stuff they have stolen from me. ...",
+    "I saw them running out of town and then to the north. Maybe they hide at the oasis."
    ],
    "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:118-124,142-148",
     "https://tibia.fandom.com/wiki/Steal_From_Thieves_Quest/Spoiler (curid 22844, oldid 1057227): Ahmet mission/yes, Darama oasis box, Quest/yes reward",
     "https://tibia.fandom.com/wiki/Steal_From_Thieves_Quest (curid 20034, oldid 842913): Premium, 100 Brown Mushrooms and 100 gold coins",
     "content/quests/definitions/quests-00200-00299.json#/records/10/definition/oteryn_recipe"
@@ -90,12 +92,13 @@
     "GREAT! If you ever need a job as my personal security guard, let me know. Here is the reward I promised you."
    ],
    "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:125-127,149-159",
     "https://tibia.fandom.com/wiki/Steal_From_Thieves_Quest/Spoiler (curid 22844, oldid 1057227): Ahmet mission/yes, Darama oasis box, Quest/yes reward",
     "https://tibia.fandom.com/wiki/Steal_From_Thieves_Quest (curid 20034, oldid 842913): Premium, 100 Brown Mushrooms and 100 gold coins",
     "content/quests/definitions/quests-00200-00299.json#/records/10/definition/oteryn_recipe"
    ],
    "failure_reply": [
-    "Come back when you find my bag."
+    "Come back when you find my stuff."
    ]
   }
  ]

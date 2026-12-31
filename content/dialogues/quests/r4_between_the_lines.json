@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.quill",
+      "greet": "Hello |PLAYERNAME|! How can I help you today?",
+      "farewell": "Goodbye, |PLAYERNAME|! Safe travels!",
+      "walkaway": "Come back anytime!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/quill.lua:61,103-104"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.wyrdin",
+      "greet": "Hello, what brings you here?",
+      "farewell": "Good luck for your travels, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdin.lua:172-173",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua:90"
+      ]
+    }
+  ]
+}

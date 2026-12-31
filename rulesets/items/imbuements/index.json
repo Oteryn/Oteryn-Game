@@ -38,7 +38,7 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-eligibility.json",
-      "sha256": "fe501347aeda545613d1b5c50c7a9cdd694e36515c78c5221eecddb52da7bafa"
+      "sha256": "652f49e8c55de46d98ac203550a3cffb8c7bec86cd86321627e3d9a20775a93c"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-sources-2026-10-01.json",
@@ -46,7 +46,7 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuements-candidate.json",
-      "sha256": "d5c1e5105a6a9894b7bbe308193b93894690e7c90b921f94d111275c22731f8c"
+      "sha256": "089916478adca714d98187f98f51374c3b804bf0a5e04b719624f6470996494a"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/missing-item-definitions.json",
@@ -80,11 +80,11 @@
     },
     {
       "path": "rulesets/items/imbuements/catalogue.json",
-      "sha256": "4b093f3157bd0584ec5d5993d2e4af24f2ebad36170f47fcbfbf443927dd409b"
+      "sha256": "4938e680d0bb6c5cfc5711cc415f4f293a5ea0909a8c3e4ade74f389880c6299"
     },
     {
       "path": "rulesets/items/imbuements/equipment.json",
-      "sha256": "212fe60c0b893a6732489e1c65eafb9a8ac4e1e0e29acaac9506f48c8e87ccad"
+      "sha256": "3a8e8e0985c9150dfb40e20756489180efae590efb3b57789b3754c64c7e29c0"
     },
     {
       "path": "rulesets/items/imbuements/owner-policy.json",

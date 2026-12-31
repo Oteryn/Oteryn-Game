@@ -142,6 +142,10 @@ fn registry() -> Result<&'static Registry, String> {
                     .ok_or_else(|| format!("missing Grave Danger operation {key}"))?;
                 add(transition.clone(), false, false)?;
             }
+            // Jerom's start shares the questline with his necklace reward.
+            for transition in super::classic_dialogue::troll_sabotage_starts()? {
+                add(transition, false, false)?;
+            }
             // The Sleeping Dragon's last reply shares the Wrath tracks with its World callbacks.
             add(super::wrath_sleeping_dragon::completion(), false, false)?;
             // The level-gated reconciliation NPC protects the qualification track that the

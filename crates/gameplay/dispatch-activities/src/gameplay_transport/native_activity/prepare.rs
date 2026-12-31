@@ -575,6 +575,7 @@ where
                 attacks: held_attacks,
                 kill_marks,
                 receipt: None,
+                enter_issued: false,
                 moved: None,
                 entry_effect_starts: None,
                 states_installed: false,

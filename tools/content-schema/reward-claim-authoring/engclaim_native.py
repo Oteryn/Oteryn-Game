@@ -19,8 +19,8 @@ CASES = [
  ('kingdom_of_kormarak','corpse',(32552,32200,11),1,4240,[(3359,1),(3354,1),(3276,1),(3287,13)],4,[(3,1)],5,[]),
  ('magic_sword','north',(32411,32247,15),1,2472,[(3073,1),(3388,1),(3389,1)],5,[(4,4)],None,[]),
  ('magic_sword','south',(32412,32247,15),1,2472,[(3288,1),(3388,1),(3389,1)],6,[(5,1)],7,[]),
- ('mastermind_potion','wall',(32216,31168,11),1,2473,[(7440,1),(7159,1),(7158,2)],2,[(1,1)],None,[]),
- ('mastermind_potion','fire',(32084,31062,10),2,2472,[(7440,1),(3031,100),(3031,100),(3031,1)],4,[(2,1),(3,1)],5,[]),
+ ('mastermind_potion','wall',(32216,31168,11),1,2473,[(7440,1)],2,[(1,1)],None,[]),
+ ('mastermind_potion','fire',(32084,31062,10),2,2472,[(7440,1),(3031,100),(3031,100),(3031,1),(7159,1),(7158,2)],4,[(2,1),(3,1)],5,[]),
  ('mystery_of_the_valley','fragment1',(32463,31092,5),1,10225,[(50336,1)],2,[(1,1)],None,[]),
  ('mystery_of_the_valley','fragment2',(33187,31191,6),1,10225,[(50337,1)],3,[(2,1)],None,[]),
  ('mystery_of_the_valley','fragment3',(33836,31677,4),1,10225,[(50338,1)],4,[(3,1)],None,[]),
@@ -51,6 +51,13 @@ def records():
             'give':{'item':f'oteryn:item.tibia.i{items[0][0]}','count':items[0][1],'contents':[],
                 'additional':[{'item':f'oteryn:item.tibia.i{i}','count':n} for i,n in items[1:]]},
             'outfit':None,'achievement':None,'reply':['You have found your reward.'],'sources':[SOURCE]}
+        if quest == 'mastermind_potion':
+            # The authored recipe consolidates gold, but the fish belong in the fire chest.
+            line = 505 if suffix == 'wall' else 432
+            callback['sources'].extend([
+                'docs/reference/QUESTPC8-CONTRACT-NOTES.md#L208',
+                f'https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/container_quest.lua#L{line}',
+            ])
         if complete: callback['completes'] = True
         if quest == 'magic_sword': callback['minimum_level'] = 100
         if quest in ('mastermind_potion','mystery_of_the_valley'): callback['requires_premium'] = True

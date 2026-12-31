@@ -31,6 +31,11 @@
   "failure_message": "You need level 999 to enter here.",
   "success_message": "Congratulations!",
   "sources": [
-    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999.lua:3-27"
-  ]
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999.lua:3-27",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+  ],
+  "effects": {
+    "teleport_effect": 11,
+    "teleport_departure_effect": true
+  }
 }

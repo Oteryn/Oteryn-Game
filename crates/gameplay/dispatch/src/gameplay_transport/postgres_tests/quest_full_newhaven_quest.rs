@@ -6,7 +6,8 @@ use crate::content::NativeEntryStart;
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::quest_log::{QuestLogLines, QuestLogObservation};
 use oteryn_protocol_oteryn::{
     tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1,
     world_spatial::{StepDirection, StepDisposition},
@@ -19,7 +20,7 @@ use super::{
     questpc7_outfit_items_fixtures::quantity,
     questpc8_magic_sword_fixtures::raise_level,
 };
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+
 use oteryn_gameplay_quests::{
     quest::world_callbacks::Position,
     tutorial::{FORCEFIELD_ARRIVAL, ISLET_TEMPLE, TutorialStep},
@@ -124,6 +125,11 @@ async fn play(h: &Harness) -> TestResult {
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    owner.quest_log_content = Some(QuestLogLines::new(journal.content).ok_or("quest log")?);
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     Box::pin(owner.admit_progression_session(&mut admitted)).await;
@@ -204,9 +210,7 @@ async fn play(h: &Harness) -> TestResult {
         1
     );
     owner.admit_quest_session(&admitted).await;
-    native
-        .install_companion_policies(&mut *owner.runtime.lock().await)
-        .map_err(debug)?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted).await?;
     raise_level(&owner, &admitted, doc.level.ok_or("starting level")?, 201).await?;
     let guard = doc.talks_to().into_iter().next().ok_or("guard")?;
     let viola = crate::gameplay_transport::npc_command::VIOLA;
@@ -278,9 +282,14 @@ async fn play(h: &Harness) -> TestResult {
                             .disposition,
                         StepDisposition::Moved
                     );
+                    let hunting_fence = owner
+                        .current_quest_fence(session)
+                        .await
+                        .map_err(debug)?
+                        .ok_or("hunting fence")?;
                     assert!(
                         !owner
-                            .tutorial_progress(fence)
+                            .tutorial_progress(hunting_fence)
                             .await
                             .map_err(debug)?
                             .ok_or("hunting")?
@@ -298,13 +307,45 @@ async fn play(h: &Harness) -> TestResult {
                         creature,
                         1000 + credit,
                     )
-                    .await?;
+                    .await
+                    .map_err(|error| format!("{creature} kill {credit}: {error}"))?;
                 }
             }
             _ => return Err("unexpected Newhaven action".into()),
         }
-        if let Some(tracks) = &step.tracks {
+        if let Some(tracks) = step
+            .tracks
+            .as_ref()
+            .or_else(|| reward_xp.map(|_| &doc.tracks))
+        {
+            owner.refresh_quest_session(session, false).await;
+            let QuestLogObservation::Changed(source) =
+                owner.observe_quest_log(deps.actor, session, None).await
+            else {
+                return Err("Newhaven journal unavailable".into());
+            };
+            let (index, _) = source
+                .titles()
+                .into_iter()
+                .find(|(_, title)| title == "Newhaven Quest")
+                .ok_or("Newhaven title")?;
+            let line = source
+                .content
+                .0
+                .line(&*source.copy, index)
+                .ok_or("Newhaven journal hidden")?;
+            let mission = line
+                .missions
+                .iter()
+                .find(|m| m.name == "Protect the Village")
+                .ok_or("Gustavo mission")?;
+            assert_eq!(mission.done, reward_xp.is_some());
+            assert_eq!(
+                mission.text,
+                "Defeat 20 Muglex Clan goblins and report to Gustavo the Guard for a Guardian Ring and 800 experience points."
+            );
             for (key, value) in tracks {
+                assert_eq!(source.copy.track_value(key), Some(*value), "journal {key}");
                 let held:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(id(41).as_slice()).bind(key).fetch_one(&h.pool).await?;
                 assert_eq!(held, *value, "{key}");
             }
@@ -327,7 +368,22 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(stage(h).await?, 1);
     assert_eq!(quantity(h, 3572).await?, 0);
     assert_eq!(xp(h).await?, before);
-    relocate(&owner, &admitted, beside(chest)).await?;
+    let approach = |p: Position| {
+        [
+            StepDirection::West,
+            StepDirection::North,
+            StepDirection::South,
+            StepDirection::East,
+        ]
+        .into_iter()
+        .filter_map(|dir| super::quest_journey_document_fixtures::toward(p, dir))
+        .find(|cell| super::classic_quest_native_fixtures::walkable(&owner, *cell))
+        .ok_or_else(|| format!("no walkable approach to {p:?}"))
+    };
+    let inside = approach(a)?;
+    let mines = approach(chest)?;
+    eprintln!("Newhaven Book of Wisdom from {mines:?}");
+    relocate(&owner, &admitted, mines).await?;
     let target = super::reward_journey_fixtures::object(
         &map,
         crate::map::overlay::TilePos {
@@ -415,7 +471,7 @@ async fn play(h: &Harness) -> TestResult {
         );
     }
     // GAP: prepare a position inside to verify Anna independently of the sealed doors.
-    relocate(&owner, &admitted, beside(a)).await?;
+    relocate(&owner, &admitted, inside).await?;
     talk(&mut owner, &admitted, ferry, 300, "hi").await?;
     talk(&mut owner, &admitted, ferry, 301, "passage").await?;
     talk(&mut owner, &admitted, ferry, 302, "yes").await?;

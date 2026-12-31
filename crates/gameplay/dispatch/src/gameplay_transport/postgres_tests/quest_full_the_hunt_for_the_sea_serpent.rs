@@ -39,7 +39,7 @@ use std::{
 };
 
 #[test]
-fn haba_hunt_reaches_blocked_second_descent() -> TestResult {
+fn haba_hunt_descends_and_reports_twice() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -416,12 +416,8 @@ async fn journey(h: &Harness) -> TestResult {
 
         assert_at(owner, admitted, tile(mast)).await?;
         let direction = lookout(owner, admitted, h, deadline).await?;
-        if visit == 2 {
-            assert_ne!(direction, 0, "second sighting still requires a report");
-            assert_eq!(stage(h, TRACKS[0]).await?, Some(1));
-            assert_eq!(stage(h, TRACKS[4]).await?.unwrap_or_default(), 0);
-            return blocked_descent(owner, admitted, ladder, original_speed).await;
-        }
+        // The step-in leaves the ladder's ground as it was, so every visit can use it.
+        assert_eq!(ladder_speed(owner, ladder)?, original_speed);
         step(
             owner,
             admitted,
@@ -430,6 +426,13 @@ async fn journey(h: &Harness) -> TestResult {
         )
         .await?;
         assert_at(owner, admitted, tile(down.teleport.ok_or("deck")?)).await?;
+        if direction == 0 {
+            // Only a course that Haba already corrected can lead to the spot.
+            assert_eq!(visit, 2);
+            assert_eq!(stage(h, TRACKS[0]).await?, Some(2));
+            assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
+            return Ok(());
+        }
         teleport(owner, admitted, local(captain)).await?;
         let mut next = admitted.continuity.next_command_id;
         let word = match direction {
@@ -443,7 +446,8 @@ async fn journey(h: &Harness) -> TestResult {
         assert_eq!(stage(h, TRACKS[2]).await?.unwrap_or_default(), 0);
         assert_eq!(stage(h, TRACKS[3]).await?, Some(1));
     }
-    Err("second visit missing".into())
+    assert_eq!(stage(h, TRACKS[0]).await?, Some(1));
+    Ok(())
 }
 
 fn ladder_speed(owner: &ComposedFreshAdmission<'_, '_, '_>, ladder: Position) -> TestResult<u16> {
@@ -457,56 +461,6 @@ fn ladder_speed(owner: &ComposedFreshAdmission<'_, '_, '_>, ladder: Position) ->
             y: at.y,
             z: i32::from(at.floor),
         }))
-}
-
-// Slice boundary. Crystal movements_teleports.lua reuses this step-in for every
-// report. The unchanged item ground loses its speed after the first callback.
-async fn blocked_descent(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    ladder: Position,
-    original_speed: u16,
-) -> TestResult {
-    use oteryn_protocol_oteryn::world_spatial::{
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
-        encode_step_intent,
-    };
-    let actor = admitted.runtime_actor.ok_or("lookout")?;
-    let before = owner
-        .runtime
-        .lock()
-        .await
-        .read_actor_position(actor)
-        .map_err(debug)?;
-    let speed = ladder_speed(owner, ladder)?;
-    eprintln!("Haba descent {ladder:?} ground speed {original_speed} -> {speed}");
-    assert_eq!(
-        speed, 0,
-        "ladder reusable again: extend the journey to the dives"
-    );
-    owner.clock_origin -= Duration::from_secs(2);
-    let response = super::quest_world_callbacks_fixtures::wire(
-        owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(StepDirection::South),
-    )
-    .await?;
-    assert_eq!(
-        decode_step_result(&response).map_err(debug)?,
-        StepDisposition::Rejected
-    );
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?,
-        before
-    );
-    Ok(())
 }
 
 async fn set_bait(
@@ -680,11 +634,12 @@ async fn deliveries(
     let mut next = admitted.continuity.next_command_id;
     say(owner, admitted, dock, &mut next, &["mission", "yes"]).await?;
     assert_eq!(stage(h, FISH).await?, Some(1));
-    super::grizzly_npc_fixtures::wire::talk_refused(
+    super::grizzly_npc_fixtures::wire::talk_with_final_reply(
         owner,
         admitted,
         dock,
         &[(next, "hi"), (next + 1, "bait")],
+        "I need all five fish for this delivery.",
     )
     .await?;
     assert_eq!(stage(h, FISH).await?, Some(1));

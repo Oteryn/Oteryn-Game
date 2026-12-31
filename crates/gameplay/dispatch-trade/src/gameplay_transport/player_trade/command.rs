@@ -95,7 +95,15 @@ impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
                         self.trade_command_attempt(admitted, command, intent, item, deadline)
                             .await?
                     }
-                    Err(_) => CommandOutcome::budget_exhausted(),
+                    // The holder is free here, and it is the freeze of the other trader (a logout, for
+                    // one) that has to end. A turn at the holder would come at once, again and
+                    // again, and keep that end from running.
+                    Err(_) => {
+                        if budget.retries_observation().await {
+                            continue;
+                        }
+                        return Some(CommandOutcome::rejected("trader_not_saved"));
+                    }
                 }
             };
             if !outcome.holder_unavailable
@@ -334,13 +342,22 @@ impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
                 let native = self.active_generation?.native_gameplay()?;
                 let policy =
                     native.item_policy(&definition.production_key, &definition.revision_ref)?;
-                let Some(text) = std::num::NonZeroU32::new(count).and_then(|count| {
-                    oteryn_gameplay_items::look::item_text(
-                        &policy.record().semantics,
-                        count,
-                        look_distance,
-                    )
-                }) else {
+                let Some(text) = std::num::NonZeroU32::new(count)
+                    .and_then(|count| {
+                        oteryn_gameplay_items::look::item_text(
+                            &policy.record().semantics,
+                            count,
+                            look_distance,
+                        )
+                    })
+                    .map(|text| {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::with_sourced_plural(
+                            text,
+                            &definition.production_key,
+                            count,
+                        )
+                    })
+                else {
                     return Some(ResultCode::Rejected.into());
                 };
                 let mut book = self.host.trades().0.lock().ok()?;

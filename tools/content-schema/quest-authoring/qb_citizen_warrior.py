@@ -246,10 +246,11 @@ def append(add, storage, offers, callbacks, prefix):
     callbacks[-1]["forbids_addons"] = [{"outfit": "oteryn:outfit.warrior", "addons": 2}]
     offer(
         "morgan",
-        ["forge"],
+        # Morgan has one shared sword menu (Crystal morgan.lua:142-145).
+        ["forge", "forge weapon"],
         0,
         1,
-        [storage(sword, 1, 1, preserve=True)],
+        [],
         "What would you like me to forge for you? A knight's sword or a warrior's sword?",
     )
     callback(

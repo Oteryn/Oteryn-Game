@@ -428,7 +428,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_sweep_groups_run_only_when_named(self):
         sweeps = {name for name in matrix.journey_groups() if matrix.opt_in(name)}
-        self.assertEqual(sweeps, {"creature_sweep", "interaction_sweep", "npc_sweep", "quest_sweep"})
+        self.assertEqual(sweeps, {"creature_sweep", "interaction_sweep", "item_sweep", "npc_sweep", "quest_sweep"})
         for planned in (matrix.plan("pr"), matrix.plan("full")):
             names = {name for s in planned for name in s["env"].get("NODE_BOOT_E2E_ONLY", "").split(",")}
             self.assertFalse(names & sweeps)

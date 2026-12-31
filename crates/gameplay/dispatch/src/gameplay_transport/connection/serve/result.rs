@@ -312,11 +312,8 @@ pub(super) fn encode(
                         oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
                             | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
                     ))
-                // Post-result inventory publication also reads the successful text-write byte.
-                || (command.command_type
-                    == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
-                    && payload.as_slice()
-                        == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
+                // Post-result inventory publication also reads the mail outcome.
+                || routing::mail::changes_inventory(command.command_type, payload)
                 // Post-result backpack publication reads whether an imbuement was placed or cleared.
                 || (*status == CommandStatus::Accepted
                     && forge::imbuement_committed(command, payload))

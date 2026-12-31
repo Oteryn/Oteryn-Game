@@ -216,16 +216,13 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
             .read_daily_reward_streak(self.character, fence.character_id, self.world_id)
             .await
             .map_err(|_| Unavailable)?;
-        // Preserve ordinary admission's optional Charm snapshot: unavailable
-        // data leaves Charm evaluation closed, rather than granting a default.
         let charm = self
             .root
             .read_character_charm_state(self.character, fence.character_id)
             .await
-            .ok()
-            .map(|state| {
-                crate::durability::charm_state::CombatCharmState::new(fence.character_id, state)
-            });
+            .map_err(|_| Unavailable)?;
+        let charm =
+            crate::durability::charm_state::CombatCharmState::new(fence.character_id, charm);
         let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(admitted.game_session_id)
             .await
@@ -282,7 +279,13 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 .ok_or(Unavailable)?;
         }
         states
-            .install_house_charm_state(&runtime, actor, admitted.game_session_id, fence, charm)
+            .install_house_charm_state(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                fence,
+                Some(charm),
+            )
             .ok_or(Unavailable)?;
         self.states
             .resting_areas

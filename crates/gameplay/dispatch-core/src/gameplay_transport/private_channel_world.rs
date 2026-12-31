@@ -16,6 +16,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tokio::time::Instant;
 
 #[derive(Default)]
 pub struct PrivateChannelRuntime {
@@ -33,7 +35,12 @@ pub struct Binding {
     /// Capabilities 494 and 495: the extension last shown and the members of the last read.
     shown_extension: Option<ChannelListExtension>,
     pub members: Option<Vec<ChannelMember>>,
+    /// When the periodic refresh last read the list.
+    refreshed: Option<Instant>,
 }
+
+/// Every connection reads its list this often; its own membership change shows at once.
+const LIST_EVERY: Duration = Duration::from_secs(1);
 
 /// Capabilities 494 and 495: the list delta when the list or its extension changed, and the
 /// member notices since the previous read.
@@ -83,6 +90,7 @@ impl PrivateChannelRuntime {
                 force: true,
                 shown_extension: None,
                 members: None,
+                refreshed: None,
             },
         );
         Some(reservation)
@@ -155,6 +163,24 @@ impl PrivateChannelRuntime {
         {
             entry.joined = joined;
         }
+    }
+    /// Whether the periodic refresh reads the list now. Counts as the read when it does.
+    pub fn list_due(&self, session: GameSessionId) -> bool {
+        let Ok(mut entries) = self.entries.lock() else {
+            return true;
+        };
+        let Some(entry) = entries.get_mut(&session).filter(|entry| entry.ready) else {
+            return true;
+        };
+        if !entry.force
+            && entry
+                .refreshed
+                .is_some_and(|read| read.elapsed() < LIST_EVERY)
+        {
+            return false;
+        }
+        entry.refreshed = Some(Instant::now());
+        true
     }
     pub fn force_list(&self, session: GameSessionId) {
         if let Ok(mut entries) = self.entries.lock()

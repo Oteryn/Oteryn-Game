@@ -49,6 +49,17 @@ impl ItemLoopContent for Content {
     }
 }
 
+struct Premium(bool);
+impl crate::durability::quest_state::grizzly::GrizzlyPremiumGate for Premium {
+    async fn task_permitted(
+        &self,
+        _tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        _account: [u8; 16],
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        Ok(self.0)
+    }
+}
+
 #[test]
 fn m04_npc_completion_is_canonical_atomic_fenced_and_replay_bound() -> fixture::TestResult {
     let Some(admin) = fixture::configured_admin() else {
@@ -274,6 +285,8 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         (40, "pemaret", "marlin_trophy_quest", 0),
     ] {
         let quest = format!("oteryn:quest.{quest}");
+        // Pemaret serves a current Premium account only.
+        let premium = Premium(npc == "pemaret");
         let source = NpcRuleCatalog::runtime().map_err(fixture::debug)?;
         let program = source.program(&quest).ok_or("missing shipped finale")?;
         let digest = program
@@ -425,7 +438,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                     fence,
                     refused,
                     catalogue.clone(),
-                    &Content, &crate::durability::quest_state::grizzly::NoGrizzlyPremium
+                    &Content, &premium
                 )
                 .await
                 .map_err(fixture::debug)?
@@ -445,7 +458,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                     request.clone(),
                     catalogue.clone(),
                     &Content,
-                    &crate::durability::quest_state::grizzly::NoGrizzlyPremium,
+                    &premium,
                 )
                 .await
                 .map_err(fixture::debug)?;
@@ -477,7 +490,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                         request.clone(),
                         catalogue.clone(),
                         &Content,
-                        &crate::durability::quest_state::grizzly::NoGrizzlyPremium,
+                        &premium,
                     )
                     .await
                     .is_err()
@@ -518,7 +531,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                         request.clone(),
                         catalogue.clone(),
                         &Content,
-                        &crate::durability::quest_state::grizzly::NoGrizzlyPremium,
+                        &premium,
                     )
                     .await
                     .is_err()
@@ -537,7 +550,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 request.clone(),
                 catalogue.clone(),
                 &Content,
-                &crate::durability::quest_state::grizzly::NoGrizzlyPremium,
+                &premium,
             )
             .await
             .map_err(fixture::debug)?;
@@ -575,7 +588,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 request.clone(),
                 catalogue.clone(),
                 &Content,
-                &crate::durability::quest_state::grizzly::NoGrizzlyPremium,
+                &premium,
             )
             .await
             .map_err(fixture::debug)?;
@@ -599,7 +612,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 repeated,
                 catalogue,
                 &Content,
-                &crate::durability::quest_state::grizzly::NoGrizzlyPremium,
+                &premium,
             )
             .await
             .map_err(fixture::debug)?;

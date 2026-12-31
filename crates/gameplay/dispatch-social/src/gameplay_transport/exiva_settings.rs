@@ -55,6 +55,7 @@ pub async fn execute(
             return None;
         }
     };
+    let editing = request.operation != Operation::List;
     let mut context = owner;
     let result = pass.run_with_context(&mut context, move |holder, deadline, owner| Box::pin(async move {
         let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
@@ -150,9 +151,34 @@ pub async fn execute(
         crate::durability::spell_privacy::write_exiva_preferences_in_transaction(
             &mut tx, &authority, revision, &preferences,
         ).await.map_err(oteryn_gameplay_dispatch_core::gameplay_transport::spell_item_durability_error)?;
-        tx.commit().await?;
+        crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
         Ok(vec![1])
     })).await;
+    if editing
+        && matches!(
+            result,
+            Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
+        )
+    {
+        use crate::durability::command_receipt::{LostCommandReply, ReplyReceipt};
+        return match budget
+            .retry_command_guard(async || {
+                owner
+                    .root
+                    .read_current_command_reply(
+                        fence,
+                        command.command_id(),
+                        ReplyReceipt::ExivaSettings,
+                    )
+                    .await
+            })
+            .await
+        {
+            Ok(LostCommandReply::Stored { payload, .. }) => Some(payload),
+            Ok(LostCommandReply::Absent) => Some(vec![0]),
+            _ => None,
+        };
+    }
     match crate::durability::CheckoutResult::classify(result).checkout_outcome() {
         CheckoutOutcome::Acquired(reply) => Some(reply),
         CheckoutOutcome::Busy(busy) => {

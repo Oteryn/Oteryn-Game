@@ -133,6 +133,12 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "death-sorcerer" => Some(("sorcerer", 25, true)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
+        // The item sweep wears every Item, so its characters meet every level requirement.
+        "sweep-druid" => Some(("druid", 1000, false)),
+        "sweep-knight" => Some(("knight", 1000, false)),
+        "sweep-monk" => Some(("monk", 1000, false)),
+        "sweep-paladin" => Some(("paladin", 1000, false)),
+        "sweep-sorcerer" => Some(("sorcerer", 1000, false)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
             Some((vocation, 100, false))
         }
@@ -979,7 +985,7 @@ async fn prepare_build(
     let current = qualification_build::retry_holder(
         Some(root),
         deadline,
-        DurabilityError::is_holder_unavailable,
+        qualification_build::pass_refused,
         async || store.current_session(session).await,
     )
     .await
@@ -1278,7 +1284,7 @@ pub(crate) async fn reserve_p04_delivery_bag(
         Some(root),
         deadline,
         |error| {
-            matches!(error, RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable())
+            matches!(error, RewardClaimMintError::Unavailable(error) if qualification_build::pass_refused(error))
         },
         async || {
             root.freeze_reward_claim_mint_weighted(
@@ -1354,7 +1360,7 @@ async fn prepare_p04_delivery(
         |error| {
             matches!(
                 error,
-                crate::durability::item_use::ItemUseError::Unavailable(error) if error.is_holder_unavailable()
+                crate::durability::item_use::ItemUseError::Unavailable(error) if qualification_build::pass_refused(error)
             )
         },
         async || root.read_item_use_inventory(authority, proof, fence).await,
@@ -1508,7 +1514,7 @@ async fn prepare_items(
             deadline,
             |error| {
                 matches!(error, crate::durability::item_use::ItemUseError::Unavailable(
-                        error) if error.is_holder_unavailable())
+                        error) if qualification_build::pass_refused(error))
             },
             async || root.read_item_use_inventory(authority, proof, fence).await,
         )
@@ -1525,7 +1531,7 @@ async fn prepare_items(
         let outcome = qualification_build::retry_holder(
             Some(root),
             deadline,
-            DurabilityError::is_holder_unavailable,
+            qualification_build::pass_refused,
             async || {
                 root.grant_starter_items(
                     authority,
@@ -1737,7 +1743,7 @@ async fn mint_fixture_item(
         |error| {
             matches!(
                 error,
-                RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable()
+                RewardClaimMintError::Unavailable(error) if qualification_build::pass_refused(error)
             )
         },
         async || {
@@ -1766,7 +1772,7 @@ async fn mint_fixture_item(
             |error| {
                 matches!(
                     error,
-                    RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable()
+                    RewardClaimMintError::Unavailable(error) if qualification_build::pass_refused(error)
                 )
             },
             async || {

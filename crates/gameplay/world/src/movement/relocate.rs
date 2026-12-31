@@ -10,13 +10,26 @@ pub fn creature_cell_admissible(
     doors: &dyn crate::map::floor::CellBlocker,
     cell: MovementLocalPosition,
 ) -> bool {
+    creature_cell_admissible_for(cells, doors, cell, false)
+}
+
+/// Crystal 201189f8 tile.cpp `queryAdd`: only a familiar may stand in a protection zone.
+fn creature_cell_admissible_for(
+    cells: &crate::content::NativeEntryMovementCells,
+    doors: &dyn crate::map::floor::CellBlocker,
+    cell: MovementLocalPosition,
+    familiar: bool,
+) -> bool {
     let target = LogicalCell {
         x: cell.x,
         y: cell.y,
         z: i32::from(cell.floor),
     };
     let tile = match cells.spell_tiles().lookup(cells.scope(), target) {
-        Ok(tile) => Some((tile.flags().protection_zone, tile.flags().floor_change)),
+        Ok(tile) => Some((
+            tile.flags().protection_zone && !familiar,
+            tile.flags().floor_change,
+        )),
         // An accepted entry room without a tile document (ENTRY-SPELL-TILES-1 gave
         // `native_entry_room.json` one) answers every lookup `Unknown`. Its Movement owner admits
         // a player step on terrain and doors alone ("accepted entry movement",
@@ -72,10 +85,13 @@ pub fn relocate_creature(
     if !runtime.contains_live_creature(actor) || runtime.native_summon_role(actor)?.is_some() {
         return Err(CarrierError::NotCreature);
     }
+    let familiar = runtime
+        .companion_snapshot(actor)
+        .is_ok_and(|snapshot| snapshot.state.policy.is_familiar);
     let before = runtime.read_actor_position(actor)?;
     if cells.scope().world_id != before.world_id()
         || cells.scope().generation_digest != runtime.content_pin().server_artifact_digest()
-        || !creature_cell_admissible(cells, blocking, destination)
+        || !creature_cell_admissible_for(cells, blocking, destination, familiar)
         || runtime.position_occupied_by_other(actor, destination)?
     {
         return Err(CarrierError::WrongScope);

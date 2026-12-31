@@ -27,12 +27,12 @@ use crate::item_transfer_postgres_cases::{
 };
 
 const DIGEST: [u8; 32] = [1; 32];
-const BAG: &str = "fixture:b3.bag";
-const COIN: &str = "fixture:b3.coin";
-const STONE: &str = "fixture:b3.stone";
+pub(crate) const BAG: &str = "fixture:b3.bag";
+pub(crate) const COIN: &str = "fixture:b3.coin";
+pub(crate) const STONE: &str = "fixture:b3.stone";
 const STARTER: &str = "oteryn:item.tibia.i2854";
 /// A free Ground cell of Channel 43 (x=5, y=6, floor=7); the MINT fixture uses (1, 2, 3).
-const CELL: [u8; 10] = [0, 0, 0, 5, 0, 0, 0, 6, 0, 7];
+pub(crate) const CELL: [u8; 10] = [0, 0, 0, 5, 0, 0, 0, 6, 0, 7];
 
 #[test]
 fn item_loop_drops_nonempty_container_and_preserves_contents() -> TestResult {
@@ -99,7 +99,7 @@ fn item_loop_drops_nonempty_container_and_preserves_contents() -> TestResult {
 /// How the test Content weighs the stone: as the transfer catalogue does, over the derived
 /// capacity, or not at all.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Stone {
+pub(crate) enum Stone {
     Light,
     Heavy,
     Unknown,
@@ -108,7 +108,7 @@ enum Stone {
 /// The test Content generation: a main backpack of capacity 20, bags of capacity 2, coins that
 /// stack to 100, plain stones and the starter backpack. Every weight is 1 centi-oz except a
 /// heavy stone (156000, the whole seeded capacity).
-struct Content(Stone);
+pub(crate) struct Content(pub(crate) Stone);
 
 impl ItemWeightLookup for Content {
     fn generation_digest(&self) -> [u8; 32] {
@@ -177,7 +177,7 @@ fn carried(key: &str) -> ItemDefinitionFacts {
     }
 }
 
-fn ground() -> LoopGround {
+pub(crate) fn ground() -> LoopGround {
     LoopGround {
         spatial_position: CELL.to_vec(),
         map_revision: "map-1".into(),
@@ -186,7 +186,7 @@ fn ground() -> LoopGround {
     }
 }
 
-fn request(item: [u8; 16], destination: LoopDestination) -> LoopMoveRequest {
+pub(crate) fn request(item: [u8; 16], destination: LoopDestination) -> LoopMoveRequest {
     LoopMoveRequest {
         item,
         count: None,
@@ -197,7 +197,7 @@ fn request(item: [u8; 16], destination: LoopDestination) -> LoopMoveRequest {
 
 /// The active Content of Channel 43 and the initialized empty equipment owner, as the fresh
 /// admission leaves them.
-async fn activate_and_initialize(
+pub(crate) async fn activate_and_initialize(
     harness: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
@@ -246,7 +246,7 @@ async fn activate_and_initialize(
 }
 
 /// Mint `key` on the Ground and carry it into the main backpack through the B3-1 TRANSFER.
-async fn carry(
+pub(crate) async fn carry(
     harness: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     n: u64,
@@ -268,7 +268,7 @@ async fn carry(
     }
 }
 
-async fn loop_move(
+pub(crate) async fn loop_move(
     harness: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     n: u64,
@@ -293,7 +293,7 @@ async fn loop_move(
         .map_err(debug)?)
 }
 
-async fn moved(
+pub(crate) async fn moved(
     harness: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     n: u64,
@@ -322,7 +322,7 @@ async fn footprint(harness: &Harness) -> TestResult<Vec<i64>> {
 }
 
 /// The direct contents of `container` as (item, quantity), newest first.
-async fn contents(
+pub(crate) async fn contents(
     harness: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     container: [u8; 16],
@@ -873,7 +873,7 @@ async fn seed_loop_drops(harness: &Harness, template: [u8; 16], n: i64) -> TestR
 }
 
 /// `n` copies of the live item `template` nested directly under `parent`.
-async fn seed_nested(
+pub(crate) async fn seed_nested(
     harness: &Harness,
     template: [u8; 16],
     parent: [u8; 16],
@@ -894,7 +894,7 @@ async fn seed_nested(
     .await
 }
 
-async fn tree_size(harness: &Harness) -> TestResult<i64> {
+pub(crate) async fn tree_size(harness: &Harness) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
             .bind(id(CHARACTER).as_slice())
@@ -903,7 +903,7 @@ async fn tree_size(harness: &Harness) -> TestResult<i64> {
     )
 }
 
-fn pickup(item: [u8; 16], cell: &[u8]) -> LoopMoveRequest {
+pub(crate) fn pickup(item: [u8; 16], cell: &[u8]) -> LoopMoveRequest {
     LoopMoveRequest {
         pickup_cell: Some(cell.to_vec()),
         ..request(item, LoopDestination::MainBackpack)

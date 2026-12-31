@@ -95,8 +95,6 @@ use crate::foundation::{
 };
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
-#[cfg(test)]
-use crate::map::view::EntryFacts;
 use crate::map::view::MapFacts;
 #[cfg(test)]
 use crate::map::view::placement_key;

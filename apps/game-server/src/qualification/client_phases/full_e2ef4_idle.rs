@@ -43,7 +43,8 @@ pub(super) struct Removal {
 /// it to its own task. Only this admission waits; its error is S09's.
 pub(super) async fn start(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<Idle> {
     let identity = character_prep::dedicated_character(clients, ACCOUNT).await?;
-    let (at, direction) = resting_place(world)
+    let home = character_prep::home_temple(clients, 1, world).await?;
+    let (at, direction) = resting_place(world, home)
         .ok_or("idle: no other town has a protected temple tile with a neighbour")?;
     character_prep::declare_seeded(
         "S09",
@@ -70,7 +71,7 @@ pub(super) async fn start(clients: &SeamClients<'_>, world: &BundleWorld) -> Tes
     })
 }
 
-fn resting_place(world: &BundleWorld) -> Option<(TilePos, StepDirection)> {
+fn resting_place(world: &BundleWorld, home: TilePos) -> Option<(TilePos, StepDirection)> {
     let towns = &world.base().subareas;
     towns
         .areas
@@ -83,6 +84,10 @@ fn resting_place(world: &BundleWorld) -> Option<(TilePos, StepDirection)> {
                 y: temple.y,
                 floor: temple.floor,
             };
+            // The dead of the other rows respawn there.
+            if at == home {
+                return None;
+            }
             if at.floor == TOWN.floor && full_row_w01b::distance(at, TOWN) < 100 {
                 return None;
             }

@@ -1,4 +1,5 @@
 //! One continuous Calassa trip and both Darashia addons for each creation sex.
+use super::classic_quests_fixtures::talk;
 use super::fixture::{Harness, debug, id, run};
 use super::qengine_outfit_stories_fixtures::{quantity, supply};
 use super::questpc7_ferumbras_fixtures::walk;
@@ -210,11 +211,11 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
     .await?;
     owner.refresh_quest_session(session, false).await;
 
-    // Stage the two distant NPC contacts next to the native Calassa crop.
-    let [first, second] = super::classic_quests_fixtures::install_positions(
+    // Stage the three distant NPC contacts next to the native Calassa crop.
+    let [first, second, marina] = super::classic_quests_fixtures::install_positions(
         &owner,
         &admitted,
-        [&intro.npc, &task.npc],
+        [&intro.npc, &task.npc, "oteryn:npc.marina"],
         [
             Position {
                 x: start.x - 1,
@@ -222,6 +223,10 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
             },
             Position {
                 x: start.x + 1,
+                ..start
+            },
+            Position {
+                y: start.y - 1,
                 ..start
             },
         ],
@@ -243,6 +248,12 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
         .await?
         .0,
         NpcIntentDisposition::Ok
+    );
+    talk(&mut owner, &admitted, marina, 9301, "hi").await?;
+    let hint = talk(&mut owner, &admitted, marina, 9302, "comb").await?;
+    assert!(
+        hint.iter()
+            .any(|line| line.contains("diving around in Calassa"))
     );
     state(h, 1, None).await?;
     assert_eq!(
@@ -288,10 +299,16 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
     assert_eq!(quantity(h, "oteryn:item.tibia.i5945").await?, 0);
     state(h, 2, None).await?;
 
+    // supply includes a spare for multi-item costs. Only the recipe quantity may be taken.
+    let spare = |count: u16| i64::from(count > 1);
     let mut bags = Vec::new();
     let mut occurrence = 500;
     for (suffix, words, stage) in [
-        ("second-start", vec!["hi", "task", "yes", "yes"], 1),
+        (
+            "second-start",
+            vec!["hi", "outfit", "task", "yes", "yes"],
+            1,
+        ),
         ("ape-fur", vec!["hi", "ape fur", "yes"], 2),
         ("fish-fins", vec!["hi", "fish fins", "yes"], 3),
         ("wings", vec!["hi", "enchanted chicken wings", "yes"], 4),
@@ -300,7 +317,10 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
         let step = reward(suffix)?;
         for item in &step.take {
             supply(&owner, &admitted, h, item, &mut bags, &mut occurrence).await?;
-            assert_eq!(quantity(h, &item.item).await?, i64::from(item.count));
+            assert_eq!(
+                quantity(h, &item.item).await?,
+                i64::from(item.count) + spare(item.count)
+            );
         }
         let result = super::qengine_rewards_fixtures::wire_conversation(
             &mut owner,
@@ -313,7 +333,7 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
         .await?;
         assert_eq!(result.0, NpcIntentDisposition::Ok, "{suffix}");
         for item in &step.take {
-            assert_eq!(quantity(h, &item.item).await?, 0);
+            assert_eq!(quantity(h, &item.item).await?, spare(item.count));
         }
         state(h, 2, Some(stage)).await?;
     }
@@ -322,6 +342,8 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
         return Err("blue cloth requirement".into());
     };
     supply(&owner, &admitted, h, cloth, &mut bags, &mut occurrence).await?;
+    let replay_stock = i64::from(cloth.count) + 2 * spare(cloth.count);
+    assert_eq!(quantity(h, &cloth.item).await?, replay_stock);
     let replay = super::qengine_rewards_fixtures::wire_conversation(
         &mut owner,
         &mut admitted,
@@ -332,7 +354,7 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
     )
     .await?;
     assert_eq!(replay.0, NpcIntentDisposition::Rejected);
-    assert_eq!(quantity(h, &cloth.item).await?, i64::from(cloth.count));
+    assert_eq!(quantity(h, &cloth.item).await?, replay_stock);
     state(h, 2, Some(5)).await?;
     eprintln!("POSTGRES_ORIENTAL {sex} collected the comb and earned both addons");
     Ok(())

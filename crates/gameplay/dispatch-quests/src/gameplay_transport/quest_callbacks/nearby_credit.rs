@@ -136,7 +136,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
             .await;
         drop(slot);
-        self.schedule_quest_refresh(session);
+        // The next talk or step of the player asks the copy: it may not miss the credit for long.
+        self.schedule_unread_refresh(session);
         if let Err(error) = &outcome {
             oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
                 "event=nearby_quest_credit_skipped reason={error:?}"

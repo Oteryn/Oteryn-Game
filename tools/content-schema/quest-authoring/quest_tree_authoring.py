@@ -258,6 +258,32 @@ def reconcile_explorer_claims(records, claims):
                                      and hold.get('source_key') in resolved)]
 
 
+def reconcile_ratha_rewards(records, claims):
+    """Project the second Witch Hill bag into the recipe without another grant."""
+    bag, = (claim for claim in claims if claim['identity']['key'] ==
+            'oteryn:reward-claim.quest.u7_6.explorer_society.skull_of_ratha.bag2')
+    if not explorer_claim_lowered(bag):
+        raise ValueError('Skull of Ratha bag 6084 differs from Crystal')
+    quest, = (row['definition'] for row in records
+              if row['definition']['identity']['key'] == 'oteryn:quest.skull_of_ratha')
+    recipe = quest['oteryn_recipe']['payload']['recipe']
+    rewards = recipe['reward_intents']
+    contents = bag['native_contents']['placements'][0]['contents']
+    names = ('Wolf Tooth Chain', 'Dwarven Ring')
+    if any(reward['name'] in names for reward in rewards):
+        raise ValueError('Skull of Ratha second bag already represented')
+    basement = next(i for i, reward in enumerate(rewards) if reward['name'] == 'Black Pearl')
+    rewards[basement:basement] = [
+        {'basis': 'CHOSEN_OTERYN_APPROXIMATION', 'kind': 'item', 'name': name,
+         'item': child['item'], 'count': child['count']}
+        for name, child in zip(names, contents, strict=True)
+    ]
+    recipe['source_notes'].append(
+        'Witch Hill second bag (UID 6084), Wolf Tooth Chain and Dwarven Ring. '
+        'Tibia Fandom Skull of Ratha Quest/Spoiler rev 749158, '
+        'Crystal 201189f8 data-global/startup/tables/chest.lua:1224-1231.')
+
+
 def reconcile_beregar_backpack(records, claims):
     """Resolve UID 6283 only after verification of the frozen SOURCE recipe."""
     key = 'oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare'
@@ -754,6 +780,31 @@ def reconcile_paradox_key(root, records, claims):
     quest['missing_data'].remove(PARADOX_KEY_HOLD)
 
 
+def reconcile_spirit_grounds(root, records):
+    """Keep the original authored selection intact and publish the active scouting route."""
+    source = 'content/quests/world-change-journals.json'
+    program, = (p for p in read(root, source)['programs'] if p['key'] == 'spirit_grounds')
+    recipe, = (row['definition']['recipe'] for row in records
+               if row['definition']['identity']['key'] == program['quest'])
+    stages = recipe['stages']
+    if [s['key'] for s in stages] != ['s1', 's2', 's3', 's4']:
+        raise ValueError('Spirit Grounds scouting stages differ')
+    for stage, objective in zip(stages, program['journal']['objectives'], strict=True):
+        stage['objective'] = objective
+    stages[0]['targets'] = ['Spirit Gate Darama', 'Spirit Gate Ghostlands', 'Spirit Gate Vengoth']
+    stages[1]['targets'] = sorted(
+        counter['creature'].removeprefix('oteryn:creature.').replace('_', ' ').title()
+        for counter in program['counters'])
+    stages[2]['targets'] = ['Spirit Grounds return gate']
+    recipe['repeat']['kind'] = program['repeat']
+    recipe['adaptations'] = [
+        'The daily gate and hunting population rotate independently. The wiki lists no known '
+        'objective or achievement. Oteryn records one personal scouting run on return. '
+        'Premium players can visit again to hunt.'
+    ]
+    recipe['source_notes'].append(source + '#spirit_grounds')
+
+
 def expected_files(root, include_registration=False):
     quests = read(root, SOURCE)['quests']
     claims = claim_catalogue(root)
@@ -797,10 +848,13 @@ def expected_files(root, include_registration=False):
     records, _ = apply_soul_war_followup(root, records)
     reconcile_alawar_key_claim(root, records, claims)
     reconcile_paradox_key(root, records, claims)
+    from quest_overhunting_followup import apply as apply_overhunting
+    apply_overhunting(records)
     from quest_threatened_dreams_followup import apply as apply_threatened_dreams
     apply_threatened_dreams(records)
     from quest_within_the_tides_followup import apply as apply_within_the_tides
     apply_within_the_tides(records)
+    reconcile_spirit_grounds(root, records)
     from quest_item_keys import catalogue, enrich, item_definitions, validate_references
     items = item_definitions(root)
     recipes = [row['definition'].get('recipe') or
@@ -838,6 +892,7 @@ def expected_files(root, include_registration=False):
     from source_fix_guard import WORLD_CALLBACKS, frozen_compiler_path
     reconciliation_inputs = reconcile_data(root, records)
     witness_inputs = quest_native_witness.apply(root, records, claims)
+    reconcile_ratha_rewards(records, claims)
     reconcile_beregar_backpack(records, claims)
     # Validate the historical claim witness before clearing its live lowering hold.
     reconcile_tbi_lottery_ticket(records, claims)
@@ -928,6 +983,7 @@ def expected_files(root, include_registration=False):
             'tools/content-schema/quest-authoring/samples/recipe-followup/corrections.json',
             'tools/content-schema/quest-authoring/soul_war_reconstruction.schema.json',
             'tools/content-schema/quest-authoring/soul_war_reconstruction.py',
+            'tools/content-schema/quest-authoring/quest_overhunting_followup.py',
             'tools/content-schema/quest-authoring/quest_soul_war_followup.py',
             'tools/content-schema/quest-authoring/quest_threatened_dreams_followup.py',
             'tools/content-schema/quest-authoring/quest_within_the_tides_followup.py',

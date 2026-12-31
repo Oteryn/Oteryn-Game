@@ -87,7 +87,7 @@ pub(super) async fn prepare(
             return Ok(None);
         }
     }
-    let placed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE item_instance_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND house_key=$3)")
+    let placed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_house_placement(encode($1,'hex')::uuid) WHERE world_id=encode($2,'hex')::uuid AND house_key=$3)")
         .bind(request.source.as_slice()).bind(context.house.world_id().as_bytes().as_slice())
         .bind(context.house.house_key()).fetch_one(&mut ***tx).await?;
     if !placed {

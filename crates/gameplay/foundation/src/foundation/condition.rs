@@ -818,6 +818,7 @@ pub struct ConditionStore<S> {
     cleanse_immunities: Vec<CleanseImmunity>,
     /// EQUIP-0 §4: ephemeral equipped suppressions, retained when death clears instances.
     suppressed: std::collections::BTreeSet<ConditionType>,
+    swimming: bool,
     next_sequence: u32,
     /// The simulation tick (its semantic time) of the current pass and the ticks it has dealt.
     pass_at: u64,
@@ -834,6 +835,7 @@ impl<S> Default for ConditionStore<S> {
             outfit_overlay: None,
             cleanse_immunities: Vec::new(),
             suppressed: std::collections::BTreeSet::new(),
+            swimming: false,
             next_sequence: 0,
             pass_at: 0,
             pass_ticks: 0,
@@ -910,6 +912,18 @@ impl<S: Clone> ConditionStore<S> {
     /// Empty store; fresh admission separately restores the durable condition snapshot.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_swimming(&mut self, swimming: bool) {
+        self.swimming = swimming;
+        if swimming {
+            self.remove_type(ConditionType::Invisible);
+            self.remove_type(ConditionType::Status(StatusKind::Invisible));
+        }
+    }
+
+    pub fn is_swimming(&self) -> bool {
+        self.swimming
     }
 
     /// Pure current-time view; expired status never remains effective before cleanup.
@@ -1025,6 +1039,33 @@ impl<S: Clone> ConditionStore<S> {
             appearance,
         }));
         Ok(())
+    }
+
+    /// The last `by` microseconds before `now` passed while nobody could play: every running timer
+    /// goes on where it stood. What began in that time stood still only since then.
+    pub fn shift_held_time(&mut self, by: u64, now: u64) {
+        for instance in &mut self.instances {
+            let by = by.min(now.saturating_sub(instance.started_at));
+            instance.started_at = instance.started_at.saturating_add(by);
+            for at in [
+                &mut instance.ends_at,
+                &mut instance.next_tick_at,
+                &mut instance.immediate_due,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                *at = at.saturating_add(by);
+            }
+        }
+        for immunity in &mut self.cleanse_immunities {
+            immunity.until = immunity.until.saturating_add(by);
+        }
+        if let Some(outfit) = &mut self.outfit_overlay {
+            let by = by.min(now.saturating_sub(outfit.starts_at));
+            outfit.starts_at = outfit.starts_at.saturating_add(by);
+            outfit.ends_at = outfit.ends_at.saturating_add(by);
+        }
     }
 
     fn expire_outfit_overlay(&mut self, now: u64) -> bool {
@@ -1159,6 +1200,14 @@ impl<S: Clone> ConditionStore<S> {
         now.checked_add(u64::from(bound_ms) * MICROS_PER_MS)
             .ok_or(ConditionRefusal::ArithmeticBounds)?;
         let condition_type = definition.condition_type();
+        if self.swimming
+            && matches!(
+                condition_type,
+                ConditionType::Invisible | ConditionType::Status(StatusKind::Invisible)
+            )
+        {
+            return Err(ConditionRefusal::Immune);
+        }
         let key = shared_mutation_slot(condition_type.conflict_key());
         let shared_type = match condition_type {
             ConditionType::Attributes => Some(ConditionType::SpellSkills(0)),

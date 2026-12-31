@@ -408,7 +408,7 @@ pub(super) async fn talk<H: NpcHost>(
     intent: NpcTalkIntent,
     expected: Context,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -745,7 +745,7 @@ async fn reject_batch<H: NpcHost>(
     session: GameSessionId,
 ) -> NpcTalkOutcome {
     admission.host.refresh_quest_session(session, false).await;
-    NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+    crate::gameplay_transport::npc_command::refused_talk()
 }
 
 pub async fn resume<H: NpcHost>(

@@ -394,8 +394,8 @@ async fn writers(
     .await;
     assert_eq!(removed, EquipmentMoveResult::Committed);
     assert!(!prove(owner).await.map_err(debug)?);
-    let (moved, passes) = step(owner, deps, West).await;
-    assert!(moved && passes > 0);
+    // The move read the bare slots after its commit and kept them.
+    assert_eq!(step(owner, deps, West).await, (true, 0));
     let worn = owner
         .states
         .owner_copies

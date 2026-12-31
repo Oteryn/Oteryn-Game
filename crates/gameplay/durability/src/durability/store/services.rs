@@ -1,5 +1,4 @@
 //! Reserve before debit, then settle the Game effect and outbox in one transaction.
-use crate::durability::db::pass_locks::PassKeys;
 use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
@@ -171,13 +170,12 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+        self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
                     if &request.character_id != fence.character_id.as_bytes()
                         || !assert_store_fence(&mut tx, &fence, &node, None).await?
                         || !account_matches(&mut tx, &fence, &request.account_id).await?
@@ -302,18 +300,29 @@ impl DurabilityRoot {
     pub async fn release_refused_store_service(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if !super::purchase::assert_character_purchase_fence(
+                        &mut tx, &node, &fence, &request,
+                    )
+                    .await?
+                    {
+                        return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                    }
                     lock_account(&mut tx, &request.account_id).await?;
                     let answer: Option<Vec<u8>> = sqlx::query_scalar(
                         "SELECT answer FROM store_purchase_requests

@@ -10,6 +10,7 @@ use crate::durability::item_queue::QueuedItem;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::time::Instant;
 
 pub type Id = [u8; 16];
@@ -156,6 +157,23 @@ impl HeldCorpses {
             }
         }
         aged
+    }
+
+    /// The time `by` that just ended does not count for any body. This is the one place that walks
+    /// all of them, once after a hold.
+    pub(super) fn shift(&mut self, by: Duration, now: Instant) {
+        for (corpse, held) in &mut self.bodies {
+            let by = by.min(now.saturating_duration_since(held.since));
+            for stage in held.stages.iter() {
+                let at = held.since + stage.ends;
+                if self.due.remove(&(at, *corpse)) {
+                    self.due.insert((at + by, *corpse));
+                    break;
+                }
+            }
+            held.since += by;
+            held.free += by;
+        }
     }
 
     pub fn clear(&mut self) {

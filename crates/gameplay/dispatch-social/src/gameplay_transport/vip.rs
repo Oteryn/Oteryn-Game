@@ -67,8 +67,8 @@ pub async fn execute(
             };
             return wire::encode_result(9, 0, 0, 0, detail).ok();
         }
-        Err(_) => {
-            crate::gameplay_transport::host::record_read_failed();
+        Err(error) => {
+            oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
             return refused();
         }
     };

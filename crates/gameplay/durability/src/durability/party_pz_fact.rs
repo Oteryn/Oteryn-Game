@@ -28,7 +28,8 @@ pub async fn leader_pz_blocked_in_transaction(
     let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('oteryn:party-xp-pz:' || encode($1,'hex'),0))")
         .bind(leader.as_slice()).fetch_one(&mut **tx).await?;
     if !acquired {
-        return Err(SpellItemError::Rejected("XP PZ predecessor busy"));
+        // Contention passes, so the kill is tried again instead of losing its experience.
+        return Err(DurabilityError::Unavailable.into());
     }
     Ok(sqlx::query_scalar("SELECT pz_block_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid FOR SHARE")
         .bind(leader.as_slice()).bind(scope.world_bytes().as_slice()).fetch_optional(&mut **tx).await?.flatten().unwrap_or(false))

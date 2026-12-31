@@ -167,7 +167,8 @@ impl DurabilityRoot {
         // runner's passes take the World lock, so this pass locks its own Channel only.
         let scope = PassKey::scope(RuntimeScopeRefV1::channel(request.world, request.channel));
         let pass = self
-            .try_issue_background_semantic_pass()?
+            .issue_overdue_background_semantic_pass()
+            .await?
             .of_owners(PassKeys::new([scope]));
         let outcome = pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

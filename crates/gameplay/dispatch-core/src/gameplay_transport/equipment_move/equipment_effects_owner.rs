@@ -145,17 +145,23 @@ pub fn equipment_effects_inner(
                 use oteryn_gameplay_content::content::item_abilities::ItemAbility;
                 let active = content.item_policy(&worn.production_key, &worn.revision_ref)?;
                 let active = item_ability_profile(&active.record().semantics).ok()?;
+                // The worn form replaces the stored one, so an ability that both state counts once.
+                let worn_only = |ability: &ItemAbility| {
+                    matches!(
+                        ability,
+                        ItemAbility::Speed(_)
+                            | ItemAbility::Suppress(_)
+                            | ItemAbility::SkillBoost { .. }
+                    )
+                };
                 input
                     .profile
                     .abilities
-                    .extend(active.abilities.into_iter().filter(|ability| {
-                        matches!(
-                            ability,
-                            ItemAbility::Speed(_)
-                                | ItemAbility::Suppress(_)
-                                | ItemAbility::SkillBoost { .. }
-                        )
-                    }));
+                    .retain(|ability| !worn_only(ability));
+                input
+                    .profile
+                    .abilities
+                    .extend(active.abilities.into_iter().filter(worn_only));
             }
             for installed in imbuements
                 .iter()
@@ -229,7 +235,7 @@ pub fn equipment_effects_inner(
 
 /// PARITY-EQUIP-MODIFIERS-1 (`Player::getSkillLevel` over `abilities.skills`): the critical hit
 /// and leech skills of the items in their own slot, summed per skill and clamped to the skill
-/// range. A timed item and the ammo slot contribute nothing, as for every EQUIP-0 ability. `None`
+/// range. The ammo slot contributes nothing. `None`
 /// for the same unreadable equipment [`equipment_effects`] refuses.
 pub fn equipped_offence(
     equipment: &EquipmentSnapshot,
@@ -293,10 +299,8 @@ pub fn equipped_offence_inner(
         {
             weapon_tier = weapon_tier.max(item.tier);
         }
-        if item_ability_profile(semantics).ok()?.timed
-            || slot == EquipmentSlot::Ammo
-            || !in_own_slot(semantics, semantic_slot)
-        {
+        item_ability_profile(semantics).ok()?;
+        if slot == EquipmentSlot::Ammo || !in_own_slot(semantics, semantic_slot) {
             continue;
         }
         for installed in imbuements
@@ -342,7 +346,15 @@ pub fn equipped_offence_inner(
                 *sum = sum.saturating_add(value);
             }
         }
-        let offence = item_offence_modifiers(semantics);
+        // A timed item counts while worn, with the values of its worn form (Crystal 201189f8
+        // `Player::getSkillLevel` reads the transformed item).
+        let worn = timed_item_content::equipped_definition(content, &item.definition)?;
+        let offence = item_offence_modifiers(
+            &content
+                .item_policy(&worn.production_key, &worn.revision_ref)?
+                .record()
+                .semantics,
+        );
         for (sum, value) in sums.iter_mut().zip([
             offence.critical_chance,
             offence.critical_damage,

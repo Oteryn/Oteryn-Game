@@ -52,7 +52,7 @@ async fn prepare_with_domain<H: NpcHost>(
     intent: &NpcTalkIntent,
     domain: &str,
 ) -> Result<RottenBloodAccessPayment, Box<NpcTalkOutcome>> {
-    let rejected = || Box::new(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+    let rejected = || Box::new(crate::gameplay_transport::npc_command::refused_talk());
     let (gold, platinum, crystal, default_backpack) = {
         let runtime = admission.runtime.lock().await;
         let (gold, platinum, crystal) =
@@ -126,7 +126,7 @@ pub(super) fn reply(intent: &NpcTalkIntent, result: &QuestTransitionOutcome) -> 
             NpcConversations::bank_reply(intent, ACCESS_PAYMENT.refused.into())
         }
         QuestTransitionOutcome::ObligationClosed => {
-            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            crate::gameplay_transport::npc_command::refused_talk()
         }
     }
 }

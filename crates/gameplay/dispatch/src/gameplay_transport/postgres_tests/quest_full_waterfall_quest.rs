@@ -147,16 +147,9 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
     };
     walk_to(&mut j.owner, &mut j.admitted, approach, 0).await?;
     j.assert_at(tile(approach)).await?;
-    // Terrain 469 drops onto the blocked cliff. paced_movement checks for
-    // a blocked portal only on the starting floor, before floor::follow.
-    expect_step(
-        &mut j.owner,
-        &mut j.admitted,
-        East,
-        StepDisposition::Blocked,
-    )
-    .await?;
-    j.assert_at(tile(approach)).await?;
+    // Terrain 469 drops onto the cliff, and the cliff throws the player into the pool.
+    expect_step(&mut j.owner, &mut j.admitted, East, StepDisposition::Moved).await?;
+    j.assert_at(tile(cliff.teleport.ok_or("pool")?)).await?;
     j.checkpoint(false).await
 }
 

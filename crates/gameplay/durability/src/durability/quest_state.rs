@@ -369,7 +369,65 @@ pub struct QuestStateCopy {
     save_restart_defaults: BTreeMap<String, BTreeMap<String, i64>>,
     save_event_snapshot_valid: bool,
     save_event_epoch: Option<u64>,
+    read_view: ReadView,
 }
+
+/// The last [`QuestStateCopy::read_tracks`] result. One NPC line reads it once per dialogue
+/// owner, and the view holds thousands of declared tracks. It is derived from the copy, so it
+/// takes no part in equality; every change of tracks or states drops it.
+#[derive(Default)]
+struct ReadView(std::sync::Mutex<Option<CachedTracks>>);
+
+#[derive(Clone)]
+struct CachedTracks {
+    /// The catalogue's address and content revision. A session's catalogue outlives its copy.
+    catalogue: (usize, String),
+    tracks: Arc<BTreeMap<String, i64>>,
+}
+
+impl ReadView {
+    fn get(&self, catalogue: &QuestStateCatalogue) -> Option<Arc<BTreeMap<String, i64>>> {
+        let cached = self.0.lock().ok()?;
+        let cached = cached.as_ref()?;
+        (cached.catalogue.0 == std::ptr::from_ref(catalogue) as usize
+            && cached.catalogue.1 == catalogue.content_revision())
+        .then(|| Arc::clone(&cached.tracks))
+    }
+
+    fn set(&self, catalogue: &QuestStateCatalogue, tracks: &Arc<BTreeMap<String, i64>>) {
+        if let Ok(mut cached) = self.0.lock() {
+            *cached = Some(CachedTracks {
+                catalogue: (
+                    std::ptr::from_ref(catalogue) as usize,
+                    catalogue.content_revision().to_owned(),
+                ),
+                tracks: Arc::clone(tracks),
+            });
+        }
+    }
+}
+
+impl Clone for ReadView {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(
+            self.0.lock().ok().and_then(|cached| cached.clone()),
+        ))
+    }
+}
+
+impl std::fmt::Debug for ReadView {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ReadView")
+    }
+}
+
+impl PartialEq for ReadView {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ReadView {}
 
 const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
 
@@ -453,6 +511,7 @@ impl QuestStateCopy {
         if self.tracks.len().saturating_add(missing.len()) > QUESTSTATE0_RL_08_TRACKS {
             return false;
         }
+        self.read_view = ReadView::default();
         for (key, initial) in missing {
             self.tracks.insert(key.clone(), initial);
             self.projected_initials.insert(key);
@@ -528,9 +587,20 @@ impl QuestStateCopy {
 
     /// A bounded evaluation view of declared defaults, without adding unearned
     /// rows to the session's stored progress projection.
-    pub fn read_tracks(&self, catalogue: &QuestStateCatalogue) -> Option<BTreeMap<String, i64>> {
+    pub fn read_tracks(
+        &self,
+        catalogue: &QuestStateCatalogue,
+    ) -> Option<Arc<BTreeMap<String, i64>>> {
+        if let Some(tracks) = self.read_view.get(catalogue) {
+            return Some(tracks);
+        }
         let mut view = self.clone();
-        view.project_declared_initials(catalogue).then_some(view.tracks)
+        if !view.project_declared_initials(catalogue) {
+            return None;
+        }
+        let tracks = Arc::new(view.tracks);
+        self.read_view.set(catalogue, &tracks);
+        Some(tracks)
     }
 
     #[must_use]
@@ -586,6 +656,7 @@ impl QuestStateCopy {
         {
             return false;
         }
+        self.read_view = ReadView::default();
         self.xp_obligations.extend(new_xp);
         self.pirate_repeat_reported |= committed.transition_key == PIRATE_REPEAT_REPORT;
         self.counter_quests.clear();
@@ -979,6 +1050,7 @@ pub mod rotten_flame;
 pub mod soul_war;
 pub mod source_deaths;
 pub mod soul_war_source;
+mod stage_refusal;
 mod step_in_reuse;
 pub(super) mod storage;
 mod task_board_use;

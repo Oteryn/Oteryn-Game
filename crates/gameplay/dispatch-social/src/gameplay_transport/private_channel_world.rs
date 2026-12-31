@@ -344,6 +344,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
             let runtime = self.runtime.lock().await;
             qualified(&admitted, &runtime)
         };
+        let mut taken = false;
         let accepted = if let Some(fence) = fence {
             self.root
                 .with_private_channel_custody(
@@ -356,12 +357,14 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         destination.sent_at_micros,
                     ),
                     |allowed| {
-                        self.host.chat().accept_private_channel_line(
+                        let line = self.host.chat().accept_private_channel_line(
                             &admitted,
                             candidate,
                             destination,
                             allowed,
-                        )
+                        );
+                        taken = line.is_some();
+                        line
                     },
                 )
                 .await
@@ -370,6 +373,11 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         };
         match accepted {
             Ok(Some(line)) => Ok(Some(line)),
+            // The pass failed after the line was taken, and nobody has seen it.
+            Err(error) if taken => {
+                self.host.chat().put_back_line(admitted.game_session_id);
+                Err(error)
+            }
             // A busy holder has not reached the custody callback. Let the next
             // cadence prove membership and the current session again.
             Err(error) if error.is_holder_unavailable() => Err(error),

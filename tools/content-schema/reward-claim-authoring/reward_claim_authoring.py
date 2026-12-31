@@ -295,8 +295,15 @@ def chest_transitions() -> set[str]:
 
 # Premium applies to individual sources. The other banana palm remains free.
 PREMIUM_CLAIMS = {
-    "kv.bananapremium", "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
+    "kv.bananapremium",
+    # Double Hero Quest (Tibia Fandom page 3834, revision 1090694): premium = yes.
+    "kv.doublehero1", "kv.doublehero2",
+    "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
     "kv.trollcave1", "kv.weddingring1", "kv.weddingring2",
+    # Elephant Tusk Quest, https://tibia.fandom.com/index.php?curid=3832&oldid=683843 (premium=yes).
+    "quest.u7_5.elephant_tusk",
+    # Tibia Fandom Lone Medusa Quest, page 52501 rev 843873 (Premium), Crystal 201189f8 chest.lua:2733.
+    "quest.u8_5.lone_medusa",
 }
 
 
@@ -583,6 +590,7 @@ def committed_errors() -> list[str]:
     import nrwicked_native
     native = [r for r in records if r['definition'].get('definition_profile') == 'native_authored_v1']
     engclaim_records, engclaim_rules = engclaim_native.records()
+    bind_kormarak_guardian(engclaim_rules)
     bind_magic_sword_to_mintwallin(engclaim_records, engclaim_rules)
     errors = [] if native == engclaim_records + nrwicked_native.records()[0] else ['native authored allocation drift']
     if load_json(ROOT / engclaim_native.CALLBACKS) != engclaim_rules:
@@ -599,6 +607,33 @@ def committed_errors() -> list[str]:
             f"index record_count {index['record_count']} != {len(records)} records"
         )
     return errors
+
+
+def bind_kormarak_guardian(rules: dict) -> None:
+    """Use the same chamber and kill gates as the dead human world callback."""
+    path = "content/quests/authored-death-objectives.json"
+    guardian = next(
+        row for row in load_json(ROOT / path)["objectives"]
+        if row["key"] == "oteryn:quest-death/authored-kormarak-guardian"
+    )
+    corpse = next(
+        row for row in rules["callbacks"]
+        if row["key"] == "oteryn:quest-reward/engclaim-kingdom_of_kormarak-corpse"
+    )
+    # Record the verified kill on the existing authored track at claim time.
+    # Earlier saves may already have this mark. Keep both once-only writes.
+    mark, = corpse["requires"]
+    declaration = next(row for row in rules["tracks"] if row["key"] == mark["track"])
+    declaration["writable"] = True
+    corpse["storage"].insert(0, {
+        "track": mark["track"], "minimum": declaration["initial"],
+        "maximum": mark["maximum"], "set": mark["minimum"],
+    })
+    corpse["requires"] = [
+        {"track": guardian["stage"], "minimum": guardian["stage_value"], "maximum": guardian["stage_value"]},
+        {"track": guardian["counter"], "minimum": guardian["required"], "maximum": guardian["required"]},
+    ]
+    corpse["sources"].extend([path, "https://tibia.fandom.com/index.php?curid=38407&oldid=884223"])
 
 
 def bind_magic_sword_to_mintwallin(claims: list[dict], rules: dict) -> None:
@@ -670,6 +705,7 @@ def generate() -> dict[str, str]:
     import nrwicked_native
     engclaim_records = engclaim_native.extend_outputs(outputs, compact)
     engclaim_rules = json.loads(outputs[engclaim_native.CALLBACKS])
+    bind_kormarak_guardian(engclaim_rules)
     bind_magic_sword_to_mintwallin(engclaim_records, engclaim_rules)
     engclaim_shard = json.loads(outputs[engclaim_native.SHARD])
     engclaim_shard["records"] = engclaim_records

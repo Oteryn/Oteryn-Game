@@ -22,12 +22,13 @@ const WATCHER: usize = 0;
 const ROPE: u32 = 3003;
 const SHOVEL: u32 = 3457;
 const PILE: u16 = 593;
+const TOWN_FLOOR: i8 = -7;
 /// An opened pile closes again after 70 seconds.
 const PILE_CLOSED: Duration = Duration::from_secs(90);
 const PUSHABLE: &str = "oteryn:creature.rat";
 const IMMOVABLE: &str = "oteryn:creature.carrion_worm";
 // Push answers of the wire result.
-const MOVED: u8 = 1;
+pub(super) const MOVED: u8 = 1;
 const NOT_MOVABLE: u8 = 2;
 const PUSH_BUSY: u8 = 3;
 const NOT_POSSIBLE: u8 = 4;
@@ -201,7 +202,11 @@ fn plain(world: &BundleWorld, at: TilePos) -> bool {
 }
 
 /// Push `target` and return the server's answer. A busy owner is asked again.
-async fn push(client: &mut DevClientSession, target: EntityRef, to: TilePos) -> TestResult<u8> {
+pub(super) async fn push(
+    client: &mut DevClientSession,
+    target: EntityRef,
+    to: TilePos,
+) -> TestResult<u8> {
     let payload = encode_creature_push_intent(&CreaturePushIntent {
         target,
         destination: wire(to),
@@ -344,7 +349,8 @@ fn lane(
     order
         .iter()
         .copied()
-        .filter(|&at| plain(world, at) && target(at))
+        // The mover still stands on `from` when the target tile is taken.
+        .filter(|&at| at != from && plain(world, at) && target(at))
         .find_map(|at| {
             let to = around(at).find(|&next| to(at, next))?;
             let stand = around(at).find(|&next| {
@@ -388,8 +394,9 @@ async fn player_pushes(
             let lane = lane(
                 world,
                 here(mover)?,
-                |at| protected(world, at),
-                |at, to| wall(world, to) && protected(world, to) == protected(world, at),
+                // A wall has no zone of its own, and out of a zone nobody is pushed.
+                |at| !protected(world, at),
+                |_, to| wall(world, to),
             )?;
             let target = take_places(world, mover, watcher, &lane).await?;
             let answer = full_e2ef4::keep_alive(watcher, push(mover, target, lane.to)).await?;
@@ -816,58 +823,59 @@ async fn use_on_map(
     Ok(full_e2ef3::use_unless_busy(client, &payload).await?.1)
 }
 
-/// The grate starts the pause between two world actions, and the ladder under it is used within
-/// that pause. A slow reply can outlast the 200 ms; the ladder then works, and it starts over.
+/// Any use of a world object starts the 200 ms pause between two of them, a stale one too. It
+/// writes nothing, so the ladder is used again well within the pause. A slow reply can still
+/// outlast it; the ladder then works, and it starts over.
 async fn ladder_cooldown(
     client: &mut DevClientSession,
     world: &BundleWorld,
     shaft: &Shaft,
 ) -> TestResult {
     let (grate, grate_at, grate_ordinal) = placement(world, shaft.down)?;
-    let (ladder, ladder_at, ladder_ordinal) = placement(world, shaft.up)?;
+    let (ladder, at, ordinal) = placement(world, shaft.up)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    let mut ladder_revision = 0;
     let mut answers = Vec::new();
     loop {
         require(tokio::time::Instant::now() < deadline, &answers)?;
         walk_to(client, world, shaft.stand).await?;
+        let (_, open) = town_actions::observed_object(client, world, grate_at, grate_ordinal)?;
+        town_actions::use_town_action(client, world, shaft.down).await?;
         client.service_liveness(Duration::from_millis(500)).await?;
-        let (_, revision) = town_actions::observed_object(client, world, grate_at, grate_ordinal)?;
-        let down = client.use_object(&grate, revision).await?.disposition;
-        if down != UseDisposition::Committed {
-            answers.push(down);
-            continue;
-        }
-        let quick = client
-            .use_object(&ladder, ladder_revision)
-            .await?
-            .disposition;
-        answers.push(quick);
-        if quick == UseDisposition::Exhausted {
-            arrives(client, shaft.below).await?;
+        let (_, revision) = town_actions::observed_object(client, world, at, ordinal)?;
+        // Up, down again through the grate and at once up: only a ladder starts the pause.
+        let sent = tokio::time::Instant::now();
+        let up = client.use_object(&ladder, revision).await?.disposition;
+        let down = client.use_object(&grate, open).await?.disposition;
+        let quick = client.use_object(&ladder, revision).await?.disposition;
+        answers.push((up, down, quick, sent.elapsed().as_millis()));
+        // A busy server or a creature on a landing breaks the chain; it starts again.
+        if (up, down) == (UseDisposition::Committed, UseDisposition::Committed)
+            && quick == UseDisposition::Exhausted
+        {
             stays(client, shaft.below).await?;
             // The same ladder works once the pause is over.
-            town_actions::use_town_action(client, world, shaft.up).await?;
-            return Ok(());
+            return town_actions::use_town_action(client, world, shaft.up)
+                .await
+                .map(|_| ());
         }
-        if quick == UseDisposition::Committed {
-            character_prep::await_state(client, "back above", |client, _| {
-                here(client)
-                    .is_ok_and(|at| at.floor == shaft.above.floor)
-                    .then_some(())
-            })
-            .await?;
-            continue;
-        }
-        arrives(client, shaft.below).await?;
-        ladder_revision = character_prep::await_state(client, "ladder in view", |client, _| {
-            town_actions::observed_object(client, world, ladder_at, ladder_ordinal)
-                .ok()
-                .map(|(_, revision)| revision)
-        })
-        .await?;
-        town_actions::use_town_action(client, world, shaft.up).await?;
+        client.service_liveness(Duration::from_millis(500)).await?;
     }
+}
+
+/// Bring one player back to the floor of the town after a step that ended elsewhere.
+async fn to_town_floor(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let at = here(client)?;
+    if at.floor == TOWN_FLOOR {
+        return Ok(());
+    }
+    let path = town_actions::town_action_route(
+        world,
+        at,
+        |to| to.floor == TOWN_FLOOR && plain(world, to),
+        true,
+    )
+    .ok_or_else(|| format!("no way from {at:?} to the town"))?;
+    town_actions::walk_town_actions(client, world, &path).await
 }
 
 /// Climb the nearest stairs up while the watcher stands at their foot, and come back.
@@ -876,6 +884,8 @@ async fn stairs(
     mover: &mut DevClientSession,
     watcher: &mut DevClientSession,
 ) -> TestResult {
+    full_e2ef4::keep_alive(watcher, to_town_floor(mover, world)).await?;
+    full_e2ef4::keep_alive(mover, to_town_floor(watcher, world)).await?;
     let from = here(mover)?;
     let mut path =
         route(world, from, |at| at.floor == from.floor + 1).ok_or("no stairs up near the town")?;
@@ -920,10 +930,17 @@ async fn stairs(
 
 /// Open a stone pile with the shovel and step into the hole.
 async fn dig(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let piles: BTreeMap<_, _> = full_row_m08::objects(&bytes)?
+    let bundle = required("NODE_BOOT_WORLD_BUNDLE")?;
+    // The whole map takes longer to read than the server waits for a silent client.
+    let piles = off_session_task(client, move || {
+        let bytes = std::fs::read(bundle).map_err(|error| error.to_string())?;
+        let mut piles = full_row_m08::objects(&bytes).map_err(|error| error.to_string())?;
+        piles.retain(|object| object.appearance == PILE);
+        Ok::<_, String>(piles)
+    })
+    .await??;
+    let piles: BTreeMap<_, _> = piles
         .into_iter()
-        .filter(|object| object.appearance == PILE)
         .filter(|object| {
             let at = object.at;
             world

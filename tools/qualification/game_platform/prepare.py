@@ -169,6 +169,7 @@ def main():
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
                         f'  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED={"true" if store == "1" else "false"}\n'
                         '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS=\'["ITEM","COSMETIC","SERVICE"]\'\n'
+                        '  export PORTAL_COIN_MARKET_ENABLED=true PORTAL_COIN_TRANSFERS_ENABLED=true\n'
                         f"  {shlex.quote(str(binary))} seed signing-custody {custody_args} > {shlex.quote(str(work / 'custody-result.json'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={shlex.quote(str(custody / 'admission-custody.bin'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_WRAPPING_KEY_FILE={shlex.quote(str(custody / 'admission-wrapping.key'))}\n"

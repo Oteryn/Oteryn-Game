@@ -11,15 +11,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[cfg(test)]
-    #[allow(dead_code, reason = "The tutorial vocation case is compiled in only one PG shard")]
+    #[allow(
+        dead_code,
+        reason = "The tutorial vocation case is compiled in only one PG shard"
+    )]
     pub(super) fn last_position_checked_for_test(&self, session: GameSessionId) -> Option<Instant> {
-        self.states.last_positions.tracked(session).map(|track| track.checked)
+        self.states
+            .last_positions
+            .tracked(session)
+            .map(|track| track.checked)
     }
 
     #[cfg(test)]
-    #[allow(dead_code, reason = "The tutorial vocation case is compiled in only one PG shard")]
+    #[allow(
+        dead_code,
+        reason = "The tutorial vocation case is compiled in only one PG shard"
+    )]
     pub(super) fn last_position_cached_for_test(&self, session: GameSessionId) -> bool {
-        self.states.last_positions.tracked(session).is_some_and(|track| track.written.is_some())
+        self.states
+            .last_positions
+            .tracked(session)
+            .is_some_and(|track| track.written.is_some())
     }
 
     pub(super) async fn final_position_settles(
@@ -112,5 +124,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         journal: &super::channel_journal::ChannelJournal,
     ) {
         self.movement().record_positions(journal).await;
+    }
+
+    pub(in crate::gameplay_transport) async fn record_values(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        self.movement().record_values(actor, session).await;
     }
 }

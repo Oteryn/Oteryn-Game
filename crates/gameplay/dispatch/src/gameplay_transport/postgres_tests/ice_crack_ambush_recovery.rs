@@ -1,7 +1,6 @@
 //! The chakoyas under an ice crack come once, also when the answer of the use was lost.
 use super::TestResult;
 use super::source_map_walk_fixtures::{Place, Walk, tile, walk};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use crate::map::overlay::TilePos;
 
 const PICK: &str = "oteryn:item.tibia.i3456";

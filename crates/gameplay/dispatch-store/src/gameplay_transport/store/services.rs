@@ -40,11 +40,12 @@ pub(super) async fn reserve(
 
 pub(super) async fn release(
     owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
+    fence: CurrentCharacterGameplayFence,
     request: PurchaseRequest,
 ) -> Result<(), StoreDurabilityError> {
     owner
         .root
-        .release_refused_store_service(owner.character, request)
+        .release_refused_store_service(owner.character, owner.holder, fence, request)
         .await
         .inspect_err(purchase_recovery::flag)
 }
@@ -110,7 +111,7 @@ pub(super) async fn resume_old_quote(
                 owner, platform, &binding, &journal, world, currency, unit_kind,
             )
             .await?;
-            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence))
+            retain_platform_answer(owner, &binding, &journal, &answer, fence)
                 .await
                 .ok()?
         }
@@ -118,7 +119,7 @@ pub(super) async fn resume_old_quote(
     let answer: RetainedAnswer = serde_json::from_slice(&bytes).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        release(owner, journal).await.ok()?;
+        release(owner, fence, journal).await.ok()?;
         return Some(Some(refusal(code)));
     }
     // A stored acceptance is a debit, also when this attempt did not send it.

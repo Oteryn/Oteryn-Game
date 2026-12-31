@@ -150,6 +150,21 @@ async fn exercise(root: &DurabilityRoot, pool: &sqlx::PgPool) -> TestResult {
     Ok(())
 }
 
+/// Every reset draws from the shipped catalogue, so a row this owner cannot place stops the World.
+#[test]
+fn the_shipped_catalogue_draws_a_reset_day() -> TestResult {
+    use oteryn_gameplay_world_change::recipes;
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    for epoch in 1..=64 {
+        let mut day = changes::roll(world, epoch, 0)?;
+        day.recipes = recipes::Selected::roll(world.as_bytes(), epoch)?;
+        NativeBindings::compile(&day).map_err(debug)?;
+    }
+    assert_eq!(recipes::chance_permille("warpath"), Some(373));
+    assert_eq!(recipes::chance_permille("oriental_trader"), None);
+    Ok(())
+}
+
 /// The decision of a day whose Spider Nest was drawn twice: once as an encounter, once as a
 /// recipe. Its stored bytes stay, and every read follows the recipe the map shows.
 #[test]

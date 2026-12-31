@@ -46,6 +46,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<MovementLocalPosition> {
         self.premium_ended_entry_temple(account, session, false)
             .await
+            .ok()
+            .flatten()
     }
 
     pub(super) async fn home_temple(

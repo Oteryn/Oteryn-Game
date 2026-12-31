@@ -1,0 +1,199 @@
+{
+  "schema": 1,
+  "provenance": "authored",
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-bark",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32591,
+          "y": 32484,
+          "floor": -13
+        },
+        "ordinal": 2,
+        "appearance": 11811
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/kettle-bark",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/wiki/Adventures_of_Galthen_Quest/Spoiler#Forest_of_Life",
+        "https://tibia.fandom.com/wiki/Soup_Kettle",
+        "content/world/placements/region-z13-x127-y126.b3:1#(32591,32484,13)"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36806",
+        "count": 10,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-fingers",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32591,
+          "y": 32484,
+          "floor": -13
+        },
+        "ordinal": 2,
+        "appearance": 11811
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/kettle-fingers",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/wiki/Adventures_of_Galthen_Quest/Spoiler#Forest_of_Life",
+        "https://tibia.fandom.com/wiki/Soup_Kettle",
+        "content/world/placements/region-z13-x127-y126.b3:1#(32591,32484,13)"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36805",
+        "count": 20,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-finish",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32591,
+          "y": 32484,
+          "floor": -13
+        },
+        "ordinal": 2,
+        "appearance": 11811
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/kettle-bark",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/kettle-fingers",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/kettle-teeth",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/wiki/Adventures_of_Galthen_Quest/Spoiler#Forest_of_Life",
+        "https://tibia.fandom.com/wiki/Soup_Kettle",
+        "content/world/placements/region-z13-x127-y126.b3:1#(32591,32484,13)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-teeth",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32591,
+          "y": 32484,
+          "floor": -13
+        },
+        "ordinal": 2,
+        "appearance": 11811
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/kettle-teeth",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/wiki/Adventures_of_Galthen_Quest/Spoiler#Forest_of_Life",
+        "https://tibia.fandom.com/wiki/Soup_Kettle",
+        "content/world/placements/region-z13-x127-y126.b3:1#(32591,32484,13)"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36807",
+        "count": 2,
+        "selected_instance": true
+      }
+    }
+  ]
+}

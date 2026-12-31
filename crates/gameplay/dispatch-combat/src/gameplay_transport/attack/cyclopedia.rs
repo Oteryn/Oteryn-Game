@@ -6,7 +6,8 @@ use crate::durability::cyclopedia_character::combat::{CombatSnapshot, CombatSnap
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::attack::swing_weapon;
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
-use oteryn_gameplay_content::content::ReferenceResistanceKind;
+use oteryn_gameplay_content::content::{ReferenceRationalPercent, ReferenceResistanceKind};
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::combat_charges::CombatCharges;
 use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
 pub mod augments;
 
@@ -24,6 +25,16 @@ use oteryn_gameplay_progression::wheel_effects::{BattleInstinctBonuses, WheelRun
 use oteryn_protocol_oteryn::cyclopedia_character::TabWireError;
 use oteryn_protocol_oteryn::cyclopedia_character::combat::{CombatStat as Stat, CombatStats};
 use tokio::sync::{Mutex, MutexGuard};
+
+/// Adds the protection of one charged item the way a hit meets it: each reduces what is left.
+fn with_charged_protection(ppm: i64, ratio: ReferenceRationalPercent) -> Option<i64> {
+    const WHOLE: i128 = 1_000_000;
+    let item = i128::from(ratio.numerator)
+        .checked_mul(10_000)?
+        .checked_div(i128::from(ratio.denominator))?;
+    let left = (WHOLE - i128::from(ppm)).checked_mul(WHOLE - item)? / WHOLE;
+    i64::try_from(WHOLE - left).ok()
+}
 
 #[allow(clippy::result_unit_err)]
 pub async fn lock_combat_observation<'a, R, S>(
@@ -66,6 +77,23 @@ pub fn raced(requested: bool) {
         oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(
             crate::durability::HolderBusy::deadline(),
         );
+    }
+}
+
+/// A failed read of a requested page; a periodic refresh is simply skipped.
+#[track_caller]
+fn unread(
+    requested: bool,
+    error: impl Into<crate::durability::character_equipment::EquipmentError>,
+) {
+    use crate::durability::character_equipment::EquipmentError;
+    let error = match error.into() {
+        EquipmentError::Durability(error) => error,
+        EquipmentError::Database(error) => error.into(),
+        EquipmentError::Rejected(_) => return,
+    };
+    if requested {
+        oteryn_gameplay_dispatch_core::gameplay_transport::flag_unread(error);
     }
 }
 
@@ -458,7 +486,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
                 .await
-                .map_err(|_| ())?
+                .map_err(|error| unread(expected_fence.is_some(), error))?
                 .0;
         let fence =
             oteryn_gameplay_dispatch_core::gameplay_transport::item_fence_of(current).ok_or(())?;
@@ -485,11 +513,17 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 }
             };
             if !Box::pin(self.host.checkpoint_timed_equipment(actor, session, false)).await {
+                raced(true);
                 return Err(());
             }
         }
-        let Some((effects, armor, defence, _, offence, equipment, _)) =
-            self.host.read_admission_effects(session).await?
+        // Neither call names its failure. The page writes nothing, so it is asked again
+        // within the command's time instead of being refused on a busy database.
+        let Some((effects, armor, defence, _, offence, equipment, _)) = self
+            .host
+            .read_admission_effects(session)
+            .await
+            .map_err(|()| raced(expected_fence.is_some()))?
         else {
             return Err(());
         };
@@ -510,7 +544,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     &weights,
                 )
                 .await
-                .map_err(|_| ())?
+                .map_err(|error| unread(expected_fence.is_some(), error))?
         } else {
             Vec::new()
         };
@@ -663,6 +697,9 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 .misc
                 .set(Stat::Amplification, amplification_ppm(offence.boots_tier))
                 .map_err(|_| ())?;
+            // A worn amulet or ring that spends charges protects through its own owner, so the
+            // installed combat protection does not hold it; the page shows both.
+            let charged = CombatCharges::qualify(&snapshot.equipment, content);
             for (kind, key) in [
                 (ReferenceResistanceKind::Physical, Stat::AbsorbPhysical),
                 (ReferenceResistanceKind::Fire, Stat::AbsorbFire),
@@ -688,6 +725,12 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         .ok_or(())?,
                     None => 0,
                 };
+                let ppm = charged
+                    .iter()
+                    .flat_map(|charges| &charges.protections)
+                    .filter_map(|(_, protections)| protections.get(&kind))
+                    .try_fold(ppm, |ppm, ratio| with_charged_protection(ppm, *ratio))
+                    .ok_or(())?;
                 snapshot.defence.set(key, ppm).map_err(|_| ())?;
             }
         }
@@ -709,5 +752,25 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     raced(expected_fence.is_some());
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReferenceRationalPercent, with_charged_protection};
+
+    #[test]
+    fn a_charged_item_reduces_what_the_worn_items_leave() {
+        let percent = |numerator, denominator| ReferenceRationalPercent {
+            numerator,
+            denominator,
+        };
+        assert_eq!(with_charged_protection(0, percent(80, 1)), Some(800_000));
+        assert_eq!(
+            with_charged_protection(100_000, percent(20, 1)),
+            Some(280_000)
+        );
+        assert_eq!(with_charged_protection(0, percent(-10, 1)), Some(-100_000));
+        assert_eq!(with_charged_protection(0, percent(1, 0)), None);
     }
 }

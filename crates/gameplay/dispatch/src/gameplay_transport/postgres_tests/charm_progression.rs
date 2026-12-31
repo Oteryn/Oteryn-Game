@@ -78,6 +78,65 @@ async fn exchange_payload(
     Err(format!("no result for command {command_id}: {end:?}").into())
 }
 
+async fn seed_house_charm_view(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<(
+    crate::foundation::ExactActorRef,
+    crate::foundation::GameSessionId,
+)> {
+    use crate::foundation::{
+        CharacterId, CharacterLease, GameSessionId, LocalPosition, RuntimeScopeRefV1,
+        ScopeOwnershipGeneration,
+    };
+    use oteryn_gameplay_entities::carrier::house_custody::HouseActorState;
+
+    let mut runtime = owner.runtime.lock().await;
+    let source = GameSessionId::decode(&id(96)).map_err(debug)?;
+    let resident = GameSessionId::decode(&id(97)).map_err(debug)?;
+    let character = CharacterId::decode(&id(98)).map_err(debug)?;
+    let reservation = runtime.reserve_fresh_session(source).map_err(debug)?;
+    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    let source_lease = CharacterLease::new(character, 1).map_err(debug)?;
+    runtime
+        .bind_attacker_lease(actor, source, source_lease)
+        .map_err(debug)?;
+    let position = LocalPosition {
+        x: 1,
+        y: 1,
+        floor: 7,
+    };
+    let scope = RuntimeScopeRefV1::Instance {
+        world_id: runtime.binding().world_id(),
+        instance_id: id(99),
+    };
+    runtime
+        .restore_admitted_house_actor(
+            actor,
+            source,
+            resident,
+            source_lease,
+            HouseActorState {
+                house: "oteryn:content.house.charm_fixture".into(),
+                scope,
+                generation: ScopeOwnershipGeneration::new(1).map_err(debug)?,
+                position,
+                origin_position: position,
+                lease: CharacterLease::new(character, 2).map_err(debug)?,
+            },
+        )
+        .map_err(debug)?;
+    assert!(runtime.house_player_control_facts(actor, resident).is_ok());
+    owner.states.spell_states.lock().await.charm_states.push((
+        actor,
+        resident,
+        crate::durability::charm_state::CombatCharmState::new(
+            crate::domain::CharacterId::from_bytes(id(98)).map_err(debug)?,
+            Default::default(),
+        ),
+    ));
+    Ok((actor, resident))
+}
+
 async fn reply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -354,6 +413,37 @@ fn scenario_with_holder(expansion: bool, premium_current: bool, contend: bool) -
                 .map(|c| c.assigned_race)
         };
         assert_eq!(state(&assigned), Some(Some(first)));
+        if !expansion && !premium_current {
+            let (resident, resident_session) = seed_house_charm_view(&owner).await?;
+            let readback =
+                std::sync::Arc::new(crate::gameplay_transport::logout::DurabilityRetryAttempts {
+                    second_attempt_started: tokio::sync::Notify::new(),
+                    attempts: std::sync::atomic::AtomicUsize::new(0),
+                });
+            let queried = crate::gameplay_transport::logout::DURABILITY_RETRY_ATTEMPTS
+                .scope(
+                    ("charm_readback", readback.clone()),
+                    reply(&owner, &mut admitted, CharmProgressionAction::Query),
+                )
+                .await?;
+            assert_eq!(state(&queried), Some(Some(first)));
+            let retained = owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .charm_states
+                .iter()
+                .any(|(actor, session, _)| *actor == resident && *session == resident_session);
+            assert_eq!(
+                (
+                    readback.attempts.load(std::sync::atomic::Ordering::SeqCst),
+                    retained
+                ),
+                (0, true),
+                "Query uses the validated snapshot and preserves the house resident's charm view"
+            );
+        }
         absent_receipt_restores_assignments(&owner, admitted).await?;
         if expansion || premium_current {
             let others: Vec<_> = query
@@ -537,6 +627,18 @@ fn scenario_with_holder(expansion: bool, premium_current: bool, contend: bool) -
         assert_eq!(reset.charms.minor_charm_echoes_available, 0);
         let reloaded = reply(&owner, &mut admitted, CharmProgressionAction::Query).await?;
         assert_eq!(reloaded.charms, reset.charms);
+        if !premium_current {
+            let empty_reset =
+                reply(&owner, &mut admitted, CharmProgressionAction::ResetAll).await?;
+            assert_eq!(
+                (empty_reset.outcome, empty_reset.fee_gold),
+                (
+                    CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::NotAssigned),
+                    0
+                )
+            );
+            assert_eq!(empty_reset.charms, reset.charms);
+        }
         let bought_again = reply(
             &owner,
             &mut admitted,
@@ -556,6 +658,34 @@ fn scenario_with_holder(expansion: bool, premium_current: bool, contend: bool) -
         .fetch_one(&harness.pool)
         .await?;
         assert_eq!(receipt_count, 1);
+        if premium_current {
+            use crate::gameplay_transport::guild_intent::GuildReply;
+            use oteryn_gameplay_dispatch_progression::gameplay_transport::charm_progression::CHARM_READBACK_BUSY;
+            let payload = wire::encode_charm_progression_request(&CharmProgressionAction::ResetAll)
+                .map_err(debug)?;
+            let command_id = admitted.continuity.next_command_id;
+            let result = CHARM_READBACK_BUSY
+                .scope(
+                    (),
+                    owner.charm_progression_command(
+                        admitted,
+                        command_id,
+                        wire::COMMAND_TYPE_CHARM_PROGRESSION,
+                        &payload,
+                    ),
+                )
+                .await;
+            let receipt_count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_charm_receipts WHERE command_kind=4",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(receipt_count, 2, "the reset committed before readback");
+            assert!(
+                matches!(result, GuildReply::Unavailable),
+                "committed reset requires receipt recovery: {result:?}"
+            );
+        }
         if !expansion && !premium_current {
             catalogue::verify_echo(&owner, &mut admitted, races).await?;
         }

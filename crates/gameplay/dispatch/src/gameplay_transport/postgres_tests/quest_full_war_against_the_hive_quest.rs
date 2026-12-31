@@ -3,9 +3,10 @@ use super::{
     Dependencies, TestResult,
     engworldchg_journals_fixtures::value,
     fixture::{Harness, debug, id, run},
+    item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands},
     prepare_current_session,
     qengine_rewards_fixtures::talk_outcome,
-    quest_world_callbacks_fixtures::{input_item, local, world_cells},
+    quest_world_callbacks_fixtures::{input_item, local},
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
@@ -16,7 +17,7 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::{
     npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition},
-    world_object::UseDisposition,
+    world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent},
 };
 
 #[test]
@@ -85,21 +86,6 @@ async fn play(h: &Harness) -> TestResult {
         ..target
     };
     let powder = callback.item_on_target.as_ref().ok_or("strange powder")?;
-    let tool = powder
-        .item
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("tool id")?
-        .parse::<u16>()?;
-    let world = world_cells(
-        &callback,
-        target,
-        binding.appearance,
-        1,
-        &[],
-        &[],
-        None,
-        &[at, start, beside],
-    )?;
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -114,6 +100,26 @@ async fn play(h: &Harness) -> TestResult {
             "content-1",
         )?;
     let generation = controller.active().ok_or("generation")?;
+    let native = generation.native_gameplay().ok_or("native")?;
+    let tile = crate::gameplay_transport::quest_callbacks::tile;
+    let world = super::questpc8_native_slice::world_with_production_items(
+        native,
+        &[(
+            target.x.min(at.x) - 3,
+            target.y.min(at.y) - 3,
+            target.x.max(at.x) + 3,
+            target.y.max(at.y) + 3,
+            target.floor,
+        )],
+        &[binding.appearance],
+        tile(start),
+    )?;
+    // The Hive Born scheduler adds a bound object on top of the world terrain.
+    assert!(
+        world
+            .facts()
+            .create_world_change_callback_item(tile(target), binding.appearance)
+    );
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -228,7 +234,7 @@ async fn play(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    let native = generation.native_gameplay().ok_or("native")?;
+
     h.root
         .grant_starter_items(
             &authority,
@@ -317,20 +323,43 @@ async fn play(h: &Harness) -> TestResult {
     .await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     super::qengine_kill_stories_fixtures::move_actor(&owner, actor, local(beside)).await?;
+    let index = native.item_index().ok_or("item index")?;
+    let tool = index
+        .definition_ref("Item", &powder.item, "definition-r1")
+        .ok_or("powder")?;
+    let pos = local(target);
+    // Resolve both handles from each fresh inventory and map snapshot.
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(
+            std::num::NonZeroU64::new(2).ok_or("antenna handle")?,
+        )),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
     for count in 1..=required {
-        assert_eq!(
-            super::classic_quest_native_fixtures::use_tool(
-                &mut owner,
-                &mut admitted,
-                tool,
-                target,
-                1,
-                0
-            )
-            .await?,
-            UseDisposition::Committed,
-            "antenna {count}"
-        );
+        super::explorer_society_journey_fixtures::allow_next_action(&mut owner)?;
+        let operands = ExchangeOperands {
+            current_source: Some(tool),
+            selected_target: Some(SelectedTarget::OnMap(
+                pos.x,
+                pos.y,
+                pos.floor,
+                binding.appearance,
+            )),
+            ..Default::default()
+        };
+        let (next, result, _) = exchange_with_operands(
+            &owner,
+            admitted,
+            admitted.continuity.next_command_id,
+            &payload,
+            operands,
+        )
+        .await?;
+        admitted = next;
+        assert_eq!(result, UseDisposition::Committed, "antenna {count}");
         assert_eq!(value(h, binding.track).await?, count);
     }
     super::qengine_kill_stories_fixtures::move_actor(&owner, actor, local(start)).await?;

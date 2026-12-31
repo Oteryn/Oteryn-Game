@@ -19,6 +19,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::{
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
+    pub static PAID_CONFIRMATION_BACKPACK: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub static PAID_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 

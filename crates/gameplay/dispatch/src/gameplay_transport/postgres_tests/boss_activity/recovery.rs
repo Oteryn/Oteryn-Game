@@ -238,6 +238,56 @@ pub(super) async fn assert_recovery(
     Ok(())
 }
 
+/// The successor was lost before its first input. Its predecessor cannot bring it back while the
+/// node drains the input for its last save.
+pub(super) async fn assert_refused_at_stop(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    source: AdmittedSession,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let supported: Vec<u32> = BUNDLE_WORLD_OFFERED_CAPABILITIES
+        .iter()
+        .map(|offer| offer.id)
+        .collect();
+    assert_eq!(
+        owner
+            .lose_control(admitted, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let candidate =
+        crate::durability::activity_handoff::ActivityHandoffOwner::new(h.root.clone())
+            .transfer_recovery(source.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("transfer recovery candidate")?;
+    assert!(!candidate.started && candidate.has_owning_loss);
+    owner.states.input_gate.quiesce().await;
+    let credential = token(206)?;
+    assert!(matches!(
+        owner
+            .resume_session(ResumeAttempt {
+                game_session_id: source.game_session_id,
+                recovery_material: credential.as_bytes(),
+                transport: transport(206)?,
+                last_applied_server_sequence: 0,
+                supported_capabilities: &supported,
+            })
+            .await,
+        Err(AdmissionRefusal::Unavailable)
+    ));
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(admitted.game_session_id)
+        .await?
+        .0;
+    assert!(
+        current.current_control_loss_epoch().is_some(),
+        "the refused recovery leaves the loss as it was"
+    );
+    Ok(())
+}
+
 pub(super) async fn assert_cancelled_recovery(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,

@@ -519,6 +519,8 @@ pub enum BuildCommitOutcome {
     AlreadyCommitted(CommittedBuildChange),
 }
 
+mod loyalty_round;
+
 include!("character_build/persistence.rs");
 
 include!("character_build/tests.rs");

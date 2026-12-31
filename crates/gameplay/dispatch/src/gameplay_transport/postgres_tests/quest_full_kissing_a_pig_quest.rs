@@ -102,6 +102,38 @@ async fn exercise(
     assert!(!completed);
     // Check the loaded dialogue fixes separately from what this character can reach.
     let offers = reward_callbacks::offered_rows(catalogue)?;
+    // Optional visits follow the number of lessons learned, even mid-mission.
+    for (lesson, range) in [5..=10, 11..=11, 12..=14, 15..=19, 20..=20, 21..=21]
+        .into_iter()
+        .enumerate()
+    {
+        for story in range {
+            let mut topic = 0;
+            for word in ["kiss", "yes"] {
+                let mut choices = offers.iter().filter(|row| {
+                    row.npc == pig.npc
+                        && row.topic == topic
+                        && row.matches_keyword(word)
+                        && row
+                            .storage
+                            .iter()
+                            .all(|gate| (gate.minimum..=gate.maximum).contains(&story))
+                });
+                let choice = choices.next().ok_or("missing optional Pig reply")?;
+                assert!(choices.next().is_none(), "ambiguous {word} at {story}");
+                assert!(choice.storage.iter().all(|gate| gate.preserve));
+                if word == "yes" {
+                    assert!(
+                        choice
+                            .key
+                            .ends_with(&format!("/pig-kiss-progress-{}", lesson + 1))
+                    );
+                }
+                topic = choice.next_topic;
+            }
+            assert_eq!(topic, 0);
+        }
+    }
     for source in data
         .reward_callbacks()
         .filter(|row| row.carried_item.is_none())

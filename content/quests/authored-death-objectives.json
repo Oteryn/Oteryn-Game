@@ -58,7 +58,7 @@
       "guardian": {
         "position": {
           "x": 32775,
-          "y": 32254,
+          "y": 32252,
           "floor": -8
         },
         "respawn_ms": 90000
@@ -671,6 +671,106 @@
         "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
         "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
         "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-bonelord-s-phylactery",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.bonelord_s_phylactery",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 8,
+      "counter": "oteryn:quest-progress/graveborn/bonelord_s_phylactery",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/quests/bonelords_phylactery.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-eldritch-dragon-lord",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.eldritch_dragon_lord",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 5,
+      "counter": "oteryn:quest-progress/graveborn/eldritch_dragon_lord",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/eldritch_dragon_lord.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-fatal-bug",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.fatal_bug",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 4,
+      "counter": "oteryn:quest-progress/graveborn/fatal_bug",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/quests/fatal_bug.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-ice-horror",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.ice_horror",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 6,
+      "counter": "oteryn:quest-progress/graveborn/ice_horror",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/ice_horror.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-the-gravedigger",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.the_gravedigger",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 7,
+      "counter": "oteryn:quest-progress/graveborn/the_gravedigger",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/the_gravedigger.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-illuminator-tropical-desolator",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "creature": "oteryn:creature.tropical_desolator",
+      "stage": "oteryn:quest-progress/m01c-illuminator-route",
+      "stage_value": 0,
+      "counter": "oteryn:quest-progress/m01c-illuminator-shell-drop",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s1",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51656"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-illuminator-wrathful-archivist",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "creature": "oteryn:creature.wrathful_archivist",
+      "stage": "oteryn:quest-progress/m01c-illuminator-route",
+      "stage_value": 2,
+      "counter": "oteryn:quest-progress/m01c-illuminator-horn-drop",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s3",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51657"
       ]
     },
     {

@@ -283,3 +283,26 @@ async fn journey(admin: String) -> TestResult {
     drop(seal);
     h.cleanup().await
 }
+
+// The UID-bound chest and the untagged cache are alternative routes to the same hammer.
+#[test]
+fn shared_chest_grants_the_same_giant_smithhammer() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let hammer = callback("authored-smith-cache-reward-hammer")?;
+    let site = hammer.selector.position.ok_or("hammer box")?;
+    let reward = hammer.item_reward().as_ref().ok_or("hammer reward")?;
+    let cases: Vec<_> = super::quest_catalogue_chests_fixtures::cases()?
+        .into_iter()
+        .filter(|case| case.unique == 6078)
+        .collect();
+    let [chest] = cases.as_slice() else {
+        return Err("expected exactly one Giant Smithhammer claim".into());
+    };
+    assert_eq!(chest.position, (site.x, site.y, site.floor));
+    assert_eq!(chest.root, reward.item);
+    assert_eq!(chest.quantity, u32::from(reward.count));
+    assert!(chest.contents.is_empty() && chest.servable);
+    super::quest_catalogue_chests_fixtures::execute(cases)
+}

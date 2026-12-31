@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/targuna/adrian-deposit",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31934,
+          "y": 31913,
+          "floor": -7
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/deposit_gold",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/adrian.lua:65-88",
+        "content/world/npc-placements/placements-00000-00055.json#oteryn:npc_placement.adrian.x31934_y31913_z7"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/adrian-withdraw",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31934,
+          "y": 31913,
+          "floor": -7
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/withdraw_gold",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/adrian.lua:65-88",
+        "content/world/npc-placements/placements-00000-00055.json#oteryn:npc_placement.adrian.x31934_y31913_z7"
+      ]
+    }
+  ]
+}

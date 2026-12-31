@@ -1,11 +1,11 @@
 //! The authored green route. Prepare one looted envelope and two adjacent
 //! fresh characters with starter bags. Neither character has a quest save.
 use super::{
-    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, bind_admitted_lease,
+    AdmittedSession, ComposedFreshAdmission, TestResult, bind_admitted_lease,
     boss_rewards_fixtures::privacy,
     classic_quests_fixtures::install_positions,
     fixture::{Harness, debug, id},
-    grizzly_npc_fixtures::wire::{talk, talk_refused},
+    grizzly_npc_fixtures::wire::{talk, talk_refused, talk_with_final_reply},
     house_transfer_fixtures::RecoverySource,
     qengine_voucher_stories_fixtures::use_native,
     quest_world_callbacks_fixtures::{input_item, local, npc_scenario},
@@ -154,9 +154,29 @@ async fn participant(
         ..*admitted
     };
     owner.admit_progression_session(&mut guest).await;
-    Dependencies::new()?
-        .initialize_player(owner, actor, session)
-        .await;
+    {
+        // The peer lives on the owner's runtime, not on one of new dependencies.
+        let runtime = owner.runtime.lock().await;
+        assert!(
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    session,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (3, 7_000_000),
+                    owner.owner_now(),
+                )
+                .is_some()
+        );
+    }
     owner.admit_quest_session(&guest).await;
     guest.continuity.selected_capabilities = admitted.continuity.selected_capabilities;
     owner
@@ -287,7 +307,14 @@ async fn play(
     progress(h, a, 2, 1, false).await?;
     assert_eq!(carried(h, a, 18339).await?, 0);
 
-    talk(owner, &mut peer, npc, &[(1, "hi"), (2, "colours yellow")]).await?;
+    talk_with_final_reply(
+        owner,
+        &mut peer,
+        npc,
+        &[(1, "hi"), (2, "colours yellow")],
+        "Here is yellow powder and a letter. Use the powder on yourself, then use the rest on a player marked red.",
+    )
+    .await?;
     progress(h, &peer, 1, 0, false).await?;
     assert_eq!(carried(h, &peer, 12205).await?, 1);
     assert_eq!(carried(h, &peer, 12207).await?, 1);
@@ -295,7 +322,14 @@ async fn play(
     progress(h, &peer, 2, 2, false).await?;
     assert_eq!(carried(h, &peer, 12207).await?, 0);
     assert_eq!(carried(h, &peer, 12227).await?, 1);
+    assert_eq!(achievement_count(h).await?, 0);
     pair(owner, a, &peer).await?;
+    assert_eq!(
+        achievement_count(h).await?,
+        1,
+        "joining Fern earns I Did My Part"
+    );
+    assert_eq!(carried(h, a, 18339).await?, 0);
     progress(h, a, 3, 3, false).await?;
     progress(h, &peer, 2, 2, false).await?;
     assert_eq!(carried(h, &peer, 12227).await?, 1);
@@ -309,14 +343,17 @@ async fn play(
     talk_refused(owner, a, npc, &[(first, "hi"), (first + 1, "chess")]).await?;
     progress(h, a, 5, 3, true).await?;
     assert_eq!(carried(h, a, 18339).await?, 1);
-    let grants: i64 = sqlx::query_scalar(
+    assert_eq!(achievement_count(h).await?, 1);
+    Ok(())
+}
+
+async fn achievement_count(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
         "SELECT count(*) FROM game_account_achievements
          WHERE achievement_key='oteryn:achievement/i_did_my_part'
          AND account_id=encode($1,'hex')::uuid",
     )
     .bind(id(40).as_slice())
     .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(grants, 1);
-    Ok(())
+    .await?)
 }

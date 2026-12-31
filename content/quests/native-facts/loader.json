@@ -10,5 +10,8 @@
   "outfit_quest": "oteryn:quest.outfit_and_addon_quests",
   "late_outfit_transitions": [
     "oteryn:quest-callback/druid-griffinclaw"
+  ],
+  "late_outfit_tracks": [
+    "oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_harvest_time"
   ]
 }

@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "counterparts": [
+    {
+      "callback": "oteryn:quest-callback/kilmaresh-mind-mirror-57505",
+      "native": {
+        "position": {
+          "x": 33899,
+          "y": 31643,
+          "floor": -9
+        },
+        "ordinal": 1,
+        "appearance": 31349
+      }
+    },
+    {
+      "callback": "oteryn:quest-callback/kilmaresh-mind-mirror-57506",
+      "native": {
+        "position": {
+          "x": 33936,
+          "y": 31647,
+          "floor": -9
+        },
+        "ordinal": 1,
+        "appearance": 31349
+      }
+    }
+  ]
+}

@@ -139,13 +139,21 @@ pub(in super::super) async fn execute(
                 if command == 4 && matches!(case, Case::OmittedGrant) {
                     return omission(owner, h, admitted, &payload, source).await;
                 }
+                // The first piece is used from a hotkey, which names the kind only.
+                let hotkey = encode_item_use_intent(&UseIntent {
+                    target: UseTarget::ItemByDefinition(source),
+                    use_with: None,
+                    use_with_map_item: None,
+                    use_with_position: None,
+                })
+                .map_err(debug)?;
+                let (sent, shown) = if command == 1 {
+                    (&hotkey, None)
+                } else {
+                    (&payload, Some(source))
+                };
                 let (end, result, actual) = super::super::rust_lottery_fixtures::exchange(
-                    owner,
-                    admitted,
-                    command,
-                    &payload,
-                    Some(source),
-                    None,
+                    owner, admitted, command, sent, shown, None,
                 )
                 .await?;
                 admitted = end;
@@ -381,7 +389,13 @@ pub(in super::super) async fn execute(
             super::world_mount::execute(owner, h, admitted, case, reference).await?;
         }
         Case::ClientMount(drive) => {
-            return drive(owner, h, admitted, reference("oteryn:item.tibia.i23538").ok_or("mount token reference")?).await;
+            return drive(
+                owner,
+                h,
+                admitted,
+                reference("oteryn:item.tibia.i23538").ok_or("mount token reference")?,
+            )
+            .await;
         }
         Case::ProductionMount | Case::Pegasus => {
             let pegasus = matches!(case, Case::Pegasus);

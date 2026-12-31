@@ -1,4 +1,15 @@
 {
   "schema": 1,
-  "shops": []
+  "shops": [
+    {
+      "npc": "oteryn:npc.cillia",
+      "days": [
+        "Sunday"
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=386433",
+        "https://tibiopedia.pl/npcs/Cillia"
+      ]
+    }
+  ]
 }

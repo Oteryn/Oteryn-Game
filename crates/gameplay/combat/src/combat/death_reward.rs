@@ -1273,6 +1273,7 @@ pub async fn settle_creature_death_rewards_with_party_experience<const N: usize>
 
 /// Shares the Bestiary settlement's captured principal, credit window and occurrence.
 /// Boss credit is independent of Bestiary membership and its saturated counters.
+/// True means a fresh credit or a confirmed receipt.
 pub async fn settle_bosstiary(
     session: &DurabilitySession<'_, '_, '_>,
     slot: &mut RevisionSlot,
@@ -1321,6 +1322,7 @@ pub async fn settle_bosstiary(
             facts.boosted_boss,
         )
         .await
+        .map(|_| true)
 }
 
 /// The progression binding the death's XP award used; the Bestiary receipt

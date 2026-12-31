@@ -304,6 +304,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     guild::CAPABILITY_GUILD_BY_NAME_V1,
     // Creatures without a shown name or health bar, and The Monster's shields (803, requires 6).
     oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
+    // Content revision that an appearance change must name (804, requires 25).
+    property_services::appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -473,6 +475,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
     cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
     guild::CAPABILITY_GUILD_TEXT_V1,
+    property_services::appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {

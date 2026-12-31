@@ -186,6 +186,9 @@ pub struct SessionClock {
     pub items: HashMap<[u8; 16], ItemClock>,
     pub refresh_equipment: bool,
     pub equipment_move_refresh_pending: bool,
+    /// The commands whose equip lost the answer of its COMMIT. The one-shot effect of such an
+    /// equip is still owed; the recovery that finds its receipt takes the entry and applies it.
+    pub owed_equip_effects: Vec<u64>,
     pub serial: u64,
     /// Who the wear is saved for through the list. `None` in a House.
     pub listed: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
@@ -205,7 +208,29 @@ pub struct ItemClock {
     pub pending_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+impl ItemClock {
+    /// The last `by_ms` passed in a hold and wear nothing.
+    pub fn shift_held_time(&mut self, by_ms: u64, now_ms: u64) {
+        let by_ms = by_ms.min(now_ms.saturating_sub(self.at_ms));
+        self.started_at_ms = self.started_at_ms.saturating_add(by_ms).min(now_ms);
+        self.at_ms = self.at_ms.saturating_add(by_ms);
+        if let Some(deadline) = &mut self.deadline_ms {
+            *deadline = deadline.saturating_add(by_ms);
+        }
+        if let Some((_, debited_at)) = &mut self.pending {
+            *debited_at = debited_at.saturating_add(by_ms).min(now_ms);
+        }
+    }
+}
+
 impl SessionClock {
+    /// Whether the effect of `command`'s equip is still owed. Only the first caller gets `true`.
+    pub fn take_owed_equip_effect(&mut self, command: u64) -> bool {
+        let before = self.owed_equip_effects.len();
+        self.owed_equip_effects.retain(|owed| *owed != command);
+        self.owed_equip_effects.len() < before
+    }
+
     pub fn settle_pending_use(
         &mut self,
         transaction: [u8; 16],

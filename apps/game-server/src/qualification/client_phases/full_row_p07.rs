@@ -48,7 +48,20 @@ async fn raw(
         && wheel::decode_wheel_request(&payload).is_ok_and(|request| request.action != 0));
     let command = wheel_allocation::WheelCommand::new(kind, payload)
         .ok_or("P07 command encoder rejected a locally encoded command")?;
-    let reply = wheel_allocation::send(client.session_mut(), &command).await?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = wheel_allocation::send(client.session_mut(), &command).await?;
+        // A busy refusal changed nothing and reaches this caller without a body. The same
+        // command, with its own occurrence, is sent again; every other refusal has a body.
+        if reply.status != CommandStatus::Rejected
+            || !reply.payload.is_empty()
+            || tokio::time::Instant::now() >= until
+        {
+            break reply;
+        }
+        evidence(&format!("P07 command {kind} busy, sent again"));
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     if mutation {
         wheel_action_ready(client).await?;
     }
@@ -197,13 +210,14 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::prepare_build(clients, 0, 100, "g23").await?;
     let mut seed = connect_character(clients, 0xa5, 0).await?;
     character_prep::grant_items(&seed, &[(gem, 2), (46625, fragments)]).await?;
-    // Two equal grants in one session are one request with a conflicting cause.
-    let mut most = 100;
+    // The node takes one Item grant per admission.
     while coins > 0 {
-        let pieces = coins.min(most);
+        harness_support::seed_logout(&mut seed).await?;
+        drop(seed);
+        seed = connect_character(clients, 0xa5, 0).await?;
+        let pieces = coins.min(100);
         character_prep::grant_item(&seed, 3043, pieces).await?;
         coins -= pieces;
-        most = pieces - 1;
     }
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
@@ -541,11 +555,15 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         }
     };
     let (before_socket, _) = query(&mut client).await?;
+    // A gem goes only into an open vessel. The full 50-point node nearest the centre opens the
+    // first one, and level 100 gives exactly 50 points.
+    let mut points = wheel_state.points;
+    points[14] = 50;
     let socket = wheel::WheelAllocationRequest {
         action: 1,
         occurrence: occurrence(session, 8),
         expected_revision: wheel_state.revision,
-        points: wheel_state.points,
+        points,
         vessels: Some([Some(gem), None, None, None]),
     };
     let response = raw(

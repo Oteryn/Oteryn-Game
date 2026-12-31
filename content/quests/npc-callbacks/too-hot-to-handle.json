@@ -7,8 +7,10 @@
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "initial": 0,
       "min": 0,
-      "max": 3,
+      "max": 6,
       "sources": [
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Cursed_Crypt",
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#The_Brainstealer",
         "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler#Transcripts"
       ]
     }

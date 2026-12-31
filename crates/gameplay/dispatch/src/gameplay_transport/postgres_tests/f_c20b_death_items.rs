@@ -265,6 +265,23 @@ async fn settle_case(h: &Harness, case: Case) -> TestResult {
         .await
         .ok_or("death item lane")?;
     if matches!(case, Case::Refusals) {
+        // A busy holder is named, so that the login after the death waits and asks again.
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
+        let busy = owner
+            .apply_player_death_items(&permit, current, &death)
+            .await;
+        held.return_to_pool_observed_until(
+            std::time::Instant::now() + std::time::Duration::from_secs(1),
+        )
+        .await;
+        drop(held);
+        assert!(
+            matches!(&busy, Err(CharacterProgressionError::Unavailable(error))
+                if error.is_holder_unavailable()),
+            "{busy:?}"
+        );
+        assert!(item_records(h).await?.is_empty());
+        assert_pending(&owner, current, &death).await?;
         let wrong_character = CurrentCharacterGameplayFence {
             character_id: CharacterId::from_bytes(id(99)).map_err(debug)?,
             ..current

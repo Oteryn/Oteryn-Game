@@ -414,6 +414,33 @@ fn capability_12_shows_the_equipment_slots_and_an_item_keeps_its_handle_across_t
     assert_eq!(view.equipped_slot(&instance(1)), Some(EquipmentSlot::Armor));
 }
 
+/// A full backpack of 26 slots and nine worn items are more than domain 9 carries. The player still
+/// enters, and the next change is shown too.
+#[test]
+fn a_backpack_larger_than_the_view_never_ends_the_session() {
+    let slots = EquipmentSlot::ALL;
+    let worn = |entries: &[u16]| {
+        let mut worn = inventory(entries);
+        worn.equipment = slots
+            .iter()
+            .zip(200..)
+            .map(|(slot, n)| (*slot, item(instance(n))))
+            .collect();
+        worn
+    };
+    let mut view = SessionItemView::resume(ItemViewContinuity::default()).with_equip_drop();
+    let full: Vec<u16> = (1..=26).collect();
+    view.snapshot(worn(&full), None).expect("the login");
+    assert!(view.is_backpack_entry(&instance(20)));
+    assert!(!view.is_backpack_entry(&instance(21)));
+    assert_eq!(view.equipped_item(slots[8]), Some(instance(208)));
+    assert_eq!(view.inventory_committed(worn(&full)), Ok(None));
+    view.inventory_committed(worn(&full[1..]))
+        .expect("the next change")
+        .expect("delta");
+    assert!(view.is_backpack_entry(&instance(21)));
+}
+
 /// Without capability 12 a view with equipment does not encode, is never shown and leaves the
 /// previous one in place.
 #[test]

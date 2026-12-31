@@ -70,7 +70,28 @@ async fn exercise(harness: &Harness) -> TestResult {
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
-    deps.initialize(&owner).await;
+    {
+        // The build committed below is a Knight's.
+        let runtime = deps.runtime.lock().await;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .initialize(
+                &runtime,
+                deps.actor,
+                deps.admitted.game_session_id,
+                crate::spell::cast::CharacterCastFacts {
+                    vocation: crate::spell::Vocation::Knight,
+                    magic_level: 0,
+                    ..crate::gameplay_transport::actor_spell::tests::FACTS
+                },
+                (0, 0),
+                owner.owner_now(),
+            )
+            .ok_or("player spell initialization")?;
+    }
 
     let session = deps.admitted.game_session_id;
     let current =
@@ -81,6 +102,8 @@ async fn exercise(harness: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    deps.bind_lease(admitted.item_fence.ok_or("arena session fence")?)
+        .await?;
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 17, 170])
             .ok_or("arena capability selection")?;

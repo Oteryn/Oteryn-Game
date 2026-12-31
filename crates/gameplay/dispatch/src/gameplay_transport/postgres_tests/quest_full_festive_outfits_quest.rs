@@ -172,9 +172,12 @@ async fn play(
         ("feather", "oteryn:item.tibia.i25089", 50, 2),
     ] {
         let trade = row(&format!("{word}-outfit"))?;
-        assert_eq!(trade.minimum_level, Some(40));
-        assert!(trade.requires_premium);
-        assert_eq!(trade.quest, QUEST);
+        // The older "addons" conversation must enforce the same admission at hand-in.
+        for exchange in [trade, row(word)?] {
+            assert_eq!(exchange.minimum_level, Some(40), "{}", exchange.key);
+            assert!(exchange.requires_premium, "{}", exchange.key);
+            assert_eq!(exchange.quest, QUEST);
+        }
         let [payment] = trade.take.as_slice() else {
             return Err("one Festive ingredient".into());
         };

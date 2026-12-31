@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn spike_reports_settle_after_five_nests_or_any_four_distinct_outposts() -> Result<(), String> {
+fn spike_reports_settle_after_eight_nests_or_any_four_distinct_outposts() -> Result<(), String> {
     let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = loaded.catalogue();
@@ -45,7 +45,7 @@ fn spike_reports_settle_after_five_nests_or_any_four_distinct_outposts() -> Resu
         &mut tracks,
     )?;
     let nest = "oteryn:quest-callback/spike/nest-32162-32507-11";
-    for _ in 0..5 {
+    for _ in 0..8 {
         assert!(apply("oteryn:quest-reward/l12-spike-nests-report", &mut tracks).is_err());
         apply(nest, &mut tracks)?;
     }
@@ -87,19 +87,19 @@ fn each_mound_draw_has_one_result_and_only_the_soul_settles_release() -> Result<
         } else if row.key.starts_with("oteryn:quest-callback/spike/nest-") {
             assert_eq!(row.lever, Some([19209, 19210]));
             assert_eq!(row.effects.reset_after_ms, Some(120000));
-            assert!(row.storage[0].increment && row.storage[0].maximum == 5);
+            assert!(row.storage[0].increment && row.storage[0].maximum == 8);
             assert!(matches!(
                 row.state_ops[0].from,
                 crate::quest::reward_callbacks::StateCondition::ElapsedLessThan { seconds: 120 }
             ));
-            for before in 1..=5 {
+            for before in 1..=8 {
                 let change = crate::quest::QuestTrackChange {
                     track: row.storage[0].track.clone(),
                     before,
                     after: before + 1,
                 };
                 let message = row.committed_message(&[change]).ok_or("nest feedback")?;
-                assert_eq!(message.contains("Gnombold"), before == 5);
+                assert_eq!(message.contains("Gnombold"), before == 8);
             }
             nests += 1;
         } else if row
@@ -114,7 +114,7 @@ fn each_mound_draw_has_one_result_and_only_the_soul_settles_release() -> Result<
                 row.state_ops[0].effect,
                 crate::quest::reward_callbacks::StateMutation::SetNow
             ));
-            assert_eq!((row.storage[0].minimum, row.storage[0].maximum), (1, 6));
+            assert_eq!((row.storage[0].minimum, row.storage[0].maximum), (1, 8));
             pads += 1;
         }
     }

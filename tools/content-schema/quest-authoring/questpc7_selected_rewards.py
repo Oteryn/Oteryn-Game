@@ -574,11 +574,16 @@ def append_eligibility_starts(root, callbacks, offers, inputs, pin):
                         forbids_addons=[reward],
                     )
                 else:
-                    exchange.update(forbids_outfits=[outfit])
+                    exchange.update(
+                        requires_completed_quests=["oteryn:quest.authored.make_believe_quest"],
+                        forbids_outfits=[outfit],
+                    )
                 if addon == 2:
                     exchange.update(
                         requires_addons=[{"outfit": outfit, "addons": 1}],
                         completes=True,
+                        achievement="oteryn:achievement/enlightened_indeed",
+                        sources=intro["sources"] + ["wiki:111047:1200274", "wiki:111141:1196354"],
                     )
                 callbacks.append(exchange)
 

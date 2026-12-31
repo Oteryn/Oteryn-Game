@@ -30,7 +30,7 @@ pub(super) async fn use_watch_then_logout(
     .await?;
     let payload = tokio::select! {
         biased;
-        contention = probe.contend(&harness.root) => {
+        contention = probe.contend_until_waiting(&harness.root) => {
             contention?;
             accepted_reply(client, command).await?
         }

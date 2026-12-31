@@ -33,7 +33,8 @@ def build(root):
             'selector': {'position': position(32776,y),'appearance': 2472 if name else None,'unique': None,'action': None},
             'lever': None,'reversible': False,'passages': [],'teleport': None,'storage': storage,'offerings': [],
             'return_on_failure': False,'failure_message': None,'requirements': {'min_level': 0,'premium': False,'completed_quests': []},'sources': sources}
-    entry = callback('','step_in',32254,[state('stage',-1,1),state('kills',-1,0)])
+    # The south edge (32254) is impassable terrain 357. Approach the boxes from the north.
+    entry = callback('','step_in',32252,[state('stage',-1,1),state('kills',-1,0)])
     kill = state('kills',1,1); kill['preserve'] = True
     rewards = []
     for name, x, item, count in [
@@ -55,7 +56,7 @@ def build(root):
             reward['sources'] = sources + ['crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1170-1186']
             rewards.append(reward)
     objective = {'key': 'oteryn:quest-death/authored-smith-guardian','quest': QUEST,'creature': 'oteryn:creature.giant_spider','stage': TRACK+'stage','stage_value': 1,'counter': TRACK+'kills','required': 1,
-        'minimum': position(32760,32240),'maximum': position(32790,32270),'guardian': {'position': position(32775,32254),'respawn_ms': 90000},'sources': sources}
+        'minimum': position(32760,32240),'maximum': position(32790,32270),'guardian': {'position': position(32775,32252),'respawn_ms': 90000},'sources': sources}
     return [entry,*rewards],[objective]
 
 

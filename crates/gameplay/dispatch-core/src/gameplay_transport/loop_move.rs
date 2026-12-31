@@ -26,6 +26,7 @@ pub mod elemental_arrival;
 pub mod from_memory;
 pub mod live_ground;
 pub mod map_pickup;
+pub mod step_ground;
 
 use super::connection::UseCommand;
 use super::item_ref_admission::NativeItemWeights;
@@ -732,6 +733,12 @@ pub struct CacheState {
     pub published_parchment_removal: Option<[u8; 16]>,
     pub synchronize_sculpture: bool,
     pub epoch: u64,
+    /// Advances with `epoch`, except for a change that no step could meet.
+    pub hazard_epoch: u64,
+    /// Advances when a map cask may have been used up.
+    pub cask_epoch: u64,
+    /// The cells a step reads from the store.
+    pub step_ground: Option<Arc<step_ground::StepGround>>,
     pub current: Option<Arc<LoopGroundOverlay>>,
     /// The last one that was read, also after a change. Only good for a rough look.
     pub last: Option<Arc<LoopGroundOverlay>>,
@@ -752,7 +759,7 @@ pub struct CaskCollisionPin {
     pub generation: u64,
     pub bundle: [u8; 32],
     pub reset_epoch: u64,
-    pub cache_epoch: u64,
+    pub cask_epoch: u64,
 }
 
 /// The Channel's loop Ground overlay, read once after each change. A leaf lock, never held
@@ -764,6 +771,8 @@ pub struct LoopGroundCache {
     pub merging: tokio::sync::Mutex<()>,
     /// Whether the background keeps the Ground read, so that a live poll need not.
     pub kept: std::sync::atomic::AtomicBool,
+    /// Wakes the background that reads the list of a step's cells.
+    pub hazard: tokio::sync::Notify,
     #[cfg(any(test, feature = "test-support"))]
     pub interrupt_parchment_publication: std::sync::atomic::AtomicBool,
     #[cfg(any(test, feature = "test-support"))]
@@ -787,9 +796,8 @@ impl Drop for SculptureGroundChange<'_> {
     fn drop(&mut self) {
         if let Ok(mut state) = self.0.state.lock() {
             state.synchronize_sculpture = true;
-            state.epoch = state.epoch.wrapping_add(1);
-            state.current = None;
         }
+        self.0.invalidate();
     }
 }
 
@@ -799,11 +807,14 @@ impl LoopGroundCache {
     }
 
     /// A drop or pickup may have changed the Ground: the next read rebuilds.
+    /// It may also have put something there that a step meets.
     pub fn invalidate(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.epoch = state.epoch.wrapping_add(1);
+            state.hazard_epoch = state.hazard_epoch.wrapping_add(1);
             state.current = None;
         }
+        self.hazard.notify_one();
     }
 
     /// Whether the current projection shows that `item` is no corpse on this Ground.

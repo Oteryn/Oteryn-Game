@@ -32,8 +32,9 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "At last... I have it back, my precious amulet. I am glad you didn't use it! I allow you to ...ahh... enter door ...ahh",
+      "success_message": "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh",
       "sources": [
+        "https://tibia.fandom.com/wiki/Koshei_the_Deathless_Quest/Spoiler#Catacombs",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/koshei_the_deathless_quest/action_boss.lua:4-8",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:934"
       ]

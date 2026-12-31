@@ -1,6 +1,7 @@
 //! USE cosmetic items through the shared item-action transaction and existing Premium owner.
 
 use crate::durability::consume_transform::{ConsumeTransformRequest, GroundActionContext};
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::novelty_item_owner::NoveltyEffectRequest;
@@ -9,7 +10,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::Nativ
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use oteryn_gameplay_items::novelty_items::{NoveltyEffects, NoveltyKind};
-use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::{
     CARRIED, CarriedItemUse, QuestItemCommand, TOOLS, ToolBindings,
@@ -50,6 +51,29 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         ) {
             return Ok(None);
         }
+        // A hotkey names the kind only; the carried item is chosen from the inventory below.
+        let wanted = if let UseTarget::ItemByDefinition(wanted) = intent.target {
+            let runtime = self.runtime.lock().await;
+            let Some((key, revision)) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index(
+                    &runtime,
+                    self.active_generation,
+                )
+                .and_then(|index| index.definition_at(wanted))
+            else {
+                return Ok(None);
+            };
+            if oteryn_gameplay_items::item_cosmetics::rule(key).is_none() {
+                return Ok(None);
+            }
+            Some(TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.into(),
+                revision_ref: revision.into(),
+            })
+        } else {
+            None
+        };
         let command_ref = CommandRef::new(
             command.game_session_id,
             CommandId::new(command.command_id).map_err(|_| ())?,
@@ -69,13 +93,13 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 })
                 .map(|memo| memo.request.source)
         };
-        let source = pending_source
+        let mut source = pending_source
             .or(match source {
                 Some(ItemKey::Instance(id)) => Some(id),
                 _ => None,
             })
             .unwrap_or([0; 16]);
-        let request = ConsumeTransformRequest {
+        let mut request = ConsumeTransformRequest {
             command: command_ref,
             source,
             target: None,
@@ -122,6 +146,22 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 .map(Some);
         }
         let inventory = self.use_inventory(fence).await.map_err(|_| ())?;
+        if let Some(wanted) = wanted.as_ref()
+            && pending_source.is_none()
+        {
+            let states = self.states.spell_states.lock().await;
+            let reserved = states
+                .item_uses
+                .reserved_sources(actor, command.game_session_id);
+            source = match inventory.first_novelty_source(wanted, reserved) {
+                Ok(id) => id,
+                Err(oteryn_gameplay_items::hotkey_search::HotkeyRefusal::BoundExceeded) => {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+                Err(_) => return Ok(Some(outcome(UseDisposition::NothingToUse))),
+            };
+            request.source = source;
+        }
         let item = inventory
             .backpack
             .iter()
@@ -135,7 +175,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 .root
                 .read_ground_action_source(self.character, fence, source)
                 .await
-                .map_err(|_| ())?
+                .map_err(oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout)?
             else {
                 return Ok(None);
             };
@@ -314,7 +354,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 )
                 .await
         }
-        .map_err(|_| ())?
+        .map_err(oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout)?
         .ok_or(())?;
         self.finish_cosmetic_item(actor, &request, receipt)
             .await

@@ -25,6 +25,10 @@ impl ChannelStore for Noted<'_, '_, '_> {
         self.store.streams()
     }
 
+    fn lost_at(&self) -> &'static str {
+        self.store.lost_at()
+    }
+
     async fn open(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,

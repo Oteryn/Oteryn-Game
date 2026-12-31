@@ -131,6 +131,20 @@ async fn play(
         }
         mint_at(owner, admitted, token, price, &mut ordinal, at).await?;
         assert_eq!(quantity(h, token).await?, i64::from(price));
+        if item == 15698 {
+            use super::classic_quests_fixtures::talk;
+
+            // Crystal 201189f8 gnomally.lua:76,123 and items.xml:33637.
+            talk(owner, admitted, npc, 949_990, "hi").await?;
+            let quote = talk(owner, admitted, npc, 949_991, "supply").await?;
+            assert_eq!(
+                quote,
+                ["Do you want to trade a gnomish supply package for 2 minor tokens?"]
+            );
+            talk(owner, admitted, npc, 949_992, "no").await?;
+            assert_eq!(quantity(h, token).await?, i64::from(price));
+            assert_eq!(quantity(h, item).await?, 0);
+        }
         assert_eq!(
             wire_reward(owner, admitted, npc, trade, false).await?.0,
             NpcIntentDisposition::Ok

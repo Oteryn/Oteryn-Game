@@ -242,13 +242,15 @@ async fn furniture(
     client.take_events();
     // A door used on the way still holds the world action interval; only that answer is awaited.
     let settle = tokio::time::Instant::now() + Duration::from_secs(3);
-    let reply = loop {
+    let (reply, sequence_before_use) = loop {
+        // The session applies pushed map frames while reading the command result.
+        let sequence = client.last_server_sequence();
         let reply = client.session_mut().world_context_use(&payload).await?;
         let exhausted = reply.status == CommandStatus::Accepted
             && crate::qualification::decode_use_reply(&reply.payload)
                 == Ok(UseDisposition::Exhausted);
         if !exhausted || tokio::time::Instant::now() >= settle {
-            break reply;
+            break (reply, sequence);
         }
         client.service_liveness(Duration::from_millis(200)).await?;
     };
@@ -263,7 +265,7 @@ async fn furniture(
     loop {
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldMap(delta) = event
-                && delta.server_sequence > reply.server_sequence
+                && delta.server_sequence > sequence_before_use
                 && let Some(cell) = delta
                     .value
                     .tiles

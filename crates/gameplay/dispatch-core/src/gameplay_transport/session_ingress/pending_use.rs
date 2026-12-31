@@ -250,6 +250,20 @@ impl SessionCommands {
             .copied()
     }
 
+    pub fn queue_terrain_quest(&self, command: CommandRef, controller: TerrainQuestController) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+        {
+            state.recovered_terrain_quests.insert(command.command_id());
+            if state.terrain_quest_controller.is_none_or(|old| {
+                old.fence.connection_generation <= controller.fence.connection_generation
+            }) {
+                state.terrain_quest_controller = Some(controller);
+            }
+        }
+    }
+
     pub fn set_terrain_quest_controller(&self, controller: TerrainQuestController) {
         if let Ok(commands) = self.0.lock()
             && let Some(entry) = commands.get(&controller.fence.game_session_id)

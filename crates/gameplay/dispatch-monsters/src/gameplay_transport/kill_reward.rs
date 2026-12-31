@@ -20,9 +20,9 @@ pub mod list_kill;
 
 use crate::combat::{
     CapturedRewardPrincipal, CombatDeathRewardBestiaryError, CombatDeathRewardLootError,
-    CombatDeathRewardXpError, CommittedCorpseLoot, CreatureDeathRewardAdmissionError,
-    CreatureDeathRewardWithBestiaryOutcome, DeathGroundContext, DurabilitySession,
-    animus_mastery_experience, capture_projected_death_facts,
+    CombatDeathRewardXpError, CombatResourceLimitError, CommittedCorpseLoot,
+    CreatureDeathRewardAdmissionError, CreatureDeathRewardWithBestiaryOutcome, DeathGroundContext,
+    DurabilitySession, animus_mastery_experience, capture_projected_death_facts,
 };
 use crate::content::bosses::activity_template::primal::PRIMAL_CREATURE;
 use crate::content::creature_reward::CreatureRewardRow;
@@ -1670,12 +1670,14 @@ pub async fn release_handshake(
 }
 
 /// An unknown durable outcome: the write may or may not have committed, or capacity freed later
-/// may admit it. An exhausted MINT work budget is terminal.
+/// may admit it. An exhausted MINT work budget is terminal, and so is a corpse with more entries
+/// than any corpse holds: no later attempt makes room for it.
 pub fn loot_waits_for_capacity(error: &CombatDeathRewardLootError) -> bool {
     matches!(
         error,
-        CombatDeathRewardLootError::Capacity(_)
-            | CombatDeathRewardLootError::Corpse(ItemMintError::CapacityExceeded)
+        CombatDeathRewardLootError::Capacity(
+            CombatResourceLimitError::InflightLootMintsPerScopeExceeded
+        ) | CombatDeathRewardLootError::Corpse(ItemMintError::CapacityExceeded)
     )
 }
 
@@ -1798,7 +1800,12 @@ pub fn classify(
         rewards.xp,
         Err(CombatDeathRewardXpError::NoProgressionBinding)
     );
-    if rewards.loot.as_ref().is_err_and(loot_waits_for_capacity) {
+    if let Err(error) = &rewards.loot
+        && loot_waits_for_capacity(error)
+    {
+        operator_event(&format!(
+            "event=kill_reward_loot_waits creature={creature} reason={error:?}"
+        ));
         return report(SettleVerdict::Retry, no_progression);
     }
     if let Err(error) = &rewards.loot {
@@ -2098,7 +2105,11 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             .await
             {
                 Ok(corpse) => {
-                    self.states.loop_ground.invalidate();
+                    self.states.loop_ground.corpse_laid(
+                        self.active_generation
+                            .and_then(|active| active.native_gameplay()),
+                        Some((&body.production_key, &body.revision_ref)),
+                    );
                     let loot = Ok(Some(CommittedCorpseLoot {
                         corpse,
                         entries: Vec::new(),

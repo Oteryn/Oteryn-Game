@@ -160,13 +160,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("step=select;needed=hanna-placement")?;
     let mut client = connect_world(clients, 0xe4).await?;
     let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
-        npc.placements.iter().any(|p| {
-            p.floor == at.floor
-                && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= wire::TALK_RANGE_TILES
-        })
-    })
-    .ok_or("step=select;needed=walkable-hanna-approach")?;
+    // Closed doors stand on the way into the shop. A tile outside its wall is in talk range too,
+    // but Hanna wanders out of it.
+    let near = |at: TilePos| {
+        npc.placements
+            .iter()
+            .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) == 1)
+    };
+    let path = town_actions::town_action_route(world, here, near, true)
+        .ok_or("step=select;needed=walkable-hanna-approach")?;
     let mut before = Vec::new();
     for (track, set) in &offer.tracks {
         let value = track_value(clients, track).await?;
@@ -176,7 +178,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
         before.push(value);
     }
-    walk(&mut client, world, &path).await?;
+    town_actions::walk_town_actions(&mut client, world, &path).await?;
     let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     for text in ["hi", "addon"] {
         let reply = runtime::talk(
@@ -259,15 +261,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     // A fresh player session must see the started mission through Hanna's return offer.
     let returned: TestResult = async {
         // The saved position is already within talking range unless Hanna wandered off.
-        let path = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
-            npc.placements.iter().any(|p| {
-                p.floor == at.floor
-                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)))
-                        <= wire::TALK_RANGE_TILES
-            })
-        })
-        .ok_or("step=fresh-talk;needed=walkable-hanna-approach")?;
-        walk(&mut fresh, world, &path).await?;
+        let from = tile(fresh.world_spatial().actor_position)?;
+        let path = town_actions::town_action_route(world, from, near, true)
+            .ok_or("step=fresh-talk;needed=walkable-hanna-approach")?;
+        town_actions::walk_town_actions(&mut fresh, world, &path).await?;
         let actor = npc_lookup::live_npc(&mut fresh, world, npc).await?;
         for (text, expected) in [("hi", None), ("addon", Some(offer.return_reply.as_slice()))] {
             let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {

@@ -35,11 +35,12 @@ pub(super) fn activate(
     });
     let pin = input.item_profiles.as_mut().ok_or("item profiles")?;
     let mut document: serde_json::Value = serde_json::from_slice(&pin.bytes)?;
+    // Slots store 6529; equipped offence reads its worn form, 3549.
     let boots = document["records"]
         .as_array_mut()
         .ok_or("records")?
         .iter_mut()
-        .find(|r| r["production_definition"]["production_key"] == "oteryn:item.tibia.i6529")
+        .find(|r| r["production_definition"]["production_key"] == "oteryn:item.tibia.i3549")
         .ok_or("boots")?;
     let modifier = |kind: &str, shape: &str, value: serde_json::Value| {
         serde_json::json!({

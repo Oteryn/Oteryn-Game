@@ -2482,10 +2482,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         reconcile_only: bool,
         lane: Option<&mut SpellLanePermit>,
     ) -> NativeCastDispatch {
-        let _ground_change =
-            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(Some(
-                &self.states.loop_ground,
-            ));
         use crate::durability::DurabilityError;
         use crate::durability::item_transfer::CurrentCharacterItemFence;
         use crate::durability::spell_item_transaction as item_tx;
@@ -2501,6 +2497,17 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         {
             return NativeCastDispatch::NotApplicable;
         }
+        // Only a cast that may change the Ground makes steps read it again.
+        let changes_ground =
+            !(from_memory::needs_no_item(spell) || from_memory::casts_from_the_bag(spell));
+        let _ground_change =
+            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(
+                changes_ground.then_some(&self.states.loop_ground),
+            );
+        let _items_change =
+            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::step_ground::GroundItemsChange(
+                (!changes_ground).then_some(&self.states.loop_ground),
+            );
         let animate = crate::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::applicable(spell);
         let caller = if reconcile_only {
             CastCaller::Reconcile
@@ -3280,10 +3287,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     } else if let Some(read)=&mut animate_read {
                         let corpse=std::mem::replace(&mut read.corpse,Err(SpellCastDisposition::NotAvailable));
                         crate::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::prepare(&mut tx,&authority,runtime,states,room,objects,content,&owned,
-                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),&read.group,read.black,corpse,read.tiles.as_ref()).await
+                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),legacy.as_ref(),&read.group,read.black,corpse,read.tiles.as_ref()).await
                     } else if crate::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::applicable(spell) {
                         crate::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::prepare(&mut tx,owner.root,&authority,runtime,states,room,objects,content,&owned,
-                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),&mut draw).await
+                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),legacy.as_ref(),&mut draw).await
                     } else if is_source_self(spell) && !crate::gameplay_transport::item_spell_augments::alters_base(&owned,spell) {
                         // Simple self effects use their existing whole-player owner.
                         // The broad ordinary predicate also includes these Effects;

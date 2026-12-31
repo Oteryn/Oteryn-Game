@@ -181,6 +181,7 @@ impl LastPositionFlush {
                         failed += view.settle_debts().await
                             + view.drain_paid_quest_callbacks().await
                             + view.write_due_last_positions(true).await
+                            + view.flush_wheel_gifts(&mut wheel_gifts_settled).await
                             + view.flush_monk_states(&mut monks_settled).await
                             + view.flush_spell_training(&mut training_settled).await;
                     }

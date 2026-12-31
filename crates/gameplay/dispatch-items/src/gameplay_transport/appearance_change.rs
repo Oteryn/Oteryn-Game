@@ -23,6 +23,16 @@ tokio::task_local! {
     pub static MOUNT_RUNTIME_TURN: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+/// A read that set nothing: a busy or cancelled one repeats the command within its window.
+fn unread(error: crate::durability::DurabilityError) -> RefusalDetail {
+    oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(
+        oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(
+            error,
+        ),
+    );
+    RefusalDetail::Unavailable
+}
+
 impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
     pub async fn set_mount(
         &self,
@@ -30,12 +40,15 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         command: UseCommand,
         riding: bool,
     ) -> Result<(), RefusalDetail> {
+        if !riding {
+            return self.dismount(actor, command).await;
+        }
         let session = command.game_session_id;
         let fence = oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current_once(self, session, false)
             .await
             .map_err(|error| match error {
                 crate::durability::DurabilityError::CommitRejected => RefusalDetail::AuthorityChanged,
-                _ => RefusalDetail::Unavailable,
+                error => unread(error),
             })?
             .filter(|fence| command.item_fence == Some(fence.item_fence()))
             .ok_or(RefusalDetail::AuthorityChanged)?;
@@ -48,28 +61,29 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             content.earned_grant_keys(),
         )
         .await
-        .map_err(|_| RefusalDetail::Unavailable)?
+        .map_err(|error| match error {
+            observation::ReadFailure::Durable(error) => unread(error),
+            // Another write moved the Character between the two reads: read both again.
+            observation::ReadFailure::Changed { .. } => {
+                unread(crate::durability::DurabilityError::RootNotReady)
+            }
+            observation::ReadFailure::RespawnPending => RefusalDetail::Unavailable,
+        })?
         .ok_or(RefusalDetail::Unavailable)?;
         let (base, _) = catalogue::base(&content, &state);
         let permanent = base
             .mount_key
             .as_deref()
             .and_then(|key| content.mount_metadata(key));
-        let rental = if riding && permanent.is_none() {
-            self.rented_mount(fence, &content)
-                .await
-                .map_err(|_| RefusalDetail::Unavailable)?
+        let rental = if permanent.is_none() {
+            self.rented_mount(fence, &content).await.map_err(unread)?
         } else {
             None
         };
-        let selected_mount = if riding {
-            match (permanent, rental) {
-                (Some((look, bonus, _)), _) | (None, Some((look, bonus, _))) => Ok((look, bonus)),
-                (None, None) if base.mount_key.is_some() => Err(RefusalDetail::Unavailable),
-                (None, None) => Err(RefusalDetail::NoUsableMount),
-            }
-        } else {
-            Ok((0, 0))
+        let selected_mount = match (permanent, rental) {
+            (Some((look, bonus, _)), _) | (None, Some((look, bonus, _))) => Ok((look, bonus)),
+            (None, None) if base.mount_key.is_some() => Err(RefusalDetail::Unavailable),
+            (None, None) => Err(RefusalDetail::NoUsableMount),
         };
         #[cfg(any(test, feature = "test-support"))]
         if let Ok(turn) = MOUNT_RUNTIME_TURN.try_with(std::sync::Arc::clone) {
@@ -135,6 +149,90 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         .map_err(|_| RefusalDetail::AuthorityChanged)
     }
 
+    /// Leaves the mount. Riding is not stored and no stored row decides whether it may end, so the
+    /// fence of the session is compared with what the Channel holds and the database is not asked.
+    async fn dismount(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<(), RefusalDetail> {
+        let session = command.game_session_id;
+        let fence = command
+            .item_fence
+            .filter(|fence| fence.game_session_id == session)
+            .ok_or(RefusalDetail::AuthorityChanged)?;
+        let (_, content) = self
+            .appearance_context()
+            .ok_or(RefusalDetail::Unavailable)?;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(turn) = MOUNT_RUNTIME_TURN.try_with(std::sync::Arc::clone) {
+            let (reached, proceed) = &*turn;
+            reached.notify_one();
+            proceed.notified().await;
+        }
+        let (mut runtime, states) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
+        if runtime.content_pin().server_artifact_digest() != content.source_digest() {
+            return Err(RefusalDetail::Unavailable);
+        }
+        let lease_matches = |lease: crate::foundation::CharacterLease| {
+            lease.generation() == fence.character_lease_generation
+                && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+        };
+        let in_house = matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) && fence.runtime_scope != runtime.binding().runtime_scope();
+        let (control, same_custody) = if in_house {
+            let same_custody = runtime
+                .house_actor_state(actor, session)
+                .is_ok_and(|state| {
+                    state.scope == fence.runtime_scope
+                        && state.generation == fence.scope_ownership_generation
+                        && lease_matches(state.lease)
+                });
+            (
+                runtime.house_player_control_facts(actor, session),
+                same_custody,
+            )
+        } else {
+            let same_custody = fence.runtime_scope == runtime.binding().runtime_scope()
+                && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                && runtime
+                    .present_player_lease(actor)
+                    .is_ok_and(|(current, lease)| current == session && lease_matches(lease));
+            (runtime.player_control_facts(actor, session), same_custody)
+        };
+        let control = control.map_err(|_| RefusalDetail::AuthorityChanged)?;
+        if !same_custody {
+            return Err(RefusalDetail::AuthorityChanged);
+        }
+        // Control loss fences writes but keeps the same bound player for grace.
+        if control.control_loss.is_some() {
+            return Err(RefusalDetail::NoPlayerControl);
+        }
+        // The connection of the command must still be the one that plays the session.
+        if runtime.owner_fence().is_err()
+            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || (!in_house
+                && !runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(lease_matches))
+        {
+            return Err(RefusalDetail::AuthorityChanged);
+        }
+        if in_house {
+            runtime.set_house_riding(actor, session, 0, 0)
+        } else {
+            runtime.set_riding(actor, session, 0, 0)
+        }
+        .map_err(|_| RefusalDetail::AuthorityChanged)
+    }
+
     pub async fn refresh_riding(&self, actor: ExactActorRef, command: UseCommand) -> Option<()> {
         let retry = AdmissionRetryBudget::for_command(self.root);
         loop {
@@ -172,14 +270,15 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 false,
             )
             .await?;
-        self.set_mount(
+        // The change is already stored: this follow-up repeats its own busy reads.
+        oteryn_gameplay_dispatch_core::gameplay_transport::without_command_parking(self.set_mount(
             actor,
             UseCommand {
                 item_fence: Some(fence.item_fence()),
                 ..command
             },
             mount != 0,
-        )
+        ))
         .await
         .ok()
     }
@@ -227,8 +326,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 return Some(wire::ChangeResult::Committed(receipt.committed_character_revision.get()));
             },
             Ok(None) => {},
-            Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_read_failed();
+            Err(AppearanceWriteError::Unavailable(error) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(error))) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
                 return Some(wire::ChangeResult::Rejected);
             }
             Err(_) => return Some(wire::ChangeResult::Rejected),
@@ -269,8 +368,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             ).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => return Some(wire::ChangeResult::Rejected),
-                Err(_) => {
-                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_read_failed();
+                Err(error) => {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
                     return Some(wire::ChangeResult::Rejected);
                 }
             };
@@ -297,8 +396,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .await
                 {
                     Ok(state) => state,
-                    Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_read_failed();
+                    Err(AppearanceWriteError::Unavailable(error) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(error))) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
                 return Some(wire::ChangeResult::Rejected);
             }
                     Err(_) => return Some(wire::ChangeResult::Rejected),

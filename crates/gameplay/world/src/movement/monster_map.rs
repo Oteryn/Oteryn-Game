@@ -255,6 +255,12 @@ impl MonsterMap {
         }
         Some(tile.source_placement.exists && !tile.source_placement.immovable_solid)
     }
+    /// A tile that exists with a ground. The donor's forced placement
+    /// (`Map::placeCreature` with `forceLogin`) asks nothing else of it.
+    pub fn source_ground(&self, at: MovementLocalPosition) -> Option<bool> {
+        self.tile(at)
+            .map(|tile| tile.source_placement.exists && tile.source_placement.ground)
+    }
     /// Existing conservative source predicate, unchanged for its current consumers.
     pub fn source_spawn_admits(&self, at: MovementLocalPosition) -> bool {
         self.tile(at).is_some_and(|tile| tile.source_spawn_admits)

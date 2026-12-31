@@ -29,6 +29,7 @@ pub enum Debt {
     },
     /// The first of these worn items becomes the second.
     Exchange(&'static str, &'static str),
+    RestoreHomecoming([u8; 16]),
     /// One of these worn items falls to the ground.
     Drop(&'static [String]),
 }
@@ -52,6 +53,7 @@ impl Owed {
                     one == two
                 }
                 (Debt::Exchange(from, to), Debt::Exchange(old, new)) => (from, to) == (old, new),
+                (Debt::RestoreHomecoming(one), Debt::RestoreHomecoming(two)) => one == two,
                 (Debt::Drop(one), Debt::Drop(two)) => one == two,
                 _ => false,
             }

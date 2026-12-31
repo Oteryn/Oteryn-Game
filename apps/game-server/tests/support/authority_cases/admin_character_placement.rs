@@ -892,6 +892,33 @@ fn admin_placement_world_refuses_a_character_without_a_vocation() -> TestResult 
 }
 
 #[test]
+fn admin_placement_world_refuses_a_running_store_xp_boost() -> TestResult {
+    run_world_case("placement_xp_boost", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_store_hunting_xp_boosts(operation_id,character_id,world_id,remaining_minutes,next_minute_at)
+             VALUES(game_character_uuid_v7(),$1::uuid,$2::uuid,30,statement_timestamp())",
+        )
+        .bind(uuid(CHARACTER))
+        .bind(uuid(WORLD))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        assert_refused(deliver(h, &draft).await?, E::AdmPreconditionFailed);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        eprintln!("PG_ASSERT admin_placement_running_xp_boost_refused ok");
+        Ok(())
+    })
+}
+
+#[test]
 fn admin_placement_world_preview_refuses_pending_rename() -> TestResult {
     run_world_case("placement_preview_pending_rename", async |h| {
         let (draft, _) = setup(h, false).await?;

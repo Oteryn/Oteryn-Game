@@ -85,7 +85,7 @@ use super::character_authority::{
 use super::character_progression::valid_revision;
 use super::db::{
     FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
-    commit_semantic_transaction, lock_admission_relations,
+    commit_semantic_transaction, lock_admission_relations, lock_session_writers,
 };
 use super::item_mint::{TypedDefinitionRef, uuid_text};
 use super::item_mint_audit::{
@@ -613,6 +613,9 @@ impl DurabilityRoot {
                             original_binding
                         };
                     if let Some(row) = stored_row {
+                        if row.try_get::<bool, _>("retired")? {
+                            return Ok(Err(RewardClaimMintError::ConflictingCandidate));
+                        }
                         let stored: Vec<u8> = row.try_get("intent_binding")?;
                         if stored != intent_binding {
                             return Ok(Err(RewardClaimMintError::ConflictingCause));
@@ -731,7 +734,7 @@ impl DurabilityRoot {
                           WHERE game_session_id = encode($1,'hex')::uuid \
                             AND command_id = $2::text::numeric(20,0) \
                             AND transaction_id = encode($3,'hex')::uuid \
-                            AND work_units_used < $4 RETURNING work_units_used",
+                            AND NOT retired AND work_units_used < $4 RETURNING work_units_used",
                     )
                     .bind(command.game_session_id().as_bytes().as_slice())
                     .bind(command.command_id().get().to_string())
@@ -980,6 +983,9 @@ impl DurabilityRoot {
                 let Some(row) = load_reservation(&mut tx, command).await? else {
                     return Ok(Err(RewardClaimMintError::ConflictingCandidate));
                 };
+                if row.try_get::<bool, _>("retired")? {
+                    return Ok(Err(RewardClaimMintError::ConflictingCandidate));
+                }
                 let stored: Vec<u8> = row.try_get("intent_binding")?;
                 if stored != frozen.intent_binding {
                     return Ok(Err(RewardClaimMintError::ConflictingCause));
@@ -1100,9 +1106,8 @@ impl DurabilityRoot {
         .await?
     }
 
-    /// Resolve a retained reward USE without running the mint again. The caller
-    /// retains the original command and wire identity in the session ledger.
-    pub async fn read_reward_use_receipt(
+    /// Resolve a retained reward USE and retire any reservation without a mint receipt.
+    pub async fn settle_reward_use_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         fence: CurrentCharacterItemFence,
@@ -1118,6 +1123,8 @@ impl DurabilityRoot {
         self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            // The uncertain COMMIT may still run: wait for this session's writers.
+            lock_session_writers(&mut tx, command.game_session_id()).await?;
             lock_cause(&mut tx, command).await?;
             let character: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(character_id) FROM game_reward_claim_mint_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
@@ -1126,7 +1133,18 @@ impl DurabilityRoot {
             if character.as_ref().is_some_and(|character| character != fence.character_id.as_bytes()) {
                 return Err(DurabilityError::InvalidStoredState);
             }
-            commit_semantic_read(tx, deadline).await?;
+            if character.is_none() {
+                sqlx::query("UPDATE game_reward_claim_mint_reservations SET retired=true \
+                    WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric \
+                      AND character_id=encode($3,'hex')::uuid AND NOT retired")
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .execute(&mut *tx).await?;
+                commit_semantic_transaction(tx, deadline).await?;
+            } else {
+                commit_semantic_read(tx, deadline).await?;
+            }
             Ok(character.is_some())
         })).await
     }
@@ -1289,7 +1307,7 @@ async fn admit(
                            AND r.claim_family = $2 AND r.claim_production_key = $3 \
                            AND NOT (r.game_session_id = encode($4,'hex')::uuid \
                                     AND r.command_id = $5::text::numeric(20,0)) \
-                           AND r.work_units_used < $6 \
+                           AND NOT r.retired AND r.work_units_used < $6 \
                            AND NOT EXISTS (SELECT 1 FROM game_reward_claim_mint_receipts c \
                                             WHERE c.game_session_id = r.game_session_id \
                                               AND c.command_id = r.command_id))",
@@ -1593,7 +1611,7 @@ async fn load_reservation(
     Ok(sqlx::query(
         "SELECT intent_binding, claim_production_key, character_id::text, world_id::text, channel_id::text, \
                 transaction_id::text, event_id::text, item_instance_id::text, occurred_at, \
-                work_units_used, contents_capacity, contents_plan, root_text, fluid_plan, charges_plan, backpack_outputs, additional_capacity, additional_plan \
+                work_units_used, retired, contents_capacity, contents_plan, root_text, fluid_plan, charges_plan, backpack_outputs, additional_capacity, additional_plan \
            FROM game_reward_claim_mint_reservations \
           WHERE game_session_id = encode($1,'hex')::uuid \
             AND command_id = $2::text::numeric(20,0)",

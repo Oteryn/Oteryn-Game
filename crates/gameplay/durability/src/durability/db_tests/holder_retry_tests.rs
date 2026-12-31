@@ -897,13 +897,18 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "tickets keep priority before the fairness window expires"
         );
+        // The foreground keeps asking, so only the end of the window makes background eligible.
         tokio::time::timeout_at(deadline, async {
-            while !root.background_holder_ready() {
+            loop {
+                let _asked = root.foreground_demand()?;
+                if root.background_holder_ready() {
+                    return Ok::<_, Box<dyn Error>>(());
+                }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
-        .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
+        .map_err(|_| "background never became eligible while the FIFO ticket was live")??;
         // The ticket's owner never came for the idle holder. It orders the queue, but it does
         // not keep the connection idle against an owner that asks now.
         root.try_issue_semantic_pass()?

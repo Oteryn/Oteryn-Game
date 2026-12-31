@@ -61,8 +61,8 @@ pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::It
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ObservedLookItem;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::{
-    content_generation, examine_observed_item, examine_qualified_item, examine_world_object,
-    look_distance, revalidate_look_player,
+    examine_observed_item, examine_qualified_item, examine_world_object, look_distance,
+    revalidate_look_player,
 };
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::{

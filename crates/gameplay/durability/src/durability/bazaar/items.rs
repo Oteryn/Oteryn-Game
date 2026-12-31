@@ -88,10 +88,10 @@ pub(super) async fn admitted_artifact(
     }
     let digest = artifact.digest;
     // Issuance inserts cannot race this snapshot, including a previously unseen Channel.
-    sqlx::query("LOCK TABLE game_content_activations IN SHARE MODE")
+    sqlx::query("SELECT game_bazaar_content_lock()")
         .execute(&mut **tx)
         .await?;
-    let rows = sqlx::query("SELECT a.server_artifact_digest FROM game_content_activations a WHERE a.world_id=$1::uuid AND a.activation_sequence=(SELECT max(b.activation_sequence) FROM game_content_activations b WHERE b.world_id=a.world_id AND b.channel_id=a.channel_id) ORDER BY a.channel_id LIMIT 257 FOR SHARE")
+    let rows = sqlx::query("SELECT a.server_artifact_digest FROM game_content_activations a WHERE a.world_id=$1::uuid AND a.activation_sequence=(SELECT max(b.activation_sequence) FROM game_content_activations b WHERE b.world_id=a.world_id AND b.channel_id=a.channel_id) ORDER BY a.channel_id LIMIT 257")
         .bind(world).fetch_all(&mut **tx).await?;
     if rows.is_empty()
         || rows.len() > 256
@@ -352,7 +352,10 @@ async fn escrow(
         .bind(&r.operation).bind(&transaction).bind(&escrow_id).bind(&escrow_item).bind(item_id).bind(&before).bind(&entry).bind(i64::from(quantity)).bind(split).bind(character).bind(&r.issuer).execute(&mut **tx).await?;
     if split {
         // The split is a conserved identity successor, never an entitlement mint.
-        sqlx::query("UPDATE game_item_instances SET quantity=quantity-$2,state_revision=state_revision+1,last_transaction_id=$3::uuid WHERE item_instance_id=$1::uuid").bind(item_id).bind(i64::from(quantity)).bind(&transaction).execute(&mut **tx).await?;
+        sqlx::query("SELECT game_bazaar_item_successor($1::uuid)")
+            .bind(&transaction)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id,last_transaction_id,state_revision) VALUES($1::uuid,$2::uuid,$7,$3,$4,$5,1,$6::uuid,NULL,1)")
             .bind(&escrow_item).bind(world).bind(production_key).bind(revision_ref).bind(i64::from(quantity)).bind(&transaction).bind(before["definition_family"].as_str().ok_or(DurabilityError::InvalidStoredState)?).execute(&mut **tx).await?;
         if tier > 0 {
@@ -363,7 +366,10 @@ async fn escrow(
                 .await?;
         }
     } else {
-        sqlx::query("UPDATE game_item_instances SET state_revision=state_revision+1,last_transaction_id=$2::uuid WHERE item_instance_id=$1::uuid").bind(item_id).bind(&transaction).execute(&mut **tx).await?;
+        sqlx::query("SELECT game_bazaar_item_successor($1::uuid)")
+            .bind(&transaction)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=$1::uuid")
             .bind(item_id)
             .execute(&mut **tx)
@@ -429,8 +435,10 @@ async fn move_item(
     let Some(capacity) = p.inbox_capacity.filter(|cap| *cap > 0) else {
         return Ok(Effect::Pending);
     };
-    sqlx::query("INSERT INTO game_character_inbox_counters(character_id) VALUES($1::uuid) ON CONFLICT DO NOTHING").bind(destination).execute(&mut **tx).await?;
-    let count:String=sqlx::query_scalar("SELECT committed::text FROM game_character_inbox_counters WHERE character_id=$1::uuid FOR UPDATE").bind(destination).fetch_one(&mut **tx).await?;
+    let count: String = sqlx::query_scalar("SELECT game_bazaar_inbox_lock($1::uuid)::text")
+        .bind(destination)
+        .fetch_one(&mut **tx)
+        .await?;
     if count
         .parse::<u64>()
         .map_err(|_| DurabilityError::InvalidStoredState)?
@@ -439,7 +447,8 @@ async fn move_item(
         return Ok(Effect::Rejected(DESTINATION));
     }
     let item_id: String = row.try_get("item_text")?;
-    if sqlx::query("SELECT 1 FROM game_bazaar_item_locations WHERE item_instance_id=$1::uuid AND escrow_id=$2::uuid FOR UPDATE")
+    // The escrow lock above serializes every removal of this location.
+    if sqlx::query("SELECT 1 FROM game_bazaar_item_locations WHERE item_instance_id=$1::uuid AND escrow_id=$2::uuid")
         .bind(&item_id).bind(escrow_id).fetch_optional(&mut **tx).await?.is_none() {return Ok(Effect::Pending);}
 
     let before: Value = sqlx::query_scalar(
@@ -524,19 +533,14 @@ async fn move_item(
         .to_string();
     sqlx::query("INSERT INTO game_bazaar_item_transitions(operation_id,transaction_id,escrow_id,item_instance_id,source_item_instance_id,kind,before_item,quantity,split,source_character_id,destination_character_id,issuer) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$4::uuid,$5,$6,$7,false,$8::uuid,$9::uuid,$10)")
         .bind(&r.operation).bind(&transaction).bind(escrow_id).bind(&item_id).bind(if returning{"RETURN"}else{"DELIVER"}).bind(&before).bind(i64::from(item.quantity)).bind(row.try_get::<String,_>("seller_character_text")?).bind(destination).bind(&r.issuer).execute(&mut **tx).await?;
-    sqlx::query("UPDATE game_item_instances SET state_revision=state_revision+1,last_transaction_id=$2::uuid WHERE item_instance_id=$1::uuid").bind(&item_id).bind(&transaction).execute(&mut **tx).await?;
+    sqlx::query("SELECT game_bazaar_item_successor($1::uuid)")
+        .bind(&transaction)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("DELETE FROM game_bazaar_item_locations WHERE item_instance_id=$1::uuid AND escrow_id=$2::uuid").bind(&item_id).bind(escrow_id).execute(&mut **tx).await?;
-    sqlx::query("SELECT * FROM game_character_inbox_deliver($1::uuid,$2::uuid,$3::uuid,$4,$5)")
-        .bind(&item_id)
-        .bind(destination)
-        .bind(world)
-        .bind(if returning {
-            "BAZAAR_RETURN"
-        } else {
-            "BAZAAR_DELIVERY"
-        })
-        .bind(&r.operation)
-        .fetch_one(&mut **tx)
+    sqlx::query("SELECT game_bazaar_inbox_deliver($1::uuid)")
+        .bind(&transaction)
+        .execute(&mut **tx)
         .await?;
     sqlx::query("UPDATE game_bazaar_escrows SET revision=revision+1,state=$2,item=$3,destination_account_id=$4::uuid,destination_character_id=$5::uuid,sale_id=$6::uuid,funding=$7,last_operation_id=$8::uuid WHERE escrow_id=$1::uuid")
         .bind(escrow_id).bind(if returning{"RETURNED"}else{"DELIVERED"}).bind(encode(&item)?).bind(destination_account).bind(destination).bind(if returning{None}else{Some(field(v,"sale_id")?)}).bind(if returning{None}else{Some(encode(&v["funding"])?)}).bind(&r.operation).execute(&mut **tx).await?;

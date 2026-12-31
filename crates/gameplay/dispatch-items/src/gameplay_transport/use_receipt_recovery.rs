@@ -471,7 +471,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         if let UseReceipt::RewardMint = receipt {
             let committed = self
                 .root
-                .read_reward_use_receipt(self.character, fence, reference)
+                .settle_reward_use_receipt(self.character, fence, reference)
                 .await
                 .ok()?;
             return ingress.complete_item_use(
@@ -518,6 +518,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 }
                 Some(_) | None => UseDisposition::Rejected,
             };
+            if disposition == UseDisposition::Committed {
+                self.states.loop_ground.invalidate_casks();
+            }
             return ingress.complete_item_use(reference, disposition);
         }
         if let UseReceipt::Planting(intent) = receipt {

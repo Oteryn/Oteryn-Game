@@ -61,10 +61,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Seems that an old silver key appears in the drower."
+                "You put the portrait into the drawer and close it. The ghost appears again and you hear a jingling sound inside the drawer."
               ],
               "sources": [
-                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13"
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13",
+                "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal"
               ]
             }
           }
@@ -113,10 +114,11 @@
               "failure_message": null,
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005",
+                "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal"
               ],
               "requires_world_admission": true,
-              "success_message": "As you open the drower a ghostly apparition shortly appears hovering over the desk. You find an old note inside of the drower.",
+              "success_message": "As you open the drawer a ghostly apparition shortly appears hovering over the desk. You find an old note inside the drawer.",
               "effects": {
                 "storage_branch": true,
                 "item_reward": {
@@ -164,11 +166,12 @@
               "offerings": [],
               "return_on_failure": false,
               "failure_message": null,
-              "success_message": "You find an old silver key inside of the drower.",
+              "success_message": "You open the drawer again and find an old silver key that surely wasn't there before.",
               "sources": [
                 "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
                 "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
+                "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal"
               ],
               "effects": {
                 "item_reward": {
@@ -327,10 +330,11 @@
               "failure_message": null,
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005",
+                "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal"
               ],
               "requires_world_admission": true,
-              "success_message": "As you open the drower a ghostly apparition shortly appears hovering over the desk. You find an old note inside of the drower.",
+              "success_message": "As you open the drawer a ghostly apparition shortly appears hovering over the desk. You find an old note inside the drawer.",
               "effects": {
                 "storage_branch": true,
                 "item_reward": {
@@ -378,10 +382,11 @@
               "offerings": [],
               "return_on_failure": false,
               "failure_message": null,
-              "success_message": "You find an old silver key inside of the drower.",
+              "success_message": "You open the drawer again and find an old silver key that surely wasn't there before.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005",
+                "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal"
               ],
               "effects": {
                 "item_reward": {

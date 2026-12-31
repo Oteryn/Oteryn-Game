@@ -869,15 +869,42 @@ pub async fn add_snowbunny_progress(
     character_id: CharacterId,
     event_id: &[u8],
 ) -> std::result::Result<(), DurabilityError> {
-    add_progress(
-        tx,
-        character_id,
-        SNOWBUNNY_KEY,
-        SNOWBUNNY_TOTAL,
-        "oteryn:snow-footprint",
-        event_id,
+    let progress: Option<i64> = sqlx::query_scalar(
+        "WITH departure AS (
+             INSERT INTO game_snowbunny_footprints (character_id, event_id)
+             VALUES (encode($1,'hex')::uuid, $2)
+             ON CONFLICT (character_id, event_id) DO NOTHING
+             RETURNING character_id
+         )
+         INSERT INTO game_character_achievement_progress AS p
+                (character_id, achievement_key, progress)
+         SELECT character_id, $3, 1 FROM departure
+         ON CONFLICT (character_id, achievement_key)
+         DO UPDATE SET progress = p.progress + 1 WHERE p.progress < $4
+         RETURNING progress",
     )
-    .await
+    .bind(character_id.as_bytes().as_slice())
+    .bind(event_id)
+    .bind(SNOWBUNNY_KEY)
+    .bind(i64::from(SNOWBUNNY_TOTAL))
+    .fetch_optional(&mut **tx)
+    .await?;
+    if progress == Some(i64::from(SNOWBUNNY_TOTAL)) {
+        grant_missing(
+            tx,
+            character_id,
+            &[SNOWBUNNY_KEY],
+            "oteryn:snow-footprint",
+            event_id,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    pub static LOSE_SNOWBUNNY_COMMIT_ACK: std::cell::Cell<bool>;
 }
 
 /// Count and commit one already-authorized Snowbunny footprint transaction.
@@ -893,7 +920,41 @@ pub async fn commit_snowbunny_progress(
     deadline: tokio::time::Instant,
 ) -> std::result::Result<(), DurabilityError> {
     add_snowbunny_progress(&mut tx, character_id, event_id).await?;
-    commit_semantic_transaction(tx, deadline).await
+    // Leave the existing COMMIT grace inside the movement window for the receipt read.
+    let deadline = super::db::holder_deadline().map_or(deadline, |cutoff| cutoff.min(deadline));
+    commit_semantic_transaction(tx, deadline).await?;
+    #[cfg(feature = "test-support")]
+    if LOSE_SNOWBUNNY_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
+        return Err(DurabilityError::CommitOutcomeUnknown);
+    }
+    Ok(())
+}
+
+/// Observe the staged footprints after the movement's scope lock settles.
+pub async fn snowbunny_departure_committed(
+    connection: &mut sqlx::PgConnection,
+    deadline: tokio::time::Instant,
+    fence: CurrentCharacterItemFence,
+    events: &[[u8; 16]],
+) -> std::result::Result<bool, DurabilityError> {
+    let mut tx = begin_semantic_transaction(connection, deadline).await?;
+    super::spell_item_transaction::lock_ground_scope(&mut tx, fence.runtime_scope).await?;
+    let committed = sqlx::query_scalar(
+        "SELECT NOT EXISTS(
+            SELECT 1 FROM unnest($2::bytea[]) AS wanted(event_id)
+            WHERE NOT EXISTS(
+                SELECT 1 FROM game_snowbunny_footprints AS footprint
+                WHERE footprint.character_id=encode($1,'hex')::uuid
+                  AND footprint.event_id=wanted.event_id
+            )
+         )",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(events)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.rollback().await?;
+    Ok(committed)
 }
 
 async fn load_fact(

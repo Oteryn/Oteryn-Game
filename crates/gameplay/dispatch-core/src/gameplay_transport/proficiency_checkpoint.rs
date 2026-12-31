@@ -17,6 +17,7 @@ pub struct ProficiencyCheckpoint {
     pub fence: CurrentCharacterGameplayFence,
     pub request: ProficiencyChangeRequest,
     deltas: BTreeMap<String, u32>,
+    live_selections: BTreeMap<String, Vec<Option<u8>>>,
 }
 
 impl WeaponProficiencyDispatch {
@@ -55,8 +56,21 @@ impl WeaponProficiencyDispatch {
                     .map(|track| track.modifications.clone())
                     .unwrap_or_default(),
             };
-            if let Some(track) = catalogue.live_track(&stored) {
-                self.install_track(stored.state.item_key(), track);
+            let key = stored.state.item_key();
+            if let Some(mut track) = catalogue.live_track(&stored) {
+                if let Some(live) = self.tracks.get(key)
+                    && retained.live_selections.get(key) != Some(&live.selections)
+                {
+                    track.selections.clone_from(&live.selections);
+                    track.progress = track.progress.max(
+                        live.progress
+                            .saturating_sub(self.pending_progress.get(key).copied().unwrap_or(0)),
+                    );
+                    if catalogue.refresh_effects(key, &mut track).is_none() {
+                        continue;
+                    }
+                }
+                self.install_track(key, track);
             }
         }
         true
@@ -138,6 +152,15 @@ impl WeaponProficiencyDispatch {
             )
             .ok()?,
             deltas: self.pending_progress.clone(),
+            live_selections: self
+                .pending_progress
+                .keys()
+                .filter_map(|key| {
+                    self.tracks
+                        .get(key)
+                        .map(|track| (key.clone(), track.selections.clone()))
+                })
+                .collect(),
         })
     }
 }

@@ -237,12 +237,19 @@ pub(super) async fn consume_material(
 }
 
 impl Inventory {
-    pub fn free_slot(&self, inputs: &[Value]) -> Option<(String, i16, u64)> {
+    pub fn free_slot(
+        &self,
+        content: &dyn ItemLoopContent,
+        inputs: &[Value],
+    ) -> Option<(String, i16, u64)> {
         let candidates = std::iter::once((&self.bag_identity, &self.bag_facts, 1_i16)).chain(
             self.items
                 .iter()
                 .filter(|item| {
+                    let definition = &item.facts.definition;
                     item.facts.container_capacity.is_some()
+                        && !content.is_quiver(definition)
+                        && definition.production_key != CUSTODY_ITEMS.pouch
                         && item.location["depth"]
                             .as_u64()
                             .is_some_and(|depth| depth < 8)
@@ -578,7 +585,7 @@ pub(super) async fn produce(
     let mut outputs = Vec::new();
     if remaining > 0 {
         // PR2785 Q3: a fresh output needs a slot before consuming any source.
-        let Some((parent, kind, ordinal)) = inventory.free_slot(&[]) else {
+        let Some((parent, kind, ordinal)) = inventory.free_slot(content, &[]) else {
             return Ok(Err((RefusalReason::NoRoom, "NO_ROOM")));
         };
         if remaining > maximum

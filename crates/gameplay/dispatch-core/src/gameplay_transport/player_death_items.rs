@@ -8,6 +8,7 @@ use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::player_death_items::PlayerDeathAmuletCause;
 use crate::durability::player_death_items::PlayerDeathDropCause;
+use crate::durability::player_death_items::PlayerDeathItemError;
 use crate::durability::player_death_items::PlayerDeathItemRequest;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::gameplay_transport::AdmissionOwners;
@@ -116,10 +117,12 @@ impl AdmissionOwners<'_, '_, '_> {
             result.map_err(|error| {
                 super::operator_event(&format!("player_death_item_workflow_failed reason={error}"));
                 // Keep the immutable receipt and pending respawn. A retry resumes
-                // the same causes; a terminal rejection is never skipped.
-                CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::Unavailable,
-                )
+                // the same causes; a terminal rejection is never skipped. A pass that was
+                // refused keeps its reason: the caller waits for the holder and asks again.
+                CharacterProgressionError::Unavailable(match error {
+                    PlayerDeathItemError::Unavailable(error) => error,
+                    _ => crate::durability::DurabilityError::Unavailable,
+                })
             })?;
         }
         Ok(())

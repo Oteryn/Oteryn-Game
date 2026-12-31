@@ -312,6 +312,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:17-31",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:17-31",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
         "https://www.tibiawiki.com.br/index.php?oldid=408832"
       ]
     },
@@ -322,8 +323,8 @@
       "selector": {
         "native": {
           "position": {
-            "x": 32836,
-            "y": 32229,
+            "x": 32833,
+            "y": 32224,
             "floor": -14
           },
           "ordinal": 2,
@@ -358,8 +359,8 @@
       "offerings": [
         {
           "position": {
-            "x": 32837,
-            "y": 32229,
+            "x": 32833,
+            "y": 32225,
             "floor": -14
           },
           "item": "oteryn:item.tibia.i3028",
@@ -373,8 +374,8 @@
         "reset_after_ms": 4000,
         "magic": {
           "position": {
-            "x": 32837,
-            "y": 32229,
+            "x": 32833,
+            "y": 32225,
             "floor": -14
           },
           "effect": 11
@@ -384,8 +385,8 @@
           "open": [
             {
               "position": {
-                "x": 32837,
-                "y": 32229,
+                "x": 32833,
+                "y": 32225,
                 "floor": -14
               },
               "create": 769,
@@ -396,8 +397,9 @@
         }
       },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:32-47",
-        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:32-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:55-69",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:55-69",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
         "https://www.tibiawiki.com.br/index.php?oldid=408832"
       ]
     },
@@ -408,8 +410,8 @@
       "selector": {
         "native": {
           "position": {
-            "x": 32833,
-            "y": 32224,
+            "x": 32836,
+            "y": 32229,
             "floor": -14
           },
           "ordinal": 2,
@@ -444,8 +446,8 @@
       "offerings": [
         {
           "position": {
-            "x": 32833,
-            "y": 32225,
+            "x": 32837,
+            "y": 32229,
             "floor": -14
           },
           "item": "oteryn:item.tibia.i3028",
@@ -459,8 +461,8 @@
         "reset_after_ms": 4000,
         "magic": {
           "position": {
-            "x": 32833,
-            "y": 32225,
+            "x": 32837,
+            "y": 32229,
             "floor": -14
           },
           "effect": 11
@@ -470,8 +472,8 @@
           "open": [
             {
               "position": {
-                "x": 32833,
-                "y": 32225,
+                "x": 32837,
+                "y": 32229,
                 "floor": -14
               },
               "create": 770,
@@ -482,8 +484,9 @@
         }
       },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:48-69",
-        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:48-69",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:37-54",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:37-54",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
         "https://www.tibiawiki.com.br/index.php?oldid=408832"
       ]
     },

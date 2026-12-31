@@ -490,9 +490,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if let Some(handle) = carried {
         let step5 = async {
             use oteryn_protocol_oteryn::world_object::UseDisposition;
-            let used = client.use_item(handle).await?;
-            if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
-                return Err(format!("Wealth Duplex USE observed={used:?}").into());
+            let (used, disposition, _) =
+                character_prep::use_item_unless_busy(&mut client, handle, Duration::from_secs(15))
+                    .await?;
+            if used.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+                return Err(format!("Wealth Duplex USE observed={disposition:?} {used:?}").into());
             }
             let timer = wealth_timer(&mut client).await?
                 .ok_or("Wealth Duplex USE did not expose an active online timer")?;
@@ -515,6 +517,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             "stamina-840",
             "ordinary hunting needs 28 hours to lower full stamina to the empty-loot threshold",
         );
+        leave_hunt(&mut client, world).await?;
         release(&mut client).await?;
         wait_character_released(clients, HUNTER).await?;
         row.rested_stamina = Some(released_stamina(clients).await?);
@@ -532,6 +535,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let stamina_before = stamina(&mut client).await?;
         let wealth_before = wealth_timer(&mut client).await?;
         let loot_before = quantities(&client)?;
+        leave_hunt(&mut client, world).await?;
         release(&mut client).await?;
         client = connect_character(clients, 0xd3, HUNTER).await?;
         let prey_after = prey_request(&mut client, &prey::Request::Query).await?;
@@ -553,7 +557,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let step3 = async {
         let reply = command(&mut client, daily_boost::CAPABILITY_DAILY_BOOST_V1, daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY, &[]).await?;
         if reply.status != CommandStatus::Accepted { return Err(format!("daily boost query status={:?} payload={:?}", reply.status, reply.payload).into()); }
-        let key = decode_boosted_creature(&reply.payload)?;
+        let drawn = decode_boosted_creature(&reply.payload)?;
+        character_prep::declare_seeded(
+            "W22b",
+            "boosted-creature-cave-rat",
+            "the World draws the boosted creature, and many are too strong for this hunter",
+        );
+        let key = client_daily_boost::seed_choice(
+            clients,
+            &mut client,
+            Some("oteryn:creature.cave_rat"),
+            None,
+        )
+        .await?
+        .creature_key;
+        evidence(&format!("W22B_FIXTURE boosted={drawn}->{key}"));
         let profiles: serde_json::Value = serde_json::from_slice(&native_input()?.creature_profiles.bytes)?;
         let name = profiles["records"].as_array().and_then(|records| {
             records.iter().find_map(|record| {
@@ -579,7 +597,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 "boosted-spawn-start",
                 "the World draws the boosted creature, and its spawns can be beyond a town walk",
             );
-            let start = character_prep::spawn_start(world, spawns, &key, |_| true)
+            // The hunter must also reach a protection zone, or the hunt never lets it log out.
+            let leads_out = |at: TilePos| {
+                town_action_route(world, at, |to| {
+                    world.base().tile(to.x, to.y, to.floor).is_some_and(|tile| tile.protection_zone())
+                }, true).is_some()
+            };
+            let start = character_prep::spawn_start(world, spawns, &key, leads_out)
+                .or_else(|| character_prep::spawn_start(world, spawns, &key, |_| true))
                 .ok_or_else(|| format!("daily boost selects {key}; no walkable tile near a spawn"))?;
             character_prep::place_released_character(clients, HUNTER, "W22b", start, &key).await?;
             let admitted = connect_character(clients, 0xd5, HUNTER).await;
@@ -600,6 +625,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }.await;
     row.observed(3, step3);
     // A dropped fight would hold the shared character against the next rows.
+    // The rest of the spawn keeps hitting whoever stays there, so the player leaves it first.
+    if let Err(error) = leave_hunt(&mut client, world).await {
+        evidence(&format!("W22B_FIXTURE final-retreat error={error}"));
+    }
     if let Err(error) = release(&mut client).await {
         evidence(&format!("W22B_FIXTURE final-release error={error}"));
     }
@@ -679,6 +708,11 @@ async fn hunt_rat(
 }
 
 // The fight lock of the last kill can outlast 30 s, and its pushed deltas must be drained.
+/// Rats near the corpse renew the fight lock, so a logout there stays refused.
+async fn leave_hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    super::full_row_s15b::retreat_to_protection_zone(client, world).await
+}
+
 async fn release(client: &mut DevClientSession) -> TestResult {
     super::full_row_p05::logout_after_combat(client).await
 }

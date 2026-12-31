@@ -76,6 +76,11 @@ impl Progress {
         self.start = self.start.max(level);
         self.waves = self.waves.saturating_add(1);
     }
+    pub fn credit_clears(&mut self, count: u32, level: u32) {
+        self.reached_level(level);
+        self.start = self.start.saturating_add(count).max(level).min(MAX_WAVE);
+        self.waves = self.waves.saturating_add(count);
+    }
     /// Advance the level and preserve an explicitly unknown lifetime baseline.
     pub fn reached_level(&mut self, level: u32) {
         let gained = u64::from(level.saturating_sub(self.level));
@@ -85,7 +90,7 @@ impl Progress {
         self.level = self.level.max(level);
     }
     pub fn finish(&mut self, now: u32) {
-        self.start = self.start.saturating_sub(5);
+        self.start = self.start.min(MAX_WAVE).saturating_sub(5);
         self.cooldown_until = now.saturating_add(3600);
     }
     pub fn rotate(&mut self, rotation: u32) -> u32 {
@@ -485,6 +490,15 @@ async fn next_potion_with_lock(
     .transpose()
 }
 
+impl Record {
+    pub fn finish_if_due(&mut self, now: u32, ended: bool) {
+        if self.active && (ended || self.progress.rotation < now / ROTATION_SECONDS) {
+            self.active = false;
+            self.progress.finish(now);
+        }
+    }
+}
+
 pub struct RunUpdate {
     pub run: [u8; 16],
     pub completed: u32,
@@ -503,7 +517,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterGameplayFence,
         update: RunUpdate,
-    ) -> Result<(), CharacterProgressionError> {
+    ) -> Result<Option<u32>, CharacterProgressionError> {
         let RunUpdate {
             run,
             completed,
@@ -521,14 +535,13 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node).await?{return Ok(Err(error));}
             let mut state=load(&mut tx,fence).await?;
-            if state.active && state.run==run && state.session==*fence.game_session_id.as_bytes() && state.generation==fence.scope_ownership_generation.get(){
+            let matches_run=state.run==run && state.session==*fence.game_session_id.as_bytes() && state.generation==fence.scope_ownership_generation.get();
+            if matches_run && state.active {
                 let now=now(&mut tx, test_clock.as_deref()).await?;
                 if state.progress.rotation==now/ROTATION_SECONDS {
                     if completed>state.completed {
                         let count=completed-state.completed;
-                        state.progress.reached_level(level);
-                        state.progress.start=state.progress.start.saturating_add(count).max(level);
-                        state.progress.waves=state.progress.waves.saturating_add(count);
+                        state.progress.credit_clears(count, level);
                     }
                     // A newer clear carries its actual physical wave; an older
                     // snapshot cannot rewind a wave already acknowledged here.
@@ -543,14 +556,16 @@ impl DurabilityRoot {
                             .bind(fence.character_id.as_bytes().as_slice()).bind(i64::from(state.progress.rotation)).bind(i64::from(state.progress.level)).execute(&mut *tx).await?;
                     }
                 }
-                if ended || state.progress.rotation!=now/ROTATION_SECONDS {
-                    state.wave=wave;state.active=false;state.progress.finish(now);
+                state.finish_if_due(now, ended);
+                if !state.active {
+                    state.wave=wave;
                 }
                 settle_rotation(&mut tx, fence.character_id, &mut state.progress, now/ROTATION_SECONDS).await?;
                 sqlx::query("UPDATE game_character_tibiadrome SET body=$2 WHERE character_id=encode($1,'hex')::uuid")
-                    .bind(fence.character_id.as_bytes().as_slice()).bind(serde_json::to_value(state).map_err(|_|DurabilityError::InvalidStoredState)?).execute(&mut *tx).await?;
+                    .bind(fence.character_id.as_bytes().as_slice()).bind(serde_json::to_value(&state).map_err(|_|DurabilityError::InvalidStoredState)?).execute(&mut *tx).await?;
             }
-            commit_semantic_transaction(tx,deadline).await?;Ok(Ok(()))
+            let terminal=(matches_run && !state.active).then_some(state.progress.rotation);
+            commit_semantic_transaction(tx,deadline).await?;Ok(Ok(terminal))
         })).await?
     }
 }

@@ -276,7 +276,17 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             .tracked(session)
             .filter(|track| track.actor == actor);
         let mut missing = None;
-        let store = if let Some(track) = track {
+        // The memory of a session whose unsaved play went back shows what is not stored: the HP of a
+        // potion that is still there. Its last saved values stay.
+        let dropped = self
+            .states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.went_back(session));
+        let store = if dropped {
+            missing = Some("unsaved_play_dropped");
+            store
+        } else if let Some(track) = track {
             let capture = self
                 .capture_position(&track, session, VocationCapture::Final)
                 .await;

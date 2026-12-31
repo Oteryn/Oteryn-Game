@@ -1,5 +1,4 @@
-//! Slice through the blocked first visit. Crystal 201189f8 movements_entrance.lua:22-40
-//! admits a Holy Icon before Oldrak. The current callback only admits returning players.
+//! Crystal movements_entrance.lua:22-40 and Fandom: first entry takes one Holy Icon.
 use super::TestResult;
 use super::m39_bone_journey_fixtures::carried;
 use super::quest_world_callbacks_fixtures::callback;
@@ -17,7 +16,7 @@ fn demon_oak_first_visit() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    let entrance = callback("demon-oak/enter")?;
+    let entrance = callback("demon-oak/enter-first")?;
     let at = entrance.selector.native.ok_or("entrance")?.position;
     let outside = entrance.failure_teleport.ok_or("kick")?;
     let inside = entrance.teleport.ok_or("arena")?;
@@ -40,10 +39,12 @@ fn demon_oak_first_visit() -> TestResult {
 }
 
 async fn visit(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
-    let entrance = callback("demon-oak/enter")?;
+    let entrance = callback("demon-oak/enter-first")?;
     let binding = entrance.selector.native.ok_or("entrance")?;
     let at = binding.position;
     let outside = entrance.failure_teleport.ok_or("kick")?;
+    let inside = entrance.teleport.ok_or("arena")?;
+    let discovery = entrance.success_message.as_deref().ok_or("discovery")?;
     let progress = entrance
         .storage
         .iter()
@@ -88,6 +89,7 @@ async fn visit(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             .await?
     );
     assert_eq!(walk.track(&progress.track).await?, None);
+    assert!(!walk.lines().iter().any(|line| line == discovery));
     walk.give(
         &format!("oteryn:item.tibia.i{HOLY_ICON}"),
         tile(outside.x, outside.y, outside.floor),
@@ -97,19 +99,24 @@ async fn visit(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     for _ in outside.y..at.y {
         walk.step(StepDirection::South).await?;
     }
-    // The missing first-visit branch sends even this eligible player back.
-    // Verify the refusal is atomic at the boundary of the playable slice.
-    assert!(
-        walk.is_at(tile(outside.x, outside.y, outside.floor))
-            .await?
+    let landing = tile(inside.x, inside.y, inside.floor);
+    assert!(walk.is_at(landing).await?);
+    assert_eq!(walk.track(&progress.track).await?, Some(progress.set));
+    assert_eq!(carried(walk.h, HOLY_ICON).await?, 0);
+    assert_eq!(
+        walk.lines()
+            .iter()
+            .filter(|line| *line == discovery)
+            .count(),
+        1
     );
-    for guard in &entrance.storage {
-        assert_eq!(walk.track(&guard.track).await?, None, "{}", guard.track);
-    }
-    assert_eq!(carried(walk.h, HOLY_ICON).await?, 1);
-    eprintln!(
-        "DEMON_OAK_FIRST_VISIT_BLOCKED quest={} icon retained, no progress",
-        entrance.quest
-    );
+
+    // Return to the approach and cross the same tile without another icon.
+    walk.stand(tile(at.x, at.y - 1, at.floor)).await?;
+    walk.step(StepDirection::South).await?;
+    assert!(walk.is_at(landing).await?);
+    assert_eq!(walk.track(&progress.track).await?, Some(progress.set));
+    assert_eq!(carried(walk.h, HOLY_ICON).await?, 0);
+    assert!(!walk.lines().iter().any(|line| line == discovery));
     Ok(())
 }

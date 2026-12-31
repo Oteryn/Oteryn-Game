@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "program": "oteryn:quest-npc-program.bounac-guard"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.bounac-guard"
+    }
+  ]
+}

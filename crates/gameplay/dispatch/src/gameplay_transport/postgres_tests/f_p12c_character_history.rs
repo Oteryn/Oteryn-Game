@@ -210,7 +210,14 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 .await?;
             let refused = exchange(&owner, &mut admitted, 2, TAB, &target).await;
             blocked.rollback().await?;
-            assert_eq!(refused?, (CommandStatus::Rejected, Vec::new()));
+            // The refusal names the busy database, so the client may ask again.
+            assert_eq!(
+                refused?,
+                (
+                    CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
+                )
+            );
         }
         Case::Resume => resume_page(&h, &owner, admitted, at).await?,
         Case::Parity => reference_pages(&h, &owner, admitted, at).await?,

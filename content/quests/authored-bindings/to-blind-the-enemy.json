@@ -48,10 +48,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Will you help us against Elvenbane?"
+                "Have you ever heard of Elvenbane? It is the castle west of Ab'Dendriel which is inhabited by villains from all over the continent. Any support in this war is welcome. Are you willing to help?"
               ],
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:58-81"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:58-81",
+                "https://tibia.fandom.com/wiki/To_Blind_the_Enemy_Quest/Spoiler"
               ]
             }
           }
@@ -86,10 +87,13 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Take this mirror to the top of the Elvenbane tower. Reflect the power of the scrying ball back towards Ab'Dendriel."
+                "Recently we found out that they are in the possession of a scrying crystal ball. They can hear all our discussions about tactics and upcoming attacks. ...",
+                "No wonder that they always have been so well prepared. Now you come into play, destroy the scrying crystal ball in Elvenbane. It should be on the top floor. ...",
+                "We don't really know how to destroy it but we suppose it may work if you reflect the invisible power of the ball. The beam should be adjusted to Ab'Dendriel. Take this mirror and give it a try. Good luck."
               ],
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:58-81"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:58-81",
+                "https://tibia.fandom.com/wiki/To_Blind_the_Enemy_Quest/Spoiler"
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -269,10 +273,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "I heard the blow. Please take this reward for blinding our enemies."
+                "I heard the blow! The reflection must have caused a overcharge of magical energy leading to the contraction and the implosion. Just like I hoped! Please take this as a reward. Thank you very much."
               ],
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:58-81"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:58-81",
+                "https://tibia.fandom.com/wiki/To_Blind_the_Enemy_Quest/Spoiler"
               ],
               "failure_reply": [
                 "Sorry, not possible."

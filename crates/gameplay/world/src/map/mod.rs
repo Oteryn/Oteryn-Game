@@ -9,7 +9,7 @@
 type Key = &'static str;
 oteryn_gameplay_world_change::content_constants! {
     "../../../../../content/movement/item-ground.json",
-    item_ground: [(Key,u16); 6],
+    item_ground: [(Key,u16); 7],
 }
 
 use oteryn_world_bundle::Error;

@@ -102,6 +102,8 @@ impl CombatGates {
 }
 
 pub const MAX_PERSONAL_ENCOUNTERS: usize = 64;
+// Match the phased roster accepted by the callback validator and stage_quest_entry.
+const MAX_PERSONAL_ENCOUNTER_ACTORS: usize = 16;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Origin {
@@ -288,7 +290,7 @@ impl Reservation<'_> {
     ) -> Result<(), UseDisposition> {
         if self.scope != scope(runtime)
             || actors.is_empty()
-            || actors.len() > 8
+            || actors.len() > MAX_PERSONAL_ENCOUNTER_ACTORS
             || actors.iter().enumerate().any(|(index, actor)| {
                 !runtime.contains_live_creature(*actor) || actors[..index].contains(actor)
             })
@@ -346,3 +348,6 @@ impl Drop for Reservation<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod roster_tests;

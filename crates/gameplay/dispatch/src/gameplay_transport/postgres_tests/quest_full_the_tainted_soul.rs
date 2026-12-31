@@ -1,5 +1,5 @@
-//! Slice through the first attempt to free a soul. The chosen s3–s5 stages
-//! have no live bindings yet. No quest progress or boss access is seeded.
+//! Slice through the first attempt to free a soul. Ekatrix credit is checked separately
+//! against the native death rule. No quest progress or boss access is seeded.
 use super::fixture::{Harness, debug};
 use super::m39_bone_journey_fixtures::carried;
 use super::quest_world_callbacks_fixtures::{input_item, local, npc_scenario};
@@ -23,6 +23,40 @@ const ANTLERS: u32 = 10297;
 const WATER: u32 = 133;
 const TALISMAN: u32 = 22008;
 const SACRED: u32 = 22009;
+
+#[test]
+fn ekatrix_credit_requires_all_releases_and_cannot_repeat() -> TestResult {
+    use oteryn_gameplay_quests::quest::{loader, source_deaths};
+    use std::collections::BTreeMap;
+
+    let state = loader::load_embedded_quest_state("tainted-soul-credit").map_err(debug)?;
+    let catalogue = state.catalogue();
+    let rule = source_deaths::rules()?
+        .iter()
+        .find(|r| r.quest == QUEST && r.matches_creature("oteryn:creature.ekatrix"))
+        .ok_or("Ekatrix death credit")?;
+    let transition = catalogue
+        .transition(&rule.transition)
+        .ok_or("Ekatrix transition")?;
+    assert!(rule.requires_damage && transition.completes);
+    let souls = catalogue
+        .track("oteryn:quest-progress/chosen-source/the_tainted_soul/s3")
+        .ok_or("release count")?;
+    let mut tracks = BTreeMap::from([(souls.key.clone(), souls.max - 1)]);
+    assert!(!rule.active(&tracks));
+    tracks.insert(souls.key.clone(), souls.max);
+    assert!(rule.active(&tracks));
+    for change in catalogue.evaluate(transition, &tracks, 0).map_err(debug)? {
+        tracks.insert(change.track, change.after);
+    }
+    assert_eq!(tracks[&souls.key], souls.max);
+    for stage in ["s4", "s5"] {
+        let key = format!("oteryn:quest-progress/chosen-source/the_tainted_soul/{stage}");
+        assert_eq!(tracks.get(&key), Some(&1));
+    }
+    assert!(!rule.active(&tracks));
+    Ok(())
+}
 
 fn cave_spawn() -> TestResult<Position> {
     let source: serde_json::Value = serde_json::from_str(include_str!(concat!(

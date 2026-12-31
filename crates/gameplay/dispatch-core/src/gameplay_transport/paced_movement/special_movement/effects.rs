@@ -37,10 +37,11 @@ impl ChannelSpellStates {
         let Some(current) = self.get(runtime, actor, session).cloned() else {
             return false;
         };
+        let ghost = runtime
+            .actor_staff_visibility(actor)
+            .is_ok_and(|(ghost, _, _)| ghost);
         let mut changed = false;
         for (_, entry) in &ids {
-            // This path has proved a current player. The current actor model admits no
-            // ghost mode; invisibility is deliberately not treated as ghost mode.
             if let Some((text, talk_type, effect)) = pillow_speech(entry.appearance_id, true, false)
                 && let Some(position) = tile_position(destination)
             {
@@ -73,6 +74,7 @@ impl ChannelSpellStates {
         }
         let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
+        next.conditions.set_swimming(to_swimming);
         if super::super::monster_profile_cycle::physical_spell::cures_phosphorus(&ids) {
             next.conditions.remove_definition(SPECIAL_TILES.curse);
         }
@@ -201,10 +203,9 @@ impl ChannelSpellStates {
         // Crystal bath_tub.lua:25-33 StepOut precedes StepIn, including adjacent tubs.
         if let Some(tile) = &origin_entries {
             for (key, entry) in &tile.entries {
-                // Crystal snow.lua:3-23. No current actor can enter ghost mode; the
-                // rule keeps that distinct from ordinary invisible player conditions.
+                // Crystal snow.lua:3-23.
                 if origin != Some(destination)
-                    && let Some(appearance) = snow_transform(entry.appearance_id, true, false)
+                    && let Some(appearance) = snow_transform(entry.appearance_id, true, ghost)
                     && map.facts.start_movement_decay(
                         *key,
                         *entry,

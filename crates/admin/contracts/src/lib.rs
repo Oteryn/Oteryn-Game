@@ -91,7 +91,7 @@ pub type WireError = Box<dyn std::error::Error + Send + Sync>;
 /// JCS uses ECMAScript number formatting and UTF-16 property ordering.
 /// Integers outside the interoperable range must be encoded as decimal strings.
 pub fn canonical<T: Serialize>(value: &T) -> Result<Vec<u8>, WireError> {
-    let bytes = serde_jcs::to_vec(value)?;
+    let bytes = serde_jcs::strict::to_vec(value)?;
     let value = serde_json::to_value(value)?;
     fn check(v: &Value) -> Result<(), WireError> {
         match v {

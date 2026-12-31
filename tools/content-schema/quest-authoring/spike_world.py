@@ -11,6 +11,7 @@ import world_region_codec as codec
 
 SOURCE = "https://www.tibiawiki.com.br/wiki/Spike_Tasks"
 SCRIPT = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/"
+NEST_SOURCE = "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests"
 BASE = "oteryn:quest-progress/spike/nests/"
 WORLD = "content/quests/world-callbacks/spike-objectives.json"
 QUEST = "oteryn:quest.spike_task"
@@ -21,14 +22,14 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
     phase, clock, transformed = (
         BASE + part for part in ("progress", "reported_at", "transformed_at")
     )
-    # Saved nest runs could reach nine before the five-nest cap.
+    # Phase one starts the commission. Eight destroyed nests bring it to nine.
     declare(phase, 9, SOURCE)
     declare(clock, 9_223_372_036_854_775_807, SOURCE)
     declare(transformed, 9_223_372_036_854_775_807, SOURCE)
     commission_offers(
-        offers, storage, "gnombold", ["nests"], 31, phase, clock, 5, 50, 79,
-        "Will you use the gnomish transformer and destroy five monster nests?",
-        "Gnowful! Step into the transformer and destroy five monster nests.",
+        offers, storage, "gnombold", ["nests"], 31, phase, clock, 8, 50, 79,
+        "Will you use the gnomish transformer and destroy eight monster nests?",
+        "Gnowful! Step into the transformer and destroy eight monster nests.",
     )
     add(
         "l12-spike-nests-accept",
@@ -39,13 +40,14 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         topic=31,
         source=SOURCE,
     )
+    callbacks[-1]["sources"].append(NEST_SOURCE)
     callbacks[-1].update(
         minimum_level=50,
         maximum_level=79,
         state_ops=[elapsed(clock, 72000)],
         reply=[
             "Gnometastic! Don't forget to step into the transformer before you go out "
-            "and destroy five monster nests. If your transformation runs out, return "
+            "and destroy eight monster nests. If your transformation runs out, return "
             "to the transformer to get another illusion."
         ],
     )
@@ -54,10 +56,11 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         "spike_task",
         "gnombold",
         ["nests"],
-        [storage(phase, 6, 0, maximum=9)],
+        [storage(phase, 9, 0)],
         topic=1,
         source=SOURCE,
     )
+    callbacks[-1]["sources"].append(NEST_SOURCE)
     callbacks[-1].update(
         experience=2000,
         state_ops=[stamp(clock), fame(0, 2_147_483_646, 1)],
@@ -219,19 +222,18 @@ def world(root):
                                 "offerings": [],
                                 "sources": [
                                     SOURCE,
-                                    SCRIPT
-                                    + (
-                                        "movements_geomantic_charges.lua"
-                                        if pad
-                                        else "actions_nests.lua"
-                                    ),
+                                    NEST_SOURCE,
+                                    SCRIPT + "movements_geomantic_charges.lua"
+                                    if pad
+                                    else SCRIPT.replace("/the_spike_tasks/", "/spike_tasks/")
+                                    + "actions_nests.lua:4-29",
                                     str(shard.relative_to(root)),
                                 ],
                                 "storage": [
                                     {
                                         "track": phase,
                                         "minimum": 1,
-                                        "maximum": 6 if pad else 5,
+                                        "maximum": 8,
                                         "set": 1,
                                         ("preserve" if pad else "increment"): True,
                                     }

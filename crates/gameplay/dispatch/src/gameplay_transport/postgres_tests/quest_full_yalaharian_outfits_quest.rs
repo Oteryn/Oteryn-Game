@@ -1,5 +1,5 @@
 //! Yalaharian Outfits begins on In Service of Yalahar's questline. The sewer
-//! grate counts once, and one repair of four keeps mission one open before
+//! drain counts once, and one repair of four keeps mission one open before
 //! either base outfit or crest exchange.
 use super::classic_quests_fixtures::{install_positions, progress, talk};
 use super::fixture::{Harness, debug, id};
@@ -29,7 +29,7 @@ fn yalaharian_outfits_sewer_slice() -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
         256 << 20,
         async |admin| {
-            let h = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
+            let h = Harness::create_appearance(admin, NAME).await?;
             eprintln!("POSTGRES_CASE_STARTED {NAME}");
             let result = scenario(&h).await;
             h.cleanup().await?;
@@ -53,7 +53,7 @@ fn tile(pos: Position) -> TilePos {
 }
 
 async fn scenario(h: &Harness) -> TestResult {
-    let repair = super::quest_world_callbacks_fixtures::callback("l6/yalahar-sewer-grate")?;
+    let repair = super::quest_world_callbacks_fixtures::callback("l6/yalahar-sewer-drain")?;
     let tool = repair.item_on_target.as_ref().ok_or("crowbar")?;
     let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
@@ -98,8 +98,8 @@ async fn scenario(h: &Harness) -> TestResult {
             }
             _ => None,
         })
-        .ok_or("Palimuth's grate mark")?;
-    let grate = Position {
+        .ok_or("Palimuth's drain mark")?;
+    let drain = Position {
         x: mark.x.try_into()?,
         y: mark.y.try_into()?,
         floor: mark.floor.try_into()?,
@@ -135,17 +135,17 @@ async fn scenario(h: &Harness) -> TestResult {
         TilePos {
             x: contact.x - 1,
             y: contact.y - 1,
-            floor: grate.floor,
+            floor: drain.floor,
         },
         TilePos {
-            x: grate.x + 1,
-            y: grate.y + 1,
+            x: drain.x + 1,
+            y: drain.y + 1,
             floor: contact.floor,
         },
         tile(start),
         generation.native_gameplay().ok_or("native")?,
         |d| {
-            [contact, start, grate]
+            [contact, start, drain]
                 .iter()
                 .any(|p| (p.x, p.y, p.floor) == (d.x, d.y, d.floor))
         },
@@ -274,31 +274,36 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(progress(&owner, &admitted, &authority, mission).await?, 1);
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let approach = Position {
-        y: grate.y - 1,
-        ..grate
+        y: drain.y - 1,
+        ..drain
     };
     super::l6_native_signs_fixtures::relocate(&owner, actor, admitted.game_session_id, approach)
         .await?;
     let object = map
         .base()
-        .tile(grate.x, grate.y, grate.floor)
-        .ok_or("grate tile")?;
+        .tile(drain.x, drain.y, drain.floor)
+        .ok_or("drain tile")?;
     assert_eq!(object.depths(), &[0, 0]);
-    assert_eq!(object.unique(1).map(|entry| entry.unique), Some(3073));
+    // Crystal startup/tables/item.lua:4266-4269 binds marker three to UID 3072.
+    let native = repair.selector.native.as_ref().ok_or("drain binding")?;
+    assert_eq!(repair.selector.unique, Some(3072));
+    assert!(pipe.ends_with("/sewer_pipe02"));
+    assert_eq!(native.position, drain);
+    assert_eq!(object.appearance(native.ordinal), Some(native.appearance));
     let crowbar = tool
         .item
         .strip_prefix("oteryn:item.tibia.i")
         .ok_or("tool key")?
         .parse()?;
-    // Crystal register_actions.lua:921-927 counts the grate once.
+    // Crystal register_actions.lua:901-920 counts the drain once.
     for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
         assert_eq!(
             super::classic_quest_native_fixtures::use_tool(
                 &mut owner,
                 &mut admitted,
                 crowbar,
-                grate,
-                1,
+                drain,
+                native.ordinal,
                 0
             )
             .await?,

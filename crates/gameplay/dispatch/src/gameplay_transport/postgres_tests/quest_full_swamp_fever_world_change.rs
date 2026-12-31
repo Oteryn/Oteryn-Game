@@ -1,5 +1,5 @@
-//! The save-scoped recipe stops at collection. Ottokar's separate personal
-//! exchange must not be mistaken for a five-pouch quest completion.
+//! Only the five-pouch hand-in completes the daily quest. Personal exchanges
+//! and epidemic donations have independent receipts.
 use super::classic_quests_fixtures::{install_positions, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::quest_collect_owed_fixtures::move_item;
@@ -197,7 +197,7 @@ async fn play(admin: String) -> TestResult {
     let progress = || async {
         sqlx::query_as::<_, (String, bool)>(
             "SELECT transition_key,completes FROM game_character_event_quest_progress
-             WHERE quest_key=$1 AND reset_epoch=$2 ORDER BY committed_character_revision LIMIT 3",
+             WHERE quest_key=$1 AND reset_epoch=$2 ORDER BY committed_character_revision LIMIT 4",
         )
         .bind(&binding.quest)
         .bind(epoch)
@@ -343,6 +343,57 @@ async fn play(admin: String) -> TestResult {
 
     assert_eq!(carried(&h, &bag.item).await?, i64::from(bag.count));
     assert_eq!(progress().await?, collected);
+    // Replace the pouches spent on the two independent services. Collection
+    // has already been credited, but completion still requires actual custody.
+    let finish = binding
+        .stages
+        .iter()
+        .find(|s| s.completes)
+        .ok_or("daily hand-in")?;
+    let Trigger::NpcDialogue { callback, .. } = &finish.trigger else {
+        return Err("expected Ottokar hand-in".into());
+    };
+    assert_eq!(callback.give.as_ref(), Some(bag));
+    assert_eq!(callback.take.len(), 1);
+    assert_eq!(callback.take[0].item, pouches.item);
+    assert_eq!(callback.take[0].count, pouches.count);
+    let keyword = callback.keywords.first().ok_or("hand-in keyword")?;
+    talk(&mut owner, &admitted, npc, 8110, "hi").await?;
+    talk_expecting(
+        &mut owner,
+        &admitted,
+        npc,
+        8111,
+        keyword,
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(progress().await?, collected);
+    let batch = Offering {
+        position: start,
+        item: pouches.item.clone(),
+        count: pouches.count,
+    };
+    super::quest_world_callbacks_fixtures::input_item(&owner, fence, &batch, 8112, true).await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, npc, 8113, keyword).await?,
+        callback.reply
+    );
+    let mut completed = collected.to_vec();
+    completed.push((callback.key.clone(), true));
+    assert_eq!(progress().await?, completed);
+    assert_eq!(carried(&h, &pouches.item).await?, 0);
+    assert_eq!(carried(&h, &bag.item).await?, 2 * i64::from(bag.count));
+    let credit: i64 = sqlx::query_scalar(
+        "SELECT progress FROM game_character_achievement_progress WHERE achievement_key=$1",
+    )
+    .bind(&trade.achievement_progress[0].key)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        credit, 1,
+        "the daily hand-in is not a second personal exchange"
+    );
     drop(seal);
     h.cleanup().await
 }

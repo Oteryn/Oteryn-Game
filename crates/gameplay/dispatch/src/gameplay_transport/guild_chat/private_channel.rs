@@ -5,11 +5,7 @@
 use super::*;
 use oteryn_protocol_oteryn::chat::private_channel::{
     ChatChannelList, InvitedChannel, MAX_INVITED_PRIVATE_CHANNELS, MAX_PRIVATE_CHANNEL_INVITES,
-    PrivateChannelIntent, PrivateChannelLine,
-};
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::private_channel::{
-    exclude, join, leave,
+    PrivateChannelIntent,
 };
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

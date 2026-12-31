@@ -1205,7 +1205,13 @@ pub(super) fn scenario_with_client(
                 .map(|town|format!("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}")));
             if let Some(track) = track {
                 let reply = line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?);
-                assert!(reply.contains("don't sail there"), "{captain}/{destination}: {reply}");
+                // Karith's quest rules, inactive under the reward fixture, ask for the town's speciality.
+                let refusal = if *captain == "karith" && !reward_fixture {
+                    "Or did you find something interesting there?"
+                } else {
+                    "don't sail there"
+                };
+                assert!(reply.contains(refusal), "{captain}/{destination}: {reply}");
                 let quest = if track.contains("explorer_society") {
                     "oteryn:quest.the_explorer_society_quest"
                 } else if track.contains("the_shattered_isles") {

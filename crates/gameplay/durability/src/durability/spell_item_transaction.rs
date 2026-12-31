@@ -4644,7 +4644,7 @@ pub async fn apply_physical_item_line(
                 "Ground transform exact custody/quantity",
             ));
         }
-        let changed=sqlx::query("UPDATE game_item_instances SET definition_family=$1,definition_production_key=$2,definition_revision_ref=$3,last_transaction_id=encode($4,'hex')::uuid WHERE item_instance_id=encode($5,'hex')::uuid AND world_id=encode($6,'hex')::uuid AND lifecycle=1 AND quantity=1 AND state_revision=$7::text::numeric(20,0) AND definition_family=$8 AND definition_production_key=$9 AND definition_revision_ref=$10")
+        let changed=sqlx::query("UPDATE game_item_instances SET definition_production_key=$2,definition_revision_ref=$3,last_transaction_id=encode($4,'hex')::uuid WHERE item_instance_id=encode($5,'hex')::uuid AND world_id=encode($6,'hex')::uuid AND lifecycle=1 AND quantity=1 AND state_revision=$7::text::numeric(20,0) AND $1=$8 AND definition_family=$8 AND definition_production_key=$9 AND definition_revision_ref=$10")
             .bind(&definition.family).bind(&definition.production_key).bind(&definition.revision_ref)
             .bind(cause.transaction_id().as_slice()).bind(item.as_slice()).bind(owner.world().as_slice())
             .bind(revision.to_string()).bind(&before.definition.family).bind(&before.definition.production_key).bind(&before.definition.revision_ref)

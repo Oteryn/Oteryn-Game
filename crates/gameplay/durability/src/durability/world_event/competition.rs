@@ -209,15 +209,27 @@ impl DurabilityRoot {
         world: WorldId,
         at_ms: i64,
     ) -> Result<bool, DurabilityError> {
+        Ok(self
+            .colours_potion_bonus_until_ms(world, at_ms)
+            .await?
+            .is_some())
+    }
+
+    pub async fn colours_potion_bonus_until_ms(
+        &self,
+        world: WorldId,
+        at_ms: i64,
+    ) -> Result<Option<i64>, DurabilityError> {
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let green = colours_winner(&mut tx, world, at_ms).await?
+                    let window = colours_window(&mut tx, at_ms).await?;
+                    let green = settled(&mut tx, world, COLOURS, window, at_ms).await?
                         == Some(ColoursFaction::Fern as i16);
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(green)
+                    Ok(green.then_some(window.expires))
                 })
             })
             .await

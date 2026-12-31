@@ -21,6 +21,13 @@
       "keys": []
     },
     {
+      "path": "content/quests/world-callbacks/batch3-a-deeplings_worldchange.json",
+      "keys": [
+        "oteryn:quest-callback/deeplings-crystalvortex",
+        "oteryn:quest-callback/deeplings-statue"
+      ]
+    },
+    {
       "path": "content/quests/world-callbacks/batch3-a-demon_helmet.json",
       "keys": [
         "oteryn:quest-callback/demon-helmet-lever",

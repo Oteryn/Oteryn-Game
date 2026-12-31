@@ -162,6 +162,26 @@ pub(in crate::gameplay_transport) fn item_description(
     describe_item(&item.production_key, "", "", count)
 }
 
+/// A look text of a stack ("You see 3 gold coin...") with the sourced plural of its item.
+/// An item without a sourced plural keeps its admitted name.
+pub fn with_sourced_plural(text: String, production_key: &str, count: u32) -> String {
+    let sourced = production_key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|key| key.parse().ok())
+        .and_then(|id| ITEM_NAMES.get(&id))
+        .filter(|sourced| count > 1 && !sourced.plural.is_empty());
+    let Some(sourced) = sourced else {
+        return text;
+    };
+    match text.strip_prefix(&format!("You see {count} {}", sourced.name)) {
+        // Only the whole name is replaced, never the head of a longer one.
+        Some(rest) if rest.starts_with(['.', ' ']) => {
+            format!("You see {count} {}{rest}", sourced.plural)
+        }
+        _ => text,
+    }
+}
+
 pub fn describe_item(name: &str, article: &str, plural: &str, count: u32) -> String {
     if count > 1 {
         format!("{count} {}", if plural.is_empty() { name } else { plural })
@@ -216,4 +236,28 @@ fn split_status_text(mut line: String) -> Vec<String> {
     }
     lines.push(line);
     lines
+}
+
+#[cfg(test)]
+mod plural_tests {
+    use super::with_sourced_plural;
+
+    #[test]
+    fn a_stack_is_looked_at_by_its_sourced_plural() {
+        let look = |text: &str, key, count| with_sourced_plural(text.into(), key, count);
+        let coin = "oteryn:item.tibia.i3031";
+        assert_eq!(
+            look("You see 3 gold coin.", coin, 3),
+            "You see 3 gold coins."
+        );
+        assert_eq!(look("You see gold coin.", coin, 1), "You see gold coin.");
+        assert_eq!(
+            look("You see 3 gold coinage.", coin, 3),
+            "You see 3 gold coinage."
+        );
+        assert_eq!(
+            look("You see 3 arrow.", "oteryn:item.tibia.i3447", 3),
+            "You see 3 arrow."
+        );
+    }
 }

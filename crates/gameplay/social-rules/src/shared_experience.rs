@@ -5,7 +5,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 /// PARTY-PVP0 §5.1 / PARTYPVP0-RL-06: two minutes, in the native semantic clock.
 pub const SHARED_EXPERIENCE_ACTIVITY_MICROS: u64 = 120_000_000;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SharedExperienceActivity {
     pub character: [u8; 16],
     pub lease_generation: u64,

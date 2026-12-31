@@ -1,5 +1,5 @@
-//! Twisted Waters stops at the shared contribution threshold. A deposit
-//! currently removes a lake placement for the rest of the channel's epoch.
+//! Twisted Waters counts corpses toward the shared threshold. A deposit leaves
+//! the lake placement and its revision as they were.
 use super::{
     Dependencies, TestResult,
     fixture::{Harness, debug, id, run},
@@ -23,7 +23,7 @@ use oteryn_protocol_oteryn::world_object::{
 use std::time::Instant;
 
 #[test]
-fn corpse_deposit_consumes_lake_tile_until_save() -> TestResult {
+fn corpse_deposits_leave_the_lake_tile_and_count_once_each() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -208,7 +208,7 @@ fn scenario() -> TestResult {
         let cast = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::new(3).ok_or("rod")?),
             use_with: None,
-            use_with_map_item: Some(MapUseTarget::Object(target.clone())),
+            use_with_map_item: Some(MapUseTarget::Object(target)),
             use_with_position: None,
         };
         let key = crate::map::view::placement_key(target_pos, 0).ok_or("water")?;
@@ -236,25 +236,22 @@ fn scenario() -> TestResult {
         assert_eq!(use_item(73, 2, deposit).await?, UseDisposition::Committed);
         owner.refresh_terrain_tools().await;
         let facts = live.facts.pinned();
-        assert!(facts.base_hidden(key));
-        assert!(
-            crate::map::view::compose_tile(&live.overlay, &facts, target_pos)
-                .map_err(debug)?
-                .is_none()
+        assert!(!facts.base_hidden(key));
+        let tile = crate::map::view::compose_tile(&live.overlay, &facts, target_pos)
+            .map_err(debug)?
+            .ok_or("lake after the deposit")?;
+        assert_eq!(
+            tile.entries[0].facts.appearance_id,
+            LakeState::Clean.water()
         );
-        // A fresh command with a second corpse and the current revision still fails.
-        let revision = facts.object_revision(key);
-        assert_eq!(revision, 1);
+        // The same water takes a second corpse.
+        assert_eq!(facts.object_revision(key), 0);
         drop(facts);
-        let retry = UseIntent {
+        let second = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("second corpse")?),
-            use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
-                expected_revision: revision,
-                ..target
-            })),
             ..cast
         };
-        assert_eq!(use_item(74, 3, retry).await?, UseDisposition::StaleState);
+        assert_eq!(use_item(74, 3, second).await?, UseDisposition::Committed);
         let quantities: Vec<(String, i64)> = sqlx::query_as(
             "SELECT definition_production_key,quantity FROM game_item_instances
              WHERE definition_production_key IN ($1,$2) ORDER BY definition_production_key,quantity",
@@ -268,13 +265,13 @@ fn scenario() -> TestResult {
             vec![
                 (WORM.to_owned(), 2),
                 (CORPSE.to_owned(), 0),
-                (CORPSE.to_owned(), 1)
+                (CORPSE.to_owned(), 0)
             ]
         );
         let mut tx = harness.pool.begin().await?;
         assert_eq!(
             changes::tally(&mut tx, world, epoch, ContributionKind::Corpses).await?,
-            1
+            2
         );
         tx.commit().await?;
         let records: (i64, i64) = sqlx::query_as(
@@ -282,7 +279,7 @@ fn scenario() -> TestResult {
         )
         .fetch_one(&harness.pool)
         .await?;
-        assert_eq!(records, (1, 0));
+        assert_eq!(records, (2, 0));
         assert_eq!(
             harness
                 .root

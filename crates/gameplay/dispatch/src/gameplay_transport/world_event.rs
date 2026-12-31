@@ -1,8 +1,6 @@
 //! Server-owned scheduled announcement; the player can observe, never activate it.
 use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand};
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::stall_commit;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::Reply;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::STALL_QUERY_COMMIT;

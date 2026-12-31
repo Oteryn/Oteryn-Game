@@ -1,6 +1,8 @@
 use super::fixture::{Harness, debug, id};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::map::boot::BundleMap;
+use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::{
@@ -16,6 +18,11 @@ pub(super) const CHEST: Position = Position {
 };
 pub(super) const START: Position = Position { y: 32200, ..CHEST };
 const DOOR: Position = Position { y: 32199, ..CHEST };
+const BURN_WALL: TilePos = TilePos {
+    x: 32614,
+    y: 32205,
+    floor: -10,
+};
 const CALLBACK: &str = "oteryn:quest-callback/authored-outlaw-camp-s3-treasure";
 const QUEST: &str = "oteryn:quest.the_outlaw_camp_quest";
 const STAGE: &str = "oteryn:quest-progress/authored/outlaw-camp/stage";
@@ -25,31 +32,69 @@ pub(super) const TREASURE_KEY: &str = "oteryn:item.tibia.i2972";
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_crop};
-    native_crop(
+    use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_scene};
+    let bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/placements/region-z10-x127-y125.b3"
+    ));
+    native_scene(
         native,
-        NativeCrop {
-            bytes: include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../content/world/placements/region-z10-x127-y125.b3"
-            )),
-            region: (10, 127, 125),
-            bounds: (32618, 32197, 32622, 32201),
-            start: (START.x, START.y),
-            expected: vec![
-                ExpectedTile {
-                    position: (CHEST.x, CHEST.y),
-                    ids: vec![408, 2317, 2472],
+        vec![
+            NativeCrop {
+                bytes,
+                region: (10, 127, 125),
+                bounds: (32618, 32197, 32622, 32201),
+                start: (START.x, START.y),
+                expected: vec![
+                    ExpectedTile {
+                        position: (CHEST.x, CHEST.y),
+                        ids: vec![408, 2317, 2472],
+                        counted_entry: None,
+                    },
+                    ExpectedTile {
+                        position: (DOOR.x, DOOR.y),
+                        ids: vec![408, 6251],
+                        counted_entry: None,
+                    },
+                ],
+            },
+            NativeCrop {
+                bytes,
+                region: (10, 127, 125),
+                bounds: (BURN_WALL.x, BURN_WALL.y, BURN_WALL.x + 1, BURN_WALL.y + 1),
+                start: (START.x, START.y),
+                expected: vec![ExpectedTile {
+                    position: (BURN_WALL.x, BURN_WALL.y),
+                    ids: vec![11731, 1270],
                     counted_entry: None,
-                },
-                ExpectedTile {
-                    position: (DOOR.x, DOOR.y),
-                    ids: vec![408, 6251],
-                    counted_entry: None,
-                },
-            ],
-        },
+                }],
+            },
+        ],
+        &[],
     )
+}
+
+/// The passage counts only after the power switches burned the wall away.
+fn open_burn_wall(map: &BundleMap) -> TestResult {
+    let base = map
+        .overlay
+        .base()
+        .tile(BURN_WALL.x, BURN_WALL.y, BURN_WALL.floor)
+        .ok_or("burn wall tile")?;
+    let id = *base.ids().get(1).ok_or("burn wall entry")?;
+    let key = crate::map::view::placement_key(BURN_WALL, 1).ok_or("burn wall placement")?;
+    let wall = map
+        .facts
+        .base_entry(BURN_WALL, 1, id)
+        .filter(|entry| entry.appearance_id == 1270)
+        .ok_or("burn wall facts")?;
+    let revision = map.facts.object_revision(key);
+    assert!(
+        map.facts
+            .apply_quest_callback(key, revision, wall, &[key], &[], false, None)
+    );
+    assert!(map.facts.base_hidden(key));
+    Ok(())
 }
 
 pub(super) async fn exercise(
@@ -89,6 +134,7 @@ pub(super) async fn exercise(
     owner.refresh_quest_session(admitted.game_session_id, false).await;
 
     let map = owner.bundle_map().ok_or("treasure room")?;
+    open_burn_wall(map)?;
     let target = |at: Position, ordinal| -> TestResult<WorldObjectTarget> {
         let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, ordinal)
             .ok_or("placement key")?;

@@ -155,6 +155,7 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         };
         Some(Observation {
             skipped: Vec::new(),
+            content_revision: "r1".into(),
             catalogue: appearance::Catalogue {
                 context,
                 root_revision: self.revision.get(),
@@ -535,6 +536,10 @@ async fn scenario_actor(
     outcome: Option<appearance::ChangeResult>,
     as_creature: bool,
 ) -> TestResult {
+    use oteryn_protocol_oteryn::appearance::content_revision::{
+        CAPABILITY_APPEARANCE_CONTENT_REVISION_V1, ContentRevision,
+        STATE_DOMAIN_APPEARANCE_CONTENT_REVISION,
+    };
     let mut shown = creature([9; 16], at(102, 100), 1);
     if !as_creature {
         shown.kind = VisibleKind::Player;
@@ -625,6 +630,20 @@ async fn scenario_actor(
             );
         } else {
             assert!(!domains.iter().any(|d| d.domain_id == 21));
+        }
+        let revision = domains
+            .iter()
+            .find(|d| d.domain_id == STATE_DOMAIN_APPEARANCE_CONTENT_REVISION);
+        assert_eq!(
+            revision.is_some(),
+            selected.contains(&CAPABILITY_APPEARANCE_CONTENT_REVISION_V1)
+        );
+        if let Some(domain) = revision {
+            assert_eq!((domain.revision, domain.snapshot_type), (1, 1));
+            let sent = ContentRevision::decode(domain.payload).map_err(|e| format!("{e:?}"))?;
+            // The command below names exactly this pair and is accepted.
+            assert_eq!(sent.context, change.context);
+            assert_eq!(sent.content_revision, change.content_revision);
         }
         let spatial = domains.iter().find(|d| d.domain_id == 1).ok_or("spatial")?;
         let spatial =
@@ -739,6 +758,31 @@ async fn scenario_actor(
     }
     assert_eq!(authority.calls.get(), usize::from(selected.contains(&25)));
     Ok(())
+}
+
+#[test]
+fn channel_join_with_804_carries_the_content_revision_of_the_catalogue() -> TestResult {
+    run(async { scenario(&[6, 25, 804], Some(appearance::ChangeResult::Committed(2))).await })
+}
+
+#[test]
+fn capability_804_is_offered_exactly_with_25() {
+    use crate::gameplay_transport::appearance_change::offer::offered;
+    for base in [
+        PRODUCTION_OFFERED_CAPABILITIES,
+        crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+    ] {
+        let offers = offered(base, true);
+        assert!(offers.windows(2).all(|pair| pair[0].id < pair[1].id));
+        assert!(
+            offers
+                .iter()
+                .any(|offer| offer.id == 804 && offer.requires == [25])
+        );
+        assert!(!offered(base, false).iter().any(|offer| offer.id == 804));
+        let without_25 = SelectedCapabilities::select(&offers, &[6, 804]);
+        assert!(without_25.is_none_or(|selected| !selected.contains(804)));
+    }
 }
 
 #[test]

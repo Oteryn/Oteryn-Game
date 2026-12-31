@@ -1,5 +1,5 @@
-//! Draconia, with a second player for the pressure plates. Only the bought Hellgate
-//! key, backpack, level and travel between areas are prepared outside the puzzle.
+//! Draconia, with a second player for the pressure plates. Only funds,
+//! backpack, level and travel between areas are prepared outside the puzzle.
 use super::classic_quest_native_fixtures::{
     expect_step, p, reward, use_carried_key, use_object, walk_to, walkable,
 };
@@ -108,10 +108,11 @@ async fn exercise(h: &Harness) -> TestResult {
         world.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content(
+    let deps = Dependencies::with_content_and_capacity(
         pin,
         active_pin.qualified_room().clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
+        16,
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
@@ -197,8 +198,28 @@ async fn exercise(h: &Harness) -> TestResult {
     deps.initialize_player(&owner, other, helper.game_session_id)
         .await;
     owner.admit_quest_session(&helper).await;
-    super::outlaw_camp_treasure_fixtures::seed_carried_key(h, "oteryn:item.tibia.i2970", 3012)
+    // Crystal elathriel.lua:193-219. Buy the same key used at both Hellgate doors.
+    use super::classic_quests_fixtures::{install, talk};
+    use super::item_forge_fusion_fixtures::fixture::{bank, seed_bank};
+    let [elf] = install(&owner, &admitted, ["oteryn:npc.elathriel"]).await?;
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING")
+        .execute(&h.pool)
         .await?;
+    seed_bank(h).await?;
+    let before = bank(h).await?;
+    talk(&mut owner, &admitted, elf, 10, "hi").await?;
+    talk(&mut owner, &admitted, elf, 11, "key").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, elf, 12, "no").await?,
+        ["Believe me, it's better for you that way."]
+    );
+    assert_eq!(bank(h).await?, before);
+    talk(&mut owner, &admitted, elf, 13, "key").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, elf, 14, "yes please").await?,
+        ["Here it is."]
+    );
+    assert_eq!(bank(h).await?, before - 5_000);
     level(&owner, &mut admitted, 24).await?;
     journey(&mut owner, &mut admitted, &mut helper, h).await
 }

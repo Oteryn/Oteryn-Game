@@ -2129,3 +2129,33 @@ fn periodic_turn_retains_cleanse_immunity_until_expiry() {
     assert!(store.expire_non_ticking(MS));
     assert!(!store.has_periodic_state());
 }
+
+/// A hold of 10 s covers several ticks of a poison. It deals none of them, not at once afterwards
+/// either, and the rest comes at the old pace.
+#[test]
+fn a_poison_deals_nothing_for_the_time_of_a_hold() {
+    let root = root();
+    let mut store = ConditionStore::new();
+    let poison = dot(DotElement::Poison, 40, 40, true);
+    let applied = apply(
+        &mut store,
+        &poison,
+        ConditionSourceKind::Creature,
+        &facts(0, &root),
+    );
+    assert!(applied.is_ok());
+    assert_eq!(store.take_due(2_000 * MS, TickFacts::default()).len(), 1);
+    // The Channel stands still from 3 s to 13 s.
+    store.shift_held_time(10_000 * MS, 13_000 * MS);
+    assert!(store.take_due(13_000 * MS, TickFacts::default()).is_empty());
+    let dealt: Vec<_> = (13..=30)
+        .flat_map(|second| store.take_due(second * 1_000 * MS, TickFacts::default()))
+        .map(|tick| (tick.due, damage_amount(&tick).0))
+        .collect();
+    assert_eq!(
+        dealt,
+        [14_000, 16_000, 18_000].map(|due| (due * MS, 10)),
+        "the total is the same"
+    );
+    assert!(store.instances().is_empty());
+}

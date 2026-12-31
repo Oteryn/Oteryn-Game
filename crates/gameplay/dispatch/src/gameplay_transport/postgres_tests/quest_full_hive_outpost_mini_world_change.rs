@@ -1,6 +1,6 @@
 //! Personal Outpost slice. Prepare Premium, high combat level and a local bundle
 //! around the two native markers. Supply live workers in melee range one at a time.
-//! The survey receipt has no bound Cartography 101 unlock.
+//! The survey unlocks the Hive Outpost landmark on Rotem's map.
 use super::engworldchg_journals_fixtures::{scene, step, use_marker, value};
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session, scenario_thread};
@@ -24,8 +24,9 @@ fn outpost_defence_and_survey() -> TestResult {
         return Ok(());
     }
     let start = Instant::now();
-    let result =
-        scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
+    let result = scenario_thread::run_async_with_stack(
+        scenario_thread::LARGE_STACK_BYTES,
+        async |admin| {
             let callbacks = world_callbacks::load()?;
             let find = |name| {
                 callbacks
@@ -37,6 +38,11 @@ fn outpost_defence_and_survey() -> TestResult {
             };
             let entry_callback = find("outpost")?;
             let survey = find("survey")?;
+            let landmark = callbacks
+                .iter()
+                .find(|c| c.key == "oteryn:quest-callback/cartography-101/hive-outpost")
+                .ok_or("Hive Outpost landmark")?;
+            assert_eq!(landmark.required_completed_quests, [survey.quest.as_str()]);
             let counter = native_kills::counter(
                 "oteryn:quest-transition/native-kills/m31/hive_outpost/insectoid_worker",
             )
@@ -252,6 +258,7 @@ fn outpost_defence_and_survey() -> TestResult {
                             .clock_origin
                             .checked_sub(Duration::from_secs(3))
                             .ok_or("swing clock")?;
+                        owner.refresh_attack_weapon(actor, session).await;
                         owner.drain_auto_attacks().await;
                         if owner
                             .runtime
@@ -275,7 +282,9 @@ fn outpost_defence_and_survey() -> TestResult {
                     assert_eq!(value(h, counter.track).await?, kill);
                 }
                 assert_eq!(value(h, phase).await?, 1);
-                let claim = 3 + u64::try_from(counter.maximum)?;
+                // Direct attack calls do not consume wire command IDs.
+                let claim = admitted.continuity.next_command_id;
+                assert_eq!(claim, 3);
                 assert_eq!(
                     use_marker(&owner, &mut admitted, survey, claim).await?,
                     UseDisposition::Committed
@@ -298,6 +307,15 @@ fn outpost_defence_and_survey() -> TestResult {
                 .fetch_one(&h.pool)
                 .await?;
                 assert_eq!(receipts, 1);
+                let unlocked: bool = sqlx::query_scalar(
+                    "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states
+ WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(&landmark.required_completed_quests[0])
+                .fetch_one(&h.pool)
+                .await?;
+                assert!(unlocked);
                 let loaded = h
                     .root
                     .read_character_quest_state(&authority, fence.character_id)
@@ -308,7 +326,8 @@ fn outpost_defence_and_survey() -> TestResult {
                 Ok(())
             })
             .await
-        });
+        },
+    );
     eprintln!(
         "POSTGRES_CASE_COMPLETED hive_outpost duration={:?} success={}",
         start.elapsed(),

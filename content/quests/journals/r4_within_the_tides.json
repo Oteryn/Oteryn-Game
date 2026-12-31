@@ -23,7 +23,7 @@
             },
             {
               "value": 2,
-              "text": "The Moonlight Aster's letter reveals a portal and three feathers. Tell Tarun what you found."
+              "text": "The Moonlight Aster's letter reveals a portal and three feathers. Ask Gilmak Copperbeard about the Nagas. You can also report back to Tarun."
             },
             {
               "value": 3,
@@ -47,7 +47,7 @@
             },
             {
               "value": 5,
-              "text": "You reached Marapur through the portal in the Kha'zeel Mountains with the Asuri Talisman."
+              "text": "You reached Marapur through the portal in the Kha'zeel Mountains with the Asuri Talisman. Ask Dhira about a mission in Silvertides."
             }
           ]
         },
@@ -103,7 +103,7 @@
           "stages": [
             {
               "value": 1,
-              "text": "Find the Moonshine Pearl beneath the Emerald Gardens. Light a splint in the cave and thaw the cemetery pond for Blessed Water."
+              "text": "Find the Moonshine Pearl beneath the Emerald Gardens. Light a splint in the cave and thaw the cemetery pond for Blessed Water. You can give Candra the water before you find the pearl."
             },
             {
               "value": 2,
@@ -119,7 +119,7 @@
           "stages": [
             {
               "value": 1,
-              "text": "Restore the coral vow flower with foam stalker spume. Lure emerald damselflies to the naga statue with mango honey juice and catch one with Nihaka's kit."
+              "text": "Restore the coral vow flower with foam stalker spume. Ask Nihaka for a kit and look for damselflies by the giant naga statue. If none are alive, ask Nihaka about them again."
             },
             {
               "value": 2,
@@ -159,7 +159,7 @@
             },
             {
               "value": 3,
-              "text": "Offer parder fur, a canary feather and beautiful ice flowers to the Stony Face."
+              "text": "Offer parder fur, a canary feather and a Pretty, Beautiful or Marvelous ice flower carving to the Stony Face."
             },
             {
               "value": 4,

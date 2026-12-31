@@ -298,7 +298,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         );
         // A wall query writes nothing and has no earlier view to fall back on: it waits for a
         // busy holder longer than one command window, without the lane other casts need.
-        let permit = (!query).then_some(permit);
+        let mut permit = (!query).then_some(permit);
         let budget = if query {
             crate::gameplay_transport::host::AdmissionRetryBudget::for_initial_read(self.root)
         } else {
@@ -430,6 +430,41 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             .await;
         slot.observe_committed_action();
         drop(slot);
+        let claimed = if matches!(
+            claimed,
+            Err(DailyRewardClaimError::Durability(
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+            ))
+        ) {
+            // A spell lane permit forbids waiting for the holder to recover.
+            drop(permit.take());
+            match budget
+                .retry_refused_pass(
+                    |error| {
+                        matches!(error, DailyRewardClaimError::Durability(error)
+                        if crate::gameplay_transport::host::transient_preparation(error))
+                    },
+                    async || {
+                        self.root
+                            .read_daily_reward_view(self.character, self.holder, fence, command_ref)
+                            .await
+                    },
+                )
+                .await
+                .ok()
+                .and_then(|view| view.settled)
+                .filter(|receipt| {
+                    receipt.request_binding == binding && receipt.transaction_id == transaction_id
+                }) {
+                Some(receipt) => Ok(DailyRewardClaimOutcome::Committed(receipt)),
+                None => {
+                    crate::gameplay_transport::host::record_unresolved();
+                    claimed
+                }
+            }
+        } else {
+            claimed
+        };
         match claimed {
             Ok(DailyRewardClaimOutcome::Committed(receipt)) => {
                 drop(permit);

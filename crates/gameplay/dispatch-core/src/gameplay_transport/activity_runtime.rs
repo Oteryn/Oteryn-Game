@@ -109,6 +109,8 @@ impl ActivityRuntimeAssets<'_> {
 /// node, content and capability proofs. No runtime was published on this error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivityRuntimeRegistrationError {
+    /// The database stayed busy for the whole command; nothing was registered.
+    Busy,
     ContentUnavailable,
     AuthorityRejected,
 }
@@ -126,6 +128,7 @@ impl From<ActivityRuntimeRegistrationError>
 {
     fn from(error: ActivityRuntimeRegistrationError) -> Self {
         match error {
+            ActivityRuntimeRegistrationError::Busy => Self::Busy,
             ActivityRuntimeRegistrationError::ContentUnavailable => Self::ContentUnavailable,
             ActivityRuntimeRegistrationError::AuthorityRejected => Self::AuthorityRejected,
         }

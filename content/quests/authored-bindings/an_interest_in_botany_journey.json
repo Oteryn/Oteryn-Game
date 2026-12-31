@@ -15,7 +15,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:2806-2813",
         "https://tibia.fandom.com/wiki/An_Interest_In_Botany_Quest/Spoiler",
         "content/quests/definitions/quests-00000-00099.json#/records/2/definition/oteryn_recipe",
-        "tools/content-schema/world-authoring/samples/quest-door-bindings.json:3093-3103"
+        "tools/content-schema/world-authoring/samples/quest-door-bindings.json:3106-3118"
       ],
       "tracks": [
         {
@@ -66,7 +66,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The Almanach is in my storage room. Bring a sharp knife for the samples."
+                "Yes? Yes! That's the enthusiasm I need! Remember to bring a sharp knife to gather the samples, plants - even mutated deformed plants - are very sensitive you know. Off you go and be careful out there, Zao is no place for the faint hearted mind you."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -135,7 +135,7 @@
               },
               "return_on_failure": true,
               "failure_message": "Sorry, not possible.",
-              "success_message": "You press a Dreadcoil sample into the Almanach.",
+              "success_message": "The plant feels cold but dry and very soft. You streak the plant gently with your knife and put a fragment in the almanach.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:251-258",
                 "https://tibia.fandom.com/wiki/An_Interest_In_Botany_Quest/Spoiler",
@@ -273,7 +273,7 @@
               },
               "return_on_failure": true,
               "failure_message": "Sorry, not possible.",
-              "success_message": "You press a Verminous sample into the Almanach.",
+              "success_message": "You cut a leaf from a branch and put it in the almanach. It smells strangely sweet and awfully bitter at the same time.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:251-258",
                 "https://tibia.fandom.com/wiki/An_Interest_In_Botany_Quest/Spoiler",
@@ -362,10 +362,13 @@
               "achievement": null,
               "experience": 3000,
               "reply": [
-                "Thank you for bringing both samples. Here is your reward."
+                "Ah, thank you. Now look at that texture and fine colour, simply marvellous. ...",
+                "I hope the sun in the steppe did not exhaust you too much? Shellshock. A dangerous foe in the world of field science and exploration. ...",
+                "Here, I always wore this comfortable hat when travelling, take it. It may be of use for you on further reconnaissances in Zao. Again you have my thanks, friend."
               ],
+              "failure_topic": 0,
               "failure_reply": [
-                "Sorry, not possible."
+                "Oh, you don't have my book."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rabaz.lua:144-183",

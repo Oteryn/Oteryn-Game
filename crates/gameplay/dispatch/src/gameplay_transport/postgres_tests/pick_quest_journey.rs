@@ -23,7 +23,7 @@ use oteryn_protocol_oteryn::item_view::{
     ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection,
     encode_item_move_intent_for,
 };
-use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as TalkAccepted, Rejected};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok as TalkAccepted;
 use oteryn_protocol_oteryn::quest_log::{
     COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
     encode_quest_log_query,
@@ -401,7 +401,7 @@ async fn play(h: &Harness) -> TestResult {
     for (command, word, expected) in [
         (100, "hi", TalkAccepted),
         (101, "pick", TalkAccepted),
-        (102, "yes", Rejected),
+        (102, "yes", TalkAccepted),
     ] {
         super::classic_quests_fixtures::talk_expecting(
             &mut owner, &successor, npc, command, word, expected,

@@ -476,7 +476,11 @@ pub async fn checkpoint_inner(
             );
             true
         }
-        Err(ItemUseError::AuthorityRejected) => allow_fenced_out,
-        Err(_) => false,
+        Err(error) => {
+            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+                "event=food_condition_unsaved error={error:?}"
+            ));
+            allow_fenced_out && matches!(error, ItemUseError::AuthorityRejected)
+        }
     }
 }

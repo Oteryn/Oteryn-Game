@@ -9,6 +9,7 @@ use super::{
     quest_world_callbacks_fixtures::scenario::quest_npc_scenario,
 };
 use oteryn_gameplay_quests::quest::{
+    npc_magic::Target,
     reward_callbacks::{RewardCallback, embedded_callbacks},
     world_callbacks::Position,
 };
@@ -102,6 +103,12 @@ async fn play(
     ] {
         let row = reward(part)?;
         assert_eq!(row.quest, base.quest);
+        // Crystal 201189f8 percybald.lua:170,186,205 targets the donating player.
+        let [cue] = row.magic_effects.as_slice() else {
+            return Err("expected one Royal Costume donation effect".into());
+        };
+        assert_eq!(cue.target, Target::Player);
+        assert_eq!(cue.effect_id(), Some(171));
         let [silver, gold] = row.take.as_slice() else {
             return Err("two token currencies".into());
         };

@@ -15,6 +15,7 @@ import sys
 TOOL_DIR = pathlib.Path(__file__).resolve().parents[3]
 if str(TOOL_DIR) not in sys.path:
     sys.path.insert(0, str(TOOL_DIR))
+from quest_state_lowering import DEMON_CHESTS
 import quest_terminal_stage_refinements as terminal_refinements
 import galthen_native_kills
 
@@ -195,7 +196,10 @@ def project(root, quest, canonical_ref, recipe, normalization, state=NEW_STATE, 
 def build(root):
     root = pathlib.Path(root)
     source = json.loads((root / SOURCE_STATE).read_text(encoding="utf-8"))
-    source_by_owner = {quest["quest"]: quest for quest in source["quests"]}
+    # The two chest claims joined quest-state after the accepted base catalogue,
+    # so their chosen recipes still stand as new owners in this packet.
+    claim_only = {owner for owner, _, _ in DEMON_CHESTS.values()}
+    source_by_owner = {quest["quest"]: quest for quest in source["quests"] if quest["quest"] not in claim_only}
     quests = []
     overlays = []
     skipped_source_lowered = []

@@ -167157,11 +167157,11 @@
       "name": "moonsilver sceptre",
       "slots": 2,
       "slot_source": "primary_client",
-      "binding_status": "CLIENT_AND_REVISIONED_WIKI_CANONICAL_EXISTS",
+      "binding_status": "CLIENT_AND_CANONICAL_NAME",
       "identity_evidence": {
         "canonical_path": "content/items/definitions/items-28500-28999.json",
-        "canonical_definition_sha256": "a6140055c2a57504f88e50d7e197e60768a8b584693c134e89c261e43bea157f",
-        "canonical_name": null,
+        "canonical_definition_sha256": "aed17d1b9236ae8ea9c56946280cb380bed327254e3af5476d2fcfef310a530f",
+        "canonical_name": "moonsilver sceptre",
         "wiki_observations": [
           {
             "wiki_title": "Moonsilver Sceptre",

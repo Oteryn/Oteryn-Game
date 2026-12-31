@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "provenance": "authored",
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-graveborn-charred-skull",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32716,
+            "y": 31553,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 52339
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/graveborn/fatal_bug",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/graveborn/totem": 0,
+        "oteryn:quest-progress/graveborn/fatal_bug": 0
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i51976",
+          "count": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:Graveborn relic at content/world/placements/region-z15-x127-y123.b3",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/wiki/Charred_Skull"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-graveborn-draconic-rattle",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32848,
+            "y": 31450,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 52341
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/graveborn/ice_horror",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/graveborn/totem": 0,
+        "oteryn:quest-progress/graveborn/ice_horror": 0
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i51976",
+          "count": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:Graveborn relic at content/world/placements/region-z15-x128-y122.b3",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/wiki/Draconic_Rattle"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-graveborn-gilded-wig",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32825,
+            "y": 31568,
+            "floor": -15
+          },
+          "ordinal": 3,
+          "appearance": 52342
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/graveborn/the_gravedigger",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/graveborn/totem": 0,
+        "oteryn:quest-progress/graveborn/the_gravedigger": 0
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i51976",
+          "count": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:Graveborn relic at content/world/placements/region-z15-x128-y123.b3",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/wiki/Gilded_Wig"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-graveborn-molten-throne",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32747,
+            "y": 31606,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 52340
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/graveborn/eldritch_dragon_lord",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/graveborn/totem": 0,
+        "oteryn:quest-progress/graveborn/eldritch_dragon_lord": 0
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i51976",
+          "count": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:Graveborn relic at content/world/placements/region-z15-x127-y123.b3",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/wiki/Molten_Throne"
+      ]
+    }
+  ]
+}

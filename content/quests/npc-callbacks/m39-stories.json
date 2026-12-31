@@ -13,6 +13,17 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_dragon_throne",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
+      ]
+    },
+    {
       "writable": true,
       "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/corruption_hole",
       "quest": "oteryn:quest.the_new_frontier_quest",
@@ -90,10 +101,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
+        "Finally, our enemy's vision is obscured. Now we can move in for some more daring raids until they replace their scrying device. You have proven yourself brave and useful so far. With that, you bought your allies some more days to live. ...",
         "Here is a reward. It's a strange tome that we've found in the lizard ruins. Maybe it is of some value for you or your allies."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/curos.lua:95-101:sha256:6feee8de2475788bca144210fd47cbf857b5dce3a16215ff2647e971bcd3a42e"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L95-L101",
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
       ],
       "completes": true
     },
@@ -119,10 +132,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The rebels are returning to camp now that their commander is dead."
+        "With the death of their leader, the rebels return to our camps one by one, deeply humiliated. It might be a wise decision to let a useful tool like you continue to exist."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L83-L85"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L83-L85",
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
       ],
       "requires": [
         {
@@ -160,10 +174,18 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A rebel commander is hiding in the mountains northwest of here. Kill him and return to me."
+        "So you still think you can be of any use for us? Words are cheap and easy. Admittedly, you've passed our first test but even some resilient beast might have accomplished that. ...",
+        "Your actions will tell if you are only yelping for attention like a puppy or if you have the teeth of a wolf. ...",
+        "A first tiny step was taken. You survived the test and ensured the survival of your allies for a while. Now it is time to make the next step. ...",
+        "So listen human: Our rule over the orcs is not unchallenged. Of course now and then someone shows up who thinks he can defeat us. Usually these fights end fast and bloody in the ring. ...",
+        "Right now, some coward from our midst, who is too afraid to face us in single combat, has gathered a group of followers, hoping more will follow and change sides. ...",
+        "With your help, his defeat will not only be deadly but also humiliating and so discourage others to follow his example. ...",
+        "You will seek out this rebel commander in his hideout and kill him. We will show them that not even a Mooh'Tah master is needed to get rid of such wannabe leaders but that a mere human can handle them. ...",
+        "Find him in the mountain north-west of here and kill him. If you find any loot, you can keep it."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L70-L82"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L70-L82",
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
       ],
       "requires": [
         {
@@ -195,10 +217,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The lizards spy on us from a tower in the Dragonblaze Mountains. Enter through their underground fortress and destroy the scrying device."
+        "We are aware that the lizards use magic to spy on us. In the Dragonblaze Mountains north of here, there is a tower which can only be entered through one of their underground fortresses. ...",
+        "In this tower, there must be some accessory used for magical scrying. Some pond, a crystal ball, or a mirror maybe - it has to be something shiny. ...",
+        "Usually we would send one of our youngsters on such a mission, but we are few and there is little new blood in our ranks. ...",
+        "We can't send a Mooh'Tah master on such a trivial assignment, neither can we use orcs for an infiltration mission. ...",
+        "This is your chance to show us your potential. Infiltrate this tower and destroy their scrying device. Once you have blinded our enemy, we might respect you somewhat more."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L86-L94"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/curos.lua#L86-L94",
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -316,7 +343,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -384,7 +412,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -451,7 +480,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -518,7 +548,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -583,14 +614,20 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
+        "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao. Let me share some experience with you."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+          "minimum": 2,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10_1",
           "minimum": 2,
           "maximum": 2
         }
@@ -650,7 +687,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -712,7 +750,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -774,7 +813,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -836,7 +876,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -898,7 +939,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -966,7 +1008,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -1039,7 +1082,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -1106,7 +1150,8 @@
         "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:84-128:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -1142,6 +1187,168 @@
       "failure_reply": [
         "You dont have one!"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/l2-tomes-cloth",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "npc": "oteryn:npc.cael",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 66,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5911",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i10288",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Let's put this cloth over the seat.. there you go. I wrap it up for you, just unwrap it in your house again!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/cael.lua#L327-L340"
+      ],
+      "failure_reply": [
+        "You don't have a red cloth."
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i5911",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_dragon_throne",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3024000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/l2-tomes-lantern",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "npc": "oteryn:npc.cael",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 65,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+          "minimum": 11,
+          "maximum": 12,
+          "set": 11,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i10289",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i10216",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Let's put this little lantern here.. there you go. I wrap it up for you, just unwrap it in your house again!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/cael.lua#L313-L326"
+      ],
+      "failure_reply": [
+        "You don't have a red lantern."
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i10289",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
+      "repeatable": true
+    },
+    {
+      "key": "oteryn:quest-reward/l2-tomes-rice",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "npc": "oteryn:npc.swolt",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+          "minimum": 4,
+          "maximum": 12,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i10328",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i10329",
+        "count": 10,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here you go. 10 rice balls. Hope you buy a beer with them at least."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/swolt.lua#L62-L72"
+      ],
+      "failure_reply": [
+        "You don't have a ripe rice plant. Thank fire and earth I was spared."
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i10328",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
+      "repeatable": true
     },
     {
       "key": "oteryn:quest-reward/l2-zalamon-accept",
@@ -1583,7 +1790,9 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Zzen zzizz izz zze way which will lead you to zze great gate. ...",
+        "By zze way, before I forget it - zzinzze you are zzkilled in zzolving riddlezz, maybe you can make uzze of zzizz old tome I've found? It containzz ancient knowledge and truly izz a tezztament of our culture, treat it wizz care. ...",
+        "I may alzzo have anozzer mizzion for you if you are interezzted."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/zalamon.lua:325-335:sha256:6e4413732e7aee8b72a3263798aa50268139a80d04c5f47e4f3b35e51d645465"

@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/heart-of-destruction/accepted",
+      "quest": "oteryn:quest.heart_of_destruction_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Into_the_Heart_of_Destruction_2 (2026-04-20 transcript, lines 214-248; npc-offers/r4_heart_of_destruction.json)"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/heart-of-destruction/accept",
+      "quest": "oteryn:quest.heart_of_destruction_quest",
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "As it was foreseen! So be it! But be warned that your future is cloudy and even I can't tell which fate and which perils await you!"
+      ],
+      "requirements": {
+        "min_level": 150,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Into_the_Heart_of_Destruction_2 (2026-04-20 transcript, lines 214-248; npc-offers/r4_heart_of_destruction.json)"
+      ]
+    }
+  ]
+}

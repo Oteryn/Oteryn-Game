@@ -121,7 +121,7 @@ impl DurabilityRoot {
             let gate = gate.ok_or(HouseSaleError::Rejected)?;
             let root = self.clone();
             let node = node.clone();
-            gate.with_premium_gate(account, move |status, tx| {
+            gate.with_house_recipient_premium_gate(account, move |status, tx| {
                 Box::pin(async move {
                     work.p["premium_account"] = hex(&account).into();
                     work.p["premium_allowed"] =

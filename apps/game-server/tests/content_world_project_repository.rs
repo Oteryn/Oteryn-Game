@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "2341df0e658971bb0a7b6a7cf48b57960c8c272b7f931f59c47a40a19208ce23",
+        "48be3195a5c451ca8ad224b2226e89a16f81187b4b643739989e8d80b358bde4",
     ),
     (
         "definitions/declarations.json",
-        29_109_816,
-        "d33c0a30105061cb2e84ea9be9ae5d6ec098694f87e36aeb11824c12a69d0b1b",
+        29_129_667,
+        "39e054c259160f6d755429c970dd1eb20f3d8a1e6206b21f4d7d3f4cb7ce2a30",
     ),
     (
         "definitions/reference.json",
-        27_975_675,
-        "63df47c56b896c8d11bc533b23d4e3d682544328f5bc1db4357a67f57678bce5",
+        27_977_193,
+        "0f5796d653f9711364babaf7534dca0b377766399fcd92c16fdfa412a92bebb3",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "68ff371ad6643f688593b9f46349b65385219b2837167152d4c3f73169341448",
+        "492a1df3ae5b7b2c3ecfea7f45668481d6b209f772f492d920792990c972d606",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "0927f76682e6a852fc976201d07da9d5db7b873a2d533b685f3b45f3f6bde87c",
+        "3c768332d40a7f61fc079d192b6391fca3eeaf351a05c14479a30003a932d9b1",
     ),
     (
         "provenance/imports.json",
@@ -146,7 +146,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "aef7bdce0aca2fd9b689fb209471bc604bcb21eb9623638acb7f85d175586e51";
+const TREE_SHA256: &str = "858597e21d112d2b949e95a6947fac81919156499b1eedfb731195ee5c331072";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -171,7 +171,8 @@ const NPC_RECORDS: usize = 2_589;
 // q115 train 2 adds the Battlemart, Cael and The Lootmonger trade Services (2559 before).
 // The Cyclopedia trade capture adds thirteen trade Services (2562 before).
 // Three further trade Services complete the shop set (2575 before).
-const NPC_DECLARATIONS: usize = 2578;
+// Cillia sells the exhibition weapon replicas: oteryn:service.trade.cillia (2578 before).
+const NPC_DECLARATIONS: usize = 2579;
 const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).

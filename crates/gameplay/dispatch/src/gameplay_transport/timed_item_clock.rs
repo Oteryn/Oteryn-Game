@@ -2,26 +2,53 @@
 use super::channel_journal::Unsaved;
 use super::owner_copy::Part;
 use super::timed_item::*;
-use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::character_build::CombatLoyaltyProjection;
+use crate::durability::character_equipment::{
+    EquipmentError, EquipmentSnapshot, MovementEquipmentSnapshot,
+};
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{CheckoutOutcome, DurabilityError};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::SessionClock;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::clock_ms;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementClock;
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::{
     runs_out_by_time, track_item,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::charged_item;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::timed_item_clock::{
     FAIL_CLOCK_EFFECTS_REFRESH, RETIRED_EQUIPMENT_READ,
 };
+
+/// Whether the clocks of a player hold nothing for the store. The last full checkpoint has to be
+/// one of this same fence: a first round, a new connection and a new owner all take the full one.
+fn clock_is_quiet(
+    clock: Option<&SessionClock>,
+    imbuements: Option<&ImbuementClock>,
+    fence: &CurrentCharacterItemFence,
+) -> bool {
+    clock.is_some_and(|clock| {
+        clock.items.is_empty()
+            && !clock.refresh_equipment
+            && !clock.equipment_move_refresh_pending
+            && clock.listed.as_ref() == Some(fence)
+    }) && imbuements.is_some_and(|clock| {
+        clock.pending.is_none()
+            && !clock.refresh_equipment
+            && clock.fallback_worn().is_some_and(|worn| worn.is_empty())
+    })
+}
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn stop_timed_actor(
@@ -33,7 +60,186 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn tick_timed_items(&self) {
-        self.items().tick_timed_items().await;
+        let quiet = self.settle_quiet_clocks().await;
+        self.items().tick_timed_items(&quiet).await;
+    }
+
+    /// The players of this round whose equipment owes the store nothing: nothing worn has a time,
+    /// a charge or an imbuement, and no request or refresh is open. Their effects are renewed from
+    /// the proven copy of what they wear, and one read answers for the loyalty of all of them.
+    /// Whoever is not named takes the full checkpoint.
+    pub(super) async fn settle_quiet_clocks(&self) -> HashSet<GameSessionId> {
+        use std::sync::atomic::Ordering;
+        let mut quiet = HashSet::new();
+        if !self.root.has_read_connections()
+            || clock_ms(self) < self.states.timed_items.next_tick_ms.load(Ordering::Relaxed)
+        {
+            return quiet;
+        }
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return quiet;
+        };
+        let players = {
+            let runtime = self.runtime.lock().await;
+            runtime.positioned_player_sessions().unwrap_or_default()
+        };
+        let players: Vec<_> = players
+            .into_iter()
+            .filter(|(_, session)| self.quiet_equipment(*session, native).is_some())
+            .collect();
+        if players.is_empty() {
+            return quiet;
+        }
+        let loyalties = if native.training_formula().is_some() {
+            let sessions: Vec<_> = players.iter().map(|(_, session)| *session).collect();
+            let Some(loyalties) = self
+                .root
+                .read_combat_loyalties(self.character, &sessions)
+                .await
+            else {
+                return quiet;
+            };
+            loyalties
+        } else {
+            HashMap::new()
+        };
+        for (actor, session) in players {
+            let loyalty = loyalties.get(&session).copied();
+            if let Ok(true) = self
+                .settle_quiet_clock(actor, session, native, loyalty)
+                .await
+            {
+                quiet.insert(session);
+            }
+        }
+        quiet
+    }
+
+    /// What `session` wears, when a proof stands behind it and no time or charge of it runs.
+    fn quiet_equipment(
+        &self,
+        session: GameSessionId,
+        native: &NativeGameplayState,
+    ) -> Option<Arc<MovementEquipmentSnapshot>> {
+        let copies = &self.states.owner_copies;
+        let worn = copies.worn(session)?;
+        let equipment = worn.equipment();
+        if !worn.imbuements().is_empty()
+            || equipment.content_digest != native.source_digest()
+            || equipment
+                .items
+                .iter()
+                .any(|item| facts(native, &item.definition).is_some())
+            || charged_item(native, equipment).is_some()
+            || copies.owes_worn(session)
+        {
+            return None;
+        }
+        let timed = &self.states.timed_items;
+        if timed
+            .weapon_charges
+            .lock()
+            .get(&session)
+            .is_some_and(|lanes| !lanes.is_empty())
+        {
+            return None;
+        }
+        // A checkpoint that runs now holds the clocks over its writes.
+        let clocks = timed.sessions.try_lock().ok()?;
+        clock_is_quiet(
+            clocks.get(&session),
+            timed.imbuement_clocks().get(&session),
+            worn.fence(),
+        )
+        .then_some(worn)
+    }
+
+    /// False: the owner, its content or what it wears moved, so the full checkpoint decides.
+    async fn settle_quiet_clock(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        native: &NativeGameplayState,
+        loyalty: Option<CombatLoyaltyProjection>,
+    ) -> Result<bool, ClockCheckpointError> {
+        let (runtime, states) = self.runtime_with_spell_states().await;
+        // An equip from memory waits for the runtime, so this look stands until the installs end.
+        let Some(worn) = self.quiet_equipment(session, native) else {
+            return Ok(false);
+        };
+        if Self::imbuement_fence_scope(&states, &runtime, actor, *worn.fence()) != Some(false)
+            || super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()
+            || runtime.content_pin().server_artifact_digest() != native.source_digest()
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            || runtime.assert_actor_spell_unreserved(actor).is_err()
+            || states.has_pending_spell_commit(actor, session)
+        {
+            return Ok(false);
+        }
+        drop(states);
+        if !self
+            .install_worn_effects(&runtime, actor, session, worn.equipment(), native, false)
+            .await?
+        {
+            return Ok(false);
+        }
+        if let (Some(loyalty), Some(formula)) = (loyalty, native.training_formula()) {
+            let mut states = self.states.spell_states.lock().await;
+            if states.has_pending_spell_commit(actor, session) {
+                return Ok(false);
+            }
+            let Some(state) = states.get_mut(&runtime, actor, session) else {
+                return Ok(false);
+            };
+            state.set_combat_loyalty(loyalty, formula);
+        }
+        Ok(true)
+    }
+
+    /// Installs what `equipment` does to its Channel player. False: the actor has no spell state.
+    async fn install_worn_effects(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+        native: &NativeGameplayState,
+        suppressions: bool,
+    ) -> Result<bool, ClockCheckpointError> {
+        use super::equipment_move::equipment_effects_owner as effects_owner;
+        let Some(active_mana_shield) = effects_owner::equipped_mana_shield(equipment, native)
+        else {
+            return Err(ClockCheckpointError::rejected("equipped mana shield"));
+        };
+        if self
+            .install_proficiency_equipment(runtime, actor, session, equipment)
+            .await
+            .is_none()
+        {
+            return Err(ClockCheckpointError::rejected("proficiency install"));
+        }
+        let mut states = self.states.spell_states.lock().await;
+        let Some(state) = states.get_mut(runtime, actor, session) else {
+            return Ok(false);
+        };
+        // The periodic read also repairs committed moves whose post-commit
+        // refresh could not publish before the controlling connection closed.
+        if effects_owner::install_worn_conditions(state, equipment, native).is_none() {
+            return Err(ClockCheckpointError::rejected("worn conditions"));
+        }
+        if suppressions {
+            let Some(effects) = effects_owner::equipment_effects(equipment, native) else {
+                return Err(ClockCheckpointError::rejected("equipment suppressions"));
+            };
+            effects_owner::install_suppressions(state, effects);
+        }
+        state.install_equipped_mana_shield(active_mana_shield);
+        Ok(true)
     }
 
     /// Caller holds the spell lane. Pending ambiguous requests retain their identity and
@@ -508,44 +714,23 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .states
             .owner_copies
             .wears(session, proficiency_equipment);
-        let Some(active_mana_shield) =
-            super::equipment_move::equipment_effects_owner::equipped_mana_shield(
+        if !self
+            .install_worn_effects(
+                &runtime,
+                actor,
+                session,
                 &proficiency_equipment,
                 native,
+                retired_equipment || refresh_move,
             )
-        else {
-            return Err(ClockCheckpointError::rejected("equipped mana shield"));
-        };
-        if self
-            .install_proficiency_equipment(&runtime, actor, session, &proficiency_equipment)
-            .await
-            .is_none()
+            .await?
         {
-            return Err(ClockCheckpointError::rejected("proficiency install"));
-        }
-        let mut states = self.states.spell_states.lock().await;
-        let Some(state) = states.get_mut(&runtime, actor, session) else {
             return if retired_equipment {
                 Err(ClockCheckpointError::rejected("retired equipment owner"))
             } else {
                 Ok(())
             };
-        };
-        use super::equipment_move::equipment_effects_owner as effects_owner;
-        // The periodic read also repairs committed moves whose post-commit
-        // refresh could not publish before the controlling connection closed.
-        if effects_owner::install_worn_conditions(state, &proficiency_equipment, native).is_none() {
-            return Err(ClockCheckpointError::rejected("worn conditions"));
         }
-        if retired_equipment || refresh_move {
-            let Some(effects) = effects_owner::equipment_effects(&proficiency_equipment, native)
-            else {
-                return Err(ClockCheckpointError::rejected("equipment suppressions"));
-            };
-            effects_owner::install_suppressions(state, effects);
-        }
-        state.install_equipped_mana_shield(active_mana_shield);
-        drop(states);
         drop(runtime);
         if let Some(error) = reread_error {
             return Err(error);
@@ -596,7 +781,21 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             })
             .map_err(ClockCheckpointError::from);
         }
-        self.read_clock_channel_equipment(fence, digest).await
+        let copies = &self.states.owner_copies;
+        let note = copies.note(fence.game_session_id);
+        let read = self
+            .root
+            .read_movement_equipment(self.character, self.holder, &fence, digest)
+            .await?;
+        if read.fence() != &fence || read.equipment().content_digest != digest {
+            return Err(ClockCheckpointError::rejected("equipment fence changed"));
+        }
+        // Kept, it lets the next rounds of a player who wears nothing timed pass without a read.
+        let read = Arc::new(copies.worn_read(read));
+        if copies.unmoved(note) {
+            copies.install_worn(note, &read);
+        }
+        Ok(read.equipment().clone())
     }
 
     pub(super) async fn refresh_clock_equipment_effects(
@@ -625,5 +824,73 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .await
         };
         Ok(installed.is_some())
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::*;
+    use crate::foundation::{
+        ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
+    };
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn id(last: u8) -> [u8; 16] {
+        let mut id = [0; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id[15] = last;
+        id
+    }
+
+    fn fence(connection: u64) -> Result<CurrentCharacterItemFence, String> {
+        let debug = |error: &dyn std::fmt::Debug| format!("{error:?}");
+        Ok(CurrentCharacterItemFence {
+            character_id: crate::domain::CharacterId::from_bytes(id(1)).map_err(|e| debug(&e))?,
+            game_session_id: GameSessionId::decode(&id(2)).map_err(|e| debug(&e))?,
+            connection_generation: ConnectionGeneration::new(connection).map_err(|e| debug(&e))?,
+            character_lease_generation: 1,
+            runtime_scope: RuntimeScopeRefV1::Channel {
+                world_id: WorldId::decode(&id(3)).map_err(|e| debug(&e))?,
+                channel_id: ChannelId::decode(&id(4)).map_err(|e| debug(&e))?,
+            },
+            scope_ownership_generation: ScopeOwnershipGeneration::new(1).map_err(|e| debug(&e))?,
+        })
+    }
+
+    #[test]
+    fn only_settled_clocks_of_this_fence_are_quiet() -> TestResult {
+        let current = fence(1)?;
+        let settled = || SessionClock {
+            listed: Some(current),
+            ..SessionClock::default()
+        };
+        let mut bare = ImbuementClock::new(1_000, 1);
+        assert!(
+            !clock_is_quiet(Some(&settled()), Some(&bare), &current),
+            "the worn imbuements were never read"
+        );
+        bare.observe(2_000, Some(Vec::new()));
+        assert!(clock_is_quiet(Some(&settled()), Some(&bare), &current));
+
+        assert!(!clock_is_quiet(None, Some(&bare), &current));
+        assert!(!clock_is_quiet(Some(&settled()), None, &current));
+        assert!(
+            !clock_is_quiet(Some(&settled()), Some(&bare), &fence(2)?),
+            "another connection"
+        );
+        let mut timed = settled();
+        timed.items.insert([1; 16], ItemClock::default());
+        assert!(!clock_is_quiet(Some(&timed), Some(&bare), &current));
+        let mut refresh = settled();
+        refresh.refresh_equipment = true;
+        assert!(!clock_is_quiet(Some(&refresh), Some(&bare), &current));
+        let mut moved = settled();
+        moved.equipment_move_refresh_pending = true;
+        assert!(!clock_is_quiet(Some(&moved), Some(&bare), &current));
+        bare.refresh_equipment = true;
+        assert!(!clock_is_quiet(Some(&settled()), Some(&bare), &current));
+        Ok(())
     }
 }

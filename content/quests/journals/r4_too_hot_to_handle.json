@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.too_hot_to_handle_quest",
+      "title": "Too Hot to Handle Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/too-hot/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Cursed Crypt",
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Gnomystery suspects there is a hidden entrance in the crypt. Ask Brodraem Orcbeard about his business and the recent incidents."
+            },
+            {
+              "value": 2,
+              "pieces": [
+                { "text": "Take the brush, chisel and replacement marble from the east end of the wooden coffin. Clean five sarcophagi, repair three columns and fill four holes. Then return to Brodraem. Sarcophagi cleaned: " },
+                { "track": "oteryn:quest-progress/too-hot/sarcophagus-total" },
+                { "text": "/5. Holes filled: " },
+                { "track": "oteryn:quest-progress/too-hot/marble-total" },
+                { "text": "/4." }
+              ]
+            },
+            {
+              "value": 3,
+              "text": "Brodraem gave you a white gem for restoring the crypt. The crack in the floor lies to the north."
+            }
+          ]
+        },
+        {
+          "name": "Ruined Columns",
+          "track": "oteryn:quest-progress/m07/too_hot/columns_repaired",
+          "start_value": 1,
+          "end_value": 3,
+          "pieces": [
+            { "text": "Columns repaired with the chisel: " },
+            { "track": "oteryn:quest-progress/m07/too_hot/columns_repaired" },
+            { "text": "/3." }
+          ]
+        },
+        {
+          "name": "Crystal Shield",
+          "track": "oteryn:quest-progress/too-hot/crystal-shield",
+          "start_value": 6,
+          "end_value": 7,
+          "stages": [
+            {
+              "value": 6,
+              "text": "Your level 6 crystal shield lets you reach the Brainstealer in the Dwelling of the Forgotten. Report your victory to Gnomevisor."
+            },
+            {
+              "value": 7,
+              "text": "Gnomevisor rewarded you with an Eldritch Casket and strengthened your crystal shield to level 7."
+            }
+          ]
+        },
+        {
+          "name": "The Brainstealer",
+          "track": "oteryn:quest-progress/too-hot/brainstealer-clear",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You defeated the Brainstealer."
+        }
+      ]
+    }
+  ]
+}

@@ -282,7 +282,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             Ok(projection) => projection,
             Err(error) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(error);
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error),
+                );
                 return false;
             }
         };

@@ -89,6 +89,9 @@ impl DurabilityRoot {
             if load_reservation(&mut tx, request.command).await?.is_some() {
                 return Ok(Err(RewardClaimMintError::ConflictingCause));
             }
+            // Every move or removal of the corpse needs this Item lock, so the next read is current.
+            sqlx::query("SELECT 1 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE")
+                .bind(source.item.as_slice()).execute(&mut **tx).await?;
             let position: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT g.spatial_position FROM game_item_instances i
                  JOIN game_item_ground_locations g USING (item_instance_id,world_id)
@@ -106,8 +109,7 @@ impl DurabilityRoot {
                        WHERE t.item_instance_id=i.item_instance_id AND t.source_ordinal=0
                          AND t.source_stage=1 AND t.target_production_key IS NOT NULL
                          AND t.expires_at_unix_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint
-                   )
-                 FOR UPDATE OF i,g"
+                   )"
             )
             .bind(source.item.as_slice())
             .bind(world.as_bytes().as_slice())

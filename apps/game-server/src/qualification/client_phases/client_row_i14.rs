@@ -55,11 +55,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             .sum::<u64>()
     };
     let expected = format!(
-        "{} {} {} {}\n",
+        "{} {} {} {} {}\n",
         delta.server_sequence,
         delta.base_revision,
         delta.new_revision,
-        visible(after)
+        visible(after),
+        meat.get()
     );
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let path = Path::new(&path);

@@ -72,6 +72,17 @@ impl LockedGuild<'_> {
                     || !target_exists
                     || member_in_guild(&subject, &request.guild_id).is_some()
                     || own_invitation.is_some_and(|e| e > now)
+                    || sqlx::query_scalar(concat!(
+                        "SELECT EXISTS(SELECT 1 FROM game_guild_wars w
+                         WHERE w.world_id=encode($1,'hex')::uuid AND
+                         encode($2,'hex')::uuid IN (w.declaring_guild,w.opposing_guild) AND ",
+                        super::super::guild_war::active_war_predicate!(),
+                        ")"
+                    ))
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                    .bind(request.guild_id.as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?
                 {
                     GuildResult::NotAllowed
                 } else {

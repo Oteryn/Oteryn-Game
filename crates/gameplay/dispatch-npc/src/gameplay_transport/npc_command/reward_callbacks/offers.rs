@@ -18,7 +18,9 @@ mod r4a3_offer_entries;
 // JQ adds two Dream Master offers for the post-report pledge.
 // The full-journey train adds 74, mostly quest contacts: 984 rows, the Rafzan offer
 // and the 10 Shaman overlay offers.
-const MAX_OFFERS: usize = 995;
+// The quest repairs add 3 shared rows, a Spirithunters row and 3 classic mission rows
+// for One-Eyed Joe: 991 rows, the Rafzan offer and the 10 Shaman overlay offers.
+const MAX_OFFERS: usize = 1200;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -91,11 +93,25 @@ pub(super) fn load<H: NpcHost>(
 pub(super) fn embedded() -> Option<&'static Offers> {
     static OFFERS: OnceLock<Option<Offers>> = OnceLock::new();
     OFFERS
-        .get_or_init(|| parse(SOURCES, crate::r4_entries::R4_NPC_OFFERS))
+        .get_or_init(|| {
+            compose(SOURCES, crate::r4_entries::R4_NPC_OFFERS)
+                .inspect_err(|reason| {
+                    // One bad row closes every quest offer, so the log names it.
+                    super::super::host::operator_event(&format!(
+                        "event=npc_offers_refused reason={reason}"
+                    ));
+                })
+                .ok()
+        })
         .as_ref()
 }
 
+#[cfg(test)]
 fn parse(sources: &[&str], entries: &[(&str, &str)]) -> Option<Offers> {
+    compose(sources, entries).ok()
+}
+
+fn compose(sources: &[&str], entries: &[(&str, &str)]) -> Result<Offers, String> {
     let mut offers = Offers {
         schema: 1,
         offers: Vec::new(),
@@ -105,30 +121,42 @@ fn parse(sources: &[&str], entries: &[(&str, &str)]) -> Option<Offers> {
     }
     offers
         .offers
-        .extend(super::offer_match::rafzan_offers()?.offers);
+        .extend(super::offer_match::rafzan_offers().ok_or("rafzan")?.offers);
     if !valid(&offers.offers, MAX_OFFERS) {
-        return None;
+        return Err(format!("base_rows count={}", offers.offers.len()));
     }
     let entry_start = offers.offers.len();
-    for &(_, source) in entries {
+    for &(entry, source) in entries {
         for offer in parse_document(source)?.offers {
-            if offers.offers.len() - entry_start >= MAX_ENTRY_OFFERS
-                || offers
-                    .offers
-                    .iter()
-                    .any(|existing| same_offer_event(existing, &offer))
+            if offers.offers.len() - entry_start >= MAX_ENTRY_OFFERS {
+                return Err(format!("entry_budget entry={entry}"));
+            }
+            if offers
+                .offers
+                .iter()
+                .any(|existing| same_offer_event(existing, &offer))
             {
-                return None;
+                return Err(format!(
+                    "same_event entry={entry} npc={} keywords={:?} topic={:?}",
+                    offer.npc, offer.keywords, offer.topic
+                ));
             }
             offers.offers.push(offer);
         }
     }
-    valid(&offers.offers[entry_start..], MAX_ENTRY_OFFERS).then_some(offers)
+    if !valid(&offers.offers[entry_start..], MAX_ENTRY_OFFERS) {
+        return Err("entry_row".into());
+    }
+    Ok(offers)
 }
 
-fn parse_document(source: &str) -> Option<Offers> {
-    let document: Offers = serde_json::from_str(source).ok()?;
-    (document.schema == 1).then_some(document)
+fn parse_document(source: &str) -> Result<Offers, String> {
+    let document: Offers =
+        serde_json::from_str(source).map_err(|error| format!("document error={error}"))?;
+    if document.schema != 1 {
+        return Err("document_schema".into());
+    }
+    Ok(document)
 }
 
 fn same_offer_event(left: &Offer, right: &Offer) -> bool {
@@ -195,6 +223,11 @@ static MATCHING: std::sync::LazyLock<OffersContent> = std::sync::LazyLock::new(|
     ))
     .expect("invalid offers content")
 });
+
+#[test]
+fn every_registered_offer_is_admitted() -> Result<(), String> {
+    compose(SOURCES, crate::r4_entries::R4_NPC_OFFERS).map(drop)
+}
 
 #[test]
 fn offers_content_invariants() {
@@ -281,13 +314,29 @@ mod tests {
 
     #[test]
     fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
+        let shaman =
+            include_str!("../../../../../../../content/quests/npc-offers/shaman-outfits.json");
         let mut sources = SOURCES.to_vec();
-        sources.push(include_str!(
-            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
-        ));
-        let composed = parse(&sources, crate::r4_entries::R4_NPC_OFFERS)
-            .ok_or("train 9 offer catalogue exceeds its budget")?;
+        sources.push(shaman);
+        let entries = crate::r4_entries::R4_NPC_OFFERS;
+        // Chondur's any-topic Stampor prompt overlaps the held Shaman phrases.
+        // Production must reject that collision even though the fixture fits.
+        assert_eq!(
+            compose(&sources, entries).err().as_deref(),
+            Some(
+                r#"same_event entry=r4_stampor_mount.json npc=oteryn:npc.chondur keywords=["stampor", "mount"] topic=0"#
+            )
+        );
+        let base = compose(&sources, &[])?;
         let live = embedded().ok_or("registered quest offers")?;
+        let mut composed = compose(SOURCES, entries)?;
+        let candidate = parse_document(shaman)?;
+        assert_eq!(candidate.offers.len(), 10);
+        // As in load(), fixture offers are appended after the live entry checks.
+        composed.offers.extend(candidate.offers);
+        assert!(valid(&composed.offers, MAX_OFFERS + MAX_ENTRY_OFFERS));
+        assert_eq!(composed.offers.len(), live.offers.len() + 10);
+        assert_eq!(base.offers.len(), compose(SOURCES, &[])?.offers.len() + 10);
         assert!(composed.offers.len() > live.offers.len());
         Ok(())
     }

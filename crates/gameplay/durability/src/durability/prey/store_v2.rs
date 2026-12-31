@@ -1,7 +1,10 @@
 use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
+    character_progression::{CurrentCharacterGameplayFence, assert_item_only_fence},
     db::{begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction},
+    runtime_scope_assignment::NodeIncarnationProof,
+    store::StoreDurabilityError,
 };
 use oteryn_gameplay_native_admission_source::store::prey_v2::{
     DeliveryIntent, PreyStoreCodec, ReceiptCode,
@@ -323,47 +326,81 @@ impl DurabilityRoot {
 impl DurabilityRoot {
     /// A confirmed Buy reserves its exact bytes before a network attempt.
     /// None means a disabled fresh purchase. A retained answer (including a
-    /// refusal) is returned byte for byte.
+    /// refusal) is returned byte for byte. Only the buyer's current session may
+    /// open a reservation or continue an unanswered one.
     pub async fn reserve_prey_store_v2_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        session: Option<(&NodeIncarnationProof, CurrentCharacterGameplayFence)>,
+        account: String,
         id: String,
         request: Vec<u8>,
         allow_new: bool,
-    ) -> Result<Option<Option<Vec<u8>>>, DurabilityError> {
+    ) -> Result<Option<Option<Vec<u8>>>, StoreDurabilityError> {
         let recovery = authority
             .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let session = session.map(|(node, fence)| (node.clone(), fence));
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            let stored = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
-                "SELECT request,answer FROM game_store_prey_purchases WHERE purchase_request_id=$1::text::uuid"
-            ).bind(&id).fetch_optional(&mut *tx).await?;
-            if let Some((stored, answer)) = stored {
-                if stored != request {
-                    return Err(DurabilityError::InvalidStoredState);
+            lock_purchase(&mut tx, &id).await?;
+            let stored = read_purchase(&mut tx, &id).await?;
+            if let Some((stored, answer)) = &stored {
+                if stored != &request {
+                    return Ok(Err(StoreDurabilityError::ConflictingBinding));
                 }
+                if answer.is_some() {
+                    commit_semantic_read(tx, deadline).await?;
+                    return Ok(Ok(Some(answer.clone())));
+                }
+            } else if !allow_new || recovery.predecessor_generation != 0 {
                 commit_semantic_read(tx, deadline).await?;
-                return Ok(Some(answer));
+                return Ok(Ok(None));
             }
-            if !allow_new || recovery.predecessor_generation != 0 {
+            let current = match &session {
+                Some((node, fence)) => assert_item_only_fence(&mut tx, &fence.item_fence(), node).await?.is_ok()
+                    && sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM game_character_roots
+                         WHERE character_id=encode($1,'hex')::uuid AND account_id=$2::text::uuid)"
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(&account).fetch_one(&mut *tx).await?,
+                None => false,
+            };
+            if !current {
+                return Ok(Err(StoreDurabilityError::AuthorityRejected));
+            }
+            if stored.is_some() {
                 commit_semantic_read(tx, deadline).await?;
-                return Ok(None);
+                return Ok(Ok(Some(None)));
             }
             sqlx::query(
                 "INSERT INTO game_store_prey_purchases(purchase_request_id,recovery_generation,request)
-                 VALUES($1::text::uuid,$2::text::numeric,$3) ON CONFLICT(purchase_request_id) DO NOTHING"
+                 VALUES($1::text::uuid,$2::text::numeric,$3)"
             ).bind(&id).bind(recovery.recovery_generation.to_string()).bind(&request).execute(&mut *tx).await?;
-            let (stored, answer) = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
-                "SELECT request,answer FROM game_store_prey_purchases WHERE purchase_request_id=$1::text::uuid"
-            ).bind(&id).fetch_one(&mut *tx).await?;
-            if stored != request {
-                return Err(DurabilityError::InvalidStoredState);
-            }
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(Some(answer))
-        })).await
+            Ok(Ok(Some(None)))
+        })).await?
+    }
+
+    /// Whether this exact request was durably reserved. A reservation whose COMMIT
+    /// response was lost still holds the purchase lock, so a miss proves its absence.
+    pub async fn has_prey_store_v2_purchase(
+        &self,
+        id: String,
+        request: Vec<u8>,
+    ) -> Result<bool, DurabilityError> {
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    lock_purchase(&mut tx, &id).await?;
+                    let stored = read_purchase(&mut tx, &id).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(stored.is_some_and(|(stored, _)| stored == request))
+                })
+            })
+            .await
     }
 
     pub async fn record_prey_store_purchase_answer(
@@ -588,4 +625,27 @@ impl DurabilityRoot {
             Ok(evidence)
         })).await
     }
+}
+
+/// Serialize every attempt of one purchase request until its transaction ends.
+async fn lock_purchase(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:prey-store-purchase:'||$1,0))",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn read_purchase(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+) -> Result<Option<(Vec<u8>, Option<Vec<u8>>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT request,answer FROM game_store_prey_purchases WHERE purchase_request_id=$1::text::uuid",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
 }

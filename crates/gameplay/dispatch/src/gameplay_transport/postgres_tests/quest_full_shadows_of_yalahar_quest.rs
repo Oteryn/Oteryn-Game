@@ -1,4 +1,4 @@
-//! Fandom 1106237, missions 1–4 via Black Bert's core and crystals.
+//! Fandom 1106237, missions 1–4 via Black Bert's supplies and the mission 5 assignment.
 //! Only the earlier In Service prerequisite is prepared by a fixture transition.
 use super::fixture::{Harness, debug, id, run};
 use super::{
@@ -10,6 +10,7 @@ use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
+use oteryn_gameplay_quests::quest::npc_rules::{NpcRuleCatalog, NpcRuleEffect};
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
 };
@@ -264,8 +265,37 @@ async fn journey(h: &Harness) -> TestResult {
     check_stage(h, finish).await?;
     assert_eq!(quantity(h, &parts.item).await?, 0);
     assert_eq!(quantity(h, &tool.item).await?, i64::from(tool.count));
+    let programme = NpcRuleCatalog::runtime()
+        .map_err(debug)?
+        .program(&entry.quest)
+        .ok_or("Telas programme")?;
+    let assignment = programme
+        .document
+        .rules
+        .iter()
+        .find(|rule| rule.key.ends_with("/m05-start"))
+        .ok_or("charge assignment")?;
+    let [
+        NpcRuleEffect::Set {
+            track: mission,
+            value: active,
+        },
+        NpcRuleEffect::Set {
+            track: door,
+            value: open,
+        },
+    ] = assignment.effects.as_slice()
+    else {
+        return Err("expected mission and door assignments".into());
+    };
+    // Ask again without a charge. Neither the mission nor the door should advance.
+    for _ in 0..2 {
+        converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
+        assert_eq!(progress(h, mission).await?, *active);
+        assert_eq!(progress(h, door).await?, *open);
+    }
     eprintln!(
-        "SHADOWS_POSTGRES verified notes, core, crystals, disassembler and six recovered parts"
+        "SHADOWS_POSTGRES verified notes, core, crystals, disassembler, six recovered parts and charge assignment"
     );
     Ok(())
 }

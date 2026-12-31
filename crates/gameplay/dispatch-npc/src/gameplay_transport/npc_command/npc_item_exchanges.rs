@@ -84,7 +84,7 @@ pub(super) async fn talk<H: NpcHost>(
     command: UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<NpcTalkOutcome> {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()

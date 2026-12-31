@@ -40,6 +40,7 @@ pub struct PendingPlayerField {
     pub content: [u8; 32],
     pub target: SpellGroundTarget,
     pub receipts: Vec<([u8; 32], [u8; 32])>,
+    snow_events: Vec<[u8; 16]>,
     pub cycle: [u8; 32],
     pub binding: [u8; 32],
     pub locks: Vec<(ExactActorRef, GameSessionId, bool)>,
@@ -136,6 +137,10 @@ impl PendingPlayerField {
 
 // Each method is the inherent one of the same name.
 impl StepFieldReceipt for PendingPlayerField {
+    fn retain_snow_events(&mut self, events: Vec<[u8; 16]>) {
+        self.snow_events = events;
+    }
+
     fn retain_step_cooldowns(&mut self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) {
         PendingPlayerField::retain_step_cooldowns(self, runtime, states);
     }
@@ -918,6 +923,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             content: read.content_digest(),
             target: read.target().clone(),
             receipts,
+            snow_events: Vec::new(),
             cycle,
             binding,
             locks,
@@ -1025,7 +1031,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     pending.now_us, pending.initial, pending.before.clone(),
                     pending.condition_next.clone(), pending.ticks.clone(),
                 ).await;
-                let replacement = match replacement {
+                let mut replacement = match replacement {
                     Ok(replacement) => replacement,
                     // A refused INSERT proves no replacement was committed.
                     // Keep the original occurrence for the next lane turn.
@@ -1052,7 +1058,13 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     }
                     replacement.reserve_install(&mut states)?;
                 }
+                for event in &pending.snow_events {
+                    crate::durability::account_achievement::add_snowbunny_progress(
+                        &mut tx, pending.fence.character_id, event,
+                    ).await?;
+                }
                 drop(permit);
+                replacement.snow_events = std::mem::take(&mut receipt.attempt_mut().snow_events);
                 *receipt.attempt_mut() = replacement;
                 receipt.commit(tx.into_inner(), deadline).await?;
                 Ok(true)

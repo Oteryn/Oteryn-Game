@@ -17,7 +17,41 @@ pub struct HouseAclView {
     pub guild_selectors: Option<Vec<String>>,
     pub rules: Option<oteryn_protocol_oteryn::house::HouseAclRules>,
 }
+/// Whether this access role puts an item on a House tile from outside. Crystal
+/// `HouseTile::queryAdd` refuses a guest and a player without an invitation.
+fn role_throws_in(role: Option<&str>) -> bool {
+    matches!(role, Some("OWNER" | "SUBOWNER"))
+}
+
 impl DurabilityRoot {
+    /// Whether the current access of this Channel character lets it put an item on a tile of
+    /// `house` from outside. A look: it writes no row.
+    pub async fn house_admits_outside_item(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: HouseId,
+    ) -> Result<bool> {
+        if house.world_id() != fence.runtime_scope.world_id() {
+            return Err(HouseManagementError::Rejected);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| HouseManagementError::Rejected)?;
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(HouseManagementError::Rejected));
+                }
+                let role = observe_house_access(tx, &house, fence.character_id).await?;
+                Ok(Ok(role_throws_in(role.as_deref())))
+            })
+        })
+        .await?
+    }
+
     pub async fn read_house_acl(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -119,5 +153,19 @@ impl DurabilityRoot {
                 guild_selectors,
             }))
         })).await?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::role_throws_in;
+
+    #[test]
+    fn only_the_owner_and_a_subowner_put_an_item_in_from_outside() {
+        assert!(role_throws_in(Some("OWNER")));
+        assert!(role_throws_in(Some("SUBOWNER")));
+        assert!(!role_throws_in(Some("GUEST")));
+        // A guest that the owner took off the lists has no role left.
+        assert!(!role_throws_in(None));
     }
 }

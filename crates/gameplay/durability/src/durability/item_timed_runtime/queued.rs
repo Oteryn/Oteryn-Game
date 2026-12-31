@@ -72,7 +72,7 @@ fn after_use(
 fn refused(error: TimedWriteError) -> QueuedItemError {
     match error {
         TimedWriteError::Unavailable(error) => error.into(),
-        _ => QueuedItemError::Refused,
+        other => QueuedItemError::because(format!("{other:?}")),
     }
 }
 

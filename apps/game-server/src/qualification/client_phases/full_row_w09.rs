@@ -364,17 +364,28 @@ async fn talk_once(
         text: text.into(),
     })
     .map_err(|error| format!("W09 NPC encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .settled_reply(
-            npc_wire::CAPABILITY_NPC_SERVICE_V1,
-            npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
-            &payload,
-        )
-        .await?;
-    let command_id = character_prep::last_command_id(client.session_mut());
-    let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
-        .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
+    let mut limited = 0;
+    let (reply, command_id, disposition) = loop {
+        let reply = client
+            .session_mut()
+            .settled_reply(
+                npc_wire::CAPABILITY_NPC_SERVICE_V1,
+                npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            )
+            .await?;
+        let command_id = character_prep::last_command_id(client.session_mut());
+        let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
+            .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
+        // The talk limit drops the phrase before the NPC hears it; a player says it again.
+        if disposition != npc_wire::NpcIntentDisposition::RateLimited || limited == 5 {
+            break (reply, command_id, disposition);
+        }
+        limited += 1;
+        client
+            .service_liveness(Duration::from_millis(1_100))
+            .await?;
+    };
     if reply.command_id != command_id
         || reply.status != CommandStatus::Accepted
         || disposition != npc_wire::NpcIntentDisposition::Ok

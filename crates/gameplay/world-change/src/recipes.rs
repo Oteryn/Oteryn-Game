@@ -145,6 +145,15 @@ pub fn definitions() -> Result<&'static [Definition], &'static str> {
         .map_err(|error| *error)
 }
 
+/// The chance that a reset draws this change, when a daily recipe owns it.
+pub fn chance_permille(key: &str) -> Option<u16> {
+    definitions()
+        .ok()?
+        .iter()
+        .find(|definition| definition.key == key)
+        .map(|definition| definition.chance_permille)
+}
+
 fn valid_position((_, _, floor): Position) -> bool {
     (0..=15).contains(&floor)
 }

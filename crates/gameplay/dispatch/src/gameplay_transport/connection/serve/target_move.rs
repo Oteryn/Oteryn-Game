@@ -113,8 +113,9 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
                     Err(()) => 2,
                 };
                 let route = result.ok().flatten();
-                if route.is_some() {
-                    // Canary FOLLOW clears the attack target; walking uses one Movement clock.
+                if route.is_some() && matches!(target, AutoWalkTarget::Follow(_)) {
+                    // Canary FOLLOW clears the attack target; a walk to a cell keeps it (Crystal
+                    // `Game::playerAutoWalk`). Walking uses one Movement clock.
                     let _ = authority
                         .attack_target(actor, id, command.command_id, None)
                         .await;

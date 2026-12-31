@@ -502,6 +502,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         // Quotes ride on query replies only (contract); a Replace Vessel reply carries none.
         let quotes = kind == wire::COMMAND_TYPE_ATELIER_V2_QUERY;
+        let stored = v1_kind == v1::COMMAND_TYPE_ATELIER_MUTATE && !reply.refused;
         let offer = if choice && (quotes || reshape.is_some() && !reply.refused) {
             let Some(fence) = admitted.item_fence else {
                 return AtelierWireReply::RejectedWithDetail(Reason::AuthorityChanged);
@@ -518,6 +519,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                         .as_ref()
                         .is_none_or(|request| offer.id == request.occurrence)
                 }),
+                Err(_) if stored => return AtelierWireReply::StoredUnread,
                 Err(_) => return AtelierWireReply::Unavailable,
             }
         } else {
@@ -528,6 +530,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             .await
         {
             Some(bytes) => AtelierWireReply::Payload(bytes),
+            None if stored => AtelierWireReply::StoredUnread,
             // The refresh may already have committed initialization.
             None => AtelierWireReply::Unavailable,
         }

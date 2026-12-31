@@ -526,6 +526,47 @@ fn a_save_never_covers_newer_values() -> TestResult {
 
 /// Two sessions of one Character: the save of the earlier one is refused by lease, by session
 /// and by scope generation, and names the Character. A reconnect alone does not end the play.
+/// Conditions that were taken early and written late carry the time they were taken, so the later
+/// picture without conditions, taken before that write, still clears them.
+#[test]
+fn a_clear_taken_before_a_late_write_still_clears() -> TestResult {
+    run("channel_batch_clear", async |h, authority| {
+        let store = DurableChannelStore::new(&h.root, authority, &h.node);
+        store
+            .open(
+                scope()?,
+                ScopeOwnershipGeneration::new(1).map_err(debug)?,
+                deadline(),
+            )
+            .await
+            .map_err(debug)?;
+        let mut poisoned = conditions();
+        poisoned.snapshot.conditions =
+            serde_json::json!({"schema": 1, "conditions": [{"kind": "poison"}]});
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let clear = conditions();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        for (number, tag, value, left) in [(1, 64, poisoned, 1), (2, 65, clear, 0)] {
+            let mut save = batch(number, tag)?;
+            save.characters[0].conditions = Some(value);
+            assert!(matches!(
+                store.save(&Arc::new(save).into(), deadline()).await,
+                SaveOutcome::Saved(_)
+            ));
+            let stored: i32 = sqlx::query_scalar(
+                "SELECT jsonb_array_length(snapshot -> 'conditions') \
+                   FROM game_character_condition_snapshots \
+                  WHERE character_id = encode($1,'hex')::uuid",
+            )
+            .bind(session()?.character.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(stored, left, "save {number}");
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn an_ended_session_writes_nothing() -> TestResult {
     run("channel_batch_session", async |h, authority| {

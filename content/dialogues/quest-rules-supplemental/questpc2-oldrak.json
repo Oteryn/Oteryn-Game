@@ -119,7 +119,20 @@
       "keywords": [
         "yes"
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_demon_oak/progress",
+          "op": "ge",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_demon_oak/done",
+          "op": "lt",
+          "value": 1
+        }
+      ],
       "reply": [
         "A demon oak?!? <mumbles some blessings> May the gods be on our side. You'll need a {hallowed axe} to harm that tree. Bring me a simple {axe} and I'll prepare it for you."
       ],
@@ -136,6 +149,38 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/oldrak.lua:116-121"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/demon_oak/oldrak/mission-unvisited",
+      "quest": "oteryn:quest.demon_oak",
+      "npc": "oteryn:npc.oldrak",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_demon_oak/progress",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I don't believe a word of it! How rude to lie to a monk!"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/oldrak.lua:116-125"
       ],
       "topics": [
         1

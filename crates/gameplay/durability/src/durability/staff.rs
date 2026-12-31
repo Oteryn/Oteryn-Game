@@ -324,7 +324,8 @@ impl DurabilityRoot {
         Ok(result)
     }
 
-    /// The gate reads durable truth on each chat/cast, including sessions without chat state.
+    /// The gate of a chat line or cast while the Channel copy does not say that the Character
+    /// has no mute.
     pub async fn staff_mute_for_session(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

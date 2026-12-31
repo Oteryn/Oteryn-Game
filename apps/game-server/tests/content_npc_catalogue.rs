@@ -30,11 +30,11 @@ fn repository_import_preserves_all_data_and_approximation_flags() {
     );
     assert_eq!(
         catalogue.source_tree_digest(),
-        "aef7bdce0aca2fd9b689fb209471bc604bcb21eb9623638acb7f85d175586e51"
+        "858597e21d112d2b949e95a6947fac81919156499b1eedfb731195ee5c331072"
     );
     assert_eq!(catalogue.npc_count(), 1296);
     assert_eq!(catalogue.dialogue_count(), 859);
-    assert_eq!(catalogue.service_count(), 423);
+    assert_eq!(catalogue.service_count(), 424);
     assert_eq!(catalogue.sources(), sources);
     assert_eq!(catalogue.source_identity_bindings(), bindings);
     let (reference, imported) = catalogue

@@ -129,7 +129,14 @@ fn scenario() -> TestResult {
         owner
             .refresh_quest_session(deps.admitted.game_session_id, true)
             .await;
-        talk(&owner, &deps, npc, 1, "hi").await?;
+        assert!(!h.root.world_change_active(world, change).await?);
+        let greeting = talk(&owner, &deps, npc, 1, "hi").await?;
+        let speaker = owner
+            .states
+            .chat
+            .speaker_name(deps.admitted.game_session_id)
+            .ok_or("admitted speaker")?;
+        assert_eq!(line(&greeting), format!("Hi there, {speaker}!"));
         assert!(line(&talk(&owner, &deps, npc, 2, "passage").await?).contains("Kazordoon"));
         assert!(line(&talk(&owner, &deps, npc, 3, "kazordoon").await?).contains("don't sail"));
 

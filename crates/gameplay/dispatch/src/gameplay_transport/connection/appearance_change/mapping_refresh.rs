@@ -178,6 +178,7 @@ impl SessionAppearance {
                 }
                 Observation {
                     catalogue: self.catalogue.clone().ok_or(Unavailable)?,
+                    content_revision: self.content_revision.clone(),
                     bindings,
                     skipped,
                 }

@@ -508,9 +508,11 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         access: Option<PaleCountAccess>,
         generation: ScopeOwnershipGeneration,
         from: Option<MovementLocalPosition>,
+        party_walkthrough: bool,
     ) -> impl CellBlocker + 'b {
         super::raid_live_world::PaleCountBlocker {
             inner,
+            party_walkthrough: party_walkthrough.then_some(self.states.party_icon_updates.as_ref()),
             closed_lair: ComposedFreshAdmission::bundle_map(self).and_then(|_| {
                 super::raid_live_world::PaleCountBlocker::closed_lair_from(access, generation, from)
             }),
@@ -983,6 +985,10 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn house_entrance(&self, key: &str) -> Option<LocalPosition> {
         crate::gameplay_transport::house_query::entrance(key)
+    }
+
+    fn source_house_key(&self, id: u32) -> Option<&'static str> {
+        crate::gameplay_transport::house_query::source_house_key(id)
     }
 
     async fn present_conditions(

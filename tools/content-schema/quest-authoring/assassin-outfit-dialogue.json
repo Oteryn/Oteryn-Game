@@ -1,0 +1,262 @@
+{
+  "declines": {
+    "erayo": {
+      "1": "Maybe another time.",
+      "2": "Maybe another time.",
+      "3": "Maybe another time."
+    },
+    "vescu": {
+      "1": "Then not <hicks>.",
+      "2": "Then not <hicks>.",
+      "3": "Then not <hicks>.",
+      "4": "H-hurry up! <hicks> I have to start working soon."
+    }
+  },
+  "greetings": {
+    "atrad": "Hehe. That's a good show, |PLAYERNAME|. With all the pyrotechnical effects, you got my {attention} - for a minute at least.",
+    "vescu": "Hey t-there, you look like someone who enjoys a good {booze}."
+  },
+  "missing_items": {
+    "atrad": [
+      "You don't have it..."
+    ],
+    "erayo": [
+      "You don't have the required items."
+    ],
+    "vescu": [
+      "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+    ]
+  },
+  "npc_sources": {
+    "atrad": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+    "erayo": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+    "vescu": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195"
+  },
+  "offers": {
+    "atrad": {
+      "addon": {
+        "reply": [
+          "You managed to deceive Erayo? Impressive. Well, I guess, since you have come that far, I might as well give you a task, too, eh?"
+        ]
+      },
+      "yes": {
+        "reply": [
+          "Okay, listen. I don't have a list of stupid objects, I just want two things. A behemoth claw and a nose ring. Got that?"
+        ]
+      }
+    },
+    "erayo": {
+      "10 spools of yarn": {
+        "aliases": [
+          "yarn"
+        ],
+        "reply": [
+          "Brought the 10 spools of yarn?"
+        ]
+      },
+      "50 blue cloth": {
+        "aliases": [
+          "blue cloth"
+        ],
+        "reply": [
+          "Brought the 50 pieces of blue cloth?"
+        ]
+      },
+      "50 brown cloth": {
+        "aliases": [
+          "brown cloth"
+        ],
+        "reply": [
+          "Brought the 50 pieces of brown cloth?"
+        ]
+      },
+      "50 green cloth": {
+        "aliases": [
+          "green cloth"
+        ],
+        "reply": [
+          "Brought the 50 pieces of green cloth?"
+        ]
+      },
+      "50 red cloth": {
+        "aliases": [
+          "red cloth"
+        ],
+        "reply": [
+          "Brought the 50 pieces of red cloth?"
+        ]
+      },
+      "50 white cloth": {
+        "aliases": [
+          "white cloth"
+        ],
+        "reply": [
+          "Brought the 50 pieces of white cloth?"
+        ]
+      },
+      "50 yellow cloth": {
+        "aliases": [
+          "yellow cloth"
+        ],
+        "reply": [
+          "Brought the 50 pieces of yellow cloth?"
+        ]
+      },
+      "addon": {
+        "reply": [
+          "Vescu gave you an assassin outfit? Haha. Noticed it lacks the head piece? You look a bit silly. Want my old head piece?"
+        ]
+      },
+      "yes": {
+        "reply": [
+          "Thought so. Could use some help anyway. Listen, I need stuff. Someone gave me a strange assignment - sneak into Thais castle at night and shroud it with cloth without anyone noticing it. ...",
+          "I wonder why anyone would want to shroud a castle, but as long as the guy pays, no problem, I'll do the sneaking part. Need a lot of cloth though. ...",
+          "Gonna make it colourful. Bring me 50 pieces of blue cloth, 50 pieces of green cloth, 50 pieces of red cloth, 50 pieces of brown cloth, 50 pieces of yellow cloth and 50 pieces of white cloth. ...",
+          "Besides, gonna need 10 spools of yarn. Understood?"
+        ]
+      }
+    },
+    "vescu": {
+      "10 demon dust": {
+        "aliases": [
+          "demon dust"
+        ],
+        "reply": [
+          "Have you slain enough d-demons to gather 10 ounces of demon dust? <hicks>"
+        ]
+      },
+      "10 red dragon scales": {
+        "aliases": [
+          "red dragon scales",
+          "red dragon scale"
+        ],
+        "reply": [
+          "D-did you get all of the 10 red dragon scales? <hicks>"
+        ]
+      },
+      "20 fish fins": {
+        "aliases": [
+          "fish fins",
+          "fish fin"
+        ],
+        "reply": [
+          "Eww, is that disgusting smell coming from the 20 fish fins? <burps>"
+        ]
+      },
+      "20 vampire dust": {
+        "aliases": [
+          "vampire dust"
+        ],
+        "reply": [
+          "Have you collected 20 ounces of vampire d-dust? <hicks>"
+        ]
+      },
+      "30 bonelord eyes": {
+        "aliases": [
+          "bonelord eyes",
+          "bonelord eye"
+        ],
+        "reply": [
+          "Have you really managed to bring me 30 bonelord eyes? <hicks>"
+        ]
+      },
+      "30 lizard scales": {
+        "aliases": [
+          "lizard scales",
+          "lizard scale"
+        ],
+        "reply": [
+          "Ah, are those - <hicks> - the 30 lizard scales?"
+        ]
+      },
+      "potion": {
+        "reply": [
+          "It's so hard to know the exact time when to stop drinking. <hicks> C-could you help me to brew such a potion?"
+        ]
+      },
+      "sober": {
+        "reply": [
+          "I wish there was like a potion which makes you sober in an instant. Dwarven rings wear off so fast. <hicks>"
+        ]
+      },
+      "warrior's sweat": {
+        "aliases": [],
+        "reply": [
+          "This s-smells even worse than the fish fins. Is that warrior's sweat?"
+        ]
+      },
+      "yes": {
+        "reply": [
+          "You're a true buddy. I promise I will t-try to avoid killing you even if someone asks me to. <hicks> ...",
+          "Listen, I have this old formula from my grandma. <hicks> It says... 30 bonelord eyes... 10 red dragon scales. ...",
+          "Then 30 lizard scales... 20 fish fins - ew, this sounds disgusting, I wonder if this is really a potion or rather a cleaning agent. ...",
+          "Add 20 ounces of vampire dust, 10 ounces of demon dust and mix well with one flask of warrior's sweat. <hicks> ...",
+          "Okayyy, this is a lot... we'll take this step by step. <hicks> Will you help me gathering 30 bonelord eyes?"
+        ]
+      }
+    }
+  },
+  "replies": {
+    "base": [
+      "Right. <hicks> Since you helped me to b-brew that potion and thus ensured the high quality of my work <hicks>, I'll give you my old assassin costume. It lacks the head part, but it's almost like new. Don't pretend to be me though, 'kay? <hicks>"
+    ],
+    "base-start": [
+      "G-good. Go get them, I'll have a beer in the meantime."
+    ],
+    "blue": [
+      "Good. Get me 50 pieces of green cloth now."
+    ],
+    "brown": [
+      "Good. Get me 50 pieces of yellow cloth now."
+    ],
+    "demon": [
+      "G-great. You're a reeeal k-killer like me, eh? I think I'll g-give you something fun when the potion is complete. But first, b-bring me warrior's sweat."
+    ],
+    "eyes": [
+      "Aw-awsome! <hicks> Squishy! Now, please bring me 10 red dragon scales."
+    ],
+    "fins": [
+      "Alrrrrrrright! Thanks for the f-fish. Get me the 20 ounces of vampire dust now. I'll have another b-beer."
+    ],
+    "first-start": [
+      "Good. Start with the blue cloth. I'll wait."
+    ],
+    "green": [
+      "Good. Get me 50 pieces of red cloth now."
+    ],
+    "lizard": [
+      "This potion will become p-pretty scaly. I'm not sure yet if I want to d-drink that. I think the 20 fish fins which come next won't really improve it. <hicks>"
+    ],
+    "red": [
+      "Good. Get me 50 pieces of brown cloth now."
+    ],
+    "scales": [
+      "G-good work, ... wha-what's your name again? <hicks> Anyway... come back with 30 lizard scales."
+    ],
+    "second": [
+      "I see you brought my stuff. Good. I'll keep my promise: Here's a katana in return.."
+    ],
+    "second-start": [
+      "Good. Come back when you have BOTH. Should be clear where to get a behemoth claw from. There's a horned fox who wears a nose ring. Good luck."
+    ],
+    "sweat": [
+      "Yahaha! Here we g-go. I'll just take a small sip - <gulp>. Okay, this is disgusting, but it seems to work. I'll teach you something fun, remind me to tell you a secret sometime."
+    ],
+    "vampire": [
+      "Tha-thank you. Trolls are good for something a-after all. Bring me the 10 ounces of demon dust now. <hicks>"
+    ],
+    "white": [
+      "Good. Get me 10 spools of yarn now."
+    ],
+    "yarn": [
+      "Thanks. That's it, you're done. Good job, |PLAYERNAME|. I keep my promise. Here's my old assassin head piece."
+    ],
+    "yellow": [
+      "Good. Get me 50 pieces of white cloth now."
+    ]
+  },
+  "sources": [
+    "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+    "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+  ]
+}

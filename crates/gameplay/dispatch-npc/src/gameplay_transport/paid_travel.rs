@@ -532,6 +532,15 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 .await
             {
                 Ok(Ok(fare)) => fare,
+                // Karith trades for a town he does not sail to yet: the quest line stands.
+                Ok(Err(TravelRefusal::UnavailableRoute))
+                    if ordinary
+                        .conversation
+                        .as_ref()
+                        .is_some_and(|said| !said.lines.is_empty()) =>
+                {
+                    return ordinary;
+                }
                 Ok(Err(cause)) => return refusal(intent, cause),
                 Err(_) => {
                     return npc_command::NpcTalkOutcome {
@@ -612,16 +621,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                         crate::durability::DurabilityError::RootPassDeadlineExceeded
                     ) =>
             {
-                let mut reply = npc_command::NpcConversations::reply_with_state(
-                    intent,
-                    "I cannot check your request right now. Please try again.".into(),
-                    NpcConversationState::Confirming,
-                );
-                reply.disposition = NpcIntentDisposition::RateLimited;
-                if let Ok(mut prompts) = self.host.newhaven_travel().paid_prompts.lock() {
-                    prompts.entry(session).or_insert(prompt);
-                }
-                return reply;
+                return self.retry_paid_confirmation(session, prompt, intent);
             }
             Err(error) => {
                 return npc_command::NpcReadRefusal::Durability(error).reply(
@@ -632,11 +632,21 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             }
         };
         drop(budget);
-        let Some(request) = self
+        let request = match self
             .paid_travel_request(actor, command, intent, &prompt, current.character_id)
             .await
-        else {
-            return refusal(intent, TravelRefusal::UnavailableRoute);
+        {
+            Ok(request) => request,
+            Err(npc_command::NpcReadRefusal::Durability(error))
+                if error.is_holder_unavailable()
+                    || matches!(
+                        error,
+                        crate::durability::DurabilityError::RootPassDeadlineExceeded
+                    ) =>
+            {
+                return self.retry_paid_confirmation(session, prompt, intent);
+            }
+            Err(_) => return refusal(intent, TravelRefusal::UnavailableRoute),
         };
         let frozen = FrozenTravel {
             command: request.command,
@@ -725,6 +735,24 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         }
     }
 
+    fn retry_paid_confirmation(
+        &self,
+        session: crate::foundation::GameSessionId,
+        prompt: Prompt,
+        intent: &NpcTalkIntent,
+    ) -> npc_command::NpcTalkOutcome {
+        let mut reply = npc_command::NpcConversations::reply_with_state(
+            intent,
+            "I cannot check your request right now. Please try again.".into(),
+            NpcConversationState::Confirming,
+        );
+        reply.disposition = NpcIntentDisposition::RateLimited;
+        if let Ok(mut prompts) = self.host.newhaven_travel().paid_prompts.lock() {
+            prompts.entry(session).or_insert(prompt);
+        }
+        reply
+    }
+
     async fn paid_travel_request(
         &self,
         actor: ExactActorRef,
@@ -732,7 +760,9 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         intent: &NpcTalkIntent,
         prompt: &Prompt,
         character_id: crate::domain::CharacterId,
-    ) -> Option<PaidTravelRequest> {
+    ) -> Result<PaidTravelRequest, npc_command::NpcReadRefusal> {
+        use crate::durability::item_transfer::ItemTransferError;
+        use npc_command::NpcReadRefusal::{Durability, Unavailable};
         let derive = |slot: u8| {
             super::super::npc_trade_command::derived(
                 format!("oteryn:npc-travel:v1:{slot}").as_bytes(),
@@ -740,7 +770,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 command.command_id,
             )
         };
-        let occurrence = TravelOccurrence::from_bytes(derive(0)).ok()?;
+        let occurrence = TravelOccurrence::from_bytes(derive(0)).map_err(|_| Unavailable)?;
         #[cfg(not(any(test, feature = "test-support")))]
         let haunted = PaidTravelRequest::is_haunted_darashia(&prompt.route);
         #[cfg(not(any(test, feature = "test-support")))]
@@ -749,15 +779,18 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 .root
                 .haunted_travel_diversion(character_id, occurrence.as_bytes())
                 .await
-                .ok()?;
+                .map_err(Durability)?;
         let runtime = self.runtime.lock().await;
-        self.host.npc_conversations().current_npc(
-            self.host.chat(),
-            &runtime,
-            actor,
-            command.game_session_id,
-            intent,
-        )?;
+        self.host
+            .npc_conversations()
+            .current_npc(
+                self.host.chat(),
+                &runtime,
+                actor,
+                command.game_session_id,
+                intent,
+            )
+            .ok_or(Unavailable)?;
         let authored = &prompt.route.route.destination;
         let mut destination = crate::durability::character_last_position::LastPositionCell {
             x: authored.x,
@@ -769,7 +802,8 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             let diversion = ghostship::diverts_to_ghostship(
                 runtime.content_pin().server_artifact_digest(),
                 occurrence,
-            )?;
+            )
+            .ok_or(Unavailable)?;
             if diversion {
                 destination = PaidTravelRequest::GHOSTSHIP_DESTINATION;
             }
@@ -794,25 +828,38 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             })
             .is_none_or(|tile| map.facts.house_tile(tile) || map.facts.doors().blocks(tile))
         }) {
-            return None;
+            return Err(Unavailable);
         }
-        let (gold, platinum, crystal) = npc_command::bank_coin_definitions(self, &runtime)?;
-        let index =
-            super::super::npc_command::host::pinned_index(&runtime, self.active_generation)?;
+        let (gold, platinum, crystal) =
+            npc_command::bank_coin_definitions(self, &runtime).ok_or(Unavailable)?;
+        let index = super::super::npc_command::host::pinned_index(&runtime, self.active_generation)
+            .ok_or(Unavailable)?;
         let backpack = crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
             production_key: crate::gameplay_transport::npc_command::DEFAULT_BACKPACK.into(),
             revision_ref: index
-                .revision(crate::gameplay_transport::npc_command::DEFAULT_BACKPACK)?
+                .revision(crate::gameplay_transport::npc_command::DEFAULT_BACKPACK)
+                .ok_or(Unavailable)?
                 .into(),
         };
         drop(runtime);
-        let native = self.active_generation?.native_gameplay()?;
+        let native = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or(Unavailable)?;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(barrier) = super::PAID_CONFIRMATION_BACKPACK.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let stored = self
             .root
             .read_character_backpack(self.character, character_id)
             .await
-            .ok()?;
+            .map_err(|error| match error {
+                ItemTransferError::Unavailable(error) => Durability(error),
+                _ => Unavailable,
+            })?;
         let backpack = super::super::npc_command::host::generation_item_facts(
             native,
             stored
@@ -820,11 +867,11 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 .map(|stored| &stored.backpack.definition)
                 .unwrap_or(&backpack),
         )
-        .ok()?;
-        Some(PaidTravelRequest {
+        .map_err(|_| Unavailable)?;
+        Ok(PaidTravelRequest {
             command: crate::foundation::CommandRef::new(
                 command.game_session_id,
-                crate::foundation::CommandId::new(command.command_id).ok()?,
+                crate::foundation::CommandId::new(command.command_id).map_err(|_| Unavailable)?,
             ),
             arrival: PendingArrival {
                 occurrence,

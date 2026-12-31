@@ -296,7 +296,7 @@ fn an_item_is_equipped_and_unequipped_once_and_every_refusal_writes_nothing() ->
                     .await
                     .checkout_outcome()
                 {
-                    CheckoutOutcome::Acquired(replay) => replay,
+                    CheckoutOutcome::Acquired((replay, _)) => replay,
                     CheckoutOutcome::Busy(busy) =>
                         return Err(debug(DurabilityError::HolderBusy(busy)).into()),
                     CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
@@ -399,7 +399,7 @@ fn an_item_is_equipped_and_unequipped_once_and_every_refusal_writes_nothing() ->
             .await
             .checkout_outcome()
         {
-            CheckoutOutcome::Acquired(replay) => replay,
+            CheckoutOutcome::Acquired((replay, _)) => replay,
             CheckoutOutcome::Busy(busy) => {
                 return Err(debug(DurabilityError::HolderBusy(busy)).into());
             }

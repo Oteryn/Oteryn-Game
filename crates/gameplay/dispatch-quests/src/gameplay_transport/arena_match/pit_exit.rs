@@ -95,6 +95,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 supplied: fence.item_fence(),
                 world: binding.world_id(),
                 channel,
+                issued: std::sync::Arc::default(),
             }
         };
         let cause = durable::MatchCause::Step {

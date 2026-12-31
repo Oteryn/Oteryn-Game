@@ -171,6 +171,25 @@ pub(super) async fn exercise(
                 canonical.track(&state.track).cloned().ok_or("own track")?,
             );
         }
+        // A reward that also advances another quest commits that part as its own transition.
+        for (index, participant) in callback.participants.iter().enumerate() {
+            let key = oteryn_gameplay_quests::quest::reward_callbacks::participant_key(
+                &callback.key,
+                index,
+            );
+            transitions.push(
+                canonical
+                    .transition(&key)
+                    .cloned()
+                    .ok_or("participant transition")?,
+            );
+            for track in participant.tracks() {
+                tracks.insert(
+                    track.to_owned(),
+                    canonical.track(track).cloned().ok_or("participant track")?,
+                );
+            }
+        }
         for parent in &callback.requires {
             tracks.insert(
                 parent.track.clone(),

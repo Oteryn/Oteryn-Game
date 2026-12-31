@@ -1097,3 +1097,29 @@ fn poacher_caves_journal_requires_cohort_kills_and_the_game_checkpoint() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn only_the_authored_greeting_ends_the_kingsday_journey() -> Result<(), String> {
+    let key = "oteryn:quest-reward/worldchg-m31/kingsday/greeting";
+    let rows: Vec<_> = super::npc_callbacks()?
+        .into_iter()
+        .filter(super::kingsday_greeting)
+        .collect();
+    assert_eq!(
+        rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
+        [key]
+    );
+    let greeting = &rows[0];
+    let changed: [fn(&mut crate::quest::reward_callbacks::RewardCallback); 4] = [
+        |row| row.npc = "oteryn:npc.someone_else".into(),
+        |row| row.key.push_str("/other"),
+        |row| row.quest = super::LUMBERJACK_QUEST.into(),
+        |row| row.storage[0].minimum = 0,
+    ];
+    for change in changed {
+        let mut row = greeting.clone();
+        change(&mut row);
+        assert!(!super::kingsday_greeting(&row), "{}", row.key);
+    }
+    Ok(())
+}

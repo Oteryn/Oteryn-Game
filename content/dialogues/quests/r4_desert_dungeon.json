@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.adrenius",
+      "greet": "Hello, |PLAYERNAME|! What can I do for you?",
+      "farewell": "Good bye.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Adrenius/Transcripts",
+        "https://tibia.fandom.com/wiki/Key_4023",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua:90"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.hagor",
+      "greet": "Greetings, adventurer |PLAYERNAME|. What leads you to me?",
+      "farewell": "Good bye.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Hagor/Transcripts",
+        "https://tibia.fandom.com/wiki/Key_4022",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua:90"
+      ]
+    }
+  ]
+}

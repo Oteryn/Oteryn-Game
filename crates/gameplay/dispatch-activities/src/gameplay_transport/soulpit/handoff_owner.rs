@@ -199,7 +199,12 @@ impl SoulpitOwnerPassFailure {
                     DurabilityError::RootPassDeadlineExceeded
                         | DurabilityError::Unavailable
                         | DurabilityError::CommitTransactionTimeout
-                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        | DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::Database(
+                            SqlxFailureClass::RetryableStatement
+                                | SqlxFailureClass::Deadlock
+                                | SqlxFailureClass::ServerCondition
+                        )
                 )
             )
     }
@@ -858,5 +863,22 @@ where
             participants,
         };
         self.soulpit_result(self.enter_native_soulpit(group, entry).await?)
+    }
+}
+
+#[test]
+fn soulpit_progress_commit_failures_schedule_a_fresh_owner_pass() {
+    for error in [
+        DurabilityError::CommitOutcomeUnknown,
+        DurabilityError::Database(SqlxFailureClass::Deadlock),
+        DurabilityError::Database(SqlxFailureClass::ServerCondition),
+    ] {
+        let pass = SoulpitOwnerPassFailure::new(
+            "commit_soulpit_progress",
+            1,
+            None,
+            SoulpitWriteError::from(error).into(),
+        );
+        assert!(pass.transient(), "{pass:?}");
     }
 }

@@ -22,9 +22,10 @@
       "take": [{"item": "oteryn:item.tibia.i12228", "count": 1}],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
       "reply": ["The blue-and-yellow pairing is green. Report to Nathaniel."],
       "sources": [
+        "https://tibia.fandom.com/wiki/I_Did_My_Part",
         "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
         "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f/data/items/items.xml",
         "OTERYN_AUTHORED_APPROXIMATION: chosen green branch s3; blue=1, yellow=2, green=3; read-only peer; requires the separately packaged mark-blue opening owner."

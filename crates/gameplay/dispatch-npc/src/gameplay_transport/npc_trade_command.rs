@@ -636,6 +636,18 @@ pub async fn trade<H: NpcHost>(
             )
             .await
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
+        let shop_premium = if request.cause.npc_key
+            == crate::content::npc_catalogue::quest_shops::ALBINIUS
+            && request.item.definition.production_key
+                == crate::content::npc_catalogue::quest_shops::BLANK_IMBUEMENT_SCROLL
+        {
+            let _ = admission.host.session_premium_gate(session).await;
+            admission
+                .premium_coordinator
+                .map(|gate| gate as &dyn crate::durability::bed_regen::BedPremiumGate)
+        } else {
+            None
+        };
         admission
             .root
             .commit_npc_shop_buy(
@@ -645,6 +657,7 @@ pub async fn trade<H: NpcHost>(
                 request,
                 &weights,
                 yasir_position,
+                shop_premium,
             )
             .await
     } else if let Some(source) = yasir_position {

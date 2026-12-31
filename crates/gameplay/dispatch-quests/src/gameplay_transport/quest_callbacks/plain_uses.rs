@@ -53,7 +53,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) -> UseOutcome {
         match use_starts::of_missed(rows.iter().map(|row| row.key.as_str())) {
             Some(starts) => self.start_use(actor, command, at, starts).await,
-            None => UseOutcome::rejected(),
+            None => super::refusal::unstarted_use(command.command_id),
         }
     }
 }
@@ -68,7 +68,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) -> UseOutcome {
         let session = command.game_session_id;
         let Ok(id) = CommandId::new(command.command_id) else {
-            return UseOutcome::rejected();
+            return super::refusal::unstarted_use(command.command_id);
         };
         let ready = {
             let (runtime, states) = self.lock_callback_guards().await;
@@ -84,7 +84,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             || quest_scripts::of_callback(starts).is_empty()
             || !self.scripts_admit(starts, &turn).await
         {
-            return UseOutcome::rejected();
+            return super::refusal::unstarted_use(command.command_id);
         }
         self.settle_scripts(starts, &turn, UseDisposition::Committed)
             .await;

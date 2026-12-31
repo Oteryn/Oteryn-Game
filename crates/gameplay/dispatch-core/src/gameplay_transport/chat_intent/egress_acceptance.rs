@@ -13,6 +13,15 @@ impl ChatRuntime {
             .peek()
             .cloned()
     }
+    /// The custody of the line that was taken last was not proven to its end, so it was not sent
+    /// and stays the first of its queue.
+    pub fn put_back_line(&self, session: GameSessionId) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            entry.egress.put_back();
+        }
+    }
     pub fn party_destination(
         &self,
         session: GameSessionId,

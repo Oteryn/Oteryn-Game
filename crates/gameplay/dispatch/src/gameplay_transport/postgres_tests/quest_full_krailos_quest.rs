@@ -212,12 +212,11 @@ async fn exercise(
     let [clock] = cb.state_operations.as_slice() else {
         return Err("daily clock".into());
     };
-    let carried = async || -> TestResult<i64> {
+    let carried = async |key: &str| -> TestResult<i64> {
         Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_production_key=$3")
-        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(&reward.item).fetch_one(&h.pool).await?)
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(key).fetch_one(&h.pool).await?)
     };
-    // The four contacts without a dialogue of their own give the default greeting and
-    // nothing else. Ghorza has a greeting, but neither of her two requests opens a mission.
+    // Asking for a mission only opens an offer. Acceptance commits the first stage.
     let [larek, ghorza, grubokk, nibble, vuzrog] = install_with_offsets(
         o,
         a,
@@ -234,7 +233,7 @@ async fn exercise(
     let before = tracks(h).await?;
     for (npc, n) in [(larek, 100), (grubokk, 110), (nibble, 120), (vuzrog, 130)] {
         assert!(!talk(o, a, npc, n, "hi").await?.is_empty());
-        assert!(talk(o, a, npc, n + 1, "quest").await?.is_empty());
+        assert!(!talk(o, a, npc, n + 1, "quest").await?.is_empty());
         talk(o, a, npc, n + 2, "bye").await?;
         assert_eq!(tracks(h).await?, before);
     }
@@ -252,12 +251,22 @@ async fn exercise(
         .is_empty()
     );
     assert!(!talk(o, a, ghorza, 141, "hi").await?.is_empty());
-    for (id, word) in [(142, "water"), (143, "quest"), (144, "yes")] {
-        assert!(talk(o, a, ghorza, id, word).await?.is_empty(), "{word}");
-    }
-    talk(o, a, ghorza, 145, "bye").await?;
+    assert!(talk(o, a, ghorza, 142, "water").await?.is_empty());
+    assert!(!talk(o, a, ghorza, 143, "quest").await?.is_empty());
     assert_eq!(tracks(h).await?, before);
-    assert_eq!(carried().await?, 0);
+    assert!(!talk(o, a, ghorza, 144, "yes").await?.is_empty());
+    talk(o, a, ghorza, 145, "bye").await?;
+    assert_eq!(track(h, "oteryn:quest-progress/krailos/hunger").await?, 1);
+    assert_eq!(track(h, "oteryn:quest-progress/krailos/started").await?, 1);
+    for (id, word) in [(150, "hi"), (151, "quest"), (152, "yes")] {
+        assert!(!talk(o, a, larek, id, word).await?.is_empty());
+    }
+    talk(o, a, larek, 153, "bye").await?;
+    assert_eq!(track(h, "oteryn:quest-progress/krailos/hungry").await?, 1);
+    for key in ["oteryn:item.tibia.i4867", "oteryn:item.tibia.i22651"] {
+        assert_eq!(carried(key).await?, 1);
+    }
+    assert_eq!(carried(&reward.item).await?, 0);
     assert_eq!(track(h, &clock.track).await?, 0);
     assert_eq!(
         use_object(o, a, flask.position, flask.ordinal).await?,
@@ -265,13 +274,13 @@ async fn exercise(
     );
     let used = track(h, &clock.track).await?;
     assert!(used > 0);
-    assert_eq!(carried().await?, i64::from(reward.count));
+    assert_eq!(carried(&reward.item).await?, i64::from(reward.count));
     assert_eq!(
         use_object(o, a, flask.position, flask.ordinal).await?,
         UseDisposition::Rejected
     );
     assert_eq!(track(h, &clock.track).await?, used);
-    assert_eq!(carried().await?, i64::from(reward.count));
+    assert_eq!(carried(&reward.item).await?, i64::from(reward.count));
     assert_eq!(receipts(h, &cb.key, None).await?, 1);
     Ok(())
 }

@@ -32,6 +32,12 @@ pub const MAX_READ_CONNECTIONS: u32 = 32;
 /// root with one connection, so it holds without a measurement of its own.
 const READ_CONNECTION_RESIDENT_BYTES: usize = ROOT_TOTAL_RESIDENT_BYTES;
 
+/// How long a caller with a lane or another guard waits for a read connection. A connection goes
+/// back to its pool in a task of its own, and the pool opens one only when somebody asks, so the
+/// next read of the same caller would otherwise find nothing. A read keeps no guard, so this
+/// wait cannot block the read that it waits for.
+const GUARDED_CHECKOUT_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// How a look waits for the write holder on a root without read connections.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HolderTurn {
@@ -569,7 +575,7 @@ impl DurabilityRoot {
     }
 
     /// Waits in arrival order for a read connection. A caller that must not wait while it holds
-    /// a lane or another guard gets only a connection that is idle now.
+    /// a lane or another guard waits [`GUARDED_CHECKOUT_WAIT`] at most.
     async fn checkout_read_connection(
         &self,
         pool: &PgPool,
@@ -580,13 +586,27 @@ impl DurabilityRoot {
             .into_iter()
             .flatten()
             .fold(now + DB_PASS_DEADLINE, TokioInstant::min);
-        let connection = if holder_wait_forbidden() || deadline <= now {
-            pool.try_acquire()
+        let wait_until = if holder_wait_forbidden() {
+            deadline.min(now + GUARDED_CHECKOUT_WAIT)
         } else {
-            match tokio::time::timeout_at(deadline, pool.acquire()).await {
-                Ok(Ok(connection)) => Some(connection),
-                Ok(Err(sqlx::Error::PoolTimedOut)) | Err(_) => None,
-                Ok(Err(error)) => return Err(error.into()),
+            deadline
+        };
+        let connection = if let Some(idle) = pool.try_acquire() {
+            Some(idle)
+        } else if wait_until <= now {
+            None
+        } else {
+            let opened = async {
+                if wait_until < deadline && pool.size() < pool.options().get_max_connections() {
+                    open_read_connection(pool.clone()).await
+                } else {
+                    Some(pool.acquire().await)
+                }
+            };
+            match tokio::time::timeout_at(wait_until, opened).await {
+                Ok(Some(Ok(connection))) => Some(connection),
+                Ok(Some(Err(sqlx::Error::PoolTimedOut)) | None) | Err(_) => None,
+                Ok(Some(Err(error))) => return Err(error.into()),
             }
         };
         connection.ok_or_else(|| {
@@ -594,6 +614,22 @@ impl DurabilityRoot {
             DurabilityError::HolderBusy(HolderBusy(()))
         })
     }
+}
+
+/// Opens a connection in a task of its own: a caller that stops waiting leaves the connection
+/// idle in the pool for its next read, instead of a half-open one that is thrown away.
+async fn open_read_connection(
+    pool: PgPool,
+) -> Option<Result<PoolConnection<Postgres>, sqlx::Error>> {
+    let (give, take) = tokio::sync::oneshot::channel();
+    let _detached = oteryn_task_supervisor::spawn_lifecycle_supervised(
+        "durability-read-open",
+        None,
+        async move {
+            let _ = give.send(pool.acquire().await);
+        },
+    );
+    take.await.ok()
 }
 
 pub(super) async fn answer_look<T, F>(

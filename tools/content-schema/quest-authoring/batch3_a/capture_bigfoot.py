@@ -59,6 +59,10 @@ def gnomerik(c):
     # https://github.com/Oteryn/Oteryn-Game/pull/2843#issuecomment-6589103264
     # https://github.com/Oteryn/Oteryn-Game/pull/2843#issuecomment-6589517205
     c.track("NeedsBeer", maximum=1, npc=npc, line=68)
+    # Gnomerik resets Test to zero before question one (line 87). Match the
+    # quest catalogue even when that reset needs no durable write.
+    score = c.track("Test")
+    c.tracks[score]["initial"] = c.tracks[score]["min"] = 0
     first = len(c.rules)
     c.rule(npc, "beer-required", 68, ["recruit", "test", "result"],
            guards=[c.guard("NeedsBeer", "eq", 1)], say=70)

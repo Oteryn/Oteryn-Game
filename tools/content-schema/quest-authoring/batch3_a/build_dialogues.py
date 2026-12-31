@@ -5,6 +5,7 @@ semantic part of Lua if/elseif lowering and is deliberately never sorted.
 """
 
 import argparse
+import copy
 import json
 from pathlib import Path
 
@@ -52,19 +53,69 @@ def validate_document(document):
             raise ValueError(f"Empty reply: {rule['key']}")
 
 
+def grindstone_reports(document):
+    """https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Grindstone_Hunt"""
+    # The successful stone callback records pickup time. Existing saves without
+    # a pickup timestamp retain their normal reward.
+    tracks = document["tracks"]
+    status = next(t for t in tracks if t["key"].endswith("/grindstone_status"))
+    clock = status["key"].replace("grindstone_status", "grindstone_found_at")
+    stone = PIN + "data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+    tracks.insert(tracks.index(status), dict(status, key=clock, sources=[stone]))
+
+    rules = document["rules"]
+    reports = [r for r in rules if "/gnomeral/branch-214-27-1-1" in r["key"]]
+    late = []
+    for report in reports:
+        # The mission requires rank 480, so only the last two promotion
+        # brackets and the ordinary report can match.
+        if report["key"].endswith(("-rank-26", "-rank-27")):
+            continue
+        row = copy.deepcopy(report)
+        row["key"] = row["key"].replace("214-27-1-1", "214-27-1-1-late")
+        row["sources"].append(stone)
+        row["guards"].extend([
+            {"kind": "storage", "track": clock, "op": "ge", "value": 0},
+            {"kind": "storage_time", "track": clock, "op": "lt", "offset_seconds": -3600},
+        ])
+        row["reply"] = [row["reply"][0].split(" Take your tokens")[0]]
+        row["effects"] = [e for e in row["effects"] if e.get("item") != "oteryn:item.tibia.i15698"]
+        [rank] = [e for e in row["effects"] if e["kind"] == "add" and e["track"].endswith("/rank")]
+        # Promotion guards compare the old score against the post-award bracket.
+        for guard in row["guards"]:
+            if guard["op"] == "between" and guard["track"] == rank["track"]:
+                guard["value"] += rank["value"] - 5
+                guard["maximum"] += rank["value"] - 5
+        rank["value"] = 5
+        late.append(row)
+    first = rules.index(reports[0])
+    rules[first:first] = late
+
+
 def materialize(quest, check=False):
     source = HERE / "npc" / f"{quest}.json"
     target = REPO / "content/dialogues/quest-rules" / f"quest-batch3-a-{quest}.json"
     document = json.loads(source.read_text())
     if document["quest"] != QUESTS[quest]:
         raise ValueError(f"Wrong quest source: {source}")
+    if quest == "bigfoot_burden":
+        grindstone_reports(document)
+    if quest == "fathers_burden":
+        # https://tibia.fandom.com/wiki/A_Father%27s_Burden_Quest/Spoiler#Mission
+        # Tereban initializes every pending material to 1 on acceptance (Crystal
+        # tereban_functions.lua:173-181). An absent flag cannot authorize a debit.
+        for rule in document["rules"]:
+            if rule.get("keyword_mode") == "exact" and rule["key"].endswith("-offer"):
+                [pending] = rule["guards"]
+                pending.update(op="eq", value=1)
+                rule["sources"].append(PIN + "data-global/npc/tereban_functions.lua:173-181")
     validate_document(document)
     if quest == "the_hidden_city_of_beregar":
         # Native STEP measures the 180-second payment window from its start.
         [payment] = [rule for rule in document["rules"]
                      if rule["key"].endswith("/pythius_the_rotten/golden-mug")]
         [clock] = [effect for effect in payment["effects"]
-                   if effect["kind"] == "set_now_plus" and effect["value"] == 180]
+                   if effect["kind"] == "set_now_plus" and effect["value"] in (0, 180)]
         clock["value"] = 0
     payload = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
     if check:

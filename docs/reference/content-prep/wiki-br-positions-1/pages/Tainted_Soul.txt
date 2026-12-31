@@ -1,0 +1,216 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para Tainted Soul
+← Tainted Soul
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Criatura|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name             = Tainted Soul
+| hp               = 250
+| exp              = 0
+| boss             =
+| isboss           = não
+| bosstype         =
+| bosscooldown     =
+| bosstimeout      =
+| summon           =
+| convince         =
+| illusionable     = sim
+| creatureclass    = Criaturas Mágicas
+| primarytype      =
+| secondarytype    =
+| pushable         = não
+| pushobjects      = sim
+| speed            = 85
+| charm            = 15
+| defense          = 10
+| mitigation       = 0.72
+| ocorrencia       = comum
+| dificuldade      = fácil
+| maxdmg           = 78
+| abilities        = [[Melee|Corpo a corpo]] (0-30?), [[Life Drain]] (22-48), [[Mana Drain]] (15-25), [[Invisibilidade]], [[Summon Creature|Sumona]] 0-1 Tainted Soul, [[Self-Healing]] (20-30).
+| hab_physical     =
+| hab_earth        =
+| hab_fire         =
+| hab_death        =
+| hab_energy       =
+| hab_holy         =
+| hab_ice          =
+| hab_lifedrain    =
+| hab_manadrain    =
+| hab_drowning     =
+| hab_cura         =
+| hab_invis        =
+| hab_velocidade   =
+| hab_debuff       =
+| hab_invoca       =
+| hab_drunk        =
+| hab_paralyze     =
+| hab_antitrap     =
+| physicalDmgMod   = 50%
+| earthDmgMod      = 100%
+| fireDmgMod       = 100%
+| deathDmgMod      = 0%
+| energyDmgMod     = 80%
+| holyDmgMod       = 110%
+| iceDmgMod        = 100%
+| healDmgMod       = 100%
+| reflete          =
+| immunities       = Paralysis
+| ignoresfields    =
+| implemented      = 10.80
+| removed          =
+| respawnblocked   =
+| behavior         = Combate corpo a corpo e à distância. Foge com a [[Hit Points|vida]] baixa.
+| sounds           = "*Crinkle*"; "*Sizzle*".
+| locationRaid     =
+| lootcomum        =
+| lootincomum      =
+| lootsemiraro     =
+| lootraro         = [[Small Ruby]].
+| lootmuitoraro    =
+| lootEvent        =
+| lootRaid         =
+| notes            =
+<noinclude><p><spoiler>
+* Pode ser transformada em uma [[Redeemed Soul]] ao se usar [[Sacred Antler Talisman]] nela.
+</spoiler></p></noinclude>
+| history          = Se um mortal tem o azar de se perder no pântano e acaba morrendo por lá, muitas vezes sua alma é incapaz de encontra a paz. Ela  passa a vagar pelo pântano com um espectro, um fantasma de luz, em busca de paz e salvação. E, essas almas infelizes podem ser capturadas e amaldiçoadas por [[Witch|bruxas]] e feiticeiros que as transformam em Tainted Soul. Assim, uma vez maculadas, elas se tornam agressivas e invejosa, atacando tudo o que encontram. Contudo, há relatos de que é possível libertá-las.
+}}
+<noinclude>[[Categoria:Padrão Antigo]]</noinclude>
+
+Predefinições usadas nesta página:
+￼
+Small Ruby (ver código-fonte)
+￼
+Predefinição:Extension DPL (ver código-fonte) (protegida)
+￼
+Predefinição:ImagemOuUpload (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/CélulaDano (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/Template/Criaturas Mágicas (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Item (ver código-fonte) (protegida)
+￼
+Predefinição:Loc (ver código-fonte)
+￼
+Predefinição:Loc/cat (ver código-fonte)
+￼
+Predefinição:Locations (ver código-fonte) (protegida)
+￼
+Predefinição:Loot (ver código-fonte) (protegida)
+￼
+Predefinição:Loot/Format (ver código-fonte) (protegida)
+￼
+Predefinição:Loot/Text (ver código-fonte) (protegida)
+￼
+Predefinição:Pre (ver código-fonte) (protegida)
+￼
+Predefinição:Raid Locations (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+Retornar para Tainted Soul.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼

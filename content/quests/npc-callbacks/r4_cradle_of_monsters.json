@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/cradle-of-monsters/avan-report",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Mission_3:_Rhindeers"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/cradle-of-monsters/ingol-passage",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Access_to_Ingol"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/cradle-of-monsters/laboratory-access",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Mission_1:_Access_to_the_Laboratory"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/cradle-of-monsters/rhindeers",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "initial": 0,
+      "min": 0,
+      "max": 100,
+      "writable": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Mission_3:_Rhindeers"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/cradle-of-monsters/avan-report",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "npc": "oteryn:npc.avan",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/avan-report",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for your assistance. Feel free to pass now and discuss all possible scientific discrepancies with Doctor Marrow himself."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Mission_3:_Rhindeers"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/laboratory-access",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/rhindeers",
+          "minimum": 100,
+          "maximum": 100
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/cradle-of-monsters/laboratory-access",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "npc": "oteryn:npc.vasko",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/laboratory-access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i16103",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24382",
+          "count": 10
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Mmmm, smells delicious! Thank you! You can pass now - and I can eat now."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Mission_1:_Access_to_the_Laboratory",
+        "https://tibia.fandom.com/wiki/Mushroom_Pie",
+        "https://tibia.fandom.com/wiki/Bug_Meat"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/ingol-passage",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/cradle-of-monsters/ingol-passage",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "npc": "oteryn:npc.ysbasra",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/ingol-passage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you so much. I beg you though, please hurry!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Access_to_Ingol",
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true
+      }
+    }
+  ]
+}

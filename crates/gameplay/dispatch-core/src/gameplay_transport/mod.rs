@@ -81,6 +81,7 @@ pub mod highscores;
 pub mod hireling;
 pub mod hosted;
 pub mod hotkey_equip;
+pub mod house_eviction;
 pub mod house_item_use;
 pub mod house_query;
 pub mod house_transfer;
@@ -1527,6 +1528,12 @@ pub fn park_command(busy: HolderBusy) {
     let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(Some(busy)));
 }
 
+/// The command committed and has its answer. A refusal that a follow-up flagged must not run it
+/// again: the second run would answer for a value that the first one already took.
+pub fn forget_parking() {
+    let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(None));
+}
+
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static ROPE_HOLDER_REGISTRATIONS: tokio::sync::mpsc::UnboundedSender<RopeHolderRegistration>;
@@ -1767,6 +1774,23 @@ pub fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
 /// outside the lane through the holder FIFO instead of reading it as absent.
 pub fn flag_checkout(error: crate::durability::DurabilityError) {
     flag_checkout_ref(&error);
+}
+
+/// Like [`flag_checkout`] for a read-only answer: a cancelled or timed-out statement is asked
+/// again too, and any other failure names itself in the log before the plain refusal.
+#[track_caller]
+pub fn flag_unread(error: crate::durability::DurabilityError) {
+    if transient_preparation(&error) {
+        flag_busy(HolderBusy::deadline());
+        return;
+    }
+    let at = std::panic::Location::caller();
+    operator_event(&format!(
+        "event=page_read_refused at={}:{} reason={}",
+        at.file(),
+        at.line(),
+        durability_error_token(&error),
+    ));
 }
 
 pub fn flag_checkout_ref(error: &crate::durability::DurabilityError) {
@@ -2062,6 +2086,9 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             None => tokio::time::sleep_until((now + self.backoff).min(self.deadline)).await,
         }
+        // A turn can come without a wait. An attempt that ends before it takes the holder must
+        // not keep the other connections of this listener from running.
+        tokio::task::yield_now().await;
         tokio::time::Instant::now() < self.deadline
     }
 

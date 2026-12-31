@@ -138,6 +138,8 @@ class ModifierTests(unittest.TestCase):
             "value": {"modifiers": {"state": "KNOWN", "value": []}},
         }
         self.assertIsNone(compiler.qualify(*args))
+        # The appearance name corrections state the name of the moonsilver sceptre.
+        names = {53221: {"state": "KNOWN", "value": "moonsilver sceptre"}}
         for iid in [53219, 53220, 53221, 53222, 53230]:
             args = self.args(iid)
             before = copy.deepcopy(args[1])
@@ -145,7 +147,8 @@ class ModifierTests(unittest.TestCase):
             self.assertIsNotNone(row)
             self.assertEqual(args[1], before)
             self.assertEqual(
-                compiler.leaf(args[1], "presentation.name"), {"state": "UNKNOWN"}
+                compiler.leaf(args[1], "presentation.name"),
+                names.get(iid, {"state": "UNKNOWN"}),
             )
             self.assertTrue(
                 all(

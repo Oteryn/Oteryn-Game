@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.roshamuul_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/roshamuul/choking-fear-kills",
+      "initial": 0,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/retching-horror-kills",
+      "initial": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/terrorsleep-kills",
+      "initial": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.choking_fear",
+      "transition": "oteryn:quest-transition/roshamuul/choking-fear",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/choking-fear-kills",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 499
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Face_Your_Fears"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.frazzlemaw",
+      "transition": "oteryn:quest-transition/roshamuul/frazzlemaw",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 2147483646
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/creaturescripts_lower_roshamuul.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:53-60"
+      ],
+      "top_damage_party": true
+    },
+    {
+      "creature": "oteryn:creature.retching_horror",
+      "transition": "oteryn:quest-transition/roshamuul/retching-horror",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/retching-horror-kills",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 99
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.sight_of_surrender",
+      "transition": "oteryn:quest-transition/roshamuul/sight-of-surrender",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 2147483637
+          },
+          "add": 10
+        }
+      ],
+      "room": null,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Killing_Sights_of_Surrender"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.silencer",
+      "transition": "oteryn:quest-transition/roshamuul/silencer",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 2147483646
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/creaturescripts_lower_roshamuul.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:53-60"
+      ],
+      "top_damage_party": true
+    },
+    {
+      "creature": "oteryn:creature.terrorsleep",
+      "transition": "oteryn:quest-transition/roshamuul/terrorsleep",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/terrorsleep-kills",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 99
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Not_Afraid_Of_The_Dark"
+      ]
+    }
+  ]
+}

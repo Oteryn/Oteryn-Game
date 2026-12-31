@@ -307,16 +307,13 @@ async fn journey(h: &Harness) -> TestResult {
     assert_eq!(track(h, QUESTLINE).await?, 5);
     for (n, sign) in signs.iter().enumerate() {
         let pos = at(sign)?;
-        player
-            .step(
-                Position {
-                    x: pos.x - 1,
-                    ..pos
-                },
-                StepDirection::East,
-                pos,
-            )
-            .await?;
+        // A statue stands west of the scorpion inscription, so enter that one from the east.
+        let (x, direction) = if sign.key.ends_with("scorpion") {
+            (pos.x + 1, StepDirection::West)
+        } else {
+            (pos.x - 1, StepDirection::East)
+        };
+        player.step(Position { x, ..pos }, direction, pos).await?;
         assert_eq!(track(h, &sign.storage[0].track).await?, 1);
         assert_eq!(track(h, QUESTLINE).await?, 6 + i64::try_from(n)?);
         assert_eq!(carried(h, &scroll.item).await?, i64::from(scroll.count));

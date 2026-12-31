@@ -1,5 +1,6 @@
 """Lower the retained Brainstealer layout and Wiki finale into native callbacks."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -12,6 +13,7 @@ SHIELD = "oteryn:quest-progress/too-hot/crystal-shield"
 CLEAR = "oteryn:quest-progress/too-hot/brainstealer-clear"
 NPC = "oteryn:npc.gnomevisor"
 WIKI = "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+SPOILER = "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109"
 DONOR = ("crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
          "data-global/scripts/actions/bosses_levers/the_brainstealer.lua:1-23")
 
@@ -37,10 +39,11 @@ def world(key, trigger, point, ordinal, appearance, **fields):
 
 def npc(key, name, keyword, change, required, reply, **fields):
     return dict(key="oteryn:quest-reward/too-hot-" + key, quest=QUEST, npc=name,
-                keywords=[keyword], topic=0, next_topic=0, storage=change, requires=required,
+                keywords=[keyword], topic=fields.get("topic", 0), next_topic=fields.get("next_topic", 0),
+                storage=change, requires=required,
                 take=[], give=fields.get("give"), outfit=None, achievement=fields.get("achievement"),
                 completes=fields.get("completes", False),
-                reply=[reply], sources=[WIKI])
+                reply=[reply], sources=fields.get("sources", [WIKI]))
 
 
 def documents():
@@ -88,15 +91,44 @@ def documents():
     world_doc["callbacks"][0].update(return_on_failure=True, failure_message="You need a level 6 crystal shield.")
     # Every party member crosses the shield gate before reaching the isolated lever.
     world_doc["callbacks"][1]["storage"] = []
+    # Cursed Crypt, mapper 127.91 / 124.101 / 9. Only the approach is located;
+    # the map does not establish a destination for the Diremaw room.
+    crack = (32603, 31845, 9)
+    anchors.require(pos(crack), [409])
+    discovery = world("crypt-crack", "step_in", crack, 0, 409, teleport=None,
+                      requires_world_admission=True)
+    shard = "content/quests/definitions/quests-00200-00299.json"
+    records = json.loads((ROOT / shard).read_text())["records"]
+    (index, definition), = [(i, row["definition"]) for i, row in enumerate(records)
+                            if row["definition"]["identity"]["key"] == QUEST]
+    raw = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(raw.encode()).hexdigest()
+    discovery.update(storage=[storage(STAGE, 3, 3, set=4)],
+                     sources=[f"canonical:{shard}:1#/records/{index}/definition:sha256:{digest}",
+                              SPOILER + "#Cursed_Crypt",
+                              "content/world/placements/region-z09-x127-y124.b3"])
+    world_doc["callbacks"].append(discovery)
+    investigator = "oteryn:npc.gnomystery"
     npc_doc = dict(schema=1, tracks=[
         dict(writable=True, key=SHIELD, quest=QUEST, initial=0, min=0, max=7, sources=[WIKI]),
     ], callbacks=[
         npc("brainstealer-shield", NPC, "expecting", [storage(SHIELD, 0, 0, set=6)],
-            [storage(STAGE, 3, 3)], "Your work in the crypt is complete. Take this shield into the depths."),
-        npc("brainstealer-hand-in", NPC, "doing", [storage(SHIELD, 6, 6, set=7)],
-            [storage(CLEAR, 1, 1)], "You silenced the Brainstealer. I have strengthened your shield. Take this casket.",
+            [storage(STAGE, 5, 5)], "Your work in the crypt is complete. Take this shield into the depths.",
+            sources=[WIKI, SPOILER + "#Cursed_Crypt"]),
+        npc("brainstealer-hand-in", NPC, "doing", [storage(STAGE, 5, 5, set=6)],
+            [storage(CLEAR, 1, 1), storage(SHIELD, 6, 6)],
+            "You silenced the Brainstealer. Take this casket. Ask me about your shield when you are ready for the final upgrade.",
             give=dict(item="oteryn:item.tibia.i36836", count=1),
-            achievement="oteryn:achievement/some_like_it_hot", completes=True),
+            achievement="oteryn:achievement/some_like_it_hot", completes=True,
+            sources=[WIKI, SPOILER + "#The_Brainstealer"]),
+        npc("brainstealer-upgrade", NPC, "shield", [storage(SHIELD, 6, 6, set=7)],
+            [storage(STAGE, 6, 6)], "Your crystal shield is now at level seven.",
+            sources=[SPOILER + "#Shield_Level_7", SPOILER + "#Transcripts"]),
+        npc("crypt-news", investigator, "news", [storage(STAGE, 4, 4, set=5)], [],
+            "So we were right. There is an entrance! We will send out people to get more knowledge about this place immediately.",
+            topic=1, sources=[SPOILER + "#Transcripts"]),
+        npc("crypt-talk", investigator, "talk", [storage(STAGE, 4, 4, set=4, preserve=True)], [],
+            "Do you have any news for me?", next_topic=1, sources=[SPOILER + "#Transcripts"]),
     ])
     npc_doc["callbacks"].sort(key=lambda callback: callback["key"])
     x1, y1, z = layout["zone_from"]

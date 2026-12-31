@@ -24,6 +24,10 @@ def outputs(root):
     quote = lambda n: json.loads(re.search(r'"(?:[^"\\]|\\.)*"', lines[n - 1]).group())
     cite = lambda span: f'crystal:{REV}:{SOURCE}:{span}'
     guard = lambda op, value: {'kind': 'storage', 'track': PREFIX + 'done', 'op': op, 'value': value}
+    # https://tibia.fandom.com/wiki/The_Demon_Oak_Quest/Spoiler requires the visit
+    # before Oldrak. Use the stored stage for oldrak.lua:118, not the unconditional
+    # write on line 117 that would make his refusal unreachable.
+    visit = lambda op: {'kind': 'storage', 'track': PREFIX + 'progress', 'op': op, 'value': 1}
     set_value = lambda key, value: {'kind': 'set', 'track': PREFIX + key, 'value': value}
     topic = lambda value: {'kind': 'set_topic', 'value': value}
     def rule(name, words, reply, effects, guards, span, topics=()):
@@ -34,7 +38,9 @@ def outputs(root):
     rules = [rule('offer', words, [quote(104)], [topic(1)], [guard('lt', 1)], '102-105'),
              rule('finish', words, [quote(n) for n in (110, 111, 112)], [set_value('done', 2)], [guard('eq', 1)], '108-114'),
              rule('mission-noop', words, [], [], [guard('ge', 2)], '102-115'),
-             rule('mission-accept', ['yes'], [quote(119)], [set_value('progress', 2), topic(0)], [], '116-121', (1,)),
+             rule('mission-accept', ['yes'], [quote(119)], [set_value('progress', 2), topic(0)],
+                  [visit('ge'), guard('lt', 1)], '116-121', (1,)),
+             rule('mission-unvisited', ['yes'], [quote(123)], [topic(0)], [visit('lt')], '116-125', (1,)),
              rule('decline', ['no'], [quote(152)], [topic(0)], [], '151-153', (1,))]
     state = json.loads((root / 'content/quests/missions/quest-state.json').read_bytes())
     tracks = [{**{k: t[k] for k in ('key', 'quest', 'initial', 'min', 'max')}, 'sources': [cite('103-121')]}

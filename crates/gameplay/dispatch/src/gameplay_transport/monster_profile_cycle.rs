@@ -5,8 +5,6 @@ use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::ChannelRuntimeV1;
-#[cfg(test)]
-use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
 
 pub(super) mod memory_turn;

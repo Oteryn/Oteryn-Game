@@ -1,6 +1,8 @@
 //! The lever of a native fight writes the cooldown of its boss for the whole party, with the paid
 //! entry of `court_warlock`.
 
+use crate::content::ProjectV2AuthoringProfileData;
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::boss_encounter::{SourceBossLever, SourceRoom};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::GameSessionId;
@@ -40,6 +42,19 @@ pub fn wait_words(name: &str, left: u64) -> (String, String) {
     )
 }
 
+/// The name `BossLever` prints (boss_lever.lua:196-209): the display name of the boss creature.
+fn creature_display_name<'a>(content: &'a NativeGameplayState, key: &str) -> Option<&'a str> {
+    let row = content
+        .creature_profiles()
+        .records
+        .iter()
+        .find(|row| row.profile.target.key == key)?;
+    let ProjectV2AuthoringProfileData::Creature(profile) = &row.profile.data else {
+        return None;
+    };
+    Some(profile.details.as_deref()?.display_name.as_str())
+}
+
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// Tells a refused party who has to wait and how long. Another reason for the refusal, and a
     /// time that could not be read, stay without words.
@@ -51,18 +66,30 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         members: &[SourceBossMember],
         party: &[CurrentCharacterItemFence],
     ) {
-        let Some(row) = source::of_boss(lever.boss()) else {
-            return;
+        let (name, boss) = match source::of_boss(lever.boss()) {
+            Some(row) => (row.name, row.boss_key),
+            // A room that is not a source lever has its own script and words.
+            None if matches!(lever, SourceBossLever::Room(_)) => return,
+            None => {
+                let Some(name) = self
+                    .active_generation
+                    .and_then(|generation| generation.native_gameplay())
+                    .and_then(|content| creature_display_name(content, lever.creature()))
+                else {
+                    return;
+                };
+                (name, lever.boss_key())
+            }
         };
         for (&(_, position, member, _), fence) in members.iter().zip(party) {
             let left = self
                 .root
-                .read_boss_cooldown_left(self.character, self.holder, *fence, row.boss_key)
+                .read_boss_cooldown_left(self.character, self.holder, *fence, boss)
                 .await;
             let Ok(Some(left @ 1..)) = left else {
                 continue;
             };
-            let (own, about) = wait_words(row.name, left);
+            let (own, about) = wait_words(name, left);
             self.states.chat.push_quest_feedback(member, &own);
             if member != session {
                 self.states.chat.push_quest_feedback(session, &about);

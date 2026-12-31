@@ -80,6 +80,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -135,6 +144,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -177,6 +195,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -206,6 +233,15 @@
         "help"
       ],
       "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
@@ -243,6 +279,15 @@
         "help"
       ],
       "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
@@ -300,6 +345,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -310,6 +364,12 @@
           "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
           "op": "ge",
           "value": 13
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/kings_council",
+          "op": "ge",
+          "value": 1
         }
       ],
       "reply": [
@@ -330,10 +390,31 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
           "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "op": "ge",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "op": "lt",
+          "value": 13
         }
       ],
       "reply": [
@@ -418,6 +499,68 @@
         10
       ],
       "keyword_mode": "exact"
+    },
+    {
+      "key": "oteryn:quest-npc/the_order_of_the_stag/kesar_the_younger_day/help-underlevel",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "npc": "oteryn:npc.kesar_the_younger_day",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 250
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Talk to me again once you have proven yourself to Bounac."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:152"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_order_of_the_stag/kesar_the_younger_day/help-free-account",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "npc": "oteryn:npc.kesar_the_younger_day",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": false
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Talk to me again once you have proven yourself to Bounac."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:152"
+      ]
     },
     {
       "key": "oteryn:quest-npc/the_order_of_the_stag/kesar_the_younger_day/lion-prerequisite",

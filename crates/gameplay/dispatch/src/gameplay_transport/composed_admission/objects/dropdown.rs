@@ -82,9 +82,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     floor: i16::from(floor),
                 };
                 let snow = if destination != from {
-                    let Ok(snow) =
-                        snow_departures(map, actor, command.game_session_id, expected, now.get())
-                    else {
+                    let Ok(snow) = snow_departures(
+                        map,
+                        actor,
+                        command.game_session_id,
+                        expected,
+                        now.get(),
+                        runtime
+                            .actor_staff_visibility(actor)
+                            .is_ok_and(|(ghost, _, _)| ghost),
+                    ) else {
                         return UseDisposition::Rejected;
                     };
                     snow
@@ -182,21 +189,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return UseDisposition::Rejected;
                     };
                     let mut committed = false;
-                    self.commit_snowbunny_departure(
-                        pass,
-                        &permit,
-                        command.game_session_id,
-                        actor,
-                        pin,
-                        &snow,
-                        || {
-                            let (runtime, (positions, ())) = staged.publish();
-                            publish_snow_departures(&states, map, now.get(), &snow);
-                            finish(runtime, &mut states, positions[0]);
-                            committed = true;
-                        },
-                    )
-                    .await;
+                    let _ = self
+                        .commit_snowbunny_departure(
+                            pass,
+                            &permit,
+                            command.game_session_id,
+                            actor,
+                            pin,
+                            &snow,
+                            || {
+                                let (runtime, (positions, ())) = staged.publish();
+                                publish_snow_departures(&states, map, now.get(), &snow);
+                                finish(runtime, &mut states, positions[0]);
+                                committed = true;
+                            },
+                        )
+                        .await;
                     if !committed {
                         return UseDisposition::Rejected;
                     }

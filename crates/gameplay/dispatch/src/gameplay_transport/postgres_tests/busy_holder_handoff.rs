@@ -183,7 +183,6 @@ fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> Tes
                     .await?;
                 granted.send(()).map_err(|_| "grant")?;
                 ready.await?;
-                tokio::time::sleep(Duration::from_millis(100)).await;
                 assert!(root.is_ready(), "the previous pass returned the holder");
                 assert!(!root.background_holder_ready());
                 assert!(matches!(
@@ -195,6 +194,8 @@ fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> Tes
             }));
         let foreground = DurabilityRoot::with_holder_owner(async {
             first_pass.await?;
+            // The grant ends first: demand without a new ask keeps an idle holder just as long.
+            tokio::time::sleep(Duration::from_millis(100)).await;
             let _demand = root.foreground_demand()?;
             let _ticket = root.holder_waiter().ok_or("foreground ticket")?;
             queued.send(()).map_err(|_| "foreground readiness")?;

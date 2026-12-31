@@ -51,6 +51,11 @@ CORRECTIONS = {
 }
 BY_PILOT = {pilot: (unique, position, source, target)
             for unique, (pilot, position, source, target) in CORRECTIONS.items()}
+# Only the Canary pilot needs correction. Crystal 201189f8
+# data-global/startup/tables/chest.lua:1178-1184 already gives the item in
+# https://tibia.fandom.com/wiki/Giant_Smithhammer (itemid 3208).
+BY_PILOT['canary:reward-claim/quest/u7_6/explorer_society/giant_smith_hammer/hammer'] = (
+    6078, {'x': 32776, 'y': 32253, 'z': 8}, [[12510, 1]], [[3208, 1]])
 # Canonical container contents (charges already normalized to one instance).
 CANONICAL = {
     'canary:reward-claim/quest/key/id4502': (

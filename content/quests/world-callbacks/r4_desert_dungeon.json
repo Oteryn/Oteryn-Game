@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/desert-dungeon/library-key-4009",
+      "quest": "oteryn:quest.desert_dungeon_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32677,
+            "y": 32084,
+            "floor": -11
+          },
+          "appearance": 2469,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/desert-dungeon/library-key",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Desert_Dungeon_Quest/Spoiler#Long_Path",
+        "https://tibia.fandom.com/wiki/Key_4009",
+        "content/world/placements/region-z11-x127-y125.b3:32677,32084,11:ordinal=1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5015",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:6502"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i2969",
+          "count": 1,
+          "key_number": 4009
+        }
+      }
+    }
+  ]
+}

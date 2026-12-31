@@ -123,6 +123,7 @@ WORLD_FINAL_OUTPUTS = {
     "content/quests/native-death-bindings/qmech-m24-targuna-herald.json",
     "content/quests/questpc7-world-callbacks.json",
     "content/world/areas/islands/index.json",
+    "content/world/placements/authored-kilmaresh.json",
     "content/world/placements/authored-questpc7-smith.json",
     "content/world/placements/authored-questpc7.json",
     "content/world/placements/index.json",
@@ -1418,6 +1419,8 @@ def main() -> int:
             "content",
         ]
     )
+    # The Kilmaresh props pin the final Quest shard and the placement index pins them.
+    run(["python3", "tools/content-schema/quest-authoring/kilmaresh_props.py"])
     # Callback witnesses pin the final Quest shards and update authored props.
     # Materialize them before refreshing the room provenance.
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])

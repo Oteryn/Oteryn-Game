@@ -1,9 +1,9 @@
 //! Actual Channel periodic turns join fenced tile reads to the existing player
 //! condition store. A historical field creator is never a current PvP grant.
 
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
+use crate::durability::spell_item_transaction::SpellItemError;
+use crate::foundation::{ChannelRuntimeV1, ConnectionGeneration, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::spell_periodic::{
     combine_elements, standing_element, static_element,
@@ -25,6 +25,8 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         loop {
             let mut wake = Instant::now() + DISCOVERY;
             let mut ready = Vec::new();
+            // Asked before the guards: the end of a hold takes them for a moment.
+            let still = self.host.stands_still();
             if let (Ok(runtime), Ok(states)) =
                 (self.runtime.try_lock(), self.states.spell_states.try_lock())
             {
@@ -32,7 +34,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     return;
                 }
                 let now = self.host.owner_now().get();
-                let still = self.host.stands_still();
                 for (actor, session, state) in &states.actors {
                     let Some(due) = state.owned_conditions().next_damage_tick_at() else {
                         continue;
@@ -95,6 +96,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        // The refresh of a connection comes here as well, and nobody is hurt during a hold.
+        if self.host.stands_still() {
+            return None;
+        }
         let deadline = oteryn_gameplay_dispatch_core::gameplay_transport::operation_deadline(
             oteryn_gameplay_dispatch_core::gameplay_transport::COMMAND_HOLDER_WINDOW,
         );
@@ -134,8 +139,13 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         {
             return None;
         }
+        // A hold may have begun while this turn waited.
+        if self.host.stands_still() {
+            return None;
+        }
         // Keep the condition timestamp and remaining world window on the same turn.
         let now = clock();
+        states.settle_held_time(actor, session, now.get());
         states
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())
@@ -198,33 +208,17 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let before = state.clone();
         let lane = permit.read_fence();
         drop((states, runtime, permit));
-        let current = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await
-            .ok()?
-            .0;
-        if current.session_state() != GameSessionState::Active {
-            return None;
-        }
+        // The Channel knows this fence. The tile read and the field transaction both prove it
+        // against the stored session, so it is not read on its own first.
         let fence = CurrentCharacterItemFence {
-            character_id: crate::domain::CharacterId::from_bytes(
-                *current.commit().character_id().as_bytes(),
-            )
-            .ok()?,
+            character_id: crate::domain::CharacterId::from_bytes(*lease.character_id().as_bytes())
+                .ok()?,
             game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
+            connection_generation: ConnectionGeneration::new(connection_generation).ok()?,
+            character_lease_generation: lease.generation(),
+            runtime_scope: scope,
+            scope_ownership_generation: scope_generation,
         };
-        if fence.runtime_scope != scope
-            || fence.scope_ownership_generation != scope_generation
-            || fence.character_lease_generation != lease.generation()
-            || fence.character_id.as_bytes() != lease.character_id().as_bytes()
-            || fence.connection_generation.get() != connection_generation
-        {
-            return None;
-        }
         let still_current = |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates| {
             runtime.binding().runtime_scope() == scope
                 && runtime.binding().scope_generation() == scope_generation
@@ -268,17 +262,27 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .await;
         let mut runtime = self.runtime.try_lock().ok()?;
         let mut states = self.states.spell_states.try_lock().ok()?;
-        if !still_current(&runtime, &states) {
+        if !still_current(&runtime, &states) || self.host.stands_still() {
             return None;
         }
-        let Ok(read) = read else {
-            return states.tick_in_environment(
-                &mut runtime,
-                self.host.movement_cells(),
-                actor,
-                session,
-                now,
-            );
+        let read = match read {
+            Ok(read) => read,
+            // A busy holder or a session that is no longer this one leaves the tick due.
+            Err(SpellItemError::Rejected("standing read current player fence mismatch")) => {
+                return None;
+            }
+            Err(SpellItemError::Durability(error)) if error.is_holder_unavailable() => {
+                return None;
+            }
+            Err(_) => {
+                return states.tick_in_environment(
+                    &mut runtime,
+                    self.host.movement_cells(),
+                    actor,
+                    session,
+                    now,
+                );
+            }
         };
         states.tick_with_standing_read(
             &mut runtime,
@@ -366,6 +370,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         )
                         || states.has_pending_spell_commit(actor, session)
                         || owner.host.source_boss_publishing(session)
+                        || owner.host.stands_still()
                     {
                         return Err(DurabilityError::Unavailable);
                     }

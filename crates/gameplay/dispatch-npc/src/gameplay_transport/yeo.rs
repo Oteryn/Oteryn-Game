@@ -120,7 +120,7 @@ pub(super) async fn resume<H: NpcHost>(
                 return None;
             }
             clear(admission, command.game_session_id);
-            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+            Some(crate::gameplay_transport::npc_command::refused_talk())
         }
         _ => Some(NpcTalkOutcome {
             unknown: true,
@@ -194,7 +194,7 @@ pub(super) async fn apply<H: NpcHost>(
         {
             state.yeo = None;
         }
-        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        crate::gameplay_transport::npc_command::refused_talk()
     };
     let Some(_permit) = admission.host.optional_spell_lane_permit().await else {
         return rejected();
@@ -333,7 +333,7 @@ pub(super) async fn apply<H: NpcHost>(
     {
         let mut sessions = match admission.host.npc_conversations().sessions.lock() {
             Ok(s) => s,
-            Err(_) => return NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+            Err(_) => return crate::gameplay_transport::npc_command::refused_talk(),
         };
         sessions.entry(command.game_session_id).or_default().yeo = Some(*pending.clone());
     }

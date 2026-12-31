@@ -96,7 +96,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     context: (u64, u64, String),
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -386,7 +386,7 @@ pub async fn resume<H: NpcHost>(
         return Some(unknown());
     };
     if current.character_id != pending.character {
-        return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+        return Some(crate::gameplay_transport::npc_command::refused_talk());
     }
     match admission
         .root
@@ -410,7 +410,7 @@ pub async fn resume<H: NpcHost>(
         ),
         Ok(None) => {
             clear(admission, command.game_session_id);
-            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+            Some(crate::gameplay_transport::npc_command::refused_talk())
         }
         Err(_) => Some(unknown()),
     }

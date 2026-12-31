@@ -30,7 +30,7 @@ mod dispatch;
 
 use crate::content::native_gameplay::NativeGameplayState;
 #[cfg(test)]
-use oteryn_gameplay_spell_rules::native_companions::{CompanionFacts, FamiliarEvent};
+use oteryn_gameplay_spell_rules::native_companions::FamiliarEvent;
 #[cfg(test)]
 use sha2::Digest;
 

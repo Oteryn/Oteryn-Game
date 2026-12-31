@@ -17,6 +17,7 @@ use oteryn_protocol_oteryn::{
 };
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
+const HUD_STREAK: u32 = 3;
 const GUILD: &str = "House Guild";
 const TOWN: &str = "oteryn:content.area.city.liberty_bay";
 const EARLIER: &str = "oteryn:content.house.admiral_s_avenue_3";
@@ -35,6 +36,7 @@ enum Case {
     Acl,
     Auction,
     Unselected,
+    Hud,
 }
 
 #[test]
@@ -60,6 +62,11 @@ fn house_auction_list_pages_by_end_time() -> TestResult {
 #[test]
 fn house_unselected_commands_keep_empty_rejections() -> TestResult {
     scenario(Case::Unselected)
+}
+
+#[test]
+fn house_hud_polls_live_status_without_hirelings() -> TestResult {
+    scenario(Case::Hud)
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -93,6 +100,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     owner.evidence = &evidence.evidence;
     // Qualify the optional routes against their real registered requirements while
     // using the transfer fixture's minimal client profile.
+    use oteryn_protocol_oteryn::{
+        battle_instinct_status as battle, condition_status as condition, rest_status as rest,
+    };
     const OFFERS: &[OfferedCapability] = &[
         OfferedCapability {
             id: guild::CAPABILITY_GUILD_V1,
@@ -109,6 +119,18 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         OfferedCapability {
             id: oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1,
             requires: &[house::CAPABILITY_HOUSE_V1],
+        },
+        OfferedCapability {
+            id: condition::CAPABILITY_CONDITION_STATUS_V1,
+            requires: &[],
+        },
+        OfferedCapability {
+            id: rest::CAPABILITY_REST_STATUS_V1,
+            requires: &[],
+        },
+        OfferedCapability {
+            id: battle::CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+            requires: &[],
         },
         OfferedCapability {
             id: house::CAPABILITY_HOUSE_GUILD_ACL_V1,
@@ -129,8 +151,21 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     .map_err(debug)?;
     let mut source =
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
+    if matches!(case, Case::Hud) {
+        owner.states.resting_areas.install(
+            source.game_session_id,
+            source.runtime_actor.ok_or("HUD source actor")?,
+            HUD_STREAK,
+        );
+    }
     let support = match case {
         Case::Unselected => &[86][..],
+        Case::Hud => &[
+            86,
+            condition::CAPABILITY_CONDITION_STATUS_V1,
+            rest::CAPABILITY_REST_STATUS_V1,
+            battle::CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+        ],
         _ => &[40, 49, 86, 150, 515, 614],
     };
     source.continuity.selected_capabilities =
@@ -141,7 +176,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .continuity
                 .selected_capabilities
                 .command_selected(kind),
-            !matches!(case, Case::Unselected),
+            !matches!(case, Case::Unselected | Case::Hud),
             "selection for {kind}"
         );
     }
@@ -244,6 +279,32 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             }
             Case::Acl => check_acl(h, &mut peer).await?,
             Case::Auction => check_auction(&mut peer, cursor.as_deref().ok_or("cursor")?).await?,
+            Case::Hud => {
+                for _ in 0..2 {
+                    let (status, reply) = peer
+                        .send(condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[])
+                        .await?;
+                    assert_eq!(status, CommandStatus::Accepted, "House condition status");
+                    assert!(condition::ConditionStatus::decode(&reply).is_some());
+                    let (status, reply) =
+                        peer.send(rest::COMMAND_TYPE_REST_STATUS_QUERY, &[]).await?;
+                    assert_eq!(status, CommandStatus::Accepted, "House rest status");
+                    let rest = rest::RestStatus::decode(&reply).ok_or("House rest payload")?;
+                    assert_eq!(rest.streak, HUD_STREAK);
+                    assert!(!rest.inside_resting_area);
+                    let (status, reply) = peer
+                        .send(battle::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, &[])
+                        .await?;
+                    assert_eq!(
+                        status,
+                        CommandStatus::Accepted,
+                        "House Battle Instinct status"
+                    );
+                    let status = battle::BattleInstinctStatus::decode(&reply)
+                        .ok_or("Battle Instinct payload")?;
+                    assert_eq!((status.melee, status.shielding), (0, 0));
+                }
+            }
             Case::Unselected => {
                 for kind in COMMANDS {
                     assert_eq!(

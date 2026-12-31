@@ -107,7 +107,13 @@ pub(super) async fn exchange(
                     payload,
                     Some((
                         result.status,
-                        decode_use_result(result.payload).map_err(debug)?,
+                        // The spell save of this case never ends: the command waits its window out.
+                        if case == Case::ChannelSpellReserved {
+                            assert_eq!(result.payload, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
+                            UseDisposition::Rejected
+                        } else {
+                            decode_use_result(result.payload).map_err(debug)?
+                        },
                     )),
                 ));
             }

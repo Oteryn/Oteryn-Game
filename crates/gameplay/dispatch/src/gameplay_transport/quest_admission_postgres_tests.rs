@@ -314,12 +314,23 @@ fn execute(case: Case) -> TestResult {
                 let refresh = owner.refresh_quest_session(session, false);
                 let mutation = async {
                     pause.reached.notified().await;
-                    sqlx::query(
-                        "UPDATE game_character_roots SET character_revision=character_revision+1",
-                    )
-                    .execute(&harness.pool)
-                    .await?;
+                    // Only the revision moves, without the heads that a real commit moves with
+                    // it, so the deferred head checks stay out. The refresh always resumes.
+                    let moved = async {
+                        let mut tx = harness.pool.begin().await?;
+                        sqlx::query("SET LOCAL session_replication_role=replica")
+                            .execute(&mut *tx)
+                            .await?;
+                        sqlx::query(
+                            "UPDATE game_character_roots SET character_revision=character_revision+1",
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                        tx.commit().await
+                    }
+                    .await;
                     pause.resume.notify_one();
+                    moved?;
                     Ok::<_, Box<dyn std::error::Error>>(())
                 };
                 let (_, result) = tokio::time::timeout(

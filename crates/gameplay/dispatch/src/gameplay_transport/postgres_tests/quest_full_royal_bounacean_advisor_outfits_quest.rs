@@ -153,10 +153,26 @@ async fn check_soup(j: &mut Journey<'_, '_, '_>, kettle: Position, ordinal: u8) 
             id,
         )
         .await?;
-        assert_eq!(outcome, UseDisposition::NothingToUse, "ingredient {id}");
+        assert_eq!(outcome, UseDisposition::Committed, "ingredient {id}");
     }
-    j.use_at(kettle, ordinal, UseDisposition::NothingToUse)
-        .await?;
-    assert_eq!(j.inventory().await?, before);
+    let mut remaining = before;
+    for (id, _) in ingredients {
+        remaining.retain(|(item, _)| item != &format!("oteryn:item.tibia.i{id}"));
+    }
+    assert_eq!(j.inventory().await?, remaining);
+    j.use_at(kettle, ordinal, UseDisposition::Committed).await?;
+    let finish = crossing("/authored-royal-bounacean-advisor/kettle-finish")?;
+    let access = finish
+        .storage
+        .iter()
+        .find(|s| !s.preserve)
+        .ok_or("soup access")?;
+    let saved: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE track_key=$1 LIMIT 1",
+    )
+    .bind(&access.track)
+    .fetch_one(&j.h.pool)
+    .await?;
+    assert_eq!(saved, access.set);
     Ok(())
 }

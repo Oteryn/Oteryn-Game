@@ -1,0 +1,447 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para Unnatural Selection Quest
+← Unnatural Selection Quest
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name        = Unnatural Selection Quest
+| reward      = [[Arquivo:Outfit Warmaster Male Addon 2.gif]] [[Arquivo:Outfit Warmaster Female Addon 2.gif]]</br>2º [[Addon]] para o [[Warmaster Outfits]], [[Tribal Crest]], [[Tome of Knowledge]] e [[Achievement]].
+| location    = Começa em [[Farmine]] com missões na cidades de [[Edron]], [[Ab'Dendriel]], [[Darashia]], [[Ankrahmun]], [[Port Hope]], [[Liberty Bay]], [[Yalahar]], [[Svargrond]], [[Thais]], [[Carlin]], [[Venore]] e em outras regiões.
+| lvl         = 0
+| lvlreq      =
+| duration    = Média
+| team        = 1 jogador
+| teamnote    =
+| dif         = 1
+| imgleg      = Tibian Shield
+| quests      =
+| premium     = sim
+| dangers     = [[Orc]]s, [[Lizard Chosen]], [[Lizard Dragon Priest]], [[Lizard High Guard]], [[Lizard Legionnaire]], [[Lizard Zaogun]], [[Minotaur]]s e outros.
+| mini        = Nenhum.
+| bosses      = Nenhum.
+| legend      = Lazaran, o líder dos humanos primitivos que vivem nas montanhas de Farmine, precisa de sua ajuda para mostrar ao mundo a cultura e conhecimento de seu povo.
+| implemented = 8.54
+| spoiler     =
+{{TOC left}}
+{{clear}}
+= Requerimentos =
+* Acesso ao elevador de [[Farmine]] que pode ser obtido completando até a missão 3 da [[The New Frontier Quest]] (esta é a missão na qual você consegue apoio dos "primitivos")
+* Dinheiro para várias viagens
+* Algum [[Recipientes|recipiente]] com [[Beer|cerveja]]
+* 01 [[Pot]]
+* 05 [[Lizard Leather]]
+* 05 [[Minotaur Leather]]
+* 05 [[Orc Tooth]]
+
+{{DASH|'''Notas:'''
+* É recomendável obter todos os itens antes de começar a Quest para poupar tempo. A cerveja pode ser comprada em Farmine no NPC [[Swolt]], e os outros itens pelo [[market]].
+* A cada ação feita na missões com sucesso, a mensagem "'''Your questlog has been updated.'''" aparecerá avisando no seu [[Server Log]] e será atualizado o texto encontrado no [[Quest Log]].}}
+
+= Método =
+== [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 01: Skulled [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
+Já que você já fez até a missão 3 da [[The New Frontier Quest]], sabe onde encontrar [[Lazaran]]. Caso não se lembre, observe as imagens abaixo. Você pode encontrar a '''videira''' no caminho que leva até o estepe de [[Zao]], ({{mapa|33021,31535,6:2|aqui}}).
+
+<gallery mode="nolines" widths="250px" heights="250px" perrow="3">
+Arquivo:The New Frontier Quest Mapa 1-1.png
+Arquivo:The New Frontier Quest Mapa 1-2.png
+Arquivo:The New Frontier Quest Mapa 1-3.png
+Arquivo:The New Frontier Quest Mapa 3-1.png
+Arquivo:The New Frontier Quest Mapa 3-2.png
+Arquivo:The New Frontier Quest Mapa 3-3.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:The New Frontier Quest 1-3.png
+Arquivo:The New Frontier Quest 1-4.png
+Arquivo:The New Frontier Quest 3-1.png
+Arquivo:The New Frontier Quest 3-2.png
+Arquivo:The New Frontier Quest 3-3.png
+Arquivo:The New Frontier Quest 3-4.png
+</gallery>
+
+Ao encontrar Lazaran, fale '''Hi - Mission - Yes - Mission - Yes''' para [[Lazaran]]. Ele vai falar que a caveira do primeiro líder de seu povo foi roubada pelos [[orcs]] que invadiram sua tribo há um tempo. Sua missão é recuperá-la.
+
+'''Falando com Lazaran'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: You mean you want help us?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: Me have many small task, but also big mission. You say what want.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: Big problem we have! Skull of first leader gone. He ancestor of whole tribe but died long ago in war. We have keep his skull on our sacred place. ...</br>
+[[Lazaran]]: Then one night, green men came with wolves... and one of wolves took skull and ran off chewing on it! We need back - many wisdom and power is in skull. Maybe they took to north fortress. But can be hard getting in. You try get our holy skull back?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: You hero of our tribe if bring back holy skull!}}
+
+Vá para a fortaleza de Orcs ao noroeste de Zao e suba a escada ({{mapa|33060,31329,7:2|aqui}}), siga para o norte até encontrar uma escada e desça. Em seguida passe pela [[Door (Sealed)|porta selada]], ao desçer você encontrará alguns [[Cave Rat]]s e [[Slime (Criatura)|Slimes]], clique na pilha de ossos no canto direito da caverna para receber a [[Skull of a Caveman]] [[Arquivo:Skull of a Caveman.gif|link=]].
+
+<gallery mode="nolines" widths="250px" heights="250px">
+Arquivo:Unnatural Selection Quest Mapa 1-1.png
+Arquivo:Unnatural Selection Quest Mapa 1-2.png
+Arquivo:Unnatural Selection Quest Mapa 1-3.png
+Arquivo:Unnatural Selection Quest Mapa 1-4.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:Unnatural Selection Quest 1-1.png
+Arquivo:Unnatural Selection Quest 1-2.png
+</gallery>
+
+Volte até as montanhas e entregue a [[Skull of a Caveman]] para [[Lazaran]] falando '''Hi - Mission - Yes''', ele ficará feliz por ter a caveira novamente.
+
+'''Reportando a missão'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: Oh! You found holy skull? In bone pile you found?! Thank Pandor you brought! Me can have it back?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: Me thank you much! All wisdom safe again now.}}
+
+== [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 02: All Around the World [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
+Fale '''Hi - Mission - Yes''' novamente para [[Lazaran]], ele vai contar que ele e sua parceira [[Ulala]] querem conhecer novas terras, mas não podem deixar a tribo sozinha. Por isso, ele vai pedir para você carregar contigo a caveira do primeiro líder e mostrá-la para o mundo! Tudo que a caveira sagrada vê, a tribo também vê.
+
+'''Falando com Lazaran'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: You brought back skull of first leader. Hero of tribe! But we more missions to do. ...</br>
+[[Lazaran]]: Me and Ulala talk about land outside. We wanting to see more of land! Land over big water! But us no can leave tribe. No can cross water. Only way is skull of first leader. ...</br>
+[[Lazaran]]: What holy skull sees, tribe sees. That we believe. Can you bring holy skull over big water and show places?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: Here take holy skull. You bring where you think is good. See as much as possible! See where other people live!}}
+
+A sua missão será ir a todas as cidades de Tibia e subir no ponto mais alto de cada uma delas, quando estiver lá use a caveira e uma mensagem em laranja indicará se você realmente esta no ponto mais alto ou não. A maneira mais indicada para fazer esta missão é orientar-se lendo o quest log, ele indicará qual a próxima cidade que você deve visitar, como mostra a imagem a seguir:
+
+<gallery mode="nolines">
+Arquivo:Unnatural Selection Quest 2-0-1.png
+Arquivo:Unnatural Selection Quest 2-0-2.png|Quando você estiver no local certo e usar a caveira, a mensagem é parecida com esta.
+Arquivo:Unnatural Selection Quest 2-0-3.png|Quando está no local errado, a mensagem se parece com esta.
+</gallery>
+
+{{DASH|'''Dica:''' quando chegar na cidade indicada no quest log, simplesmente use o minimap para localizar qual é o ponto mais alto dessa cidade, cada cidade tem somente 1 ponto mais alto, em algumas como [[Port Hope]] o ponto mais alto fica no andar +3, em outras como [[Thais]] o ponto mais alto fica no andar +7.}}
+
+'''Ponto mais alto em cada cidade (na sequência correta)'''
+
+<gallery mode="nolines" widths="164px" heights="120px" perrow="6">
+Arquivo:Unnatural Selection Quest 2-1.png|Torre do meio da Academia de Magia de [[Edron]]<br>({{mapa|33268,31835,1:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-2.png|Árvore ao lado do navio de [[Ab'Dendriel]]<br>({{mapa|32711,31669,1:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-3.png|Norte do tapete de [[Femor Hills]]<br>({{mapa|32535,31772,1:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-4.png|Depot/Templo de [[Darashia]]<br>({{mapa|33213,32453,1:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-5.png|Pirâmide do Faraó em [[Ankrahmun]] (ao lado do Depot)<br>({{mapa|33149,32843,2:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-6.png|Lado direito do rio que corta [[Port Hope]]<br>({{mapa|32690,32741,4:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-7.png|Torre da loja de poções em [[Liberty Bay]] (norte do Depot)<br>({{mapa|32345,32809,2:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-8.png|Torre da loja poções em [[Yalahar]]<br>({{mapa|32790,31237,3:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-9.png|Saída para o Norte de [[Svargrond]]<br>({{mapa|32235,31094,2:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-10.png|Sul do depot de [[Thais]], sul da NPC [[Elane]]<br>({{mapa|32344,32265,0:2|aqui}}).
+Arquivo:Unnatural Selection Quest 2-11.png|Castelo da rainha em [[Carlin]]<br>({{mapa|32319,31753,0:2|aqui}}).
+</gallery>
+
+Retorne até [[Lazaran]] para reportar a missão, fale '''Hi - Mission - Yes'''.
+
+'''Reportando a missão'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: You say you was to where sun is hot and burning? And where trees grow as high as mountain? And where Fasuon cries white tears? Me can't wait to see!! Can have holy skull back?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: We make big ritual soon and learn much about world outside. Me thank you many times for teaching us world. Very wise and adventurous you are!}}
+
+== [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 03: Dance Dance Evolution [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
+Fale '''Hi - Mission - Yes''', nesta missão [[Lazaran]] vai contar que a "grande caçada" está chegando e por isso os deuses devem ser adorados. Vá falar com [[Ulala]], que fica no último andar acima de [[Lazaran]]. Fale com ela e ela vai pedir para você fazer uma dança para deixar [[Krunus]] feliz.
+
+'''Falando com Lazaran'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: We been weak for too long! We prepare for great hunt. But still need many doings! You can help us?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: We need to calm and make happy gods. Best go to Ulala. She is priest of us and can tell what needs doing.}}
+
+Vá até o topo da montanha onde [[Lazaran]] está, existe uma escada ao norte do NPC, suba por ela e vá para o sul, leste e norte até encontrar uma escada, suba a escada ({{mapa|33006,31463,2:2|aqui}}) e você estará no topo da montanha onde encontra-se a NPC [[Ulala]].
+
+'''Falando com Ulala'''
+
+{{Transcrições|npc=Ulala|texto=
+''Jogador:'' '''Hi'''</br>
+[[Ulala]]: Spirits welcome you.</br>
+''Jogador:'' '''Mission'''</br>
+[[Ulala]]: The great hunt! About to begin, but gods are not in favour of us yet. We need all help we get. We please Krunus with special nature dance. ...</br>
+[[Ulala]]: You seen Krunus altar south in camp, on mountain top? This is where dance is. If you do right steps Krunus will give you sign. If wrong, he not pleased. ...</br>
+[[Ulala]]: Do Krunus dance for us! Step and dance and turn around! You will know when you do good. Make Krunus happy and support our great hunt!}}
+
+Agora você deve ir ao topo de outra parte das montanhas ao sul de onde [[Lazaran]] e [[Ulala]] se encontram, começe andando até ({{mapa|32988,31495,3:2|aqui}}) para encontrar os NPCs [[Makao]] e [[Namasa]] e uma escada, suba e prossiga para a próxima escada e suba novamente, você encontrará o altar do deus Krunus, pise no centro para iniciar a dança e continue sempre seguindo o matinho indicado na imagem abaixo para fazer a dança corretamente. Uma mensagem em laranja irá indicar que você completou sua missão. Volte até [[Ulala]]. '''Dica:''' Você deverá se movimentar muitas vezes na diagonal, então desabilite a tecla '''Num Lock''' e mostre como você leva jeito para dançar!
+
+<gallery mode="nolines" widths="250px" heights="250px">
+Arquivo:Unnatural Selection Quest 3-1.gif
+</gallery>
+
+{{DASH|[[Arquivo:Achievement.gif|link=]] Após completar a dança, o jogador irá receber o achievement '''"{{Achievement|Talented Dancer}}"'''.}}
+
+== [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 04: Bits and Pieces [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
+Fale '''Hi - Mission''' para [[Ulala]], ela vai pedir para você conseguir partes dos inimigos da tribo para um sacrifício à [[Pandor]]. Consiga 05 [[Orc Tooth]]s [[Arquivo:Orc Tooth.gif|link=]], 05 [[Lizard Leather]]s [[Arquivo:Lizard Leather.gif|link=]] e 05 [[Minotaur Leather]]s [[Arquivo:Minotaur Leather.gif|link=]].
+
+'''Falando com Ulala'''
+
+{{Transcrições|npc=Ulala|texto=
+''Jogador:'' '''Hi'''</br>
+[[Ulala]]: Spirits welcome you.</br>
+''Jogador:'' '''Mission'''</br>
+[[Ulala]]: You born dancer! Krunus is pleased and support the great hunt. But he easy to please! Pandor much harder. We weak, so he sad about us. ...</br>
+[[Ulala]]: Maybe we can please with sacrifice of body parts of our enemies. But you need help us get it! We much too weak. ...</br>
+[[Ulala]]: If you bring us 5 teeth of green men, 5 skin of horned ones and 5 skin of snakemen that already be good. Please help tribe make Pandor happy!}}
+
+Quando conseguir, entregue os itens para [[Ulala]] falando '''Hi - Mission - Yes'''.
+
+'''Reportando a missão'''
+
+{{Transcrições|npc=Ulala|texto=
+''Jogador:'' '''Hi'''</br>
+[[Ulala]]: Spirits welcome you.</br>
+''Jogador:'' '''Mission'''</br>
+[[Ulala]]: Please help tribe make Pandor happy! Did you bring us what I asked?</br>
+''Jogador:'' '''Yes'''</br>
+[[Ulala]]: Me thank you! Me will bring sacrifice for Pandor. He surely be pleased with our work. Well your work, but me won't tell him. Teehee.}}
+
+== [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 05: Ray of Light [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
+Peça mais uma missão para [[Ulala]] falando '''Hi - Mission''', sua última tarefa para a "grande caçada", que na verdade é uma festa, é adorar a deusa [[Fasuon]], para isso Ulala irá pedir que você ache o cristal e faça uma oração para agradar o deus Fasuon.
+
+'''Falando com Ulala'''
+
+{{Transcrições|npc=Ulala|texto=
+''Jogador:'' '''Hi'''</br>
+[[Ulala]]: Spirits welcome you.</br>
+''Jogador:'' '''Mission'''</br>
+[[Ulala]]: We need make sure Fasuon is on our side. There is laaaaaaaarge crystal on top of mountain. Don't know where come from, was there before us. Problem is - way is infested with creatures! ...</br>
+[[Ulala]]: Creatures from the other side of mountain. Bony! Scary! We too weak to go through there, can just run and hope to survive.. but you do better! ...</br>
+[[Ulala]]: Please find great crystal of Fasuon and pray there for his support!}}
+
+Volte até [[Lazaran]] e desça a escada próxima a ele. Siga o caminho pelas cavernas, matando [[Skeleton]]s e [[Ghoul]]s. Se der tudo certo, você vai encontrar uma [[Door (Sealed)|porta selada]], passe por ela e vá para a direita ou use a magia [[Levitate]]/[[Parcel]]s para subir rapidamente. Você verá um cristal vermelho, simplesmente clique nele e a sua missão estará concluída!
+
+{{DASH|'''Nota:''' No seu lado esquerdo, no andar abaixo do cristal, há um [[Tome of Knowledge]] dentro de um baú, aproveite para pegá-lo.}}
+
+<gallery mode="nolines" widths="250px" heights="250px">
+Arquivo:Unnatural Selection Quest Mapa 5-1.png
+Arquivo:Unnatural Selection Quest Mapa 5-2.png
+Arquivo:Unnatural Selection Quest Mapa 5-3.png
+Arquivo:Unnatural Selection Quest Mapa 5-4.png
+Arquivo:Unnatural Selection Quest Mapa 5-5.png
+Arquivo:Unnatural Selection Quest Mapa 5-6.png
+Arquivo:Unnatural Selection Quest Mapa 5-7.png
+</gallery>
+
+<gallery mode="nolines">
+Arquivo:Unnatural Selection Quest 5-1.png
+Arquivo:Unnatural Selection Quest 5-2.png
+Arquivo:Unnatural Selection Quest 5-3.png
+</gallery>
+
+Fale '''Hi - Mission''' com [[Ulala]] para concluir essa parte da quest. Em seguida, volte até [[Lazaran]] para a última missão.
+
+'''Reportando a missão'''
+
+{{Transcrições|npc=Ulala|texto=
+''Jogador:'' '''Hi'''</br>
+[[Ulala]]: Spirits welcome you.</br>
+''Jogador:'' '''Mission'''</br>
+[[Ulala]]: You prayed to Fasuon! Me saw ray of lights on mountain top! Beautiful it was. Me thank you for your help. Great hunt almost can't go wrong now!}}
+
+== [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 06: Firewater Burn [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
+Está tudo preparado para a grande festa! Todos os deuses estão apoiando. [[Lazaran]] vai contar que os anões enviaram para eles uma "água marrom" estranha. Quando a tribo bebeu, todos ficaram muito felizes... mas a água marrom acabou e eles estão tristes. Sua missão será conseguir cerveja para a festa.
+
+'''Falando com Lazaran'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: You well did! Great hunt is under best signs now. We prepare weapons and paint faces and then go! ...</br>
+[[Lazaran]]: No no, you no need to help us. But can prepare afterparty! Little men sent us stuff some time ago. Was strange water in there. Brown and stinky! But when we tried all tribe became veeeeeeery happy. ...</br>
+[[Lazaran]]: Now brown water is gone and we sad! Can you bring POT of brown water for party after great hunt? Just bring to me and me trade for shiny treasure.}}
+
+Use o recipiente com a cerveja no [[Pot]], e entregue ao [[Lazaran]] falando '''Hi - Mission - Yes''', ele ficará feliz que você conseguiu a cerveja e irá recompensá-lo com um [[Tribal Crest]] [[Arquivo:Tribal Crest.gif|link=]]. Caso não tenha comprado os itens antes de começar a quest, compre o [[Pot]] no NPC [[Chephan]] e a [[Beer|cerveja]] no NPC [[Boozer]], ambos em [[Venore]].  Volte até [[Lazaran]] e fale '''Hi - Mission - Yes'''.
+
+Parabéns, você concluiu as missões principais! Se tiver interesse, pode fazer as tasks diárias para [[Lazaran]].
+
+<gallery mode="nolines">
+Arquivo:Unnatural Selection Quest 6-1.png
+Arquivo:Unnatural Selection Quest 6-2.png
+Arquivo:Unnatural Selection Quest 6-3.png
+</gallery>
+
+'''Reportando a missão'''
+
+{{Transcrições|npc=Lazaran|texto=
+''Jogador:'' '''Hi'''</br>
+[[Lazaran]]: Me greet. You no enemy of tribe.</br>
+''Jogador:'' '''Mission'''</br>
+[[Lazaran]]: You bring us big pot of strange water from little men?</br>
+''Jogador:'' '''Yes'''</br>
+[[Lazaran]]: Me thank you much! Party will be great again! Here you have old treasure of tribe for trade. Found in caves. Me hope you can use one day.}}
+
+<span class="titulo-quest">'''Warmaster Outfit: Addon 2'''</span></br>
+
+Lazaran lhe dará um [[Tribal Crest]], um grande tesouro da tribo. Você poderá trocá-lo pelo addon do elmo do [[Warmaster Outfit]] com o anão [[Cael]] em [[Farmine]].
+
+'''Entregando o Tribal Crest para Cael'''
+
+{{transcrições|npc=Cael|texto=
+''Jogador:'' '''Hi'''</br>
+[[Cael]]: Greetings, ''Jogador''! You must have come around quite a bit. I'm always interested in learning new things about Zao.</br>
+''Jogador:'' '''Tribal Crest'''</br>
+[[Cael]]: Oh, wow! Now THAT is an interesting relic! Can I have that tribal crest?</br>
+''Jogador:'' '''Yes'''</br>
+[[Cael]]: Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly.}}
+
+= Tasks =
+Após completar as missões principais da quest, o NPC [[Lazaran]] ainda pode oferecer três tasks diárias para você.
+{{:Task:Lazaran}}
+= Extras =
+<span class="titulo-quest">'''Parabéns, você concluiu a quest!'''</span></br>
+
+Para outros mistérios:
+{{Veja|Quests}}
+}}
+
+Predefinições usadas nesta página:
+￼
+Task:Lazaran (ver código-fonte) (protegida)
+￼
+Predefinição:Achievement (ver código-fonte) (protegida)
+￼
+Predefinição:Clear (ver código-fonte) (protegida)
+￼
+Predefinição:DASH (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/Categoria Boss Quest (ver código-fonte)
+￼
+Predefinição:Infobox Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Mapa (ver código-fonte) (protegida)
+￼
+Predefinição:Menu Quest (ver código-fonte) (protegida)
+￼
+Predefinição:TOC left (ver código-fonte) (protegida)
+￼
+Predefinição:Tip2 (ver código-fonte) (protegida)
+￼
+Predefinição:Transcrições (ver código-fonte) (protegida)
+￼
+Predefinição:Veja (ver código-fonte) (semiprotegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+￼
+Predefinição:Vídeos (ver código-fonte) (protegida)
+Retornar para Unnatural Selection Quest.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼

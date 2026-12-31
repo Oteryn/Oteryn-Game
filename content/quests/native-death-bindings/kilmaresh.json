@@ -2,8 +2,49 @@
   "schema": 1,
   "runtime_enabled": true,
   "quest": "oteryn:quest.kilmaresh_quest",
-  "tracks": [],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+      "initial": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+      "initial": 0,
+      "min": 0,
+      "max": 301
+    }
+  ],
   "rules": [
+    {
+      "creature": "oteryn:creature.amenef_the_burning",
+      "transition": "oteryn:quest-transition/native/kilmaresh/wanted-amenef",
+      "define_transition": true,
+      "room": [
+        33842,
+        31779,
+        33855,
+        31791,
+        -10
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/amenef",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:30-43",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
     {
       "creature": "oteryn:creature.bragrumol",
       "transition": "oteryn:quest-transition/crystalserver/kilmaresh/twelve/bragrumol/creature_event_1",
@@ -22,6 +63,43 @@
       "define_transition": false
     },
     {
+      "creature": "oteryn:creature.burning_gladiator",
+      "creature_aliases": [
+        "oteryn:creature.priestess_of_the_wild_sun"
+      ],
+      "transition": "oteryn:quest-transition/crystalserver/kilmaresh/thirteen/cultists",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 300
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "top_damage_party": true,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/creaturescripts_fafnar.lua:1-24",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Cultists,_Present_and_the_Lyre"
+      ]
+    },
+    {
       "creature": "oteryn:creature.mozradek",
       "transition": "oteryn:quest-transition/crystalserver/kilmaresh/twelve/mozradek/creature_event_1",
       "effects": [
@@ -37,6 +115,62 @@
       ],
       "room": null,
       "define_transition": false
+    },
+    {
+      "creature": "oteryn:creature.neferi_the_spy",
+      "transition": "oteryn:quest-transition/native/kilmaresh/wanted-neferi",
+      "define_transition": true,
+      "room": [
+        33866,
+        31545,
+        33876,
+        31555,
+        -8
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/neferi",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:2-15",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.sister_hetai",
+      "transition": "oteryn:quest-transition/native/kilmaresh/wanted-hetai",
+      "define_transition": true,
+      "room": [
+        33827,
+        31488,
+        33837,
+        31501,
+        -9
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/hetai",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:16-29",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
     },
     {
       "creature": "oteryn:creature.xogixath",

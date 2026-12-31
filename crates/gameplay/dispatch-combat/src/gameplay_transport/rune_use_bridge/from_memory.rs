@@ -236,7 +236,9 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             let Some((entry, after)) = entry.take() else {
                 return false;
             };
-            not_recorded = journal.record_item(entry, carried, after).err();
+            not_recorded = journal
+                .record_item(entry.with_values(), carried, after)
+                .err();
             not_recorded.is_none()
         };
         let cast = self

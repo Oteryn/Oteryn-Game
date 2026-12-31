@@ -2576,16 +2576,19 @@ fn map_base_and_map_added_pickup_route_to_the_real_loop_owner() -> TestResult {
 }
 
 #[test]
-fn stack_quantity_refuses_equipment_and_corpse_paths_before_a_write() -> TestResult {
+fn stack_quantity_refuses_equipment_and_part_of_a_corpse_stack_before_a_write() -> TestResult {
     run(async {
-        let authority = MoveAuthority::new(Replay::Nothing, Vec::new());
+        let authority =
+            MoveAuthority::new(Replay::Nothing, vec![Some(observe(HERE, NEAR, &[5, 6]))]);
         let mut view = opened();
-        for (source, destination) in [
+        // The corpse stack holds one item.
+        for (source, destination, count) in [
             (
                 entry(&view, 1),
                 ItemMoveDestination::Equipment(EquipmentSlot::Head),
+                1,
             ),
-            (entry(&view, 5), ItemMoveDestination::MainBackpack),
+            (entry(&view, 5), ItemMoveDestination::MainBackpack, 2),
         ] {
             let mut payload = encode_item_move_intent_for(
                 &ItemMoveIntent {
@@ -2595,7 +2598,7 @@ fn stack_quantity_refuses_equipment_and_corpse_paths_before_a_write() -> TestRes
                 TREE,
             )
             .map_err(fault)?;
-            payload.extend([0x30, 1]);
+            payload.extend([0x30, count]);
             assert_eq!(
                 item_move(
                     &authority,
@@ -2610,8 +2613,113 @@ fn stack_quantity_refuses_equipment_and_corpse_paths_before_a_write() -> TestRes
                 result(ItemMoveOutcome::NotSupported)
             );
         }
+        assert!(authority.takes.borrow().is_empty());
         assert!(authority.equip_moves.borrow().is_empty());
         assert!(authority.loop_moves.borrow().is_empty());
+        Ok(())
+    })
+}
+
+/// A client that names the whole stack, or a slot of the shown main backpack, still takes the
+/// entry out of the corpse through its TRANSFER.
+#[test]
+fn a_whole_count_or_a_backpack_slot_takes_the_corpse_entry() -> TestResult {
+    run(async {
+        for (slot, count) in [(false, Some(1)), (true, None), (true, Some(1))] {
+            let mut view = opened();
+            let source = entry(&view, 5);
+            let destination = if slot {
+                ItemMoveDestination::Container(entry(&view, 0), Some(1))
+            } else {
+                ItemMoveDestination::MainBackpack
+            };
+            let selection = ItemMoveSelection {
+                manual_sort: slot,
+                ..TREE
+            };
+            let mut payload = encode_item_move_intent_for(
+                &ItemMoveIntent {
+                    source,
+                    destination,
+                },
+                selection,
+            )
+            .map_err(fault)?;
+            if let Some(count) = count {
+                payload.extend([0x30, count]);
+            }
+            let authority = MoveAuthority::new(
+                Replay::Nothing,
+                vec![
+                    Some(observe(HERE, NEAR, &[5, 6])),
+                    Some(observe(HERE, NEAR, &[6])),
+                ],
+            )
+            .taking(
+                Ok(ItemTransferOutcome::Committed(committed())),
+                Some(inventory(&[1, 5])),
+            );
+            let moved = item_move(
+                &authority,
+                actor(),
+                use_command(1),
+                &payload,
+                selection,
+                true,
+                &mut view,
+            )
+            .await;
+            assert!(
+                matches!(moved, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
+                "{moved:?}"
+            );
+            assert_eq!(*authority.takes.borrow(), [(1, corpse(7), instance(5))]);
+            assert!(authority.loop_moves.borrow().is_empty());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_counted_map_stack_reaches_its_owner() -> TestResult {
+    run(async {
+        let key = ItemKey::MapBase {
+            bundle_digest: [7; 32],
+            placement_key: 1,
+            reset_epoch: 0,
+        };
+        let shown = inventory(&[2]);
+        let mut view = wearing(shown.clone()).with_map_view();
+        view.map_view(&[key], |_| Ok(())).map_err(fault)?;
+        let source = view.table().handle(&key).ok_or("handle")?;
+        let authority = MoveAuthority::new(Replay::Nothing, Vec::new()).looping(
+            shown,
+            LoopMoveResult::Refused(LoopMoveRefusal::NoRoom),
+            None,
+        );
+        let mut payload = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+            TREE,
+        )
+        .map_err(fault)?;
+        payload.extend([0x30, 2]);
+        assert_eq!(
+            item_move(
+                &authority,
+                actor(),
+                use_command(1),
+                &payload,
+                TREE,
+                true,
+                &mut view
+            )
+            .await,
+            result(ItemMoveOutcome::NoRoom)
+        );
+        assert_eq!(authority.loop_moves.borrow()[0].1.count, Some(2));
         Ok(())
     })
 }

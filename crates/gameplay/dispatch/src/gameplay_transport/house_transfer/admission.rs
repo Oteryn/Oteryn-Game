@@ -3,8 +3,6 @@
 //! its separate current-position projection continues through native movement.
 use super::super::house_query::host::{AdmissionRefusal, FreshAdmissionAttempt};
 use super::*;
-#[cfg(test)]
-use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ExactActorRef, GameSessionState};
 #[cfg(test)]

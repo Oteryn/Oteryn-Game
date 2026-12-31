@@ -1604,6 +1604,59 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/wrath-muggy-to-rebel",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33136,
+          "y": 31248,
+          "floor": -6
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33136,
+            "y": 31248,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 1959
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33211,
+        "y": 31065,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/rebel",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua:1-4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua:34-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua:72-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chartan.lua:93-101"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
       "key": "oteryn:quest-callback/wrath-rebel-pool-31036",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "trigger": "use",
@@ -1702,6 +1755,125 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1576-1583"
       ],
       "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-rebel-to-muggy",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33211,
+          "y": 31067,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33211,
+            "y": 31067,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1959
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33138,
+        "y": 31248,
+        "floor": -6
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/rebel",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua:1-4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua:34-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua:72-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chartan.lua:93-101"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-sceptre-altar",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32801,
+          "y": 32640,
+          "floor": -15
+        },
+        "ordinal": 2,
+        "appearance": 2772,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission04_sacrament_of_the_snake_sceptre.lua:1-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:568-572"
+      ],
+      "effects": {
+        "carried_inputs": [
+          {
+            "item": "oteryn:item.tibia.i11368",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i11369",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i11370",
+            "count": 1
+          }
+        ],
+        "item_reward": {
+          "item": "oteryn:item.tibia.i11371",
+          "count": 1,
+          "contents": []
+        }
+      }
     }
   ]
 }

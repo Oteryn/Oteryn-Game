@@ -72,6 +72,13 @@ pub trait PremiumGateOwner: Sync {
         operation: F,
     ) -> impl Future<Output = Result<T, DurabilityError>> + Send;
 
+    /// [`Self::with_premium_gate`] for a house recipient, who may be offline.
+    fn with_house_recipient_premium_gate<T: Send, F: PremiumGateOperation<T>>(
+        &self,
+        account: [u8; 16],
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send;
+
     /// Resolve eligibility for the World auction worker, including offline accounts.
     fn with_house_auction_premium_gate<T: Send, F: PremiumBatchGateOperation<T>>(
         &self,

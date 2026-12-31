@@ -67,6 +67,14 @@ async fn await_one_of(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // The box needs eight free slots, so the row starts with an unused starter backpack.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_MONK_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut client = connect_world(clients, 0xd5).await?;
     refused_without(&mut client, LOTTERY_TICKET).await?;
     refused_without(&mut client, RUST_REMOVER).await?;

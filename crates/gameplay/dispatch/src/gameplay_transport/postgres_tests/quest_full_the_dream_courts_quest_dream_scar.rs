@@ -3,6 +3,7 @@
 //! quest's arena schedule. No ward stones, wins or reward claims are seeded.
 use super::{
     TestResult,
+    classic_quests_fixtures::{install, talk},
     creature_death_fixtures::death,
     fixture::debug,
     qengine_outfit_stories_fixtures::earn_level,
@@ -46,6 +47,47 @@ fn five_arena_wins_unlock_the_nightmare_portal() -> TestResult {
     result
 }
 
+// Place both Winter Court speakers by the player to skip travel between
+// the court and the arena. Neither conversation seeds quest progress.
+async fn winter_allegiance(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
+    let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
+    let oath = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/dream-courts-join-winter")
+        .ok_or("winter oath")?;
+    let join = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/dream-courts/farhilorn-yes")
+        .ok_or("arena permission")?;
+    let [permission] = join.storage.as_slice() else {
+        return Err("expected one arena permission".into());
+    };
+    let [undal, farhilorn] = install(walk.owner, walk.admitted, [&oath.npc, &join.npc]).await?;
+    for (id, text) in [
+        (87001, "hi"),
+        (87002, "talk"),
+        (87003, "task"),
+        (87004, "bye"),
+    ] {
+        talk(walk.owner, walk.admitted, undal, id, text).await?;
+    }
+    for (id, text) in [
+        (87005, "hi"),
+        (87006, "fight"),
+        (87007, "no"),
+        (87008, "fight"),
+    ] {
+        talk(walk.owner, walk.admitted, farhilorn, id, text).await?;
+    }
+    assert_eq!(
+        walk.track(&permission.track).await?.unwrap_or_default(),
+        permission.minimum
+    );
+    talk(walk.owner, walk.admitted, farhilorn, 87009, "yes").await?;
+    assert_eq!(walk.track(&permission.track).await?, Some(permission.set));
+    Ok(())
+}
+
 async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let gate = portal()?;
     let p = gate.selector.position.ok_or("portal position")?;
@@ -71,6 +113,7 @@ async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         .ok_or("native gameplay")?
         .install_companion_policies(&mut *walk.owner.runtime.lock().await)
         .map_err(debug)?;
+    Box::pin(winter_allegiance(walk)).await?;
     assert_eq!(walk.track(&wins.track).await?, None);
     walk.step(StepDirection::North).await?;
     assert!(walk.is_at(tile(p.x, p.y + 1, p.floor)).await?);

@@ -305,6 +305,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -
     ] {
         let mut client = admit_beside(clients, tag, beside).await?;
         lets_in(&mut client, world, door, step).await?;
+        // A doorway can lie in a no-logout zone; the place beside the door let the row log out.
+        let back = route(world, door.at, |at| at == beside)
+            .ok_or_else(|| format!("{step} no step back out of the doorway {:?}", door.at))?;
+        walk(&mut client, world, &back).await?;
         harness_support::seed_logout(&mut client).await?;
     }
     Ok(())

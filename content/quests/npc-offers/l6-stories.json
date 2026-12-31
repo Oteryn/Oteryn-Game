@@ -38,7 +38,7 @@
         }
       ],
       "reply": [
-        "Would you like to learn the rule of mathemagics?"
+        "My surreal numbers are based on astonishing facts. Are you interested in learning the secret of mathemagics?"
       ],
       "requires": [
         {
@@ -65,7 +65,7 @@
         }
       ],
       "reply": [
-        "First tell me your favourite colour."
+        "But first tell me your favourite colour please!"
       ],
       "requires": [
         {
@@ -92,7 +92,7 @@
         }
       ],
       "reply": [
-        "Are you ready to finish the lesson?"
+        "Very interesting. So are you ready to proceed in your lesson in mathemagics?"
       ],
       "requires": [
         {

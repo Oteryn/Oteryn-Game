@@ -34,13 +34,14 @@ pub(super) async fn acting_npc_fence(
     {
         return Ok(None);
     }
+    // The fence above locks the House property; an entitlement never changes.
     let banker:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_hirelings h \
         JOIN game_durability_reconnect_sessions s ON s.game_session_id=encode($2,'hex')::uuid \
         JOIN game_hireling_entitlements e ON e.character_id=h.owner_character_id AND e.entitlement_id=1001 \
         JOIN game_house_ownership o ON o.world_id=h.world_id AND o.house_key=h.house_key \
         WHERE h.hireling_id=encode($1,'hex')::uuid AND h.active AND h.house_key=s.runtime_scope_house_key \
           AND h.world_id=s.world_id AND game_house_effective_owner(h.world_id,h.house_key)=h.owner_character_id \
-        FOR SHARE OF h,e,o)")
+        FOR SHARE OF h)")
         .bind(id.as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     if !banker {
         return Ok(None);

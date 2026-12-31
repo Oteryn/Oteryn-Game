@@ -1,0 +1,673 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.an_imprisoned_goblin",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Use large pliers to fix ten water wheels in the mines."
+      ],
+      "transition": "oteryn:quest-reward/krailos/weapon-report"
+    },
+    {
+      "npc": "oteryn:npc.an_imprisoned_goblin",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "I hear water wheels turning! Take these for your help."
+      ],
+      "transition": "oteryn:quest-reward/krailos/repair-report"
+    },
+    {
+      "npc": "oteryn:npc.an_imprisoned_goblin",
+      "keywords": [
+        "mission",
+        "quest",
+        "frog god"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "You bring holy food to the goblins?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Gather voodoo lily pollen and dragon egg shells. Mix their powder with this oil."
+      ],
+      "transition": "oteryn:quest-reward/krailos/rattle-report"
+    },
+    {
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Bless the three ritual sites with the painted rattle."
+      ],
+      "transition": "oteryn:quest-reward/krailos/paint-report"
+    },
+    {
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 7,
+          "maximum": 7
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/skulls",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/totem",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/ribcage",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "The spirits are quiet. Take this trap and bring back the sleeping hyaena."
+      ],
+      "transition": "oteryn:quest-reward/krailos/blessing-report"
+    },
+    {
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Use the stones to repair all four protection runes. The western rune needs two pieces."
+      ],
+      "transition": "oteryn:quest-reward/krailos/hyaena-report"
+    },
+    {
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 11,
+          "maximum": 11
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/corner",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/up",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/single",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/right",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/two",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "The protection runes are whole again. Take this onyx pendant. You can trade with Ghorza now."
+      ],
+      "transition": "oteryn:quest-reward/krailos/runes-report"
+    },
+    {
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Great Hunger is restless. Will you help Ghorza calm the spirits?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "You want to teach goblins a lesson?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "What did you do? {Sabotage} wheels, {poison} wells or {flood} tunnels?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "What did you do? {Sabotage} wheels, {poison} wells or {flood} tunnels?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 4,
+          "maximum": 4
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "What did you do? {Sabotage} wheels, {poison} wells or {flood} tunnels?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you teach the goblins another lesson?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Promise you {no help goblin}!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 7,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "You promise {no help goblin}?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "I need a rare plant for my book about Krailos. Will you collect a sample for me?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Have you found a sample of the skull orchid?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you search the ruins for me?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Did you find anything of interest in the secret room?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you look for my amulet?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Have you found the lost amulet?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Shshsh! You help? Be goblin champion?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Shshsh! You help? Be goblin champion?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 7,
+          "maximum": 7
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you help the goblins again?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 7,
+          "maximum": 7
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you help the goblins again?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vuzrog",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/menu",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Vuzrog hungry! You find food for Vuzrog?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vuzrog",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/thunder",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/menu",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you help Vuzrog fight Thunder Tusk ogres?"
+      ]
+    }
+  ]
+}

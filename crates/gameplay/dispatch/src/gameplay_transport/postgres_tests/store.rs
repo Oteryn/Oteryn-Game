@@ -56,6 +56,27 @@ fn page_request() -> TestResult<(u32, Vec<u8>)> {
     ))
 }
 
+/// A Platform that answers every request with `Retry-After: 30` and counts them.
+#[derive(Clone, Default)]
+struct RateLimited(Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::native_admission_source::store::StoreTransport for RateLimited {
+    fn exchange<'a>(
+        &'a mut self,
+        _: crate::native_admission_source::descriptor::Operation,
+        _: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<
+        Output = Result<Vec<u8>, crate::native_admission_source::store::TransportFailure>,
+    > + Send + 'a>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async {
+            Err(crate::native_admission_source::store::TransportFailure::RateLimited(
+                std::time::Duration::from_secs(30),
+            ))
+        })
+    }
+}
+
 async fn count(harness: &Harness, sql: &'static str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(sql).fetch_one(&harness.pool).await?)
 }
@@ -1004,9 +1025,26 @@ fn scenario_with_answer(case: Case) -> TestResult {
             ledger.lock().expect("ledger").fail_receipt = true;
             let result = purchase(&owner, &mut admitted, purchase_request(80, "store:exercise-wraps", 25)?).await?;
             assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
-            let pending = owner.root.list_unacknowledged_store_receipts(1).await.map_err(debug)?;
-            assert_eq!(pending.len(), 1);
+            let result = purchase(&owner, &mut admitted, purchase_request(81, "store:exercise-wraps", 25)?).await?;
+            assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
+            let pending = owner.root.list_unacknowledged_store_receipts(2).await.map_err(debug)?;
+            assert_eq!(pending.len(), 2);
             ledger.lock().expect("ledger").fail_receipt = false;
+            // A rate limit on the first intent read stops the page: no further receipt asks,
+            // and none counts a failed attempt.
+            const ATTEMPTS: &str = "SELECT sum(publish_attempts)::bigint FROM store_receipt_outbox";
+            let attempts = count(&harness, ATTEMPTS).await?;
+            let limited = RateLimited::default();
+            let mut limited_client = StoreClient::new(
+                Box::new(limited.clone()),
+                "oteryn-game/store-consumer".into(),
+            );
+            crate::gameplay_transport::store::receipt_outbox::publish_pending(
+                owner.root, &mut limited_client,
+            ).await;
+            assert_eq!(limited.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(limited_client.take_rate_limit(), Some(std::time::Duration::from_secs(30)));
+            assert_eq!(count(&harness, ATTEMPTS).await?, attempts);
             let mut restarted_client = StoreClient::new(
                 Box::new(FakePlatform(ledger.clone())),
                 "oteryn-game/store-consumer".into(),
@@ -1014,7 +1052,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
             crate::gameplay_transport::store::receipt_outbox::publish_pending(
                 owner.root, &mut restarted_client,
             ).await;
-            assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+            assert_eq!(ledger.lock().map_err(|_| "ledger")?.receipts, 2);
             assert!(owner.root.list_unacknowledged_store_receipts(1).await.map_err(debug)?.is_empty());
             drop(owner);
             drop(authority);

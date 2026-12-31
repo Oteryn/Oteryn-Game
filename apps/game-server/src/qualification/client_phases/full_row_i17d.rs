@@ -298,17 +298,28 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
     let amulet = reference(3572)?;
     buy(&mut client, world, 3572, 1).await?;
     expect(&mut client, amulet, "equip-amulet", Out::Moved).await?;
-    settle(&mut client, amulet, true).await?;
-    let slot = worn(&client, amulet).ok_or("step=equip observed=not-worn")?;
-    if slot != "Necklace" {
-        return Err(format!("step=equip observed=slot:{slot};needed=Necklace").into());
+    // The repeat follows the first answer at once: the server's delay runs from its commit.
+    // A slow answer can outlast the delay; then the amulet came off and the player tries again.
+    let mut refused = hotkey(&mut client, amulet).await?;
+    for _ in 0..5 {
+        if refused != Out::Moved {
+            break;
+        }
+        settle(&mut client, amulet, false).await?;
+        wait_for(&mut client, Duration::from_secs(3)).await?;
+        expect(&mut client, amulet, "equip-amulet-again", Out::Moved).await?;
+        refused = hotkey(&mut client, amulet).await?;
     }
-    let refused = hotkey(&mut client, amulet).await?;
-    if refused != Out::Rejected || worn(&client, amulet).is_none() {
+    if refused != Out::Rejected {
         return Err(format!(
             "step=immediate-repeat observed={refused:?};needed=Rejected-and-still-worn"
         )
         .into());
+    }
+    settle(&mut client, amulet, true).await?;
+    let slot = worn(&client, amulet).ok_or("step=equip observed=not-worn")?;
+    if slot != "Necklace" {
+        return Err(format!("step=equip observed=slot:{slot};needed=Necklace").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {

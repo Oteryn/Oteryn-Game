@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/ravenous-madness/mission",
+      "quest": "oteryn:quest.authored.ravenous_madness_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "https://tibia.fandom.com/?curid=107279",
+        "https://tibia.fandom.com/?curid=111336",
+        "https://tibia.fandom.com/wiki/Ravenous_Madness_Quest/Spoiler",
+        "https://tibia.fandom.com/?curid=104593"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/ravenous-madness/wolves",
+      "quest": "oteryn:quest.authored.ravenous_madness_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 20,
+      "sources": [
+        "https://tibia.fandom.com/?curid=107279",
+        "https://tibia.fandom.com/?curid=111336",
+        "https://tibia.fandom.com/?curid=104593"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/ravenous-madness/report",
+      "quest": "oteryn:quest.authored.ravenous_madness_quest",
+      "npc": "oteryn:npc.hector_the_mentor",
+      "keywords": [
+        "report"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/ravenous-madness/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/ravenous-madness/wolves",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 20,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have dealt with twenty rabid wolves. Go back into the den and fight Trollwut inside his chamber. Step clear of the doorway first!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=107279",
+        "https://tibia.fandom.com/?curid=111336",
+        "https://tibia.fandom.com/?curid=104593",
+        "https://tibia.fandom.com/wiki/Ravenous_Madness_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ravenous-madness/start",
+      "quest": "oteryn:quest.authored.ravenous_madness_quest",
+      "npc": "oteryn:npc.hector_the_mentor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/ravenous-madness/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Investigate the wolf cave. You can help by killing twenty rabid wolves and giving me a {report}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=107279",
+        "https://tibia.fandom.com/?curid=111336",
+        "https://tibia.fandom.com/?curid=104593"
+      ],
+      "minimum_level": 8
+    }
+  ]
+}

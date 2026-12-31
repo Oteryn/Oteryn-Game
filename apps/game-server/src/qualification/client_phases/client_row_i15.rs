@@ -37,11 +37,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if moved.outcome != items::ItemMoveOutcome::Moved {
             return Err(format!("I15 ring equip refused: {moved:?} payload={payload:?}").into());
         }
-        character_prep::await_state(&mut client, "active Energy Ring 3088", |client, _| {
+        let worn = character_prep::await_state(&mut client, "active Energy Ring 3088", |client, _| {
             client.inventory()?.equipment.iter().any(|entry| {
                 entry.slot == items::EquipmentSlot::Ring && entry.item.item_definition_ref == active
             }).then_some(())
-        }).await?;
+        }).await;
+        if let Err(error) = worn {
+            let slot = client.inventory().and_then(|view| view.equipment.iter()
+                .find(|entry| entry.slot == items::EquipmentSlot::Ring));
+            return Err(format!("{error}: ring_slot={slot:?} base={ring} active={active} equip_payload={payload:?}").into());
+        }
 
         let mut previous = *client.actor_vitals().ok_or("I15 admission vitals absent")?;
         client.take_events();

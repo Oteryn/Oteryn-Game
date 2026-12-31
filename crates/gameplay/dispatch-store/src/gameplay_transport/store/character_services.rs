@@ -137,7 +137,7 @@ async fn recover_pending(
                 unit_kind,
             )
             .await?;
-            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence))
+            retain_platform_answer(owner, &binding, &journal, &answer, fence)
                 .await
                 .ok()?
         }

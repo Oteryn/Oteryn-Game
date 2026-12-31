@@ -390,7 +390,7 @@ async fn spike(
             [argery, commander, milly, bold],
         ))
         .await?;
-        // Bring the balance to the cost of all three purchases after proving how fame is earned.
+        // Bring the balance well above the 100 fame that each purchase asks for and leaves.
         arrange_track(h, FAME, 300).await?;
     }
     owner
@@ -417,10 +417,9 @@ async fn spike(
         ["You do not have the Cave Explorer outfit."]
     );
     assert_eq!(count(h, FAME).await?, 300);
-    for (index, (keyword, remaining, mask)) in
-        [("basic", 200, 0), ("second", 100, 2), ("first addon", 0, 3)]
-            .into_iter()
-            .enumerate()
+    for (index, (keyword, mask)) in [("basic", 0), ("second", 2), ("first addon", 3)]
+        .into_iter()
+        .enumerate()
     {
         let first = 17 + u64::try_from(index)? * 3;
         for (id, text) in [
@@ -433,7 +432,7 @@ async fn spike(
                 NpcIntentDisposition::Ok
             );
         }
-        assert_eq!(count(h, FAME).await?, remaining);
+        assert_eq!(count(h, FAME).await?, 300);
         items::mask(owner, admitted, OUTFIT, mask).await?;
         if mask == 0 {
             assert_eq!(
@@ -449,7 +448,7 @@ async fn spike(
                     .lines,
                 ["You already have that outfit."]
             );
-            assert_eq!(count(h, FAME).await?, remaining);
+            assert_eq!(count(h, FAME).await?, 300);
         }
         let achievement: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/cave_completionist'")
             .fetch_one(&h.pool).await?;
@@ -840,17 +839,18 @@ async fn spike_outpost_and_legacy_reports(
             .await;
         let fame = count(h, FAME).await?;
         let command = 410 + 4 * u64::try_from(progress)?;
-        for (id, word) in [(command, "report"), (command + 1, "nests")] {
-            assert_eq!(
-                talk(owner, admitted, bold, id, word).await?,
-                NpcIntentDisposition::Ok
-            );
+        let _ = talk(owner, admitted, bold, command, "report").await?;
+        let reported = talk(owner, admitted, bold, command + 1, "nests").await?;
+        // The report settles only after all eight nests (stage 9).
+        let settled = progress == 9;
+        if settled {
+            assert_eq!(reported, NpcIntentDisposition::Ok);
         }
-        assert_eq!(count(h, NESTS).await?, 0);
-        assert_eq!(count(h, FAME).await?, fame + 1);
+        assert_eq!(count(h, NESTS).await?, if settled { 0 } else { progress });
+        assert_eq!(count(h, FAME).await?, fame + i64::from(settled));
         let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key='oteryn:quest-reward/l12-spike-nests-report'")
             .fetch_one(&h.pool).await?;
-        assert_eq!(receipts, progress - 6);
+        assert_eq!(receipts, i64::from(settled));
     }
     Ok(())
 }

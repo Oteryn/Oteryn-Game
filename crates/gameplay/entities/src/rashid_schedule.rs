@@ -60,7 +60,7 @@ pub fn server_save_weekday_and_hour(unix_ms: i64) -> (usize, u8) {
     } else {
         Timestamp::MAX
     });
-    let local = utc.to_zoned(TIBIA_ZONE.clone());
+    let local = utc.to_zoned_datetime(TIBIA_ZONE.clone());
     let weekday = local.weekday().to_monday_zero_offset() - i8::from(local.hour() < 10);
     (
         usize::from(weekday.rem_euclid(7).unsigned_abs()),

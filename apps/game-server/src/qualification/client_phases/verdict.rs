@@ -816,6 +816,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("f7forge", &[]),
     ("f7run", &[]),
     ("interaction_sweep", &[]),
+    ("item_sweep", &[]),
     ("mp", &[]),
     ("npc_sweep", &[]),
     ("p16", &[]),

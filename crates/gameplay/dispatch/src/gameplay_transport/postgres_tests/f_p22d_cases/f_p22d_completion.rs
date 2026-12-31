@@ -244,7 +244,7 @@ async fn change(
                 creature_key: key.into(),
             },
         )
-        .await
+        .await?
         .ok_or_else(|| format!("tracker {action:?} {key} refused").into())
 }
 

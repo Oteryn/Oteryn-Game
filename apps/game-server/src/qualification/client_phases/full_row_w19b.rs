@@ -173,6 +173,9 @@ pub(super) async fn use_settled(
             client.service_liveness(Duration::from_millis(250)).await?;
             continue;
         }
+        if reply.status != CommandStatus::Accepted {
+            evidence(&format!("ITEM_USE refused payload={:?}", reply.payload));
+        }
         return Ok((
             reply.status,
             crate::qualification::decode_use_reply(&reply.payload)?,

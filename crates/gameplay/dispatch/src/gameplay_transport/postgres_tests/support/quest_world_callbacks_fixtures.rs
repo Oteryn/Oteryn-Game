@@ -11,7 +11,7 @@ use crate::foundation::{
     ChannelRuntimeV1, MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 
-use crate::gameplay_transport::connection::{AdmittedSession, ConnectionEnd, FirstEntryOutcome};
+use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -1464,14 +1464,23 @@ pub(super) async fn wire_npc_commands(
     let capacity = MAX_TALK_INTENTS_PER_SECOND as usize;
     let windows = u64::try_from(commands.len().div_ceil(capacity))?;
     let elapsed = Duration::from_micros(RATE_WINDOW_MICROS * windows);
-    let next_origin = owner.clock_origin.checked_sub(elapsed).ok_or("NPC fixture clock")?;
+    let next_origin = owner
+        .clock_origin
+        .checked_sub(elapsed)
+        .ok_or("NPC fixture clock")?;
     let clock = owner.freeze_owner_clock_for_test();
     let time = owner.states.test_owner_time.clone();
-    let result = wire_commands_observing(owner, admitted, commands, move |index| {
-        if index.is_multiple_of(capacity) {
-            time.fetch_add(RATE_WINDOW_MICROS, Relaxed);
-        }
-    }, |_, _| {})
+    let result = wire_commands_observing(
+        owner,
+        admitted,
+        commands,
+        move |index| {
+            if index.is_multiple_of(capacity) {
+                time.fetch_add(RATE_WINDOW_MICROS, Relaxed);
+            }
+        },
+        |_, _| {},
+    )
     .await;
     owner.clock_origin = next_origin;
     drop(clock);

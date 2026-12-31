@@ -33,8 +33,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Result<Option<bool>, HolderBusy> {
         self.movement()
-            .observe_special_movement_policy(actor, session)
+            .observe_special_movement_world(actor, session)
             .await
+            .map(|mode| {
+                mode.map(|mode| {
+                    mode == crate::durability::spell_field_policy::FieldWorldType::NoPvp
+                })
+            })
     }
 
     pub(in crate::gameplay_transport) async fn special_movement_policy(
@@ -72,7 +77,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         pin: [u8; 32],
         departures: &[SnowDeparture],
         publish: impl FnOnce() + Send,
-    ) {
+    ) -> Result<(), crate::durability::DurabilityError> {
         self.movement()
             .commit_snowbunny_departure(pass, permit, session, actor, pin, departures, publish)
             .await
@@ -105,5 +110,3 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_m
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SnowDeparture, publish_snow_departures, snow_departures};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{command_movement_policy, tile_entries, trap};
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::transform;

@@ -1,5 +1,5 @@
 //! Nargor access is prepared. Only travel between encounters is shortened.
-//! The last playable stage is ear protection, before the missing shatter action.
+//! The scream must stay petrified until the player protects their ears.
 use super::classic_quest_native_fixtures::use_object;
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::{Harness, debug, id};
@@ -392,6 +392,13 @@ async fn play(
         floor: area.minimum.floor,
     };
     approach(owner, a, pillar).await?;
+    assert_ne!(
+        combine(owner, a, 113, 21506, 10420).await?,
+        Some(UseDisposition::Committed)
+    );
+    for item in [21506, 10420] {
+        assert_eq!(carried(h, item).await?, 1);
+    }
     let generation = owner
         .runtime
         .lock()
@@ -431,17 +438,15 @@ async fn play(
     assert_eq!(result, UseDisposition::Committed);
     check(h, joe, 2).await?;
     check(h, line, 2).await?;
-    // Try the real final pair. The current dispatcher has no shatter recipe.
-    assert_ne!(
-        combine(owner, a, 113, 21506, 10420).await?,
+    assert_eq!(
+        combine(owner, a, 114, 21506, 10420).await?,
         Some(UseDisposition::Committed)
     );
     for item in [21506, 10420] {
-        assert_eq!(carried(h, item).await?, 1);
+        assert_eq!(carried(h, item).await?, 0);
     }
-    check(h, joe, 2).await?;
-    check(h, line, 2).await?;
-    eprintln!("POSTGRES_SHATTER_UNBOUND");
+    check(h, joe, 3).await?;
+    check(h, line, 3).await?;
     Ok(())
 }
 

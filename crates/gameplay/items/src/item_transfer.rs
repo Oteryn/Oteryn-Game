@@ -160,6 +160,15 @@ pub struct PlanInput<'a> {
 pub fn plan_transfer(
     input: &PlanInput<'_>,
 ) -> std::result::Result<TransferPlan, ItemTransferRefusal> {
+    plan_transfer_beside(input, &[])
+}
+
+/// [`plan_transfer`] that never merges into the entries of `other_binding`, the stacks whose
+/// Character binding differs from the one of the source.
+pub fn plan_transfer_beside(
+    input: &PlanInput<'_>,
+    other_binding: &[[u8; 16]],
+) -> std::result::Result<TransferPlan, ItemTransferRefusal> {
     use ItemTransferRefusal as Refusal;
     if input.item.definition != input.source.definition {
         return Err(Refusal::DefinitionMismatch);
@@ -227,6 +236,7 @@ pub fn plan_transfer(
                         .filter(|entry| {
                             entry.item.definition == input.source.definition
                                 && entry.item.quantity < maximum
+                                && !other_binding.contains(&entry.item.item_instance_id)
                         })
                         .max_by_key(|entry| entry.placement_ordinal)
                 })
@@ -382,6 +392,41 @@ mod tests {
         assert_eq!(
             plan(&item(9, "fixture:b3.other", 1), COIN, &entries, 20),
             Err(ItemTransferRefusal::MainBackpackFull)
+        );
+    }
+
+    #[test]
+    fn a_stack_of_another_binding_is_no_receiver() {
+        let source = item(9, "fixture:b3.coin", 10);
+        let slot = item(1, "fixture:b3.backpack", 1);
+        let (moved, backpack) = (facts("fixture:b3.coin", COIN), backpack_facts(20));
+        let entries = [
+            entry(10, "fixture:b3.coin", 40, 2),
+            entry(11, "fixture:b3.coin", 60, 1),
+        ];
+        let input = PlanInput {
+            destination: ItemTransferDestination::MainBackpack,
+            item: &moved,
+            backpack: Some(&backpack),
+            source: &source,
+            source_has_entries: false,
+            slot: Some(&slot),
+            entries: &entries,
+        };
+        assert_eq!(
+            plan_transfer_beside(&input, &[id(10)]),
+            Ok(TransferPlan::FullMerge {
+                receiver: TransferReceiver {
+                    item_instance_id: id(11),
+                    quantity_before: 60,
+                    quantity_after: 70,
+                },
+                receiver_position: at(1),
+            })
+        );
+        assert_eq!(
+            plan_transfer_beside(&input, &[id(10), id(11)]),
+            Ok(TransferPlan::NewEntry { position: at(3) })
         );
     }
 

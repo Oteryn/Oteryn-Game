@@ -369,7 +369,7 @@ pub(super) async fn apply<H: NpcHost>(
     step: Step,
     permit: Option<&SpellLanePermit>,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let action = match step.action {
         Action::Reply(line) => return NpcConversations::bank_reply(&intent, line.into()),
         Action::SoulReply(reply) => return source_soul_reply(&intent, reply),
@@ -800,7 +800,7 @@ pub async fn resume<H: NpcHost>(
                 .host
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
-            Some(result.unwrap_or_else(|| NpcTalkOutcome::only(NpcIntentDisposition::Rejected)))
+            Some(result.unwrap_or_else(|| crate::gameplay_transport::npc_command::refused_talk()))
         }
         Err(_) => Some(unknown()),
     }

@@ -27,16 +27,53 @@
     54755
   ],
   "profiles": [
+    908,
+    8903,
     12904,
     20182,
     21323,
     21947
   ],
+  "appearance_names": [
+    3998,
+    9626,
+    21212,
+    23547,
+    36707,
+    36876,
+    37111,
+    37112,
+    37113,
+    37114,
+    43860,
+    44729,
+    47621,
+    47758,
+    47779,
+    47783,
+    47976,
+    47977,
+    47978,
+    47979,
+    53221
+  ],
+  "weights": {
+    "3150": 120,
+    "3151": 120,
+    "3154": 120,
+    "3157": 120,
+    "3159": 120,
+    "3162": 120,
+    "3163": 120,
+    "8903": 1000
+  },
   "sources": {
     "definitions": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6211,6238-6256,6294-6296,6385",
-    "profiles": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:2280,2752,2952",
+    "profiles": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:172,2280,2752,2952",
     "physical_flags": "Global 15.30 appearances.dat by object id, decoded by tools/content-schema/native-gameplay/build_source_world.py:62-77",
-    "crystal": "201189f871d23597b82caf88fd611454a2ddefb8 data/items/items.xml:31345-31350,40887-40894,42457-42460,43558-43562",
-    "canary": "47dfd51f45280a59a1d3e50ba7edd573d7234446 data/items/items.xml:31163-31168,40686-40693,42241-42244,43360-43365"
+    "crystal": "201189f871d23597b82caf88fd611454a2ddefb8 data/items/items.xml:3136-3144,7667-7670,7684-7687,7703-7706,7715-7718,7733-7736,23732-23736,31345-31350,40887-40894,42457-42460,43558-43562",
+    "canary": "47dfd51f45280a59a1d3e50ba7edd573d7234446 data/items/items.xml:3119-3127,7646-7649,7663-7666,7682-7685,7694-7697,7712-7715,23639-23643,31163-31168,40686-40693,42241-42244,43360-43365",
+    "appearance_names": "Global 15.30 appearances.dat by object id and docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:939,1751,2853,3194,4306,4375,4413-4416,4795,4907,5185,5302,5323,5326,5487-5490,6281",
+    "8903": "Global 15.30 flags.take without flags.clothes, imports/tibiawiki/facts/items-stats.json:267609-267625 Rusty Boots (Common) revision 1115643, 10.00 oz"
   }
 }

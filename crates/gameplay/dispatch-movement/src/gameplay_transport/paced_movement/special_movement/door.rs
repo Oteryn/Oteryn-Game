@@ -313,11 +313,14 @@ impl<H: crate::gameplay_transport::host::MovementHost>
                     Ok(LoopMoveResult::HolderBusy(busy)) => return DoorClose::Busy(busy),
                     Err(SourceRelocationControlLost) => return DoorClose::Parked,
                     Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
-                    Ok(
-                        LoopMoveResult::Refused(_)
-                        | LoopMoveResult::TooFar
-                        | LoopMoveResult::Unknown,
-                    ) => return DoorClose::Done,
+                    Ok(LoopMoveResult::Unknown) => {
+                        // Recollect the doorway's custody before repeating this departure.
+                        self.states.loop_ground.invalidate();
+                        return DoorClose::RetrySql;
+                    }
+                    Ok(LoopMoveResult::Refused(_) | LoopMoveResult::TooFar) => {
+                        return DoorClose::Done;
+                    }
                 }
             }
             let runtime = self.runtime.lock().await;

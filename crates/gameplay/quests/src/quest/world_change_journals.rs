@@ -18,10 +18,12 @@ crate::quest::native_facts::objects::facts!("world-change-journals.json",
     hive_quest: &'static str => text,
     lumberjack_rewards: [&'static str; 2] => texts,
     escort_program: &'static str => text,
+    kingsday_program: &'static str => text,
 );
 
 pub const LUMBERJACK_QUEST: &str = FACTS.lumberjack_quest;
 pub const LUMBERJACK_PROGRAM: &str = FACTS.lumberjack_program;
+pub const KINGSDAY_PROGRAM: &str = FACTS.kingsday_program;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
@@ -523,14 +525,24 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
 pub fn lumberjack_dialogue(callback: &super::reward_callbacks::RewardCallback) -> bool {
     callback.quest == FACTS.lumberjack_quest
         && FACTS.lumberjack_rewards.contains(&callback.key.as_str())
-        && document().is_ok_and(|document| {
-            document
-                .programs
-                .iter()
-                .filter(|p| p.runtime_enabled && p.key == FACTS.lumberjack_program)
-                .flat_map(|p| &p.npc_callbacks)
-                .any(|row| serde_json::to_value(callback).as_ref().ok() == Some(row))
-        })
+        && authored_by(callback, FACTS.lumberjack_program)
+}
+
+/// The respectful greeting that ends the personal Kingsday journey. The donor names no
+/// mission for it, so only this exact authored row may write.
+pub fn kingsday_greeting(callback: &super::reward_callbacks::RewardCallback) -> bool {
+    authored_by(callback, FACTS.kingsday_program)
+}
+
+fn authored_by(callback: &super::reward_callbacks::RewardCallback, program: &str) -> bool {
+    document().is_ok_and(|document| {
+        document
+            .programs
+            .iter()
+            .filter(|p| p.runtime_enabled && p.key == program && p.quest == callback.quest)
+            .flat_map(|p| &p.npc_callbacks)
+            .any(|row| serde_json::to_value(callback).as_ref().ok() == Some(row))
+    })
 }
 
 /// These selected personal recipes are independent of the unavailable donor missions.

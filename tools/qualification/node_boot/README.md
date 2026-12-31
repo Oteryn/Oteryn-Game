@@ -21,7 +21,9 @@ For quest walk-in qualification that needs the other regions, set
 existing row or group selectors. The default `town` profile serves the ordinary
 node-boot shards. The 20-region bundle has 29,367 compiled spawn points versus
 4,063 in `town`, increasing the work in actor censuses shared by gameplay and
-admission. The `quests` profile adds the following regions.
+admission. `NODE_BOOT_WORLD_PROFILE=full` serves the whole published bundle and stops when its
+digest differs from `content/world/pins/oteryn.json`; it needs the most memory and boot time.
+The `quests` profile adds the following regions.
 
 | Region | Coverage |
 | --- | --- |
@@ -150,6 +152,7 @@ and inherits batch selectors for the opt-in content sweeps.
 | --- | --- | --- |
 | `creature_sweep` | `OTERYN_E2E_CREATURE_BATCH` | `0:3` |
 | `interaction_sweep` | `OTERYN_E2E_INTERACTION_SWEEP_BATCH` | `0:3` |
+| `item_sweep` | `OTERYN_E2E_ITEM_SWEEP_BATCH` | `0:8` |
 | `npc_sweep` | `OTERYN_E2E_NPC_SWEEP_BATCH` | `0:3` |
 | `quest_sweep` | `OTERYN_E2E_QUEST_SWEEP_BATCH` | `0:3` |
 
@@ -159,6 +162,13 @@ families independently in one run, set the batch to a comma-separated list
 such as `documents=0:40,map_documents=0:40,interactions=0:60,claims=0:40`.
 The `shrines` family is also selectable. Map entries come from the World
 bundle served by the selected profile.
+
+Select `item_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. One level 1000
+character of `OTERYN_E2E_ITEM_SWEEP_VOCATION` (default `knight`) looks at, opens,
+wears, uses and drops every carried Item of its vocation in the id-sorted batch.
+The run prints one failure list per step at its end. The served values
+themselves are compared with the current Global client and Crystal by
+`tools/qualification/item_audit/compare.py`.
 
 Select `npc_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. It batches NPCs by
 key and checks every live placement for each selected NPC. It uses a seeded

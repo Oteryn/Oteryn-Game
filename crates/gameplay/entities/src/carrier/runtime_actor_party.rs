@@ -116,7 +116,7 @@ impl PartySnapshot {
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PartyActorState {
-    projection: Option<PartySnapshot>,
+    projection: Option<(PartySnapshot, std::time::Instant)>,
 }
 /// A copy older than this decides nothing about a party, so older changes are forgotten.
 const CHANGES_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -186,7 +186,7 @@ impl ChannelRuntimeV1 {
         let Slot::Occupied { spell_combat, .. } = &mut self.carrier.slots[index] else {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         };
-        spell_combat.party.projection = Some(projection);
+        spell_combat.party.projection = Some((projection, std::time::Instant::now()));
         Ok(())
     }
     pub fn cached_world_party(
@@ -200,7 +200,60 @@ impl ChannelRuntimeV1 {
         let Slot::Occupied { spell_combat, .. } = &self.carrier.slots[index] else {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         };
-        Ok(spell_combat.party.projection.as_ref())
+        Ok(spell_combat.party.projection.as_ref().map(|(view, _)| view))
+    }
+
+    /// Local walkthrough uses the current actor slots and the last observed World roster.
+    pub fn party_step_companion(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        occupant: ExactActorRef,
+        occupant_session: GameSessionId,
+        observed: impl FnOnce([u8; 16], [u8; 16]) -> Option<bool>,
+    ) -> bool {
+        let (Ok(mover), Ok(peer)) = (
+            self.bound_attacker_lease(actor, session),
+            self.bound_attacker_lease(occupant, occupant_session),
+        ) else {
+            return false;
+        };
+        let mover = *mover.character_id().as_bytes();
+        let peer = *peer.character_id().as_bytes();
+        if let Some(companions) = observed(mover, peer) {
+            return companions;
+        }
+        self.party_projects_companion(actor, session, mover, peer)
+            || self.party_projects_companion(occupant, occupant_session, peer, mover)
+    }
+
+    fn party_projects_companion(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        character: [u8; 16],
+        companion: [u8; 16],
+    ) -> bool {
+        let Ok(index) = self
+            .carrier
+            .player_slot_index(&self.continuity, actor.0, session)
+        else {
+            return false;
+        };
+        let Slot::Occupied { spell_combat, .. } = &self.carrier.slots[index] else {
+            return false;
+        };
+        let Some((party, observed)) = &spell_combat.party.projection else {
+            return false;
+        };
+        party.party_id.is_some()
+            && party.character == character
+            && observed.elapsed() < CHANGES_KEPT
+            && !self.party_changed_since(party, *observed)
+            && party
+                .members
+                .iter()
+                .any(|member| member.character == companion)
     }
 }
 

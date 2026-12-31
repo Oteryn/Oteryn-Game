@@ -50,6 +50,14 @@ async fn journey(h: &Harness) -> TestResult {
         .as_ref()
         .ok_or("machine requirements")?;
     assert!(requirements.promoted && requirements.premium);
+    // Opening the authority refuses a promotion without its paid NPC receipt
+    // (npc_purchase/recovery.rs), so the prepared purchase follows it.
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -73,12 +81,6 @@ async fn journey(h: &Harness) -> TestResult {
         .await?;
     }
     tx.commit().await?;
-    let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(debug)?;
     let world_id = super::fence(1)?.runtime_scope.world_id();
     let (controller, activation) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(

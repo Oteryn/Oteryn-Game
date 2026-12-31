@@ -57,10 +57,10 @@ def energy_route(cb, ivalisse):
             "https://www.tibiawiki.com.br/index.php?oldid=445526",
         ]
         switches.append(lever)
-    guard = state(TRACK, 2, 2, 2)
-    guard["read_only"] = True
-    portal = cb("replica-portal", "step_in", {"position": PORTAL, "appearance": 24057}, [guard],
-                "You have absorbed enough energy.", (32760, 32876, -14))
+    # The shared ledger and r4_script_forgotten already check both replica
+    # counts and Lloyd readiness. Albinius does not set the selected storyline.
+    portal = cb("replica-portal", "step_in", {"position": PORTAL, "appearance": 24057}, [],
+                None, (32760, 32876, -14))
     portal["return_on_failure"] = True
     portal["requirements"] = None
     portal["sources"] += [
@@ -72,6 +72,7 @@ def energy_route(cb, ivalisse):
     lever["lever"] = [8911, 8912]
     lever["reversible"] = True
     lever["sources"] += [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Lloyd",
         donor("actions_lloyd", "1-85", "2bd54561f922b68fce4759d195fbd885ec8e7beffb2ff771104de12b96f68767"),
         donor("creaturescripts_lloyd_preparedeath", "1-67", "d3154b0f93b93721d510275c3c88e357c4468abd34ab0bacbc0a1af22aaab2c9"),
         donor("creaturescripts_energy_prism_death", "1-16", "b0b0d8b382ab3bdfe539b83810a9fb1b69148da5c343cdb49c658438e1863b8e"),
@@ -92,7 +93,7 @@ def energy_route(cb, ivalisse):
             "exit": pos((32815, 32873, -13)),
             "heal": 300000,
             "window_ms": 10000,
-            "attempt_ms": 1800000,
+            "attempt_ms": 600000,
             "vulnerable_forms": PRISM_KEYS,
             "dormant_forms": [key + "_invu" for key in PRISM_KEYS],
         }},

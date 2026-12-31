@@ -207,6 +207,9 @@ fn scenario(case: Case) -> TestResult {
         leader.first_entry = FirstEntryOutcome::Positioned;
         leader.item_fence = item_fence_of(current);
         let mut caps = vec![bank::CAPABILITY_GUILD_BANK_V1, war::CAPABILITY_GUILD_WAR_V1];
+        if matches!(case, Case::AcceptedWar) {
+            caps.insert(0, oteryn_protocol_oteryn::guild::CAPABILITY_GUILD_V1);
+        }
         if !matches!(case, Case::V1)
             && owner
                 .offered_capabilities()
@@ -367,6 +370,39 @@ fn scenario(case: Case) -> TestResult {
                         .0,
                     CommandStatus::Accepted
                 );
+                let recruit = CharacterId::from_bytes(seed::sid(91, 1)).map_err(debug)?;
+                seed::historical_character(
+                    &h.pool,
+                    91,
+                    recruit,
+                    seed::sid(91, 2),
+                    id(42),
+                    "War Recruit",
+                )
+                .await?;
+                let invite = oteryn_protocol_oteryn::guild::encode_guild_intent(
+                    &oteryn_protocol_oteryn::guild::GuildIntent::Invite {
+                        guild: declaring,
+                        name: "War Recruit".into(),
+                    },
+                )
+                .map_err(debug)?;
+                let next = leader.continuity.next_command_id;
+                let (_, reply) = guild_wire_fixtures::exchange(
+                    &owner,
+                    &mut leader,
+                    next,
+                    oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_INTENT,
+                    &invite,
+                )
+                .await?;
+                assert_eq!(
+                    oteryn_protocol_oteryn::guild::decode_guild_intent_result(&reply)
+                        .map_err(debug)?
+                        .code,
+                    2,
+                    "an active war forbids new invitations"
+                );
                 score_death(&h, &owner, opponent_character).await?;
                 assert_eq!(
                     bank_action(
@@ -416,6 +452,49 @@ fn scenario(case: Case) -> TestResult {
                         (1, DEPOSIT, 0, DEPOSIT),
                     ]
                 );
+                assert_eq!(
+                    war_command(&owner, &mut leader, staked).await?.0,
+                    CommandStatus::Rejected
+                );
+                let reverse = war::GuildWarIntent::DeclareStaked {
+                    opponent: declaring,
+                    frag_limit: 10,
+                    duration_days: 7,
+                    stake_gold: stake,
+                };
+                assert_eq!(
+                    war_command(&owner, &mut opponent, reverse).await?.0,
+                    CommandStatus::Rejected
+                );
+                sqlx::query("UPDATE game_guild_wars SET ends_at=ends_at-604800000 WHERE war_id=encode($1,'hex')::uuid")
+                    .bind(war.as_slice()).execute(&h.pool).await?;
+                let (status, bytes) = war_command(&owner, &mut leader, staked).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                let expired = war::decode_guild_war_result(&bytes).map_err(debug)?.war;
+                sqlx::query("UPDATE game_guild_wars SET declared_at=declared_at-604800000 WHERE war_id=encode($1,'hex')::uuid")
+                    .bind(expired.as_slice()).execute(&h.pool).await?;
+                assert_eq!(
+                    war_command(
+                        &owner,
+                        &mut opponent,
+                        war::GuildWarIntent::Accept { war: expired }
+                    )
+                    .await?
+                    .0,
+                    CommandStatus::Rejected
+                );
+                h.root
+                    .finish_due_guild_wars(&authority, &h.node, leader.world_id)
+                    .await?;
+                let (state, balance): (i16, i64) = sqlx::query_as(
+                    "SELECT w.state,b.balance FROM game_guild_wars w
+                     JOIN game_guild_bank_balances b ON b.guild_id=w.declaring_guild
+                     WHERE w.war_id=encode($1,'hex')::uuid",
+                )
+                .bind(expired.as_slice())
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!((state, u64::try_from(balance)?), (3, DEPOSIT));
             }
         }
         drop(owner);

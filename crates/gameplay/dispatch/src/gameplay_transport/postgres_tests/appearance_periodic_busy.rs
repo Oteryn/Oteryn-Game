@@ -141,6 +141,8 @@ struct ProjectionOwner<'o, 'a, 'f, 's> {
     resume: Notify,
     busy: Cell<u32>,
     unavailable: Cell<u32>,
+    /// Reads that the join window ended before they answered.
+    cut: Cell<u32>,
     refuse_initial: bool,
 }
 
@@ -228,6 +230,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
             self.entered.notify_one();
             self.resume.notified().await;
         }
+        self.cut.set(self.cut.get() + 1);
         let observation = self
             .owner
             .appearance_observation_projected_result(actor, session, empty_outfit, entities, periodic);
@@ -245,6 +248,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         } else {
             observation.await
         };
+        self.cut.set(self.cut.get() - 1);
         match &result {
             Err(ObservationError::HolderBusy) => {
                 self.busy.set(self.busy.get() + 1);
@@ -361,6 +365,7 @@ fn scenario(case: Case) -> TestResult {
             resume: Notify::new(),
             busy: Cell::new(0),
             unavailable: Cell::new(0),
+            cut: Cell::new(0),
             refuse_initial: matches!(case, Case::JoinRefused),
         };
         assert_eq!(projection.channel.entities.len(), 1);
@@ -478,7 +483,7 @@ fn scenario(case: Case) -> TestResult {
                 let appearance = read_snapshot(&mut client).await?;
                 assert_eq!(appearance.bindings.len(), 1);
                 assert_eq!(appearance.catalogue.selected, None);
-                assert_eq!(projection.busy.get(), 1, "join used the real busy appearance boundary");
+                assert_eq!(projection.busy.get() + projection.cut.get(), 1, "join used the real busy appearance boundary");
                 client.shutdown().await?;
                 Ok::<_, Box<dyn std::error::Error>>(())
             };

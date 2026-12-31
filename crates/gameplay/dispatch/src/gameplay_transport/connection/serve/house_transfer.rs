@@ -1,9 +1,12 @@
 //! The scope barrier belongs to the connection; the owner decides the transfer.
 use super::*;
+use crate::durability::house_transfer::HouseResidentAccess;
 use crate::gameplay_transport::connection::routing::DecidedRoute as _;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
+use oteryn_gameplay_dispatch_core::gameplay_transport::house_eviction::HouseEviction;
+use oteryn_protocol_oteryn::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE;
 use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, STATE_DOMAIN_HOUSE_SCOPE,
@@ -175,18 +178,20 @@ pub(super) fn start<'a, 'root: 'a, S, A>(
     root_authority: &'root A,
     server_messages: &'a mut Option<ServerMessageConnection<'root, A>>,
     join: Join<'a>,
+    leftover: &'a mut Option<FrameReader>,
 ) -> std::pin::Pin<Box<impl Future<Output = Result<AdmittedSession, Box<ConnectionEnd>>> + 'a>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(serve(
+    Box::pin(serve_until_exit(
         stream,
         admitted,
         authority,
         root_authority,
         server_messages,
         join,
+        leftover,
     ))
 }
 
@@ -235,13 +240,91 @@ async fn prepare_services<A: FreshAdmissionAuthority>(
     }
 }
 
+/// Pause before access is read again after an unanswered read or an exit that was refused.
+const EVICTION_RETRY: Duration = Duration::from_secs(1);
+
+/// Moves a resident without access to the Channel. `Ok(true)`: `admitted` is the Channel session
+/// and the client has the scope change.
+async fn evict<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    generation: u64,
+) -> Result<bool, ServeEnd> {
+    let (next, barrier) = match authority.evict_from_house(*admitted).await {
+        HouseEviction::Stays => return Ok(false),
+        HouseEviction::Unknown => {
+            return Err(command::house_disconnected(
+                "house_transfer.evict.outcome",
+                "none",
+            ));
+        }
+        HouseEviction::Left { next, barrier } => (next, barrier),
+    };
+    let sequence = admitted.continuity.server_sequence.checked_add(1);
+    // The exit is durable: from here on a failure ends the connection of the Channel session.
+    *admitted = *next;
+    crate::gameplay_transport::listener::transport_owner(*admitted);
+    let (Some(sequence), Some(payload)) = (sequence, barrier) else {
+        // This client cannot adopt a new scope that it did not ask for; it reconnects outside.
+        return Err(command::house_disconnected(
+            "house_transfer.evict.barrier",
+            "none",
+        ));
+    };
+    let frames = encode_single_chunk_snapshot(
+        generation,
+        sequence,
+        sequence,
+        &[DomainSnapshot {
+            domain_id: STATE_DOMAIN_ACTIVITY_SCOPE,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &payload,
+        }],
+    )
+    .map_err(|_| command::house_disconnected("house_transfer.evict.encode", "none"))?;
+    for frame in frames {
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| command::house_disconnected("house_transfer.evict.write", "none"))?;
+    }
+    super::outbound::delivered(stream)
+        .await
+        .map_err(|_| command::house_disconnected("house_transfer.evict.flush", "none"))?;
+    Ok(true)
+}
+
+#[cfg(test)]
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    authority: &A,
+    root_authority: &'a A,
+    server_messages: &mut Option<ServerMessageConnection<'a, A>>,
+    join: Join<'_>,
+) -> Result<AdmittedSession, Box<ConnectionEnd>> {
+    serve_until_exit(
+        stream,
+        admitted,
+        authority,
+        root_authority,
+        server_messages,
+        join,
+        &mut None,
+    )
+    .await
+}
+
+/// `leftover` gets the unread input when the server moved the resident out by itself.
+async fn serve_until_exit<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,
     authority: &A,
     root_authority: &'a A,
     server_messages: &mut Option<ServerMessageConnection<'a, A>>,
     join: Join<'_>,
+    leftover: &mut Option<FrameReader>,
 ) -> Result<AdmittedSession, Box<ConnectionEnd>> {
     let Join {
         policy,
@@ -423,6 +506,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 "event=join_preparation_refused reason_code={} cause=house_{stage}",
                 FoundationProtocolError::SessionJoinUnavailable.code(),
             ));
+            // A player whose access ended while they were away cannot join this House again.
+            // The exit frees the tile now, and the next connection starts at the entrance.
+            if authority.house_access(admitted).await == HouseResidentAccess::Lost
+                && let HouseEviction::Left { next, .. } =
+                    Box::pin(authority.evict_from_house(admitted)).await
+            {
+                admitted = *next;
+                crate::gameplay_transport::listener::transport_owner(admitted);
+            }
             return Err(Box::new(
                 join_unavailable_by(stream, admitted, generation, join_deadline).await,
             ));
@@ -461,6 +553,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     });
     let mut queue = house_hireling::step::Queue::with_frames(frames)
         .bound_to(admitted, require_session_binding);
+    let mut evicted = false;
     let run = async {
         let mut service_cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + std::time::Duration::from_secs(1),
@@ -470,6 +563,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
         let mut deferred_timer = None;
         let mut final_podium_reply = None;
+        // Zero, so a change between the entry and this loop is noticed as well.
+        let mut seen_access_changes = Some(0);
+        let mut next_access_read = Instant::now();
+        let mut leaving = false;
         loop {
             let settling_podium = final_podium_reply.is_some();
             let finish_podium = || house_hireling::step::Event::PodiumWalk(ParkWake::Paced);
@@ -583,6 +680,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
+            let access_changes = authority.house_access_changes(admitted);
+            if !leaving
+                && !settling_podium
+                && seen_access_changes != Some(access_changes)
+                && Instant::now() >= next_access_read
+            {
+                match authority.house_access(admitted).await {
+                    HouseResidentAccess::Keeps => seen_access_changes = Some(access_changes),
+                    HouseResidentAccess::Lost => leaving = true,
+                    HouseResidentAccess::Unknown => {
+                        next_access_read = Instant::now() + EVICTION_RETRY;
+                    }
+                }
+            }
+            // Until the answer is known and until the exit, this resident writes nothing.
+            let access_in_doubt = leaving || seen_access_changes != Some(access_changes);
             let inbound::Input {
                 frame,
                 arrived_while_buffered,
@@ -595,9 +708,35 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 park,
                 mut write,
             } = match event {
+                house_hireling::step::Event::Services if access_in_doubt => {
+                    // The periodic reads need House access, so they wait for the exit.
+                    if leaving
+                        && podium.is_none()
+                        && final_podium_reply.is_none()
+                        && queue.is_quiet()
+                    {
+                        if Box::pin(evict(stream, authority, &mut admitted, generation)).await? {
+                            evicted = true;
+                            return Ok(admitted);
+                        }
+                        // Ask again before the next attempt: the owner may have let them back in.
+                        leaving = false;
+                        seen_access_changes = None;
+                        next_access_read = Instant::now() + EVICTION_RETRY;
+                    }
+                    house_hireling::step::services_completed(&mut service_cadence);
+                    continue;
+                }
                 house_hireling::step::Event::Services => {
                     authority.retry_house_login_awards(admitted).await;
-                    services.tick(stream, authority, &mut admitted).await?;
+                    if let Err(end) = services.tick(stream, authority, &mut admitted).await {
+                        // A list can change without a mark in this process, for example through
+                        // a guild or from another Channel.
+                        if authority.house_access(admitted).await != HouseResidentAccess::Lost {
+                            return Err(end);
+                        }
+                        leaving = true;
+                    }
                     house_hireling::step::services_completed(&mut service_cadence);
                     continue;
                 }
@@ -730,7 +869,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 authority, integrity, admission, priority_reply.as_ref(),
             ).await;
             admission.holder_turned |= park == Some(ParkWake::Turn);
-            let mut limited = admission.limited;
+            // The ordinary refusal answers everything else than a way out.
+            let mut limited = admission.limited
+                || (access_in_doubt
+                    && !matches!(
+                        command.command_type,
+                        COMMAND_TYPE_LOGOUT_INTENT | COMMAND_TYPE_HOUSE_TRANSFER
+                    ));
             let command_selected =
                 super::command::selected_for_controller(authority, admitted, command)
                     .await
@@ -1632,6 +1777,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
     }
     .await;
+    if evicted {
+        *leftover = Some(queue.take_frames());
+    }
     if run.is_err() {
         queue.cancel_buffered_guard(&mut commands, admitted);
     }

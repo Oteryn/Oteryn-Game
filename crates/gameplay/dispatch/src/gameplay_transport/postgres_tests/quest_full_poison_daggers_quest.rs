@@ -6,7 +6,12 @@ use super::{
     quest_catalogue_chests_fixtures::cases,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
+};
 use serde_json::Value;
 use std::time::Instant;
 
@@ -63,6 +68,20 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     for tool in ["oteryn:item.tibia.i3457", "oteryn:item.tibia.i3003"] {
         walk.give(tool, tile(33175, 31900, -7)).await?;
     }
+    // The cave route has diagonal steps.
+    walk.admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        walk.owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            CAPABILITY_PACED_MOVEMENT_V1,
+            15,
+            18,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+    .ok_or("cave movement capabilities")?;
     // Each waypoint is the landing below a source floor change. The helper
     // sends every intervening STEP and checks the actor after each move.
     for landing in [
@@ -84,6 +103,35 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert!(rewards(walk.h, walk.admitted).await?.is_empty());
 
     walk_to(walk.owner, walk.admitted, tile(x + 1, y, floor)).await?;
+    // Refuse the same adjacent USE when Premium cannot be verified.
+    let fence = walk
+        .owner
+        .current_quest_fence(walk.admitted.game_session_id)
+        .await
+        .map_err(|_| "quest fence")?
+        .ok_or("current session")?;
+    let premium = walk
+        .owner
+        .premium_coordinator
+        .take()
+        .ok_or("Premium coordinator")?;
+    let denied = walk
+        .owner
+        .use_world_object(
+            walk.admitted.runtime_actor.ok_or("actor")?,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: walk.admitted.game_session_id,
+                command_id: walk.admitted.continuity.next_command_id,
+                item_fence: Some(fence.item_fence()),
+            },
+            target.clone(),
+        )
+        .await;
+    walk.owner.premium_coordinator = Some(premium);
+    assert_eq!(denied.disposition, UseDisposition::Rejected);
+    claims(walk.h, walk.admitted, &[], 0).await?;
+    assert!(rewards(walk.h, walk.admitted).await?.is_empty());
+
     let mut original = None;
     for expected in [UseDisposition::Committed, UseDisposition::NothingToUse] {
         use_expect(walk.owner, walk.admitted, &target, expected).await?;
@@ -96,7 +144,7 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         assert_eq!(root, &case.root);
         assert_eq!(*quantity, i64::from(case.quantity));
         assert_eq!(original.get_or_insert_with(|| instance.clone()), instance);
-        // Crystal chest.lua:1094 numeric contents, retained by poison_daggers.py.
+        // Fandom specifies two separate non-stackable daggers in the backpack.
         let children: Vec<(String, i64)> = sqlx::query_as(
             "SELECT i.definition_production_key, i.quantity::bigint
              FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
@@ -111,6 +159,24 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             .map(|(item, count, _)| (item.clone(), *count))
             .collect();
         assert_eq!(children, contents);
+        let [arrows, first, second] = children.as_slice() else {
+            return Err("expected arrows and two dagger instances".into());
+        };
+        assert_eq!(first, second);
+        assert_eq!(first.1, 1);
+        for intent in quest["oteryn_recipe"]["payload"]["recipe"]["reward_intents"]
+            .as_array()
+            .ok_or("reward intents")?
+        {
+            let item = intent["item"]["key"].as_str().ok_or("reward item")?;
+            let count = children
+                .iter()
+                .filter(|(key, _)| key == item)
+                .map(|(_, quantity)| quantity)
+                .sum::<i64>();
+            assert_eq!(count, intent["count"].as_i64().ok_or("reward count")?);
+        }
+        assert_ne!(arrows.0, first.0);
     }
     Ok(())
 }

@@ -93,7 +93,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -250,7 +250,7 @@ pub async fn resume<H: NpcHost>(
                     .await;
                 Some(NpcConversations::bank_reply(&pending.intent, pending.reply))
             } else {
-                Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+                Some(crate::gameplay_transport::npc_command::refused_talk())
             }
         }
         Err(_) => Some(NpcTalkOutcome {

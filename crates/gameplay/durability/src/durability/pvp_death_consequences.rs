@@ -48,15 +48,9 @@ pub(super) async fn apply_pvp_death_in_transaction(
     world: WorldId,
     occurrence: &[u8; 16],
     contributors: &[PvpDeathContributor],
+    live_contributors: bool,
     retro: Option<RetroDeath>,
 ) -> Result<()> {
-    let live_contributors;
-    let contributors = if contributors.is_empty() {
-        live_contributors = super::pvp_live::death_contributors_in_transaction(tx, victim).await?;
-        live_contributors.as_slice()
-    } else {
-        contributors
-    };
     let mut characters = contributors
         .iter()
         .map(|c| c.character_id)
@@ -116,12 +110,15 @@ pub(super) async fn apply_pvp_death_in_transaction(
             PvpContributorKind::Damage => 1,
             PvpContributorKind::Assist => 2,
         };
+        // A fresh assist can outlive the last damage hit of a compact contributor.
+        // Only the live reader independently proves the exact receipt window.
+        let aged_damage = live_contributors && kind == Some(1) && expected_kind == 2;
         if row
             .try_get::<i64, _>("last_at_us")
             .map_err(DurabilityError::from)?
             > now_us
             || super::character_progression::uuid_text(&id)? != *contributor.character_id.as_bytes()
-            || kind.is_some_and(|kind| kind != expected_kind)
+            || (kind.is_some_and(|kind| kind != expected_kind) && !aged_damage)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -133,7 +130,9 @@ pub(super) async fn apply_pvp_death_in_transaction(
         .count();
     for contributor in contributors {
         let frag_owner = retro.is_none_or(|death| {
-            death.frag_owners.contains(&Some(*contributor.character_id.as_bytes()))
+            death
+                .frag_owners
+                .contains(&Some(*contributor.character_id.as_bytes()))
         });
         let unjustified = contributor.unjustified
             && retro.is_none_or(|death| death.world.uses_frag_penalties())
@@ -143,6 +142,23 @@ pub(super) async fn apply_pvp_death_in_transaction(
         } else {
             contributor_points(contributor.kind, damage_count)
         };
+        if frag_owner && contributor.kind == PvpContributorKind::Damage {
+            sqlx::query(
+                "UPDATE game_character_revenge_marks SET avenged_at=statement_timestamp()
+                 WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid
+                   AND avenged_at IS NULL AND death_occurrence_id=(
+                     SELECT death_occurrence_id FROM game_character_revenge_marks
+                     WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid
+                       AND avenged_at IS NULL AND expires_at>statement_timestamp()
+                     ORDER BY created_at,death_occurrence_id LIMIT 1
+                   )",
+            )
+            .bind(contributor.character_id.as_bytes().as_slice())
+            .bind(victim.as_bytes().as_slice())
+            .execute(&mut **tx)
+            .await
+            .map_err(DurabilityError::from)?;
+        }
         let skull = if unjustified {
             sqlx::query(
                 "INSERT INTO game_character_unjustified_points \

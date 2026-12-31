@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.gnomcruiter",
+      "keywords": [
+        "talented"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Are you interested in joining the efforts of the gnomish expedition corps?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomcruiter",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "So listen, our prospectors recently discovered a marvelous new place deep under the surface of the world ... It is a whole landmass illuminated by a strange mist that hungs over it. ...",
+        "It's populated by all kinds of primordeal creatures. ... Some are probably the progenitors of creatures that we currently know, whereas other creatures have never been seen before. ...",
+        "In a joint venture with the adventurers guild we try to unearth the area's treasures and even discovered the remains of a mysterious civilisation that has become extinct long ago. ... Our greatest accomplishment yet was the discovery of the so called exaltation forge. ...",
+        "Our gnomish scientists made the thing work and the adventurers' guild transported it to one of their bases. ... And we can only guess what other discoveries await us. ...",
+        "As of now though, our operation has run into problems. That's where you come into play. ... We are looking for experienced people that want to {join} our efforts."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnominer",
+      "keywords": [
+        "challenger"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "The seven scouts are back. Go to excavation site Moss and bring three flame charges to the energy extractor."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-1",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-2",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-3",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-4",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-5",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-6",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-7",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "transition": "oteryn:quest-reward/primal-ordeal/fairy-report"
+    }
+  ]
+}

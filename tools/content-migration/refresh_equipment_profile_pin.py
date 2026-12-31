@@ -508,8 +508,12 @@ def source_speed_pin(source, qengine):
             19357: 10,
             20047: None,
             20094: None,
+            # Roshamuul essences and the filled cup are not equipment and carry no speed.
+            20138: None,
+            20139: None,
             20189: None,
             20190: None,
+            20210: None,
             # Hidden Threats key fragments and keys are not equipment and carry no speed.
             27263: None,
             27264: None,

@@ -87,6 +87,15 @@ impl HolderCheckoutProbe {
         self.proceed.notified().await;
     }
 
+    /// Resolves once the selected read is about to start. It stays there until `proceed`.
+    pub async fn paused(&self) {
+        self.before_read.notified().await;
+    }
+
+    pub fn proceed(&self) {
+        self.proceed.notify_one();
+    }
+
     pub fn blocked(&self) {
         self.read_failed.notify_one();
     }

@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "phase_settlement",
+      "transition": "oteryn:quest-transition/native-kills/forgotten-knowledge-lloyd",
+      "creature": "oteryn:creature.lloyd",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+      "gate": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+      "maximum": 1,
+      "settles_from": [
+        0,
+        0
+      ],
+      "note": "Crystal 201189f8, data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:5,24-30 and https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler. Rebirth replaces ordinary death recipients. Credit each damaging participant on the terminal death using the same first-kill flag as native-death-bindings/r4_forgotten_knowledge.json. The room owns the 20-hour cooldown."
+    }
+  ]
+}

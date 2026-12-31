@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/pirates-tail/trust-offer",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "keywords": [
+        "mission",
+        "trust points"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+          "minimum": 1200,
+          "maximum": 2147483647
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You held out for a long time. I think you earned our trust. ...",
+        "Listen closely. There is a teleporter in the east of the island. It is used by pirats to go on board of their ship. ...",
+        "If you really want to help against the pirats, go through it and find out what's going on. But there is one catch! ...",
+        "You need to look like a pirat to go thorugh the teleporter. For 1200 trust points, I will cast a permanent entchantment on you that transforms you into a pirat for fifteen minutes every time you step through the teleporter. ...",
+        "I will also grant you access to my special assortment of rascoohan wares after you reached the pirats hideout. Do you want to advance?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Isle_Events",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3022-3026"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/trust-yes",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+          "from": {
+            "kind": "between",
+            "minimum": 1200,
+            "maximum": 2147483647
+          },
+          "effect": {
+            "kind": "add",
+            "value": -1200
+          }
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I hereby name you trusted friend of the Rascoohan people!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Isle_Events",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3022-3026"
+      ]
+    }
+  ]
+}

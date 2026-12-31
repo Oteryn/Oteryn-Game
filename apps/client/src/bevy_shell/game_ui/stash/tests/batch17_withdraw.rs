@@ -12,9 +12,9 @@ use oteryn_session::stash::{
     StashIntent, StashOutcome, StashReply, StashRow,
 };
 
-const RINGS: (&str, u8) = ("oteryn:item.charged.might_ring", 21);
-const HAMMER: (&str, u8) = ("oteryn:item.weapon.club.battle_hammer", 22);
-const MACE: (&str, u8) = ("oteryn:item.weapon.club.mace", 23);
+const RINGS: (&str, u8) = ("oteryn:item.tibia.i3048", 21);
+const HAMMER: (&str, u8) = ("oteryn:item.tibia.i3305", 22);
+const MACE: (&str, u8) = ("oteryn:item.tibia.i3286", 23);
 
 fn row((name, handle): (&str, u8), quantity: u32) -> StashRow {
     StashRow {
@@ -101,7 +101,7 @@ fn withdraw_five(played: &mut Played, maces: u32) -> TestResult {
     played
         .client
         .option_press(&mace, |app| listed(app, &mace))?;
-    played.reads("Withdraw mace")?;
+    played.reads("Withdraw Item 3286")?;
     played.reads(&format!("Amount (1–{maces})"))?;
     played.client.option_type("the amount", field, "5")?;
     played.press("Withdraw (Enter)")?;

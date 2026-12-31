@@ -1,5 +1,69 @@
 [
   {
+    "key": "oteryn:service.travel.captain_bluebear/whizzkid",
+    "keyword": "yalahar",
+    "price": 200,
+    "premium": false,
+    "x": 32816,
+    "y": 31272,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "crystal_callback": true,
+    "quest_gate": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid",
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_bluebear.lua:59-68,83-85 https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
+  },
+  {
+    "key": "oteryn:service.travel.buddel/okolnir",
+    "keyword": "okolnir",
+    "price": 50,
+    "premium": false,
+    "use_authored_fare_and_premium": true,
+    "x": 32225,
+    "y": 31381,
+    "floor": 7,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "source": "https://tibia.fandom.com/wiki/Frost_Dragon_Quest/Spoiler https://tibia.fandom.com/wiki/Buddel https://tibia.fandom.com/wiki/Boat zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/buddel.lua:53-90"
+  },
+  {
+    "key": "oteryn:service.travel.buddel/tyrsung",
+    "keyword": "tyrsung",
+    "price": 50,
+    "premium": false,
+    "use_authored_fare_and_premium": true,
+    "x": 32333,
+    "y": 31227,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+        "minimum": 6
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714#Nibelor_2:_Ecological_Terrorism (ice-islands/siflind-termites), route zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/buddel.lua:53-126"
+  },
+  {
+    "key": "oteryn:service.travel.captain_fearless/darashia",
+    "keyword": "darashia",
+    "price": 60,
+    "premium": true,
+    "x": 33289,
+    "y": 32481,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "source": "https://tibia.fandom.com/wiki/Darashia and https://tibia.fandom.com/wiki/Plate_Armor_Quest?oldid=898699 require Premium for this passage, overriding premium=false in crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_fearless.lua:85-98"
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,
@@ -26,6 +90,39 @@
     "carpet": false,
     "native_addition": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_seahorse.lua:54-63:sha256:fb220b0c810293487591f47f9e1b0d6e0ac99fa2a37a30505c56645d4a4e0d01"
+  },
+  {
+    "key": "oteryn:service.travel.captain_tiberius/darashia",
+    "keyword": "darashia",
+    "price": 0,
+    "premium": false,
+    "x": 33289,
+    "y": 32480,
+    "floor": 6,
+    "postman": false,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "return_origin": {
+      "inbound_routes": [
+        "oteryn:service.travel.captain_bluebear/travora",
+        "oteryn:service.travel.captain_breezelda/travora",
+        "oteryn:service.travel.captain_fearless/travora",
+        "oteryn:service.travel.captain_greyhound/travora",
+        "oteryn:service.travel.captain_pelagia/travora",
+        "oteryn:service.travel.captain_seagull/travora",
+        "oteryn:service.travel.captain_seahorse/travora",
+        "oteryn:service.travel.captain_sinbeard/travora",
+        "oteryn:service.travel.captain_waverider/travora",
+        "oteryn:service.travel.captain_waverider/travora_treasure_hunt_island",
+        "oteryn:service.travel.charles/travora",
+        "oteryn:service.travel.jack_fate/travora",
+        "oteryn:service.travel.karith/travora",
+        "oteryn:service.travel.petros/travora"
+      ],
+      "return_from": "oteryn:service.travel.petros/travora"
+    },
+    "source": "tibiawiki-fandom:Captain Tiberius:851604; docs/reference/content-prep/cwgeo.md:12 (free return to the remembered port); travel_routes.json:1338-1366 at 39b3c6378"
   },
   {
     "key": "oteryn:service.travel.eremo/cormaya",
@@ -190,6 +287,24 @@
     "teleport": true,
     "native_addition": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:59-67:sha256:767ec06a6e084ad55bda83b2441c6e959dfa224fc0e351536032100d1010ddf9"
+  },
+  {
+    "key": "oteryn:service.travel.petros/travora",
+    "keyword": "travora",
+    "price": 0,
+    "premium": false,
+    "x": 32055,
+    "y": 32368,
+    "floor": 6,
+    "postman": false,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "ticket": {
+      "track": "oteryn:quest-progress/travora/ticket_purchased",
+      "valid_for_seconds": 86400
+    },
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/petros.lua:112; tibiawiki-fandom:Petros:2026-04-25; docs/reference/tibia-manual/products.md:162; docs/reference/content-prep/cwgeo.md:11-12 (ticket covers passage)"
   },
   {
     "key": "oteryn:service.travel.tonar/passage",

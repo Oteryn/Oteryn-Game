@@ -111,8 +111,8 @@ fn a_worn_item_works_only_from_its_slot_and_then_rests() {
     ] {
         let amulet = personal(22_767, roll).unwrap_or_default();
         assert_eq!(amulet.change, Some(change));
-        assert_eq!(amulet.refused_at(Some(2)), None);
-        for elsewhere in [None, Some(9)] {
+        assert_eq!(amulet.refused_at(Some(7)), None);
+        for elsewhere in [None, Some(2), Some(8)] {
             assert_eq!(
                 amulet.refused_at(elsewhere),
                 Some(Some("You need to equip the amulet to try use it."))
@@ -127,7 +127,8 @@ fn a_worn_item_works_only_from_its_slot_and_then_rests() {
     let rests = (0..100)
         .filter_map(|roll| {
             let claw = personal(9392, roll)?;
-            assert_eq!(claw.refused_at(Some(9)), None);
+            assert_eq!(claw.refused_at(Some(8)), None);
+            assert_eq!(claw.refused_at(Some(9)), Some(None));
             assert_eq!(claw.refused_at(None), Some(None), "the donor says nothing");
             Some((claw.change?, claw.cooldown?.duration_ms))
         })

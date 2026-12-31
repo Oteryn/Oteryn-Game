@@ -9,6 +9,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         hold: &mut FenceHold,
         logout: bool,
+        waits_for_combat: bool,
     ) -> FenceStep {
         if self.states.player_trades.transitioning(hold.session)
             && self.optional_spell_lane_permit().await.is_none()
@@ -21,6 +22,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // rather than merely minting its token. Unknown tiles also authorize no logout.
         if logout && self.no_logout_tile(&mut runtime, actor) != Some(false) {
             return FenceStep::Wait;
+        }
+        // The actor can be hit after the combat hold and before this fence. A protection zone
+        // lifts the hold of a logout only, as at its preflight.
+        if waits_for_combat
+            && !hold.held
+            && !(logout
+                && self
+                    .owners
+                    .logout_zones_in(&mut runtime, actor)
+                    .is_some_and(|zones| zones.protection_zone == Some(true)))
+        {
+            let states = self.states.spell_states.lock().await;
+            let attack = self.states.attack.lock().await;
+            if held_step(
+                &states,
+                &attack,
+                actor,
+                hold.session,
+                self.owner_now(),
+                Duration::MAX,
+            )
+            .is_some()
+            {
+                return FenceStep::Wait;
+            }
         }
         if self.states.player_trades.transitioning(hold.session) {
             return FenceStep::Wait;

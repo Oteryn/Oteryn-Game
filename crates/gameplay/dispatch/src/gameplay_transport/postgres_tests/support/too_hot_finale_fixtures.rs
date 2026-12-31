@@ -121,15 +121,15 @@ pub(super) async fn exercise(
         h,
         owner,
         admitted,
-        &[(RESEARCH.into(), 3)],
+        &[(RESEARCH.into(), 5)],
         0xb9,
     )
     .await?;
     owner.refresh_quest_session(session, false).await;
-    talk(owner, admitted, contact, 701, "hi").await?;
-    talk(owner, admitted, contact, 702, "expecting").await?;
+    talk(owner, admitted, contact, 700, "hi").await?;
+    talk(owner, admitted, contact, 701, "expecting").await?;
     assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 6);
-    let _ = super::qengine_rewards_fixtures::talk(owner, admitted, contact, 703, "doing").await?;
+    let _ = super::qengine_rewards_fixtures::talk(owner, admitted, contact, 702, "doing").await?;
     assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 6);
 
     travel(owner, admitted, approach).await?;
@@ -266,9 +266,12 @@ pub(super) async fn exercise(
     assert_eq!(progress(owner, admitted, authority, CLEAR).await?, 1);
 
     travel(owner, admitted, START).await?;
-    talk(owner, admitted, contact, 704, "hi").await?;
-    talk(owner, admitted, contact, 705, "doing").await?;
-    let _ = super::qengine_rewards_fixtures::talk(owner, admitted, contact, 706, "doing").await?;
+    talk(owner, admitted, contact, 703, "hi").await?;
+    talk(owner, admitted, contact, 704, "doing").await?;
+    let _ = super::qengine_rewards_fixtures::talk(owner, admitted, contact, 705, "doing").await?;
+    // The report gives the casket; the last shield level is a separate request.
+    assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 6);
+    talk(owner, admitted, contact, 706, "shield").await?;
     assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 7);
     let rewards: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i36836' AND lifecycle=1"

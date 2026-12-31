@@ -31,7 +31,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     context: (u64, u64, String),
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let keyword = |word| source_keyword(&intent.text, word);
     let selected = if keyword("help") || keyword("reward") || keyword("yes") || keyword("one") {
         None

@@ -51,6 +51,8 @@ pub struct NativeActivityAttempt<'a> {
     pub attacks: PreparedActivityAttackStates,
     pub kill_marks: Vec<KillReleaseMark>,
     pub receipt: Option<ActivityEnterReceipt>,
+    /// The entry was sent at least once, so its answer may be lost behind a commit.
+    pub enter_issued: bool,
     pub moved: Option<Vec<ActivityTransferredActor>>,
     pub entry_effect_starts: Option<Vec<(GameSessionId, u64)>>,
     pub states_installed: bool,

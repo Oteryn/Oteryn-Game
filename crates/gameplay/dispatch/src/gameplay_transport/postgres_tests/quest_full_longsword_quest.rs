@@ -21,7 +21,7 @@ use oteryn_gameplay_quests::quest::{
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
 const NAME: &str = "longsword_entry_and_reward_slices";
 
@@ -267,6 +267,19 @@ async fn play(h: &Harness, surface: bool) -> TestResult {
             UseDisposition::Locked
         );
         assert!(!world.enterable(DOOR));
+        let approach = super::full_world_support::position(&owner, deps.actor).await?;
+        super::explorer_brooch_journey_fixtures::step_expect(
+            &mut owner,
+            &mut admitted,
+            StepDirection::South,
+            StepDisposition::Blocked,
+        )
+        .await?;
+        assert_eq!(
+            super::full_world_support::position(&owner, deps.actor).await?,
+            approach,
+            "a refused crossing must leave the player north of the door"
+        );
         progress(true, 0).await?;
         assert_eq!(backpack().await?, before);
         return Ok(());

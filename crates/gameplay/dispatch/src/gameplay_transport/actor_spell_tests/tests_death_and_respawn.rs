@@ -95,6 +95,7 @@ fn a_lethal_creature_bite_records_the_death_and_the_dead_player_takes_nothing() 
         first.damage,
         CreatureDamage {
             applied: 5,
+            shield_mana_spent: 0,
             health_after: 0
         }
     );

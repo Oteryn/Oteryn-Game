@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "program_key": "oteryn:quest-npc-program.markwin",
+  "quest": "oteryn:quest.the_postman_missions_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/markwin_greeting",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:53-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:83"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/markwin/repeat",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "npc": "oteryn:npc.markwin",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/markwin_greeting",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Oh its you again. What du you want, hornless messenger?"
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:53-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/markwin/surrender",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "npc": "oteryn:npc.markwin",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/markwin_greeting",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Well ... you defeated my guards! Now everything is over! I guess I will have to answer your questions now."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/markwin_greeting",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:53-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:83"
+      ]
+    }
+  ]
+}

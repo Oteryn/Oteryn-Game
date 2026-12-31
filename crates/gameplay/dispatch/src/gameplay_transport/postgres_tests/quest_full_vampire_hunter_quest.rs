@@ -105,9 +105,11 @@ fn storkus_to_blood_skull() -> TestResult {
                     j.walk(&[East; 6]).await?;
                     j.walk(&[North; 3]).await?;
                     j.assert_at(cell(x - 1, y, floor)).await?;
-                    for _ in x - 1..cx - 1 {
+                    for _ in x - 1..cx - 4 {
                         j.walk(&[East]).await?;
                     }
+                    // Two solid objects block the last stretch north-west of the chest.
+                    j.walk(&[South, East, East, East, North]).await?;
                     j.assert_at(cell(cx - 1, y, floor)).await?;
                     j.use_at(chest, chest_index, Committed).await?;
                     assert_eq!(quantity(j, SKULL).await?, 1);

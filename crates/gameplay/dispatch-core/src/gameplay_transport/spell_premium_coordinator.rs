@@ -587,6 +587,39 @@ impl PremiumGateOwner for SpellPremiumCoordinator {
         Self::with_premium_batch_gate(self, accounts, operation).await
     }
 
+    async fn with_house_recipient_premium_gate<T: Send, F: PremiumGateOperation<T>>(
+        &self,
+        account: [u8; 16],
+        operation: F,
+    ) -> Result<T, DurabilityError> {
+        let now = self.read_now();
+        let bypass = GateBypass {
+            operation,
+            _output: PhantomData,
+        };
+        match self.settle(now, bypass).await? {
+            Settled::Applied(applied) => Ok(applied),
+            Settled::Decided { bypass, delivered } => {
+                let status = match self.delivery.delivered_now(now).filter(|_| delivered) {
+                    // The local consumer keeps evidence only for accounts with a session here.
+                    Some(now) if self.consumer.refresh_after_us(account).is_none() => {
+                        auction_premium_statuses(
+                            &[account],
+                            |account| self.refresh_auction_snapshot(account, now),
+                            || self.delivery.delivered_now(self.read_now()),
+                        )
+                        .await
+                        .ok()
+                        .and_then(|mut statuses| statuses.pop())
+                        .unwrap_or(PremiumStatus::NotCurrent)
+                    }
+                    now => self.delivered_status(account, now),
+                };
+                Ok(run_delivered(bypass.operation, status).await)
+            }
+        }
+    }
+
     async fn with_house_auction_premium_gate<T: Send, F: PremiumBatchGateOperation<T>>(
         &self,
         accounts: &[[u8; 16]],

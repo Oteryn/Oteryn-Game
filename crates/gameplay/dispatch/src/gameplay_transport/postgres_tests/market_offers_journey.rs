@@ -419,7 +419,7 @@ async fn journey(h: &Harness) -> TestResult {
         market_command(&capture, "seller-history", &owner, &mut seller, query(4))
             .await?
             .rows,
-        [settled]
+        [market::MarketRow { side: 2, ..settled }]
     );
     assert!(
         depot_page(&owner, &mut seller, browse)

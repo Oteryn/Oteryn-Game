@@ -102,7 +102,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
         has_more: false,
         rows: vec![StashRow {
             handle: [21; 16],
-            definition_key: "oteryn:item.weapon.club.mace".into(),
+            definition_key: "oteryn:item.tibia.i3286".into(),
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
@@ -111,7 +111,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
     })
     .map_err(fault)?;
     live.reply(id, CommandStatus::Accepted, &reply)?;
-    let name = format!("mace × {quantity}");
+    let name = format!("Item 3286 × {quantity}");
     live.client.wait(&name, |app| listed(app, &name).is_some())
 }
 

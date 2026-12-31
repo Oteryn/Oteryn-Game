@@ -93,6 +93,9 @@ def qualify(root, definition, xml_raw, *, terminal_expiry=False, _inputs=None):
         raise ValueError('AUTHORED_CUSTODY_SOURCE_ITEM')
     attributes = source.attrs(node)
     timed = {'charges', 'duration', 'decayto', 'stopduration'} & attributes.keys()
+    if timed == {'stopduration'}:
+        # A put-out torch has no countdown of its own; only its lit form expires.
+        timed = set()
     if timed:
         if (not terminal_expiry or timed - {'duration', 'decayto'} or 'duration' not in timed
                 or not 1 <= int(attributes['duration']) <= 0xffffffff // 1000

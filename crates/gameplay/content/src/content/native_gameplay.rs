@@ -4231,6 +4231,10 @@ mod tests {
         // (inventory_grant_sources.py: i27498, i28709, i31370, i31372).
         // The rubbish amulet, the secret map and the ornamented key add three
         // (i25296, i28908, i29351).
+        // The quest audit adds three callback inputs (quest_callback_profiles.py: i2922,
+        // i2924, i14162) and five more inventory grants (inventory_grant_sources.py: i20057,
+        // i22190, i22650, i22651, i25297).
+        // The map campfires add three burning fields (campfire_item_profiles.py: i1998-i2000).
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4262,6 +4266,11 @@ mod tests {
                 + 6
                 + 4
                 + 3
+                + 3
+                + 5
+                + 3
+                + 6 // Four searing fires and two traps from campfire_item_profiles.MAP_IDS.
+                + 2 // client-item-admissions.json adds i8903 and i908.
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

@@ -23,6 +23,8 @@ pub const ADVENTURERS_GUILD_RETURN_ACTION: u16 = PROFILE.adventurers_guild_retur
 pub struct HomeTownFailure {
     cause: String,
     pub busy: Option<super::HolderBusy>,
+    /// The database could not answer now, so the home town is not known.
+    unreadable: bool,
 }
 
 impl HomeTownFailure {
@@ -32,6 +34,7 @@ impl HomeTownFailure {
     ) -> Self {
         Self {
             cause: format!("{cause:?}"),
+            unreadable: error.is_some_and(super::command_write::database_unreadable),
             busy: error.and_then(|error| {
                 super::checkout_outcome(error).or_else(|| {
                     matches!(
@@ -50,6 +53,7 @@ impl From<&str> for HomeTownFailure {
         Self {
             cause: cause.into(),
             busy: None,
+            unreadable: false,
         }
     }
 }
@@ -169,6 +173,23 @@ impl AdmissionOwners<'_, '_, '_> {
         )
         .await
         .ok()
+    }
+
+    /// The home town of `session`, `None` when it has none here. A read that the database could
+    /// not serve now is an error, because it proves nothing about the town.
+    async fn read_home_town(
+        &self,
+        session: GameSessionId,
+        world: &Self,
+    ) -> Result<Option<u32>, String> {
+        match self
+            .commit_home_town(session, None, None, None, world)
+            .await
+        {
+            Ok(town) => Ok(Some(town)),
+            Err(failure) if failure.unreadable => Err(failure.cause),
+            Err(_) => Ok(None),
+        }
     }
 
     pub async fn initialize_entry_home_town(&self, session: GameSessionId) -> Result<(), String> {
@@ -344,31 +365,47 @@ impl AdmissionOwners<'_, '_, '_> {
     }
 
     /// P20 selects Thais for an ended entitlement on a special tile or with a Premium hometown.
+    /// An unavailable read is an error: the entry is tried again instead of placed unchecked.
     pub async fn premium_ended_entry_temple(
         &self,
         account: [u8; 16],
         session: GameSessionId,
         on_premium_tile: bool,
-    ) -> Option<MovementLocalPosition> {
-        let coordinator = self.premium_coordinator?;
-        let table = &self.bundle_map()?.overlay.base().subareas;
-        let temple = table.town(FREE_ACCOUNT_DEFAULT_TOWN)?.temple?;
-        if !on_premium_tile && premium_area_town(self.home_town(session, None).await?) != Some(true)
+    ) -> Result<Option<MovementLocalPosition>, String> {
+        let Some(coordinator) = self.premium_coordinator else {
+            return Ok(None);
+        };
+        let Some(temple) = self.bundle_map().and_then(|map| {
+            let table = &map.overlay.base().subareas;
+            table.town(FREE_ACCOUNT_DEFAULT_TOWN)?.temple
+        }) else {
+            return Ok(None);
+        };
+        if !on_premium_tile
+            && self
+                .read_home_town(session, self)
+                .await?
+                .and_then(premium_area_town)
+                != Some(true)
         {
-            return None;
+            return Ok(None);
         }
         // Settle delivery, then load the durable fence: this account's pulls start only after
         // admission, and an ended entitlement is a restrictive durable fact.
         let _ = coordinator.premium_gate(account).await;
-        let _ = coordinator.consumer().load(self.root, account).await;
-        if !coordinator.premium_entitlement_ended(account) {
-            return None;
+        if let Err(error) = coordinator.consumer().load(self.root, account).await
+            && super::command_write::database_unreadable(&error)
+        {
+            return Err(format!("{error:?}"));
         }
-        Some(MovementLocalPosition {
+        if !coordinator.premium_entitlement_ended(account) {
+            return Ok(None);
+        }
+        Ok(Some(MovementLocalPosition {
             x: i32::from(temple.x),
             y: i32::from(temple.y),
             floor: i16::from(-temple.floor),
-        })
+        }))
     }
 }
 
@@ -380,16 +417,21 @@ impl AdmissionOwners<'_, '_, '_> {
         &self,
         session: GameSessionId,
         decided: &last_position::AdmissionPosition,
-    ) -> Option<(u32, MovementLocalPosition)> {
+    ) -> Result<Option<(u32, MovementLocalPosition)>, String> {
         if !matches!(decided, last_position::AdmissionPosition::Stored(row)
             if row.record.world_id == self.world_id)
+            || self
+                .bundle_map()
+                .and_then(|map| map.overlay.base().subareas.default_town)
+                .is_none()
         {
-            return None;
+            return Ok(None);
         }
-        self.bundle_map()?.overlay.base().subareas.default_town?;
-        let town = self.home_town(session, None).await?;
-        let temple = self.home_temple_in_world(session, self).await?;
-        Some((town, temple))
+        let Some(town) = self.read_home_town(session, self).await? else {
+            return Ok(None);
+        };
+        let temple = self.read_home_temple_in_world(session, self).await?;
+        Ok(temple.map(|temple| (town, temple)))
     }
 
     pub async fn home_temple_in_world(
@@ -397,32 +439,59 @@ impl AdmissionOwners<'_, '_, '_> {
         session: GameSessionId,
         world: &Self,
     ) -> Option<MovementLocalPosition> {
+        self.read_home_temple_in_world(session, world)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// [`Self::home_temple_in_world`] that keeps an unavailable read apart from no temple.
+    async fn read_home_temple_in_world(
+        &self,
+        session: GameSessionId,
+        world: &Self,
+    ) -> Result<Option<MovementLocalPosition>, String> {
         let Some(map) = world.bundle_map() else {
-            return Some(world.runtime.lock().await.respawn_position());
+            return Ok(Some(world.runtime.lock().await.respawn_position()));
         };
         let table = &map.overlay.base().subareas;
         // Synthetic fixture Worlds without a hometown catalogue keep their fixture start.
         if table == &Default::default() {
-            return Some(world.runtime.lock().await.respawn_position());
+            return Ok(Some(world.runtime.lock().await.respawn_position()));
         }
-        let town = self.home_town_in_world(session, None, world).await?;
+        let Some(town) = self.read_home_town(session, world).await? else {
+            return Ok(None);
+        };
         // TUTORIAL-1 retains its accepted islet exception. Read the durable step now;
         // the death transaction resets that same step when it records the islet cell.
         if self.tutorial_enabled().await {
-            let fence = self.current_quest_fence(session).await.ok()??;
-            if let Some(stored) = self.tutorial_progress(fence).await.ok()?
+            let unavailable = "tutorial_position_unavailable";
+            let Some(fence) = self
+                .current_quest_fence(session)
+                .await
+                .map_err(|_| unavailable)?
+            else {
+                return Ok(None);
+            };
+            if let Some(stored) = self
+                .tutorial_progress(fence)
+                .await
+                .map_err(|_| unavailable)?
                 && stored.progress.step != oteryn_gameplay_quests::tutorial::TutorialStep::Departed
             {
                 let build = self
                     .root
                     .read_character_build_state(self.character, fence.character_id)
                     .await
-                    .ok()?;
-                let group = self
+                    .map_err(|_| unavailable)?;
+                let Some(group) = self
                     .root
                     .read_familiar_group(self.character, self.holder, fence)
                     .await
-                    .ok()??;
+                    .map_err(|_| unavailable)?
+                else {
+                    return Ok(None);
+                };
                 if oteryn_gameplay_quests::tutorial::tutorial_transition(
                     true,
                     Some(stored.progress),
@@ -433,15 +502,17 @@ impl AdmissionOwners<'_, '_, '_> {
                 .is_some_and(|next| next.place_islet)
                 {
                     let (x, y, floor) = oteryn_gameplay_quests::tutorial::ISLET_TEMPLE;
-                    return Some(MovementLocalPosition { x, y, floor });
+                    return Ok(Some(MovementLocalPosition { x, y, floor }));
                 }
             }
         }
-        let temple = table.town(town)?.temple?;
-        Some(MovementLocalPosition {
-            x: i32::from(temple.x),
-            y: i32::from(temple.y),
-            floor: i16::from(-temple.floor),
-        })
+        Ok(table
+            .town(town)
+            .and_then(|town| town.temple)
+            .map(|temple| MovementLocalPosition {
+                x: i32::from(temple.x),
+                y: i32::from(temple.y),
+                floor: i16::from(-temple.floor),
+            }))
     }
 }

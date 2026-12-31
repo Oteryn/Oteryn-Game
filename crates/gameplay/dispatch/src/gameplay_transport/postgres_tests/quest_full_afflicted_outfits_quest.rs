@@ -2,7 +2,7 @@
 //! Fandom Afflicted Outfits Quest/Spoiler also permits buying the two addons.
 use super::fixture::Harness;
 use super::m39_bone_journey_fixtures::carried;
-use super::qengine_rewards_fixtures::wire_reward;
+use super::qengine_rewards_fixtures::{talk_outcome, wire_reward};
 use super::qengine_voucher_stories_fixtures::{mask, mint_at, use_native};
 use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -87,6 +87,18 @@ async fn play(
     let [npc] =
         super::classic_quests_fixtures::install_positions(owner, admitted, [&trade.npc], [at])
             .await?;
+    // Crystal ottokar.lua:61-68 only opens the exchange with a carried pouch.
+    talk_outcome(owner, admitted, npc, 101, "hi").await?;
+    let missing = talk_outcome(owner, admitted, npc, 102, "medicine").await?;
+    assert_eq!(missing.disposition, NpcIntentDisposition::Ok);
+    assert_eq!(
+        missing.conversation.ok_or("Ottokar's pouch request")?.lines,
+        [
+            "I need a {medicine pouch}, to give you the {belongings of deceased}. Come back when you have them."
+        ]
+    );
+    assert_eq!(carried(h, 12413).await?, 0);
+
     // Each kill rolls the production loot table and moves its drop out of the corpse.
     super::afflicted_loot_fixtures::hunt(owner, admitted, h).await?;
     let pieces = &oteryn_gameplay_items::item_cosmetics::rule("oteryn:item.tibia.i12551")

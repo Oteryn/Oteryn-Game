@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.tutorial",
+  "scope": {
+    "note": "Record the single draptor kill only. This counter does not deliver the loot, grant equipment or complete the Tutorial."
+  },
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/chosen-source/tutorial/s1",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.wounded_cave_draptor",
+      "transition": "oteryn:quest-transition/chosen-source/tutorial/s1",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/tutorial/s1",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=66619&oldid=856133",
+        "https://tibia.fandom.com/wiki/Wounded_Cave_Draptor",
+        "content/quests/definitions/quests-00200-00299.json:1#/records/58/definition/oteryn_recipe/payload/recipe/stages/0",
+        "content/quests/missions/quest-state-completion-candidate.json:1#oteryn:quest-transition/chosen-source/tutorial/s1"
+      ]
+    }
+  ]
+}

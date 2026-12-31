@@ -235,3 +235,115 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(tracks, 0);
     Ok(())
 }
+
+#[test]
+fn hellgate_key_purchase_requires_confirmation_and_payment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("hellgate-key", || {
+        super::full_world_support::world_scenario!(
+            "hellgate_key",
+            |h,
+             _request,
+             seal,
+             authority,
+             world_id,
+             native,
+             world,
+             cells,
+             room,
+             pin,
+             deps,
+             actor,
+             session,
+             owner,
+             fence,
+             admitted| {
+                use super::classic_quests_fixtures::{install, talk, talk_expecting};
+                use super::item_forge_fusion_fixtures::fixture::{bank, seed_bank};
+                use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+
+                let state = load_embedded_quest_state("content-1").map_err(debug)?;
+                let sale = oteryn_gameplay_quests::quest::reward_callbacks::offered_for(
+                    state.catalogue(),
+                )?
+                .into_iter()
+                .find(|row| row.key == "oteryn:quest-reward/elathriel-key-3012")
+                .ok_or("Hellgate key sale")?;
+                let reward = sale.give.as_ref().ok_or("copper key")?;
+                let fee = i64::try_from(sale.fee.as_ref().ok_or("price")?.gold)?;
+                owner.quest_catalogue = Some(Arc::new(state.catalogue().clone()));
+                owner.refresh_quest_session(session, true).await;
+                let [npc] = install(&owner, &admitted, [sale.npc.as_str()]).await?;
+                sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
+                    .execute(&h.pool).await?;
+                for (id, word) in [(10, "hi"), (11, "key"), (12, "no"), (13, "key")] {
+                    talk(&mut owner, &admitted, npc, id, word).await?;
+                    if word == "no" {
+                        assert_eq!(
+                            owner
+                                .states
+                                .npc_conversations
+                                .fixture_quest_topic(session)?,
+                            0
+                        );
+                    }
+                }
+                let refusal = talk_expecting(
+                    &mut owner,
+                    &admitted,
+                    npc,
+                    14,
+                    "yes",
+                    NpcIntentDisposition::Rejected,
+                )
+                .await?;
+                assert_eq!(refusal, sale.failure_reply);
+                assert_eq!(
+                    owner
+                        .states
+                        .npc_conversations
+                        .fixture_quest_topic(session)?,
+                    0
+                );
+
+                // Fund the account only after the starter purse proved insufficient.
+                seed_bank(&h).await?;
+                let before = bank(&h).await? + gold(&ledger(&h).await?);
+                for id in [15, 17] {
+                    talk(&mut owner, &admitted, npc, id, "key").await?;
+                    assert_eq!(
+                        talk(&mut owner, &admitted, npc, id + 1, "yes").await?,
+                        sale.reply
+                    );
+                    assert_eq!(
+                        owner
+                            .states
+                            .npc_conversations
+                            .fixture_quest_topic(session)?,
+                        0
+                    );
+                }
+                assert_eq!(before - bank(&h).await? - gold(&ledger(&h).await?), 2 * fee);
+                let keys: Vec<(i32, String, i64)> = sqlx::query_as(
+                    "SELECT k.key_number,i.definition_production_key,i.quantity FROM game_item_keys k
+                     JOIN game_item_instances i USING(item_instance_id)
+                     JOIN game_item_container_entries e USING(item_instance_id) WHERE i.lifecycle=1 LIMIT 3")
+                    .fetch_all(&h.pool).await?;
+                assert_eq!(
+                    keys,
+                    vec![
+                        (
+                            i32::from(reward.key_number.ok_or("key number")?),
+                            reward.item.clone(),
+                            i64::from(reward.count)
+                        );
+                        2
+                    ]
+                );
+                Ok(())
+            }
+        )
+    })
+}

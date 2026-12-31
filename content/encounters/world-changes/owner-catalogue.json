@@ -401,6 +401,14 @@
         {
           "path": "content/encounters/world-changes/down-the-drain-source.json",
           "locator": "Crystal spawn witnesses and bounded route"
+        },
+        {
+          "path": "content/encounters/world-changes/world-board.json",
+          "locator": "changes.down_the_drain; Tibia Fandom 76219 revision 887142, MWC Messages parameter 1"
+        },
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.down_the_drain; Tibia Fandom 76219 revision 887142, MWC Messages parameter 2"
         }
       ],
       "source_refs": [
@@ -439,6 +447,10 @@
       "quest": "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
       "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.fire_from_the_earth; Tibia Fandom 76221 revision 887143, MWC Messages parameter 2"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.fire_from_the_earth_mini_world_change"
@@ -499,8 +511,24 @@
           "locator": "flower_month.lua:28-55,63-64"
         },
         {
+          "path": "crates/gameplay/world-change/src/owner.rs",
+          "locator": "is_active: Flower Month falls through to false"
+        },
+        {
           "path": "content/encounters/raids/catalogue.json",
-          "locator": "oteryn:raid.raid.dryad_invasion:inactive_reasons and donor_cycle"
+          "locator": "oteryn:raid.raid.dryad_invasion:donor_cycle"
+        },
+        {
+          "path": "content/loot/loot-00000-00499.json",
+          "locator": "oteryn:loot.creature.dryad, 1-3 seeds (https://tibia.fandom.com/wiki/Dryad, 2026-06-25)"
+        },
+        {
+          "path": "content/quests/npc-offers/r4_flower_month.json",
+          "locator": "Crystal 201189f8 data-global/npc/rosemarie.lua:55 (blessing/job/offer), 56-64 (plant), 97-102 (seed/seeds), 112-114 (no)"
+        },
+        {
+          "path": "docs/reference/WPKG-CONTRACT-NOTES.md",
+          "locator": "Flower Month follows Crystal, four areas until reset"
         },
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
@@ -508,9 +536,9 @@
         }
       ],
       "source_refs": [],
-      "reason": "June, four native donor rectangles, 25 dryads per wave, 15-minute rotation and 250 attempts are known. Raid catalogue explicitly holds wiki five waves/hour versus donor indefinite four-area cycle; accepted firing/end policy remains unresolved.",
+      "reason": "The approved June cycle rotates four areas every 15 minutes with 25 dryads per wave and 250 shared placement attempts. The raid is active, but the world-change owner still reports Flower Month as inactive.",
       "missing_facts": [
-        "June, four native donor rectangles, 25 dryads per wave, 15-minute rotation and 250 attempts are known. Raid catalogue explicitly holds wiki five waves/hour versus donor indefinite four-area cycle; accepted firing/end policy remains unresolved."
+        "Connect the world-change owner's flower_month predicate to the committed June reset snapshot."
       ]
     },
     {
@@ -1364,6 +1392,14 @@
           "locator": "river_runs_deep/dry;river_runs_deep/flowing"
         },
         {
+          "path": "content/encounters/world-changes/world-board.json",
+          "locator": "changes.river_runs_deep; Tibia Fandom 76260 revision 887153, MWC Messages parameter 1"
+        },
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.river_runs_deep; Tibia Fandom 76260 revision 887153, MWC Messages parameter 2"
+        },
+        {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
         },
@@ -1774,12 +1810,16 @@
           "locator": "oteryn:quest.thawing_mini_world_change"
         },
         {
+          "path": "content/npcs/towncryer.json",
+          "locator": "thawing: Crystal 201189f8 data-global/npc/towncryer.lua:40 and Tibia Fandom spoiler rev 890265 (Messages)"
+        },
+        {
           "path": "docs/agents/evidence/OTV2-20261102-quest-patterns-0.md",
           "locator": "Thawing Mini World Change"
         },
         {
           "path": "crates/gameplay/world-change/src/daily.rs",
-          "locator": "daily.rs:thawing.lua:1-19; 14 admitted ice-flower placements"
+          "locator": "daily.rs:148-151; 15 Ice Flowers from Crystal 201189f8 data-global/scripts/world_changes/thawing.lua:4-19 (14) and Tibia Fandom spoiler rev 890265 (south of the immovable Mammoth)"
         },
         {
           "path": "crates/gameplay/durability/src/durability/item_craft/harvest.rs",
@@ -1804,7 +1844,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76268&oldid=890265"
         }
       ],
-      "reason": "Fourteen sourced flower placements use stable Added identity and current-save harvest authority; native yield, replay, restart and regrowth are composed.",
+      "reason": "Fifteen sourced flower placements use stable Added identity and current-save harvest authority; native yield, replay, restart and regrowth are composed.",
       "trigger": {
         "kind": "at_reset",
         "chance_percent": 10
@@ -2111,8 +2151,20 @@
       "key": "warpath",
       "title": "Warpath Mini World Change",
       "quest": "oteryn:quest.authored.warpath_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/bosses/death-achievements.json",
+          "locator": "listed:oteryn:creature.bibby_bloodbath"
+        },
+        {
+          "path": "content/encounters/world-changes/variant-recipes.json",
+          "locator": "warpath/east_femor_hills"
+        },
+        {
+          "path": "content/encounters/world-changes/variant-rules.json",
+          "locator": "warpath_ms"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.warpath_mini_world_change"
@@ -2148,10 +2200,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=76270&oldid=944151"
         }
       ],
-      "reason": "W 15 fixes 373 permille. Native camp/guard/Bibby kill-to-spawn progression, entrance and cooldown binding are absent.",
-      "missing_facts": [
-        "W 15 fixes 373 permille. Native camp/guard/Bibby kill-to-spawn progression, entrance and cooldown binding are absent."
-      ],
+      "reason": "W15 gives the camp east of Femor Hills a 373 permille chance at reset. Defeating all six distinct guards unlocks Bibby Bloodbath. A credited kill awards Bibby's Bloodbath. Early re-entry attempts restart the 24-hour personal cooldown. The exit remains open.",
+      "binding": {
+        "kind": "reset_variant",
+        "active": "warpath/east_femor_hills"
+      },
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 373,

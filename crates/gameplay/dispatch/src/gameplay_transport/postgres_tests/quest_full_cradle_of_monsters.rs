@@ -1,4 +1,4 @@
-//! Two disconnected slices. Fandom's opening passage has no native binding.
+//! Two disconnected slices. Ysbasra has no published tent placement.
 //! Exercise the reward independently using the production death queue.
 use super::classic_quests_fixtures as classic;
 use super::fixture::{Harness, debug, id, run};
@@ -145,13 +145,30 @@ async fn exercise(h: &Harness) -> TestResult {
             .await?
             .is_empty()
     );
-    for (id, word) in [(2, "passage"), (3, "yes")] {
-        let lines = classic::talk(&mut owner, &admitted, ysbasra, id, word).await?;
-        assert!(
-            lines.is_empty(),
-            "revisit the opening slice when {word} is bound: {lines:?}"
-        );
-    }
+    let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
+    let passage = callbacks
+        .iter()
+        .find(|row| row.quest == reward.quest && row.npc == "oteryn:npc.ysbasra")
+        .ok_or("Ysbasra passage")?;
+    let access = passage.storage.first().ok_or("Ingol access")?;
+    let prompt = classic::talk(&mut owner, &admitted, ysbasra, 2, "passage").await?;
+    assert!(
+        prompt
+            .iter()
+            .any(|line| line.contains("Will you accept this mission?"))
+    );
+    assert_eq!(
+        classic::progress(&owner, &admitted, &authority, &access.track).await?,
+        access.minimum
+    );
+    assert_eq!(
+        classic::talk(&mut owner, &admitted, ysbasra, 3, "yes").await?,
+        passage.reply
+    );
+    assert_eq!(
+        classic::progress(&owner, &admitted, &authority, &access.track).await?,
+        access.set
+    );
     let death = oteryn_gameplay_quests::quest::source_deaths::rules()?
         .iter()
         .find(|rule| rule.creature == boss.creature)

@@ -17,6 +17,18 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, Admissi
 use std::ops::Deref;
 use tokio::sync::MutexGuard;
 
+/// A room that could not be built for its lever, named by the line that gave up.
+#[track_caller]
+fn room_unavailable(error: impl std::fmt::Debug) -> ActivityRefusal {
+    let at = std::panic::Location::caller();
+    oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+        "event=activity_room_unavailable at={}:{} reason={error:?}",
+        at.file(),
+        at.line(),
+    ));
+    ActivityRefusal::ContentUnavailable
+}
+
 impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
 where
     H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
@@ -79,7 +91,7 @@ where
             AdmissionOwners::check_activity_retry_deadline(retry.as_ref())?;
             match self.read_activity_activation(world_id, channel_id).await {
                 Ok(current) => break current.ok_or(ActivityRefusal::ContentUnavailable)?,
-                Err(error) if retry.is_some() && error.is_holder_unavailable() => {
+                Err(error) if error.is_holder_unavailable() => {
                     transition = self
                         .wait_activity_assignment_retry(transition, retry, source_scope)
                         .await?;
@@ -152,7 +164,7 @@ where
                 .await
             {
                 Ok(page) => page,
-                Err(error) if retry.is_some() && error.is_holder_unavailable() => {
+                Err(error) if error.is_holder_unavailable() => {
                     transition = self
                         .wait_activity_assignment_retry(transition, &mut retry, source_scope)
                         .await?;
@@ -249,7 +261,7 @@ where
                 let owned_room = self
                     .activity_runtimes
                     .fresh_source_room(source, active, allocation.scope)
-                    .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                    .map_err(|error| room_unavailable(error))?;
                 let room = owned_room.as_ref();
                 let start = room.entry_start();
                 let pin = crate::foundation::ChannelContentPin::from_activation(
@@ -271,10 +283,10 @@ where
                     capacity,
                     pin,
                 )
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .map_err(|error| room_unavailable(error))?;
                 runtime
                     .install_companion_policies(native.policies().clone())
-                    .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                    .map_err(|error| room_unavailable(error))?;
                 let mut source_callbacks = None;
                 if let Some((key, position)) = initial_boss {
                     let spawned_at = self.owner_now().get();
@@ -292,43 +304,43 @@ where
                                     && runtime.native_summon_cell_free(at),
                             )
                         })
-                        .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                        .map_err(|error| room_unavailable(error))?;
                     if matches!(source,
                         crate::content::bosses::activity_template::PinnedActivitySourceRoom::Vemiath
                         | crate::content::bosses::activity_template::PinnedActivitySourceRoom::Chagorz
                         | crate::content::bosses::activity_template::PinnedActivitySourceRoom::Bakragore) {
                         runtime.register_rotten_movement_source(native, room, boss, spawned_at)
-                            .map_err(|_|ActivityRefusal::ContentUnavailable)?;
+                            .map_err(|error| room_unavailable(error))?;
                     }
                     if source == crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed {
                         source_callbacks = Some(SoulWarCallbacks::initialize_greed(
                             &mut runtime, native, room, boss, spawned_at,
-                        ).map_err(|_| ActivityRefusal::ContentUnavailable)?);
+                        ).map_err(|error| room_unavailable(error))?);
                     }
                     if source == crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsMalice {
                         source_callbacks = Some(SoulWarCallbacks::initialize_malice(
                             &mut runtime, native, room, boss, spawned_at,
-                        ).map_err(|_| ActivityRefusal::ContentUnavailable)?);
+                        ).map_err(|error| room_unavailable(error))?);
                     }
                     if source == crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsCruelty {
                         source_callbacks = Some(SoulWarCallbacks::initialize_cruelty(
                             &mut runtime, native, room, boss, spawned_at,
-                        ).map_err(|_| ActivityRefusal::ContentUnavailable)?);
+                        ).map_err(|error| room_unavailable(error))?);
                     }
                     if source == crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsMegalomania {
                         source_callbacks = Some(SoulWarCallbacks::initialize_megalomania(
                             &mut runtime,native,room,boss,spawned_at,
-                        ).map_err(|_|ActivityRefusal::ContentUnavailable)?);
+                        ).map_err(|error| room_unavailable(error))?);
                     }
                     if source == crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsHatred {
                         source_callbacks = Some(SoulWarCallbacks::initialize_hatred(
                             &mut runtime, native, room, boss, spawned_at,
-                        ).map_err(|_| ActivityRefusal::ContentUnavailable)?);
+                        ).map_err(|error| room_unavailable(error))?);
                     }
                 }
                 let reference =
                     crate::world_runtime::ReferenceContentGeneration::from_content(room.door())
-                        .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                        .map_err(|error| room_unavailable(error))?;
                 let fence = crate::world_runtime::ScopeContentGenerationFence::for_activation(
                     allocation.scope,
                     allocation.generation,
@@ -340,7 +352,7 @@ where
                     allocation.scope,
                     allocation.generation,
                 )
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .map_err(|error| room_unavailable(error))?;
                 self.register_source_activity_runtime(
                     template.clone(),
                     &assignment,
@@ -507,7 +519,7 @@ where
                 .await
             {
                 Ok(page) => page,
-                Err(error) if retry.is_some() && error.is_holder_unavailable() => {
+                Err(error) if error.is_holder_unavailable() => {
                     transition = self
                         .wait_activity_assignment_retry(transition, &mut retry, source_scope)
                         .await?;
@@ -553,7 +565,7 @@ where
                 }
                 let pin = template
                     .issue_runtime_pin(active)
-                    .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                    .map_err(|error| room_unavailable(error))?;
                 let mut runtime = ChannelRuntimeV1::from_committed_scope_assignment(
                     allocation.scope,
                     self.holder.fact().node_id(),
@@ -564,17 +576,17 @@ where
                     capacity::for_template(template)?,
                     pin,
                 )
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .map_err(|error| room_unavailable(error))?;
                 runtime
                     .install_companion_policies(
                         native
                             .activity_creature_policies(template)
-                            .map_err(|_| ActivityRefusal::ContentUnavailable)?,
+                            .map_err(|error| room_unavailable(error))?,
                     )
-                    .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                    .map_err(|error| room_unavailable(error))?;
                 let boss = runtime
                     .realize_activity_boss(template, active)
-                    .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                    .map_err(|error| room_unavailable(error))?;
                 let RuntimeScopeRefV1::Instance { instance_id, .. } = allocation.scope else {
                     continue;
                 };
@@ -587,11 +599,11 @@ where
                 if template.has_herald_callbacks() {
                     runtime
                         .bind_herald_fire_field_map(boss, template, &room)
-                        .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                        .map_err(|error| room_unavailable(error))?;
                 }
                 let reference =
                     crate::world_runtime::ReferenceContentGeneration::from_content(room.door())
-                        .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                        .map_err(|error| room_unavailable(error))?;
                 let fence = crate::world_runtime::ScopeContentGenerationFence::for_activation(
                     allocation.scope,
                     allocation.generation,
@@ -603,10 +615,10 @@ where
                     allocation.scope,
                     allocation.generation,
                 )
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .map_err(|error| room_unavailable(error))?;
                 if template.is_ghulosh() {
                     H::spawn_ghulosh_creatures(&mut runtime, &room)
-                        .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                        .map_err(|error| room_unavailable(error))?;
                 }
                 let key = ActivityTemplateKey {
                     key: template.template_key().into(),

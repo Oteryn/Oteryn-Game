@@ -331,6 +331,60 @@ fn qualified_parcel_keeps_its_child_tree_in_recipient_inbox() -> TestResult {
 }
 
 #[test]
+fn mail_posting_ceiling_counts_only_what_a_delivered_parcel_still_holds() -> TestResult {
+    run("mail_post_emptied", async |h, item| {
+        // A parcel that arrived with one item inside, one place below the ceiling.
+        let mut seed = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
+        sqlx::query("INSERT INTO game_mail_operations(mail_id,game_session_id,command_id,world_id,channel_id,sender_character_id,recipient_character_id,root_item_instance_id,mailbox_placement_key,item_count,request_sha256,transaction_id,before_item,source_entry,stamped_production_key,created_xact_id,occurred_at)
+            SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,30,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,'fixture:mailbox'::bytea,2,sha256('delivered'::bytea),encode($7,'hex')::uuid,'{}'::jsonb,'{}'::jsonb,'oteryn:item.tibia.i3504',pg_current_xact_id(),clock_timestamp()-interval '1 hour'")
+            .bind(native::id(220).as_slice()).bind(native::id(native::SESSION).as_slice())
+            .bind(native::id(native::WORLD).as_slice()).bind(native::id(native::CHANNEL).as_slice())
+            .bind(native::id(native::CHARACTER).as_slice()).bind(native::id(221).as_slice())
+            .bind(native::id(222).as_slice()).execute(&mut *seed).await?;
+        sqlx::query("INSERT INTO game_item_character_inbox_locations(item_instance_id,world_id,character_id,ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
+            .bind(native::id(221).as_slice()).bind(native::id(native::WORLD).as_slice()).bind(native::id(native::CHARACTER).as_slice()).execute(&mut *seed).await?;
+        sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,encode($4,'hex')::uuid)")
+            .bind(native::id(230).as_slice()).bind(native::id(native::WORLD).as_slice()).bind(native::id(221).as_slice()).bind(native::id(231).as_slice()).execute(&mut *seed).await?;
+        sqlx::query("INSERT INTO game_character_inbox_counters(character_id,committed,next_ordinal) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3::text::numeric)")
+            .bind(native::id(native::CHARACTER).as_slice())
+            .bind((MAIL_INBOX_ITEM_CEILING - 1).to_string())
+            .bind((MAIL_INBOX_ITEM_CEILING + 1).to_string())
+            .execute(&mut *seed).await?;
+        seed.commit().await?;
+
+        let mut tx = runtime_tx(h).await?;
+        assert_eq!(
+            post(h, &mut tx, item, native::id(native::CHARACTER), 31, [1; 32]).await?,
+            MailPostOutcome::Refused(MailPostRefusal::RecipientInboxFull)
+        );
+        tx.commit().await?;
+
+        // The recipient takes the item out; its place is free again.
+        let mut seed = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
+        sqlx::query(
+            "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(native::id(230).as_slice())
+        .execute(&mut *seed)
+        .await?;
+        seed.commit().await?;
+        let mut tx = runtime_tx(h).await?;
+        assert_eq!(
+            post(h, &mut tx, item, native::id(native::CHARACTER), 32, [2; 32]).await?,
+            MailPostOutcome::Posted
+        );
+        tx.commit().await?;
+        Ok(())
+    })
+}
+
+#[test]
 fn mail_posting_inbox_parcel_without_receipt_cannot_have_contents() -> TestResult {
     run("mail_post_unproven", async |h, item| {
         // Deliberately invalid custody fixture: a parcel stamp alone must not

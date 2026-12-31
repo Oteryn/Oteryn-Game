@@ -1,0 +1,196 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.mastermind_potion_quest",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s1",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-mastermind"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s2",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-first"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-mastermind-first"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s3",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second-route"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-mastermind-second-route"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s4",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s5",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "/reward_intents/0",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "/reward_intents/1",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "/reward_intents/2",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "/reward_intents/3",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:4c6c14c3624b891b6240472e4aa4a0c3825d1f38a2246eedfec6497ae8ef6b5a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-mastermind-second"
+      },
+      "pg_case": "questpc8_mastermind_two_native_caches_premium_and_exact_201_gold",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

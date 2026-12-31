@@ -126,6 +126,7 @@ pub(in super::super) fn result(
                 refusal.or(RefusalDetail::of_item_move(*outcome)),
             ),
         ),
+        Dispatch::ContainerPage(page, _) => (CommandStatus::Accepted, page.encode().to_vec()),
         Dispatch::ContainerView(outcome, _) => (
             CommandStatus::Accepted,
             encode_container_view_result(*outcome),

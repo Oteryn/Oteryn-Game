@@ -204,8 +204,15 @@ where
             if !belongs {
                 continue;
             }
-            if let NativeActivityOutcome::Committed(commit) =
-                self.finish_native_activity(pending).await.map_err(|_| ())?
+            if let NativeActivityOutcome::Committed(commit) = self
+                .finish_native_activity(pending)
+                .await
+                .map_err(|error| {
+                    let (stage, cause) = error.diagnostic();
+                    oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+                        "event=activity_settle_waits stage={stage} cause={cause}"
+                    ));
+                })?
             {
                 self.publish_activity_commit(&commit)?;
                 return Ok(self.activity_runtimes.current_connection(admitted));
@@ -433,6 +440,22 @@ impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
 where
     H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
 {
+    /// An entry whose answer was lost may still have committed. Its destination session tells.
+    async fn destination_entered(&self, attempt: &NativeActivityAttempt<'a>) -> bool {
+        let Some(participant) = attempt
+            .request
+            .participants
+            .first()
+            .filter(|_| attempt.enter_issued)
+        else {
+            return false;
+        };
+        FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(participant.destination_game_session_id)
+            .await
+            .is_ok()
+    }
+
     pub async fn finish_native_activity(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
@@ -450,7 +473,10 @@ where
         let destination_view = self.view_of(&destination_host);
         // The sources lose their fence with the commit. A script may have come to owe something
         // since the preparation; it is paid first, while the list still takes the save.
-        if attempt.receipt.is_none() {
+        // After the commit there is no source left to settle: a repeat would ask an ended
+        // session for its fence and never get past it.
+        let entered = attempt.receipt.is_some() || self.destination_entered(&attempt).await;
+        if !entered {
             let moving: Vec<_> = attempt
                 .sources
                 .iter()
@@ -469,11 +495,17 @@ where
             .iter()
             .map(|participant| participant.source)
             .collect();
-        let leaving = source_view
-            .host
-            .leave_list(leavers)
-            .await
-            .ok_or(Stage("finish_list_save"))?;
+        let mut leaving = if entered {
+            None
+        } else {
+            Some(
+                source_view
+                    .host
+                    .leave_list(leavers)
+                    .await
+                    .ok_or(Stage("finish_list_save"))?,
+            )
+        };
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)
@@ -543,6 +575,7 @@ where
                 eprintln!("SRX3_SOULPIT HANDOFF_STAGE evidence_held_durable_enter");
             }
             let owner = ActivityHandoffOwner::new(self.root.clone());
+            attempt.enter_issued = true;
             let result = if let Some(entry) = &attempt.soulpit {
                 let native = self
                     .active_generation
@@ -596,6 +629,10 @@ where
                         return Err(Stage("receipt_mismatch"));
                     }
                     attempt.receipt = Some(receipt);
+                    // The source sessions are over, whatever the installation still waits for.
+                    if let Some(leaving) = leaving.take() {
+                        leaving.released();
+                    }
                 }
                 ActivityEnterOutcome::Refused(reason) => {
                     let (mut from, mut to) = if source_first {
@@ -779,8 +816,6 @@ where
                 .await;
             connections.push((old, next));
         }
-        // The source sessions are over. A later error is tried again with an empty list.
-        leaving.released();
         if attempt.soulpit.is_some() && destination_view.rooms().gate_wire_position().is_some_and(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Soulpit)) {
             destination_view.activate_soulpit_obelisk().await.map_err(|_| Stage("soulpit_obelisk"))?;

@@ -440,7 +440,8 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert!(stamped);
-    assert_eq!(awarded, !repeat);
+    // Only fake rabbit feet earn Bunny Slipped.
+    assert!(!awarded);
     Ok(())
 }
 

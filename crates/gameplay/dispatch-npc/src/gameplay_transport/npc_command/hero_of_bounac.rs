@@ -93,7 +93,7 @@ pub(super) async fn apply<H: NpcHost>(
     step: Step,
 ) -> NpcTalkOutcome {
     match step {
-        Step::Refused => NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+        Step::Refused => crate::gameplay_transport::npc_command::refused_talk(),
         Step::Dialogue(step) => {
             quest_dialogue::apply(admission, actor, command, intent, *step).await
         }

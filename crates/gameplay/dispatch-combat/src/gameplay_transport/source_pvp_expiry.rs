@@ -7,10 +7,31 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{Part, Whose}
 
 impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     pub async fn drain_source_pvp_expiry(&self) -> Option<PvpCleanup> {
+        // Most sweeps find nothing, and those must not keep the Channel's casts waiting.
+        let sampled = {
+            let runtime = self.runtime.lock().await;
+            runtime.owner_fence().ok()?;
+            runtime.binding()
+        };
+        if !self
+            .root
+            .may_have_expired_pvp(
+                self.character,
+                self.holder,
+                sampled.runtime_scope(),
+                sampled.scope_generation().get(),
+            )
+            .await
+        {
+            return Some(PvpCleanup::default());
+        }
         let permit = self.optional_spell_lane_permit().await?;
-        let runtime = self.runtime.lock().await;
-        runtime.owner_fence().ok()?;
-        let binding = runtime.binding();
+        // The sweep proves this scope generation itself; the runtime is not held over it.
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            runtime.owner_fence().ok()?;
+            runtime.binding()
+        };
         let cleaned = self
             .root
             .drain_pvp_expiry(

@@ -371,14 +371,14 @@ pub fn weekly_experience(level: u32, difficulty: u8) -> Result<u64, TaskBoardRef
     Ok(experience.min(cap))
 }
 
-/// Crystal ioweeklytasks.cpp:470-486. Executable code uses x5 at thirteen (the comment says x4).
+/// Weekly reward multiplier for the adopted completion thresholds.
 #[must_use]
 pub const fn completion_multiplier(completed: u8) -> u32 {
     match completed {
-        17.. => 8,
-        13..=16 => 5,
-        9..=12 => 3,
-        5..=8 => 2,
+        16.. => 8,
+        12..=15 => 5,
+        8..=11 => 3,
+        4..=7 => 2,
         _ => 1,
     }
 }
