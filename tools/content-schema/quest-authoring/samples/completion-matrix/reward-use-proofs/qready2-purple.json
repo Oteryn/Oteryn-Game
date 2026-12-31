@@ -9,23 +9,23 @@
       "claim_key": "oteryn:reward-claim.kv.purpletome1",
       "test": "qready2_purple_tome_quest_1",
       "marker": "QREADY2_PURPLE_TOME_QUEST_1",
-      "duration_seconds": 36.413,
-      "claim_sha256": "bcc751f4507d6f3e4c171088afa6a7ddb92075c7c170511e5aa74e92bf99501c"
+      "duration_seconds": 22.213,
+      "claim_sha256": "5b59f0dcc04007628f1ae64028c183e247e9aafc7942151ed07f44fdfd842628"
     },
     {
       "wiki_title": "Purple Tome Quest",
       "claim_key": "oteryn:reward-claim.kv.purpletome2",
       "test": "qready2_purple_tome_quest_2",
       "marker": "QREADY2_PURPLE_TOME_QUEST_2",
-      "duration_seconds": 36.463,
-      "claim_sha256": "8f7669d48ab376519949993f9544e12ef57946c12aed3366c8cf177b8e4757d8"
+      "duration_seconds": 22.163,
+      "claim_sha256": "6b836f57105ba3e5688fe5874db1e7461432db5d84103199354ef4887d78b4cd"
     },
     {
       "wiki_title": "Purple Tome Quest",
       "claim_key": "oteryn:reward-claim.kv.purpletome3",
       "test": "qready2_purple_tome_quest_3",
       "marker": "QREADY2_PURPLE_TOME_QUEST_3",
-      "duration_seconds": 36.27,
+      "duration_seconds": 22.203,
       "claim_sha256": "03421e9ab29bd89aaa23581b9721836e07ad3dd2249ab9b2deb8c70b0bb1dbef"
     }
   ]
