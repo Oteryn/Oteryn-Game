@@ -141,7 +141,9 @@ pub(super) fn project(
     } = &mut *cache;
     // Scene tiles only clear the 15 x 11 playfield to BLACK_CELL. World objects,
     // floors and effects are separate overlays with their own source indices.
-    let smooth_enabled = !lighting.sources.is_empty();
+    // The client always draws in batches: Direct3D 12 shows only one of several Bevy sprites, so
+    // the map must not turn into sprites when no lamp is in sight.
+    let smooth_enabled = picture.is_some() || !lighting.sources.is_empty();
     let solid_map = shared_frontend;
     // These are drawn on the picture of the map, everything after them on the window.
     let picture_end = if shared_frontend && picture.is_some() {
@@ -217,6 +219,10 @@ pub(super) fn project(
             },
         };
         let solid = solid_map && index < tile_count;
+        if solid && picture_end > 0 {
+            // The camera of the picture clears it to this colour.
+            continue;
+        }
         let layer = if minimap {
             2
         } else if index < picture_end {

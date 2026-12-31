@@ -84,7 +84,9 @@ fn place(
             let scene = UVec2::new(width, height);
             let size = viewport.size.as_vec2();
             let centre = viewport.scene_offset(scene) + (scene.as_vec2() - size) * 0.5;
-            Some((scene.as_vec2(), centre, window.scale_factor()))
+            let ambient = play.view.scene().sprites().lighting.ambient;
+            let void = super::void_colour(play.view.floor(), ambient);
+            Some((scene.as_vec2(), centre, window.scale_factor(), void))
         }
         _ => None,
     };
@@ -96,9 +98,12 @@ fn place(
     } else {
         Visibility::Hidden
     });
-    let Some((scene, centre, scale)) = shown else {
+    let Some((scene, centre, scale, void)) = shown else {
         return;
     };
+    if !matches!(camera.clear_color, ClearColorConfig::Custom(old) if old == void) {
+        camera.clear_color = ClearColorConfig::Custom(void);
+    }
     let extent = scene / scale;
     let centre = Vec2::new(centre.x, -centre.y) / scale;
     if at.scale.truncate() != extent {
@@ -231,16 +236,20 @@ mod tests {
         };
         assert!(map > 0);
         let limit = (tiles + map) as f32 * 0.001 - 0.0005;
-        let mut on_picture = 0;
-        let mut quads = world.query_filtered::<(&Transform, &RenderLayers), With<WorldQuad>>();
-        for (transform, layers) in quads.iter(world) {
-            let expected = transform.translation.z < limit;
-            if !layers.intersects(&RenderLayers::layer(2)) {
-                assert_eq!(*layers == RenderLayers::layer(LAYER), expected);
-            }
-            on_picture += usize::from(expected);
-        }
-        assert!(on_picture > 1, "the background and the player");
+        let cache = world.resource::<SceneCache>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let on_picture = cache.smooth.quads(meshes, LAYER);
+        assert!(!on_picture.is_empty(), "the player");
+        assert!(on_picture.iter().all(|quad| quad.centre.z < limit));
+        let on_window = cache.smooth.quads(meshes, 1);
+        assert!(on_window.iter().all(|quad| quad.centre.z > limit));
+        // Without a lamp in sight too, and with the sea behind the map.
+        assert_eq!(world.query::<&Sprite>().iter(world).count(), 0);
+        let camera = world
+            .query_filtered::<&Camera, With<PictureCamera>>()
+            .single(world)?;
+        let sea = super::super::void_colour(7, [255; 3]);
+        assert!(matches!(camera.clear_color, ClearColorConfig::Custom(void) if void == sea));
 
         world.non_send_mut::<HostOwner>().play = None;
         app.update();

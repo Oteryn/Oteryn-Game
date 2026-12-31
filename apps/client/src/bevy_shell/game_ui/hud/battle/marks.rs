@@ -187,7 +187,9 @@ pub(in crate::bevy_shell::game_ui::hud) fn hover(
     skins: Option<Res<Skins>>,
     scale: Option<Res<UiScale>>,
     mut borders: Local<Vec<Entity>>,
-    mut sprites: Query<(&mut Sprite, &mut Transform)>,
+    mut strips: Query<&mut Transform>,
+    mut strip: Local<Option<(Handle<Mesh>, Handle<ColorMaterial>)>>,
+    mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<ColorMaterial>>),
 ) {
     let mut hint = None;
     let target = owner.play.as_ref().and_then(|play| {
@@ -296,6 +298,13 @@ pub(in crate::bevy_shell::game_ui::hud) fn hover(
         return;
     };
     let scale = windows.single().map_or(1., Window::scale_factor);
+    // No sprites: Direct3D 12 showed only one of the four.
+    let (mesh, material) = strip.get_or_insert_with(|| {
+        (
+            assets.0.add(Rectangle::new(1., 1.)),
+            assets.1.add(ColorMaterial::from(Color::WHITE)),
+        )
+    });
     for (i, (offset, size)) in [
         (Vec2::ZERO, Vec2::new(side, 1.)),
         (Vec2::Y * (side - 1.), Vec2::new(side, 1.)),
@@ -306,19 +315,19 @@ pub(in crate::bevy_shell::game_ui::hud) fn hover(
     .enumerate()
     {
         let (center, size) = border_strip(at + offset, size, origin, clip);
-        let transform = Transform::from_xyz(center.x / scale, -center.y / scale, 101.);
-        let sprite = Sprite::from_color(Color::WHITE, size / scale);
+        let transform = Transform::from_xyz(center.x / scale, -center.y / scale, 101.)
+            .with_scale((size / scale).extend(1.));
         if let Some(e) = borders.get(i) {
-            if let Ok((mut s, mut t)) = sprites.get_mut(*e) {
-                *s = sprite;
-                *t = transform;
+            if let Ok(mut old) = strips.get_mut(*e) {
+                old.set_if_neq(transform);
             }
         } else {
             borders.push(
                 commands
                     .spawn((
                         Name::new("Battle hover border"),
-                        sprite,
+                        Mesh2d(mesh.clone()),
+                        MeshMaterial2d(material.clone()),
                         transform,
                         RenderLayers::layer(1),
                     ))

@@ -176,7 +176,10 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<DevOverlay>()
         .init_resource::<ExpertVisibility>()
         .init_resource::<EquipmentWidget>()
-        .init_resource::<shield_bar::ManaShield>();
+        .init_resource::<shield_bar::ManaShield>()
+        // The frame around a creature on the map; the window of the client brings both itself.
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<ColorMaterial>>();
     vip::install(app);
     app.add_systems(Update, (monk_points::attach, monk_points::project).chain());
     app.add_systems(
