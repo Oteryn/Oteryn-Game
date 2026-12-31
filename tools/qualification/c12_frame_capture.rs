@@ -210,6 +210,14 @@ pub fn mana_before_cast(
     Some(mana)
 }
 
+/// Whether the cast took exactly `cost`. The regeneration credit that `mana_before_cast` allows
+/// can also land in the frame of the cast itself, and then no frame before the cast shows it.
+pub fn exact_debit(start: u32, before_cast: u32, after: u32, cost: u32) -> bool {
+    before_cast.checked_sub(cost).is_some_and(|paid| {
+        after == paid || (before_cast == start && after.checked_sub(paid) == Some(2))
+    })
+}
+
 pub fn attributed_hits(
     events: &[PresentationEvent],
     caster: EntityRef,
@@ -262,6 +270,11 @@ mod tests {
             Some(802)
         );
         assert_eq!(mana_before_cast([(3, 802), (4, 804)], 800, 810, 5), None);
+        assert!(super::exact_debit(759, 759, 756, 3));
+        assert!(super::exact_debit(759, 759, 758, 3));
+        assert!(!super::exact_debit(759, 761, 760, 3));
+        assert!(!super::exact_debit(759, 759, 757, 3));
+        assert!(!super::exact_debit(759, 759, 759, 3));
     }
 
     use super::*;

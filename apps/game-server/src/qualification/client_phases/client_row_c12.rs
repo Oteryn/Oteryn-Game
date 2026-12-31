@@ -738,7 +738,7 @@ pub(super) async fn build_harmony<S: SessionStream>(
     .ok_or("C12 unexpected mana change before Swift Jab")?;
     if reply.disposition != SpellCastDisposition::Cast
         || delta.value.harmony != harmony_before + 1
-        || mana_before.checked_sub(3) != Some(delta.value.mana)
+        || !frame_capture::exact_debit(before.mana, mana_before, delta.value.mana, 3)
     {
         return Err(format!(
             "C12 Swift Jab expected 3 mana and Harmony {harmony_before} -> {}, observed mana={mana_before}->{} Harmony={}",
@@ -899,7 +899,8 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         before.max_mana,
         update.server_sequence,
     );
-    if mana.and_then(|mana| mana.checked_sub(50)) != Some(update.value.mana)
+    if !mana
+        .is_some_and(|mana| frame_capture::exact_debit(before.mana, mana, update.value.mana, 50))
         || update.value.harmony != 0
     {
         return Err(
@@ -1377,7 +1378,7 @@ async fn cast_checked<S: SessionStream>(
     )
     .ok_or("C12 unexpected mana change before the cast delta")?;
     if reply.disposition != SpellCastDisposition::Cast
-        || mana_before.checked_sub(50) != Some(vitals.mana)
+        || !frame_capture::exact_debit(before.mana, mana_before, vitals.mana, 50)
         || vitals.harmony != 0
         || session.actor_vitals() != Some(&vitals)
     {

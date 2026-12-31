@@ -295,7 +295,7 @@ async fn ride(client: &mut DevClientSession, mut state: appearance::Snapshot) ->
 }
 
 /// Put the torch back into the backpack: the character gives no light any more.
-async fn take_off(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn take_off(client: &mut DevClientSession) -> TestResult {
     let worn = client.inventory().and_then(|view| {
         view.equipment
             .iter()

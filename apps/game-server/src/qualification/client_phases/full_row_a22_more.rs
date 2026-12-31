@@ -54,6 +54,12 @@ pub(super) async fn run(steps: &mut Steps, clients: &SeamClients<'_>) {
                         })
                         .ok_or("Guide Alexena expected cardinal neighbour, absent")?;
                         arrive(c, 1, at).await?
+                    } else if label == "npc-zero-radius" {
+                        let at = character_prep::nearby_start(world, s.2, |p| {
+                            full_row_a19::plain(world, p) && world.facts().house_id(p).is_none()
+                        })
+                        .ok_or("no public viewpoint for stationary NPC")?;
+                        arrive(c, 1, at).await?
                     } else {
                         visit(c, world, s).await?
                     };
@@ -245,6 +251,13 @@ async fn speech(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
                             let b = town_actions::offset(a, x, y)?;
                             (full_row_a19::plain(world, a)
                                 && full_row_a19::plain(world, b)
+                                && [a, b].into_iter().all(|p| {
+                                    world.facts().house_id(p).is_none()
+                                        && world
+                                            .base()
+                                            .tile(p.x, p.y, p.floor)
+                                            .is_some_and(|t| !t.no_logout())
+                                })
                                 && protected(world, a)
                                 && protected(world, b))
                             .then_some((a, b))
@@ -318,18 +331,34 @@ async fn hunter(c: &SeamClients<'_>, world: &BundleWorld) -> TestResult<DevClien
     let sword = full_row_p11::WEAPON_ID;
     character_prep::grant_items(&seed, &[(sword, 1)]).await?;
     harness_support::seed_logout(&mut seed).await?;
-    let center = reachable(world, origin)
-        .into_iter()
-        .find(|&p| {
-            (-4..=4).all(|x| {
-                (-4..=4).all(|y| {
-                    town_actions::offset(p, x, y)
-                        .is_some_and(|at| full_row_a19::plain(world, at) && !protected(world, at))
-                })
+    let mut surveyed = Vec::new();
+    let mut selected = None;
+    for center in reachable(world, origin).into_iter().filter(|&p| {
+        (-4..=4).all(|x| {
+            (-4..=4).all(|y| {
+                town_actions::offset(p, x, y)
+                    .is_some_and(|at| full_row_a19::plain(world, at) && !protected(world, at))
             })
         })
-        .ok_or_else(|| format!("expected open nine-tile square near {origin:?}, none"))?;
-    let mut player = arrive(c, 1, center).await?;
+    }) {
+        if surveyed.iter().any(|&p| range(center, p) <= 8) {
+            continue;
+        }
+        let mut candidate = arrive(c, 1, center).await?;
+        candidate.service_liveness(SECOND).await?;
+        if here(&candidate)? == center
+            && candidate
+                .world_entities()
+                .is_some_and(|view| !view.iter().any(|e| e.kind == Creature))
+        {
+            selected = Some(candidate);
+            break;
+        }
+        full_row_p05::logout_after_combat(&mut candidate).await?;
+        surveyed.push(center);
+    }
+    let mut player = selected
+        .ok_or_else(|| format!("expected isolated field near {origin:?}, surveyed {surveyed:?}"))?;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand;
     full_e2ef5::unequip(&mut player, &[RightHand]).await?;
     full_row_c02::equip(
@@ -419,7 +448,9 @@ async fn field(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
                 full_row_a18::walk_to(client, world, center).await?;
                 let at = offset(center, x, y)?;
                 let id = place(client, "oteryn:creature.target_dummy", at).await?;
-                turn(client, id, at, dir).await
+                let result = turn(client, id, at, dir).await;
+                let cleanup = dismiss(client, id).await;
+                result.and(cleanup)
             })
             .await;
     }
@@ -1021,6 +1052,20 @@ async fn demon_watch(client: &mut DevClientSession, master: EntityRef) -> TestRe
 }
 
 async fn words(client: &mut DevClientSession, center: TilePos) -> TestResult {
+    let mut speakers = Vec::new();
+    let result = observe_words(client, center, &mut speakers).await;
+    let mut cleanup = Ok(());
+    for id in speakers {
+        cleanup = cleanup.and(dismiss(client, id).await);
+    }
+    result.and(cleanup)
+}
+
+async fn observe_words(
+    client: &mut DevClientSession,
+    center: TilePos,
+    speakers: &mut Vec<EntityRef>,
+) -> TestResult {
     // data-global/monster/trainers/target_dummy.lua. Observe four stationary
     // speakers so that a chance miss by one isn't taken for silence by all.
     let lines = [
@@ -1042,6 +1087,7 @@ async fn words(client: &mut DevClientSession, center: TilePos) -> TestResult {
             offset(center, x, y)?,
         )
         .await?;
+        speakers.push(id);
         positions.push(actor(client, id)?.position);
     }
     let mut seen = Seen::start(client);
@@ -1162,6 +1208,18 @@ fn sight_line(world: &BundleWorld, origin: TilePos) -> TestResult<(TilePos, Tile
     )
 }
 
+async fn dismiss(client: &DevClientSession, creature: EntityRef) -> TestResult {
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let identity: String = creature
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let target = format!("{identity} {}", creature.generation);
+    let reply = request_fixture_control(session, "--dismiss", target).await?;
+    require(reply.trim() == "dismissed", ("dismiss", creature, reply))
+}
+
 async fn covered(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let (accounts, characters) = character_prep::dedicated_slots(
         clients,
@@ -1199,16 +1257,16 @@ async fn covered(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         let victim = full_row_a07::own_actor(&exposed)?;
         full_e2ef4::keep_alive(&mut hidden, async {
             let shooter = place(&mut exposed, "oteryn:creature.orc_spearman", at).await?;
-            first_hit(&mut exposed, shooter, victim, 30).await
+            let hit = first_hit(&mut exposed, shooter, victim, 30).await;
+            let cleanup = dismiss(&exposed, shooter).await;
+            hit.and(cleanup)
         })
         .await
     }
     .await;
-    let hidden_out = harness_support::seed_logout(&mut hidden).await;
-    let retreat = full_row_s15b::retreat_to_protection_zone(&mut exposed, world).await;
-    for _ in 0..61 {
-        exposed.service_liveness(SECOND).await?;
-    }
-    let out = harness_support::seed_logout(&mut exposed).await;
-    result.and(hidden_out).and(retreat).and(out)
+    let (hidden_out, exposed_out) = tokio::join!(
+        full_row_p05::logout_after_combat(&mut hidden),
+        full_row_p05::logout_after_combat(&mut exposed),
+    );
+    result.and(hidden_out).and(exposed_out)
 }

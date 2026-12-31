@@ -37,15 +37,27 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 struct Map {
     world: &'static BundleWorld,
+    portals: Vec<TilePos>,
     stairs: BTreeMap<TilePos, u8>,
 }
 
 fn read_map(clients: &SeamClients<'_>) -> TestResult<Map> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let mut portals = Vec::new();
     let mut stairs = BTreeMap::new();
     oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
         for t in sector.tiles {
+            if t.items
+                .iter()
+                .any(|i| i.depth == 0 && i.attrs.teleport.is_some())
+            {
+                portals.push(TilePos {
+                    x: t.x,
+                    y: t.y,
+                    floor: sector.floor,
+                });
+            }
             let mask = t
                 .items
                 .iter()
@@ -73,7 +85,11 @@ fn read_map(clients: &SeamClients<'_>) -> TestResult<Map> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    Ok(Map { world, stairs })
+    Ok(Map {
+        world,
+        stairs,
+        portals,
+    })
 }
 
 async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
@@ -279,28 +295,46 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                 uninvited(&mut walker, map.world),
             )
             .await;
-        for (name, kind) in [
-            ("stairs-north", 2),
-            ("stairs-south", 4),
-            ("stairs-east", 8),
-            ("stairs-west", 16),
-            ("stairs-south-alt", 32),
-            ("stairs-east-alt", 64),
-            ("hole", 1),
-            ("inverse-stairs", 3),
-            ("missing-exit", 5),
-            ("portal-west", 6),
-            ("portal-east", 7),
-            ("portal-chain", 9),
-            ("portal-solid", 10),
-            ("portal-missing", 11),
-        ] {
-            steps.check(name, 40, cross(&mut walker, &map, kind)).await;
-        }
         steps
-            .check("walker-out", 15, harness_support::seed_logout(&mut walker))
+            .check("house-out", 15, harness_support::seed_logout(&mut walker))
             .await;
     }
+    for (name, kind) in [
+        ("stairs-north", 2),
+        ("stairs-south", 4),
+        ("stairs-east", 8),
+        ("stairs-west", 16),
+        ("stairs-south-alt", 32),
+        ("stairs-east-alt", 64),
+        ("hole", 1),
+        ("inverse-stairs", 3),
+        ("missing-exit", 5),
+        ("portal-west", 6),
+        ("portal-east", 7),
+        ("portal-chain", 9),
+        ("portal-solid", 10),
+        ("portal-missing", 11),
+    ] {
+        steps
+            .check(name, 40, async {
+                let stand = map
+                    .stand(kind)
+                    .ok_or_else(|| format!("no public approach for {name}"))?;
+                character_prep::place_released_character(clients, 0, "A28", stand, name).await?;
+                let mut walker = connect_character(clients, 0x2a, 0).await?;
+                let result = cross(&mut walker, &map, kind).await;
+                let logout = harness_support::seed_logout(&mut walker).await;
+                result.and(logout)
+            })
+            .await;
+    }
+    steps
+        .check("walker-out", 15, async {
+            wait_character_released(clients, 0).await?;
+            let mut walker = connect_character(clients, 0x2a, 0).await?;
+            harness_support::seed_logout(&mut walker).await
+        })
+        .await;
 }
 
 async fn approach(
@@ -385,8 +419,14 @@ async fn letters(
     let first = mail::post(sender, handles[0], at).await?;
     seen.note(&sender.take_events());
     seen.watch(sender, GAP).await?;
+    let remaining = character_prep::await_state(sender, "one unposted letter", |client, _| {
+        (mail::units(client, letter) == 1)
+            .then(|| mail::item(client, letter).ok())
+            .flatten()
+    })
+    .await?;
     let gap = start.elapsed();
-    let second = mail::post(sender, handles[1], at).await?;
+    let second = mail::post(sender, remaining.handle, at).await?;
     seen.note(&sender.take_events());
     let left = mail::units(sender, letter);
     require(
@@ -580,6 +620,30 @@ impl Map {
         Some((kind, (at, facing)))
     }
 
+    fn stand(&self, kind: u8) -> Option<TilePos> {
+        let portals = matches!(kind, 6 | 7 | 9..=11);
+        let stand = |&via: &TilePos| {
+            let actual = if portals {
+                self.portal_exit(via)?.0
+            } else {
+                self.stairs_exit(via)?.0
+            };
+            if actual != kind || self.world.facts().house_id(via).is_some() {
+                return None;
+            }
+            character_prep::nearby_start(self.world, via, |at| {
+                at.x.abs_diff(via.x) + at.y.abs_diff(via.y) == 1
+                    && more::clear(self.world, at)
+                    && self.probe(at, kind).is_some_and(|(_, p, _)| p == via)
+            })
+        };
+        if portals {
+            self.portals.iter().find_map(stand)
+        } else {
+            self.stairs.keys().find_map(stand)
+        }
+    }
+
     fn probe(&self, at: TilePos, kind: u8) -> Option<(StepDirection, TilePos, Landing)> {
         for (dir, x, y) in [
             (StepDirection::North, 0, -1),
@@ -606,7 +670,6 @@ impl Map {
 }
 
 async fn cross(client: &mut DevClientSession, map: &Map, kind: u8) -> TestResult {
-    approach(client, map.world, |p| map.probe(p, kind).is_some()).await?;
     let from = tile(client.world_spatial().actor_position)?;
     let (dir, via, (expected, facing)) = map
         .probe(from, kind)
@@ -1142,14 +1205,21 @@ async fn stack(client: &mut DevClientSession, start: usize, end: usize) -> TestR
     let mut seen = Seen::start(client);
     for n in start..end {
         let id = if n == 1 { 3003 } else { 2920 };
-        let item = mail::item(client, provisioning::item_reference(&index, id)?)?;
         seen.watch(client, GAP).await?;
+        let definition = provisioning::item_reference(&index, id)?;
+        let item = mail::item(client, definition)?;
+        let before = mail::units(client, definition);
         let result = mail::post(client, item.handle, here).await?;
         seen.note(&client.take_events());
         require(
             result == ItemMoveOutcome::Moved,
             ("drop expected Moved", n, id, result, &seen),
         )?;
+        character_prep::await_state(client, "drop inventory update", |client, events| {
+            seen.note(&events);
+            (mail::units(client, definition) + 1 == before).then_some(())
+        })
+        .await?;
     }
     seen.watch(client, GAP).await?;
     let mut expected = vec![ground];

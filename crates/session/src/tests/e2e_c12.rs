@@ -494,7 +494,12 @@ async fn replay(root: &Path) -> Result<(), BoxError> {
         builder_delta.server_sequence,
     )
     .ok_or("C12 unexpected mana change before replay Swift Jab")?;
-    assert_eq!(builder_mana.checked_sub(3), Some(builder_delta.value.mana));
+    assert!(frame_capture::exact_debit(
+        builder_before.mana,
+        builder_mana,
+        builder_delta.value.mana,
+        3
+    ));
     let mut builder_hits = Vec::new();
     for event in builder_events {
         if let SessionEvent::Presentation(delta) = event {
@@ -556,7 +561,12 @@ async fn replay(root: &Path) -> Result<(), BoxError> {
     )
     .ok_or("unexpected mana change before the replayed cast delta")?;
     assert_eq!(mana_before, witness.mana_before);
-    assert_eq!(mana_before.checked_sub(50), Some(delta.value.mana));
+    assert!(frame_capture::exact_debit(
+        before.mana,
+        mana_before,
+        delta.value.mana,
+        50
+    ));
 
     events.extend(drain_boundary(&mut session, &consumed, witness.clear_start).await?);
     assert_eq!(session.last_server_sequence(), witness.clear_sequence);

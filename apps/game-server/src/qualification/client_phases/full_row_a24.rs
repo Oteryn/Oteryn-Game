@@ -286,6 +286,18 @@ struct Site {
     action: u16,
 }
 
+fn public_stand(world: &BundleWorld, at: TilePos) -> Option<TilePos> {
+    character_prep::nearby_start(world, at, |p| {
+        p.x.abs_diff(at.x) + p.y.abs_diff(at.y) == 1
+            && full_row_a19::plain(world, p)
+            && world.facts().house_id(p).is_none()
+            && world
+                .base()
+                .tile(p.x, p.y, p.floor)
+                .is_some_and(|t| !t.no_logout())
+    })
+}
+
 fn sites(world: &BundleWorld, bytes: &[u8]) -> TestResult<Vec<Option<Site>>> {
     let mut relevant = vec![false; 65536];
     for &(_, id, _) in CASES {
@@ -326,7 +338,7 @@ fn sites(world: &BundleWorld, bytes: &[u8]) -> TestResult<Vec<Option<Site>>> {
                             action == 10137 && QUEST_DOORS.iter().any(|pair| pair.0 == appearance)
                         }
                         Citizen(uid, ..) => item.attrs.unique == Some(uid),
-                        Pressure => action >= 1050,
+                        Pressure => action > 1001,
                         Tool(3456, 594, _) => shovel_site != Some(at),
                         Up(_) => world.enterable(TilePos {
                             floor: at.floor + 1,
@@ -338,7 +350,7 @@ fn sites(world: &BundleWorld, bytes: &[u8]) -> TestResult<Vec<Option<Site>>> {
                             ..at
                         }),
                         _ => match id {
-                            1646 => (1050..=1100).contains(&action),
+                            1646 => (1002..=1100).contains(&action),
                             1642 => action > 0,
                             1628 => (1..u16::MAX).contains(&action),
                             1629 => !matches!(action, 101 | 1001),
@@ -353,12 +365,7 @@ fn sites(world: &BundleWorld, bytes: &[u8]) -> TestResult<Vec<Option<Site>>> {
                         ordinal,
                         appearance,
                     };
-                    if let Some((_, stand)) = client_row_m05::nearest_public_door(
-                        world,
-                        TOWN,
-                        std::iter::once(object),
-                        |o| o.at,
-                    ) {
+                    if let Some(stand) = public_stand(world, at) {
                         if matches!(kind, Down) {
                             shovel_site = Some(at);
                         }

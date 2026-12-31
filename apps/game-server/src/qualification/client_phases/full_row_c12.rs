@@ -458,7 +458,12 @@ impl Hunt {
             delta.server_sequence,
         )
         .ok_or("C12 full unexpected mana change before the cast delta")?;
-        if mana_before_cast.checked_sub(CAST_MANA) != Some(vitals.mana) {
+        if !super::client_row_c12::frame_capture::exact_debit(
+            before.mana,
+            mana_before_cast,
+            vitals.mana,
+            CAST_MANA,
+        ) {
             return Err(format!(
                 "C12 expected {CAST_MANA} mana spent, observed {mana_before_cast} -> {} from wire sequence {}",
                 vitals.mana, delta.server_sequence

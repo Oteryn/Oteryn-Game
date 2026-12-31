@@ -2146,7 +2146,7 @@ pub(super) async fn cast_rune(
     client.take_events();
     let (reply, sequence) = rune_use(client, reference, creature, position).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("rune {} player USE refused: {reply:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch-core/src/gameplay_transport/rune_use_bridge.rs:48", spell.key, spell.level, vitals.mana, spell.vocations, spell.premium).into());
+        return Err(format!("rune {} player USE refused: {reply:?}; from={:?} target={position:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch-core/src/gameplay_transport/rune_use_bridge.rs:48", spell.key, client.world_spatial().actor_position, spell.level, vitals.mana, spell.vocations, spell.premium).into());
     }
     let remaining = before
         .checked_sub(1)
@@ -4814,6 +4814,8 @@ async fn walk_away_from_companion(
 ) -> TestResult {
     let here = tile(client.world_spatial().actor_position)?;
     let mut last = None;
+    // The server can refuse a tile on which this client sees nothing: another way comes first.
+    let mut refused = BTreeSet::new();
     for _ in 0..6 {
         let from = tile(client.world_spatial().actor_position)?;
         let companion = tile(creature(client, owned)?.position)?;
@@ -4827,14 +4829,29 @@ async fn walk_away_from_companion(
                         .tile(at.x, at.y, at.floor)
                         .is_some_and(|tile| !tile.protection_zone())
             };
-            route_avoiding(world, from, away, |at| !standing.contains(&at))
-                .or_else(|| route_avoiding(world, from, away, |at| at != companion))
+            route_avoiding(world, from, away, |at| {
+                !standing.contains(&at) && !refused.contains(&at)
+            })
+            .or_else(|| route_avoiding(world, from, away, |at| !standing.contains(&at)))
+            .or_else(|| route_avoiding(world, from, away, |at| at != companion))
         });
         if let Some(path) = path {
             if walk_rat_site(client, world, &path, &[]).await? {
                 return Ok(());
             }
-            last = Some("companion follow route blocked".into());
+            let stopped = tile(client.world_spatial().actor_position)?;
+            let mut at = from;
+            for direction in path {
+                let next = destination(world, at, direction).ok_or("companion route left the map")?;
+                if at == stopped {
+                    refused.insert(next);
+                    break;
+                }
+                at = next;
+            }
+            last = Some(
+                format!("companion follow route blocked at={stopped:?} refused={refused:?}").into(),
+            );
         } else {
             last = Some("no ordinary companion follow route".into());
         }
