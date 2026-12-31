@@ -863,12 +863,8 @@ fn locate(world: &BundleWorld, bytes: &[u8], cases: &[Case]) -> TestResult<Vec<O
                         ordinal,
                         appearance,
                     };
-                    if let Some((_, stand)) = client_row_m05::nearest_public_door(
-                        world,
-                        TOWN,
-                        std::iter::once(object),
-                        |o| o.at,
-                    ) && let Some(indices) = wanted.remove(&selector)
+                    if let Some(stand) = public_stand(world, at)
+                        && let Some(indices) = wanted.remove(&selector)
                     {
                         for i in indices {
                             found[i] = Some(Site {
@@ -1303,7 +1299,7 @@ async fn reward(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let opened = full_row_w03::open(&mut client).await?;
     let earned = full_row_w03::earned_group(&prior, &opened).is_some();
     full_row_w03::approach_chest(clients, &mut fixture, &mut client, world).await?;
-    harness_support::seed_logout(&mut client).await?;
+    full_row_w03::logout_outside_zone(&mut client, world).await?;
     drop(client);
     full_row_a17::require(
         earned,

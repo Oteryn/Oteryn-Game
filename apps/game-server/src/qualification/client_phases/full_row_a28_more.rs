@@ -81,7 +81,7 @@ const CASES: &[(&str, Case)] = &[
     ("wall-monster", MonsterWall),
 ];
 
-fn clear(w: &BundleWorld, p: TilePos) -> bool {
+pub(super) fn clear(w: &BundleWorld, p: TilePos) -> bool {
     full_row_a19::plain(w, p)
         && w.facts().house_id(p).is_none()
         && w.base()
