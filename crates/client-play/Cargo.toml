@@ -52,7 +52,6 @@ sha2.workspace = true
 tokio = { workspace = true, features = ["macros"] }
 tempfile = "=3.27.0"
 url = "=2.5.9"
-zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["std"], optional = true }
 bevy_tasks = { version = "=0.20.1", optional = true, default-features = false, features = ["multi_threaded"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"], optional = true }
