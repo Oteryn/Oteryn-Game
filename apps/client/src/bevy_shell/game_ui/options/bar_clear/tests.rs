@@ -124,3 +124,58 @@ fn clear_buttons_empty_only_the_chosen_bar_of_each_side() -> TestResult {
     }
     Ok(())
 }
+
+/// `resetActionBars` of OTClient's `game_actionbar.lua`.
+#[test]
+fn one_button_empties_every_bar() -> TestResult {
+    let mut app = super::super::tests::app(Page::ActionBars, None)?;
+    let (link, _commands, _outbox) = play_channel();
+    for row in 0..9 {
+        assert!(link.assign_bar_action(
+            row * ROW_SLOTS + 1,
+            BarAction::Text {
+                text: format!("bar {row}"),
+                send_automatically: false,
+            },
+        ));
+    }
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+        owner.cancel();
+        owner.settings.sync_bar_actions(&link);
+        owner.open_graphics();
+        owner.play = Some(ActivePlay { view, link });
+    }
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .add_systems(
+            Startup,
+            (
+                crate::bevy_shell::ui::setup,
+                |mut commands: Commands, skins: Res<Skins>| {
+                    let root = commands.spawn(Node::default()).id();
+                    build(&mut commands, root, &skins);
+                },
+            )
+                .chain(),
+        );
+    app.update();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, label)| (label.as_str() == "action_bars.clear_all").then_some(entity))
+        .ok_or("Clear All button")?;
+    let actions = |app: &App| {
+        app.world()
+            .non_send::<HostOwner>()
+            .preferences_draft()
+            .map(|draft| draft.bar_actions.0.len())
+    };
+    assert_eq!(actions(&app), Some(9));
+    app.world_mut().trigger(Activate { entity: button });
+    assert_eq!(actions(&app), Some(0));
+    Ok(())
+}

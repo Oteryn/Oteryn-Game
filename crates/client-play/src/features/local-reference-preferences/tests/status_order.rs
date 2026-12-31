@@ -106,6 +106,16 @@ fn t176_condition_matrix_persists_independent_columns_and_shared_group_order()
     outbox.condition_status_initialize(true);
     settings.sync_local_preferences(&link);
     assert!(link.condition_status_panel().hidden.is_empty());
+    // An order saved before the fight and the hunger had a row gets them at its end.
+    let mut older = settings.preferences.clone();
+    older.special_condition_order.truncate(30);
+    settings.apply(older);
+    let keys = settings.preferences.ordered_condition_keys();
+    assert_eq!(
+        keys[28..],
+        ["Rotten Blood", "Soul War", "In Fight", "Hungry"]
+    );
+    settings.apply(restarted.preferences.clone());
     let mut invalid = settings.preferences.clone();
     invalid.special_condition_order[0] = "invented".into();
     settings.apply(invalid);

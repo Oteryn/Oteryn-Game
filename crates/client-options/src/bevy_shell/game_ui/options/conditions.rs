@@ -1,8 +1,15 @@
 //! Row 158: the HUD page's condition matrix; each condition shows or hides on the HUD above the
 //! character and in the status bar independently, and Up / Down set the order both use.
 use super::*;
+use crate::bevy_shell::{
+    game_ui::{
+        art,
+        condition_icon::{Icon, slot_key, state_sentence},
+    },
+    hints::Hint,
+};
 use crate::play::ReferencePreferences;
-use bevy::ui_widgets::Activate;
+use bevy::{picking::hover::Hovered, ui_widgets::Activate};
 
 #[derive(Component)]
 pub struct Toggle {
@@ -24,11 +31,72 @@ pub fn visible(p: &ReferencePreferences, key: &str, hud: bool) -> bool {
     !hidden.iter().any(|value| value == key)
 }
 
+/// The name of a condition or of another state.
+fn name(key: &str) -> &str {
+    use oteryn_client_ui::condition_status::{icon_key, icon_label};
+    if let Some(icon) = (1..=27).find(|&icon| icon_key(icon) == key) {
+        return icon_label(icon).1;
+    }
+    match key {
+        "Resting Area" => keys::localized("Resting Area", "Strefa odpoczynku"),
+        "In Fight" => keys::localized("In Fight", "W walce"),
+        "Hungry" => keys::localized("Hungry", "Głód"),
+        _ => key,
+    }
+}
+
+/// The picture of the condition before its name, and what it does while the pointer rests there.
+fn picture(commands: &mut Commands, line: Entity, skins: &Skins, key: &str, label: &str) {
+    let mut icon = Icon::new(key, label, 1);
+    // The taints have one picture for each level.
+    icon.cell = match key {
+        "Soul War" => Some(21),
+        "Rotten Blood" => Some(32),
+        _ => icon.cell,
+    };
+    let short: String = label.chars().take(2).collect();
+    let slot = art::spawn(
+        commands,
+        &skins.font,
+        slot_key(&icon),
+        &short,
+        Vec2::splat(9.),
+    );
+    let holder = commands
+        .spawn((
+            Name::new(format!("hud.conditions.name.{key}")),
+            Node {
+                min_width: px(0.),
+                align_items: AlignItems::Center,
+                column_gap: px(4.),
+                ..default()
+            },
+        ))
+        .id();
+    if let Some(sentence) = state_sentence(key) {
+        commands
+            .entity(holder)
+            .try_insert((Hovered::default(), Hint(sentence.to_owned())));
+    }
+    let text = commands
+        .spawn(source::text(label, source::font(skins.font.clone(), false)))
+        .try_insert((
+            TextLayout::default(),
+            Node {
+                min_width: px(0.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(holder).add_children(&[slot, text]);
+    commands.entity(line).insert_child(0, holder);
+}
+
 fn line(
     commands: &mut Commands,
     parent: Entity,
     skins: &Skins,
-    label: &str,
+    label: Option<&str>,
     stripe: bool,
 ) -> Entity {
     let line = commands
@@ -57,17 +125,19 @@ fn line(
             }),
         ))
         .id();
-    let text = commands
-        .spawn(source::text(label, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            Node {
-                min_width: px(0.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(line).add_child(text);
+    if let Some(label) = label {
+        let text = commands
+            .spawn(source::text(label, source::font(skins.font.clone(), false)))
+            .try_insert((
+                TextLayout::default(),
+                Node {
+                    min_width: px(0.),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(line).add_child(text);
+    }
     commands.entity(parent).add_child(line);
     line
 }
@@ -97,7 +167,7 @@ pub fn build(
         commands,
         table,
         skins,
-        widgets::localized("Special Condition"),
+        Some(widgets::localized("Special Condition")),
         false,
     );
     commands.entity(heading).add_children(headers);
@@ -118,16 +188,8 @@ pub fn build(
     let keys = draft.ordered_condition_keys();
     let count = keys.len();
     for (index, key) in keys.into_iter().enumerate() {
-        let bar = line(
-            commands,
-            list,
-            skins,
-            (1..=27)
-                .find(|&icon| oteryn_client_ui::condition_status::icon_key(icon) == key)
-                .map(|icon| oteryn_client_ui::condition_status::icon_label(icon).1)
-                .unwrap_or(&key),
-            index % 2 == 0,
-        );
+        let bar = line(commands, list, skins, None, index % 2 == 0);
+        picture(commands, bar, skins, &key, name(&key));
         for (hud, column) in [(true, "hud"), (false, "status")] {
             let shown = visible(draft, &key, hud);
             let mut node = source::checkbox_row(false);
