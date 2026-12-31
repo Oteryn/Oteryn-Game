@@ -15,8 +15,9 @@ pub(super) fn default_arc_opacity() -> u8 {
     100
 }
 
+/// The size of the letters in Tibia's own console.
 pub(super) fn default_console_font() -> u16 {
-    14
+    oteryn_client_ui::chat::ConsoleDisplay::default().font_px
 }
 
 pub(super) fn default_arc_distance() -> u16 {

@@ -21,7 +21,8 @@ fn bubble(app: &mut App, wording: &str) -> TestResult<Entity> {
         app.update();
         let world = app.world_mut();
         let texts: Vec<_> = world
-            .query::<(Entity, &Text2d)>()
+            .query_filtered::<(Entity, &Text2d), Without<crate::bevy_shell::text_outline::Outline>>(
+            )
             .iter(world)
             .map(|(entity, text)| (entity, text.0.clone()))
             .collect();

@@ -4,6 +4,14 @@ use oteryn_client_assets::tibia_graphics::{
     GUILD_ICONS, Glyph, ICON_PX, SHIELD_ICONS, SKULL_ICONS, TibiaGraphics,
 };
 
+/// The same font and flags from the player's own folder of pictures, which holds them as files.
+fn own_graphics(pins: &oteryn_client_assets::tibia_graphics::GraphicsPins) -> Option<Arc<TibiaGraphics>> {
+    let folder = std::env::var_os("OTERYN_LOCAL_ART")?;
+    TibiaGraphics::load_folder(std::path::Path::new(&folder), pins)
+        .ok()
+        .map(Arc::new)
+}
+
 /// One name glyph: its atlas cell, offset and size in label pixels at 100 %.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LabelGlyph {

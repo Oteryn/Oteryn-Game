@@ -21,6 +21,7 @@ pub mod selection_bridge;
 #[cfg(feature = "system-profile")]
 pub mod system_profile;
 pub mod text_messages;
+pub mod text_outline;
 pub mod ui;
 pub mod window_drag;
 #[allow(unused_imports)]

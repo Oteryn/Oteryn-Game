@@ -482,7 +482,7 @@ impl Default for ReferencePreferences {
             animated_cursor: true,
             large_cursor: false,
             system_cursor: false,
-            console_font_px: 14,
+            console_font_px: default_console_font(),
             compact_status: false,
             conditions_bar_enabled: true,
             conditions_hud_enabled: true,

@@ -146,7 +146,7 @@ pub fn install(app: &mut App) {
             Update,
             (
                 bind_alert_dismissals.before(super::input::RouteInput),
-                (project, loot::project, hide_empty).chain(),
+                (project, loot::project, hide_empty, outline::follow).chain(),
             ),
         );
 }
@@ -186,7 +186,10 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
                     ..node
                 },
             ))
-            .insert(TextLayout::justify(Justify::Center))
+            .insert((
+                TextLayout::justify(Justify::Center),
+                bevy::text::LineHeight::Px(super::text_outline::LINE_PX),
+            ))
             .id()
     };
     let areas = Area::ALL.map(|area| {
@@ -268,8 +271,15 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
         ))
         .id();
     commands.entity(regions.world).add_child(screen);
+    let lines: Vec<_> = areas
+        .iter()
+        .map(|(_, line)| *line)
+        .chain([tracked_drop])
+        .collect();
+    let copies = outline::copies(&mut commands, &skins, &lines);
     commands
         .entity(screen)
+        .add_children(&copies)
         .add_children(&[above, centre, below]);
     for entity in place(Area::Private) {
         commands.entity(above).add_children(&[entity, tracked_drop]);
@@ -287,7 +297,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
 }
 
 /// A line over the map.
-type Line = Or<(With<ScreenArea>, With<TrackedDropAlert>)>;
+pub type Line = Or<(With<ScreenArea>, With<TrackedDropAlert>)>;
 
 /// An empty line takes no room, so the other lines of its column stay in the middle.
 fn hide_empty(mut lines: Query<(&Text, &mut Node), Line>) {
@@ -425,3 +435,4 @@ pub fn project(
 }
 
 pub mod loot;
+pub mod outline;

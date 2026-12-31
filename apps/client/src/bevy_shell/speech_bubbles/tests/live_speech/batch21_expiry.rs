@@ -17,7 +17,7 @@ fn advance(app: &mut App, millis: u64) {
 fn shown(app: &mut App) -> Vec<String> {
     let world = app.world_mut();
     world
-        .query::<&Text2d>()
+        .query_filtered::<&Text2d, Without<crate::bevy_shell::text_outline::Outline>>()
         .iter(world)
         .map(|text| text.0.clone())
         .collect()

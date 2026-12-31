@@ -10,7 +10,7 @@ pub struct ConsoleDisplay {
 impl Default for ConsoleDisplay {
     fn default() -> Self {
         Self {
-            font_px: 14,
+            font_px: 11,
             time: true,
             seconds: false,
             levels: true,

@@ -6,7 +6,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn bubbles(app: &mut App) -> Vec<(Entity, String)> {
     app.world_mut()
-        .query::<(Entity, &Text2d)>()
+        .query_filtered::<(Entity, &Text2d), Without<crate::bevy_shell::text_outline::Outline>>()
         .iter(app.world())
         .map(|(entity, text)| (entity, text.0.clone()))
         .collect()
@@ -89,5 +89,35 @@ fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
         app.update();
         assert_eq!(bubbles(&mut app).len(), count);
     }
+    Ok(())
+}
+
+#[test]
+fn a_measured_text_has_a_black_edge_that_follows_its_words() -> TestResult {
+    use crate::bevy_shell::text_outline::{COPIES, Outline};
+    use bevy::sprite::Text2dShadow;
+    let (mut app, outbox) = bubble_app()?;
+    let edge = |app: &mut App| -> Vec<(String, Color, Color)> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&Text2d, &TextColor, &Text2dShadow), With<Outline>>()
+            .iter(world)
+            .map(|(text, paint, shadow)| (text.0.clone(), paint.0, shadow.color))
+            .collect()
+    };
+    receive(&mut app, &outbox, vec![local("Ann", "hello", 12)], 1);
+    let shown = bubbles(&mut app);
+    let (entity, _) = shown.first().ok_or("text")?;
+    // Nothing black may stand there before the text itself is measured and seen.
+    assert!(edge(&mut app).is_empty());
+    app.world_mut().entity_mut(*entity).insert(TextLayoutInfo {
+        size: Vec2::new(80., 20.),
+        ..default()
+    });
+    app.update();
+    let black = |text: &str| vec![(text.to_owned(), Color::BLACK, Color::BLACK); COPIES.len()];
+    assert_eq!(edge(&mut app), black("Ann says:\nhello"));
+    receive(&mut app, &outbox, vec![local("Ann", "again", 12)], 2);
+    assert_eq!(edge(&mut app), black("Ann says:\nhello\nagain"));
     Ok(())
 }

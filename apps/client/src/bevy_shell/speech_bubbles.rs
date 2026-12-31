@@ -7,10 +7,19 @@ use super::game_ui::viewport::WorldViewport;
 use super::owner::HostOwner;
 #[allow(unused_imports)]
 #[cfg(test)]
+use super::text_outline::COPIES;
+#[allow(unused_imports)]
+#[cfg(test)]
+use super::text_outline::Outline;
+#[allow(unused_imports)]
+#[cfg(test)]
 use super::ui::Skins;
 #[allow(unused_imports)]
 #[cfg(test)]
 use bevy::prelude::*;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::sprite::Text2dShadow;
 #[allow(unused_imports)]
 #[cfg(test)]
 use bevy::text::TextLayoutInfo;
@@ -31,7 +40,7 @@ pub(crate) use oteryn_client_hud::bevy_shell::speech_bubbles::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::speech_bubbles::{
-    SpeechBubbles, project, unmeasured,
+    Drawn, SpeechBubbles, project, unmeasured,
 };
 #[allow(unused_imports)]
 #[cfg(test)]

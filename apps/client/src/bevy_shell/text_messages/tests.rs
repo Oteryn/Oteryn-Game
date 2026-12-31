@@ -817,3 +817,40 @@ mod batch31_strip;
 mod live_areas;
 
 mod loot_cases;
+
+#[test]
+fn a_line_over_the_map_has_a_black_edge_with_its_words() -> TestResult {
+    use crate::bevy_shell::text_outline::{COPIES, Outline};
+    let (mut app, _) = screen_app();
+    app.add_systems(Startup, setup)
+        .add_systems(Update, super::outline::follow);
+    app.update();
+    let edge = |app: &mut App, words: &str| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&Text, &TextColor), With<Outline>>()
+            .iter(world)
+            .filter(|(text, colour)| text.0 == words && colour.0 == Color::BLACK)
+            .count()
+    };
+    let lines = Area::ALL.len() + 1;
+    assert_eq!(edge(&mut app, ""), lines * COPIES.len());
+    let mut look = None;
+    let world = app.world_mut();
+    for (entity, area, mut text) in world
+        .query::<(Entity, &ScreenArea, &mut Text)>()
+        .iter_mut(world)
+    {
+        if area.0 == Area::Look {
+            text.0 = "You see ".into();
+            look = Some(entity);
+        }
+    }
+    let look = look.ok_or("look")?;
+    app.world_mut()
+        .entity_mut(look)
+        .with_child(TextSpan::new("a shovel."));
+    app.update();
+    assert_eq!(edge(&mut app, "You see a shovel."), COPIES.len());
+    Ok(())
+}

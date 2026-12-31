@@ -142,7 +142,7 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
 /// [`super::map_defaults`], and moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
 /// Version 3 shows the frame rate and the ping and draws without a limit of its own.
 /// Version 4 shows the marks of the NPCs, which every earlier file holds as off.
-pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 4;
+pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 5;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
 
 /// Keys that version 2 gave to other bindings, with their earlier chords.
@@ -239,6 +239,10 @@ impl ReferencePreferences {
         }
         if self.schema_version < 4 {
             self.hud_npc_icons = true;
+        }
+        // The old default was larger than the letters of Tibia's own console.
+        if self.schema_version < 5 && self.console_font_px == 14 {
+            self.console_font_px = super::defaults::default_console_font();
         }
         // The default keys that moved after version 2 can collide in a newer file as well.
         self.yield_moved_defaults();

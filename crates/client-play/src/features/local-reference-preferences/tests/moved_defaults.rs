@@ -151,3 +151,19 @@ fn the_marks_of_the_npcs_are_on_once_and_stay_off_after_that() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn the_old_default_size_of_the_console_letters_becomes_the_new_one() -> Result {
+    let size = |version: u32, px: u16| -> Result<u16> {
+        let loaded = load(version, |file| {
+            file["console_font_px"] = px.into();
+            Ok(())
+        })?;
+        Ok(loaded.console_font_px)
+    };
+    assert_eq!(ReferencePreferences::default().console_font_px, 11);
+    assert_eq!(size(4, 14)?, 11);
+    assert_eq!(size(4, 20)?, 20, "a chosen size stays");
+    assert_eq!(size(5, 14)?, 14, "a size chosen since then stays");
+    Ok(())
+}
