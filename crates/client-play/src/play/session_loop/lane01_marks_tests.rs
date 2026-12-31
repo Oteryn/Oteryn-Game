@@ -31,6 +31,23 @@ pub(super) fn tick(view: &mut PlayView, link: &crate::play::PlayLink) -> Result<
     view.tick(link).map_err(|error| format!("{error:?}").into())
 }
 
+/// Waits for `wire` while the game goes on: a read waits until the view has taken the answer of
+/// the player's step.
+async fn playing<T, E: Into<Error>>(
+    view: &mut PlayView,
+    link: &crate::play::PlayLink,
+    wire: impl Future<Output = Result<T, E>>,
+) -> Result<T, Error> {
+    let mut wire = std::pin::pin!(wire);
+    loop {
+        tick(view, link)?;
+        tokio::select! {
+            read = &mut wire => return read.map_err(Into::into),
+            () = tokio::time::sleep(Duration::from_millis(20)) => {}
+        }
+    }
+}
+
 #[test]
 fn manual_blocked_step_refreshes_projected_marks_before_idle_deadline() -> Result<(), Error> {
     scenario(manual_step_marks(ManualInput::Arrow))
@@ -116,7 +133,11 @@ async fn manual_step_marks(input: ManualInput) -> Result<(), Error> {
         )?,
     )
     .await?;
-    let next = tokio::time::timeout(Duration::from_secs(3), read_frame(&mut peer)).await;
+    let next = tokio::time::timeout(
+        Duration::from_secs(3),
+        playing(&mut view, &link, read_frame(&mut peer)),
+    )
+    .await;
     assert!(
         next.is_ok(),
         "manual step must issue a 741 before the five-second idle poll"
@@ -277,7 +298,11 @@ fn paced_retry_and_burst_share_one_marks_read() -> Result<(), Error> {
             )
             .await?;
         }
-        let frame = tokio::time::timeout(Duration::from_secs(3), read_frame(&mut peer)).await;
+        let frame = tokio::time::timeout(
+            Duration::from_secs(3),
+            playing(&mut view, &link, read_frame(&mut peer)),
+        )
+        .await;
         assert!(
             frame.is_ok(),
             "a paced retry and manual burst must produce a coalesced marks read"
@@ -327,7 +352,11 @@ fn manual_step_settling_at_idle_deadline_sends_one_read() -> Result<(), Error> {
             &wire::encode_command_result(1, 42, step, wire::CommandStatus::Accepted, &blocked)?,
         )
         .await?;
-        let read = tokio::time::timeout(Duration::from_secs(1), read_type(&mut peer, 741)).await;
+        let read = tokio::time::timeout(
+            Duration::from_secs(1),
+            playing(&mut view, &link, read_type(&mut peer, 741)),
+        )
+        .await;
         assert!(
             read.is_ok(),
             "coincident manual demand and idle deadline must issue a marks read"
