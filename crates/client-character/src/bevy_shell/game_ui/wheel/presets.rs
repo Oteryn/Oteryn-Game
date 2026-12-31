@@ -46,6 +46,10 @@ pub struct Dialog {
     field: Option<Entity>,
     /// The lines of the export dialog.
     codes: Vec<String>,
+    /// The accepted preset is on its way to the file.
+    saving: bool,
+    /// Why it did not get there.
+    failed: String,
     buttons: Region<bool>,
     hint: Region<String>,
 }
@@ -61,6 +65,12 @@ fn copied(dialog: &Dialog) -> NewWheelPreset {
 fn refusal(dialog: &Dialog, link: &PlayLink, panel: &WheelPanel) -> Option<&'static str> {
     if dialog.task == Task::Export {
         return None;
+    }
+    if dialog.saving {
+        return Some("");
+    }
+    if dialog.task == Task::New && panel.preset_book.is_full() {
+        return Some(tr!("At most 32 presets"));
     }
     let name = dialog.name.trim();
     if name.chars().count() < 2
@@ -139,7 +149,7 @@ pub fn act(
             open(commands, skins, state, Task::Export, None, EMPTY, codes);
         }
         Action::Accept => {
-            let Some(dialog) = &state.dialog else {
+            let Some(dialog) = &mut state.dialog else {
                 return;
             };
             if refusal(dialog, link, &panel).is_some() {
@@ -147,7 +157,16 @@ pub fn act(
             }
             let name = dialog.name.trim();
             let done = match dialog.task {
-                Task::New => link.wheel_new_preset(name, &copied(dialog)),
+                Task::New => {
+                    let source = copied(dialog);
+                    dialog.saving = link.wheel_new_preset(name, &source);
+                    let feedback = link.wheel_panel().preset_feedback;
+                    if !dialog.saving && feedback != panel.preset_feedback {
+                        dialog.failed = feedback;
+                    }
+                    // The dialog closes when the preset is in the file.
+                    false
+                }
                 Task::Rename => {
                     name == dialog.current
                         || (current == dialog.current
@@ -334,6 +353,8 @@ fn open(
         choices,
         field,
         codes,
+        saving: false,
+        failed: String::new(),
         buttons: Region::new(buttons),
         hint: Region::new(hint),
     });
@@ -342,6 +363,7 @@ fn open(
 fn named(event: On<ValueChange<String>>, mut state: ResMut<State>) {
     if let Some(dialog) = &mut state.dialog {
         dialog.name.clone_from(&event.value);
+        dialog.failed.clear();
     }
 }
 /// Typing a code chooses the import, as in OTClient.
@@ -349,6 +371,7 @@ fn coded(event: On<ValueChange<String>>, mut state: ResMut<State>) {
     if let Some(dialog) = &mut state.dialog {
         dialog.code.clone_from(&event.value);
         dialog.source = IMPORT;
+        dialog.failed.clear();
     }
 }
 
@@ -392,7 +415,17 @@ pub(super) fn project_dialog(
             }
         }
     }
-    let refused = refusal(dialog, &play.link, &play.link.wheel_panel());
+    let saved = dialog.saving && !play.link.wheel_presets_saving();
+    let panel = play.link.wheel_panel();
+    if saved {
+        dialog.saving = false;
+        if panel.preset_book.0.contains_key(dialog.name.trim()) {
+            close(&mut commands, state.bypass_change_detection());
+            return;
+        }
+        dialog.failed.clone_from(&panel.preset_feedback);
+    }
+    let refused = refusal(dialog, &play.link, &panel);
     let export = dialog.task == Task::Export;
     let holder = dialog.buttons.entity;
     dialog
@@ -413,7 +446,7 @@ pub(super) fn project_dialog(
     let hint = refused.filter(|_| !dialog.name.is_empty() || !dialog.code.is_empty());
     dialog.hint.show(
         &mut commands,
-        hint.unwrap_or_default().to_owned(),
+        hint.unwrap_or(&dialog.failed).to_owned(),
         |commands, hint| {
             if !hint.is_empty() {
                 label(commands, &skins, holder, hint.clone(), Some(SHORT));

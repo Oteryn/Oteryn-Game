@@ -122,7 +122,7 @@ impl PlayLink {
         }
         let selected = m.wheel.preset_fields[0].clone();
         m.wheel.preset_fields = fields;
-        super::super::view::presets::submit_named(&self.mailbox, m, action, selected);
+        super::super::view::presets::submit_named(&self.mailbox, m, action, selected, None);
         true
     }
 
@@ -491,6 +491,71 @@ mod regression_tests {
         let code = link.wheel_panel().build_code();
         assert_eq!(saved(&path, "First"), Some(code.clone()));
         assert_eq!(saved(&path, "Second"), Some(code));
+        Ok(())
+    }
+
+    fn written(link: &crate::play::PlayLink) -> WheelPanel {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while link.wheel_presets_saving() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        link.wheel_panel()
+    }
+
+    #[test]
+    fn a_draft_stays_until_its_preset_is_in_the_file() -> std::io::Result<()> {
+        use super::super::player::NewPreset;
+        let (link, _commands, outbox) = crate::play::play_channel();
+        link.use_shared_frontend();
+        let mut panel = locked_ring_panel();
+        let code = panel.build_code();
+        for index in 0..32 {
+            panel
+                .preset_book
+                .insert(&format!("Preset {index}"), &code)
+                .map_err(std::io::Error::other)?;
+        }
+        panel.preset_fields[0] = "Preset 1".into();
+        panel.points[0] = 2;
+        let draft = panel.points;
+        outbox.bevy_wheel_state(panel.clone());
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("wheel.json");
+        let use_path = |target: std::path::PathBuf| {
+            TEST_PATH.set(Some(Box::new(move || target)));
+        };
+
+        // A folder that is a file cannot take the presets.
+        let blocked = root.path().join("blocked");
+        std::fs::write(&blocked, b"")?;
+        use_path(blocked.join("wheel.json"));
+        assert!(link.wheel_switch_preset("Preset 2", Some("Preset 1".into())));
+        let shown = written(&link);
+        assert_eq!(
+            (shown.points, &*shown.preset_fields[0]),
+            (draft, "Preset 1")
+        );
+        assert!(!shown.preset_feedback.is_empty());
+
+        // The file holds as many presets as it can.
+        std::fs::write(
+            &path,
+            panel.preset_book.encoded().map_err(std::io::Error::other)?,
+        )?;
+        use_path(path.clone());
+        assert!(link.wheel_new_preset("One more", &NewPreset::Empty));
+        let shown = written(&link);
+        assert_eq!(
+            (shown.points, &*shown.preset_fields[0]),
+            (draft, "Preset 1")
+        );
+        assert!(!shown.preset_book.0.contains_key("One more"));
+
+        use_path(path);
+        assert!(link.wheel_switch_preset("Preset 2", Some("Preset 1".into())));
+        let shown = written(&link);
+        assert_eq!((shown.points[0], &*shown.preset_fields[0]), (3, "Preset 2"));
+        assert_ne!(shown.preset_book.0.get("Preset 1"), Some(&code));
         Ok(())
     }
 }
