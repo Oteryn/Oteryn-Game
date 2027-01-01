@@ -580,6 +580,14 @@ fn an_amount_follows_buttons_digits_and_slider() -> TestResult {
             frames(&mut client, 2);
             assert_eq!(field_text(&client, field)?, (middle + 1).to_string());
 
+            // Ctrl and Shift together take a thousand at once.
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+            client.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Pressed)?;
+            client.click("the plus button", |app| part(app, 2))?;
+            client.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Released)?;
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+            assert_eq!(value(&client), Some(1000));
+
             // An offer of a single piece leaves nothing to change.
             client
                 .app

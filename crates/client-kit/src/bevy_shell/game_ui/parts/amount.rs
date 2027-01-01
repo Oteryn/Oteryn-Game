@@ -257,7 +257,7 @@ fn slide(
     }
 }
 
-/// One step; Shift takes ten and Ctrl a hundred, as in the NPC trade window.
+/// One step; Shift takes ten, Ctrl a hundred and both a thousand.
 fn step(
     event: On<Activate>,
     buttons: Query<&AmountPart, Without<InteractionDisabled>>,
@@ -280,12 +280,14 @@ fn step(
         return;
     }
     let held = |pair| keys.as_ref().is_some_and(|keys| keys.any_pressed(pair));
-    let times = if held([KeyCode::ControlLeft, KeyCode::ControlRight]) {
-        100
-    } else if held([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
-        10
-    } else {
-        1
+    let times = match (
+        held([KeyCode::ControlLeft, KeyCode::ControlRight]),
+        held([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+    ) {
+        (true, true) => 1000,
+        (true, false) => 100,
+        (false, true) => 10,
+        (false, false) => 1,
     };
     let by = amount.step.saturating_mul(times);
     let next = moved(amount.value, by, *up);
