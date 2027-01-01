@@ -762,3 +762,28 @@ fn imbuing_picker_keeps_blank_scroll_separate() {
     assert!(widgets::matches_picker(&item, Picker::Item));
     assert!(!widgets::matches_picker(&item, Picker::Scroll));
 }
+
+#[test]
+fn every_scrolled_part_of_the_shrine_remembers_its_own_place() {
+    use crate::bevy_shell::game_ui::dialog::RememberScroll;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_resource(TestPanel(panel()))
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, render_fixture).chain(),
+        );
+    app.update();
+    let world = app.world_mut();
+    let mut roles: Vec<u32> = (world.query::<(&Name, &RememberScroll)>())
+        .iter(world)
+        .map(|(_, role)| role.1)
+        .collect();
+    assert!(roles.contains(&u32::MAX), "the page itself");
+    let count = roles.len();
+    roles.sort_unstable();
+    roles.dedup();
+    assert_eq!(roles.len(), count);
+}

@@ -217,3 +217,34 @@ fn another_page_does_not_open_where_the_last_one_was_scrolled_to() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn a_question_does_not_resize_the_page_of_the_board() -> TestResult {
+    use crate::bevy_shell::game_ui::task_board::Answer;
+    let row = |app: &mut App| {
+        let world = app.world_mut();
+        (world.query_filtered::<&Node, With<Answer>>())
+            .iter(world)
+            .map(|node| node.min_height)
+            .collect::<Vec<_>>()
+    };
+    let mut value = panel();
+    value.fights.reply = Some(fights(None));
+    value.fights.received_at = Some(std::time::Instant::now());
+    let (mut app, _commands, outbox) = extra_fixture(value.clone())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Soulseals)))?;
+    assert_eq!(row(&mut app), [px(14.)]);
+    value.open = true;
+    value.pending = true;
+    value.fights.feedback = oteryn_client_ui::tr!("Waiting for the server").into();
+    outbox.bevy_task_board_fixture(value);
+    app.update();
+    assert_eq!(row(&mut app), [px(14.)]);
+    let waiting = oteryn_client_ui::tr!("Waiting for the server");
+    let told = texts(&mut app)
+        .iter()
+        .filter(|text| *text == waiting)
+        .count();
+    assert_eq!(told, 1, "only the row of the answer says it");
+    Ok(())
+}

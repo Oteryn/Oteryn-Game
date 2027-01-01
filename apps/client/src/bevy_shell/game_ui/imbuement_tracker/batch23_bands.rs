@@ -2,7 +2,10 @@
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
-        live_client_tests::batch23_answers::{join, text_where, toolbar},
+        live_client_tests::{
+            Live,
+            batch23_answers::{join, text_where, toolbar},
+        },
         parts::probe,
     },
     local_art::{Art, LocalArt, tests::write},
@@ -147,7 +150,36 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                 sent.len() >= 2 && sent.iter().all(|payload| *payload == query),
                 "{sent:?}"
             );
+            keeps_its_place(&mut live.client.app)?;
         }
         Ok(())
     })
+}
+
+/// Draws the tracker again below another window of the sidebar: it does not jump to the top.
+fn keeps_its_place(app: &mut App) -> TestResult {
+    let window = |app: &mut App| {
+        let world = app.world_mut();
+        let found = (world.query::<(Entity, &Name, &ChildOf)>())
+            .iter(world)
+            .find(|(_, name, _)| name.as_str() == "imbuement_tracker.window")
+            .map(|(entity, _, parent)| (entity, parent.parent()))?;
+        let windows = world.get::<Children>(found.1)?;
+        let place = windows.iter().position(|window| window == found.0)?;
+        Some((found.0, found.1, place))
+    };
+    let (_, pane, _) = window(app).ok_or("the docked tracker")?;
+    let above = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .entity_mut(pane)
+        .insert_children(0, &[above]);
+    let (old, _, place) = window(app).ok_or("the docked tracker")?;
+    assert!(place > 0);
+    let play = Live::play(app).ok_or("play")?;
+    play.link.imbue_tracker_toggle_group(0);
+    app.update();
+    let (new, _, again) = window(app).ok_or("the tracker drawn again")?;
+    assert_ne!(old, new, "the window was drawn again");
+    assert_eq!(again, place);
+    Ok(())
 }

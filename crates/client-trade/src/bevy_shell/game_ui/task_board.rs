@@ -316,11 +316,27 @@ fn project(
     let market = panel
         .weekly_market_feedback
         .filter(|_| state.tab == Tab::Weekly);
+    // The row stays without an answer, so that a question does not resize the page above it.
+    let answer = commands
+        .spawn((
+            Answer,
+            ChildOf(panes.footer),
+            Node {
+                min_height: px(14.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
     for feedback in feedback.into_iter().chain(market) {
-        widget(&mut commands, &skins, panes.footer, &state, feedback, None);
+        widget(&mut commands, &skins, answer, &state, feedback, None);
     }
     layout::footer(&mut commands, &skins, panes.footer, &state, panel);
 }
+/// The row of the server's answer above the buttons of the footer.
+#[derive(Component)]
+pub struct Answer;
 fn widget(
     commands: &mut Commands,
     skins: &Skins,

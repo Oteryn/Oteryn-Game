@@ -52,6 +52,7 @@ pub(super) fn build(
     let body = commands
         .spawn((
             ScrollArea,
+            crate::bevy_shell::game_ui::dialog::RememberScroll("coin_market", 0),
             sheet::styled(
                 "coin_market.body",
                 Node {

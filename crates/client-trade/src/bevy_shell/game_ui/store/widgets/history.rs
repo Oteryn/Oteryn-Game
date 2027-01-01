@@ -2,7 +2,7 @@
 //! coin ledger.
 use super::super::offers;
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{game_ui::shared::says_waiting, ui::sheet};
 
 struct Row {
     date: u64,
@@ -152,10 +152,14 @@ pub(super) fn page(
             label(commands, skin, list, tr!("No transactions"));
         }
     }
-    if !ledger && !snapshot.history.feedback.is_empty() {
+    let listed = table.is_some();
+    if !ledger
+        && !snapshot.history.feedback.is_empty()
+        && (!listed || !says_waiting(&snapshot.history.feedback))
+    {
         label(commands, skin, root, &snapshot.history.feedback);
     }
-    if waiting && !panel.pending {
+    if (waiting || panel.pending) && !listed {
         label(
             commands,
             skin,
