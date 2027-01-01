@@ -52,27 +52,28 @@ const BOX: f32 = 108.;
 pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static str) -> Entity {
     commands
         .spawn((
-            Name::new("States bar"),
             crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
-            Node {
-                min_width: px(BOX),
-                min_height: px(13.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "States bar",
+                Node {
+                    min_width: px(BOX),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             children![(
                 Name::new(row),
                 crate::bevy_shell::hints::LensHudTarget::Conditions,
                 StatusRow::default(),
-                Node {
-                    display: Display::None,
-                    flex_wrap: FlexWrap::Wrap,
-                    align_items: AlignItems::Center,
-                    column_gap: px(2.),
-                    row_gap: px(2.),
-                    padding: UiRect::horizontal(px(2.)),
-                    ..default()
-                },
+                sheet::styled_as(
+                    "status_icons.row",
+                    Node {
+                        display: Display::None,
+                        flex_wrap: FlexWrap::Wrap,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    }
+                ),
                 Pickable::IGNORE,
             )],
         ))
@@ -454,11 +455,13 @@ fn render_icons(
         let container = commands
             .spawn((
                 Name::new(icon.key.clone()),
-                Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(1.),
-                    ..default()
-                },
+                sheet::styled_as(
+                    "status_icons.icon",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         if let Some(shrink) = shrink {
@@ -496,11 +499,8 @@ fn render_icons(
                         "Status count"
                     }),
                     source::text(badge_text, source::font(skins.font.clone(), true)),
-                    Node {
-                        padding: UiRect::horizontal(px(2.)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb_u8(90, 65, 15)),
+                    sheet::styled_as("status_icons.count", Node::default()),
+                    sheet::background("status_icons.count"),
                 ))
                 .id();
             commands.entity(container).add_child(badge);

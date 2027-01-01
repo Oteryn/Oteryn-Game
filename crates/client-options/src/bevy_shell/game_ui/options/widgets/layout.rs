@@ -2,6 +2,7 @@
 //! keyboard navigation, validation, reset, Apply and Cancel in both views.
 use super::blocks::{EVENTS, Item, blocks};
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::play::ReferencePreferences;
 
 /// A block of one row is 22 pixels high; the rows of a longer one follow every 20 pixels.
@@ -53,33 +54,30 @@ impl PageView<'_, '_, '_> {
             .commands
             .spawn((
                 source::frame(self.skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    row_gap: px(5.),
-                    padding: UiRect {
-                        left: px(6.),
-                        right: px(6.),
-                        top: px(1.),
-                        bottom: px(6.),
+                sheet::styled(
+                    "options.section",
+                    Node {
+                        width: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.,
+                        ..default()
                     },
-                    ..default()
-                },
+                ),
                 ChildOf(page),
             ))
             .id();
         let bar = self
             .commands
             .spawn((
-                Node {
-                    height: px(17.),
-                    margin: px(-5.).horizontal(),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "options.section.title",
+                    Node {
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::srgba(0., 0., 0., 0.22)),
                 ChildOf(section),
             ))
@@ -201,6 +199,7 @@ impl PageView<'_, '_, '_> {
             ChildOf(line),
         ));
         for (row, &(name, width)) in fields.iter().zip(names) {
+            let original = name;
             let name = localized(name);
             let item = checkbox(
                 self.commands,
@@ -212,8 +211,12 @@ impl PageView<'_, '_, '_> {
                 row.value(self.draft) == Value::Check(true),
             );
             let mut node = source::checkbox_row(false);
-            // A longer translation takes the place that it needs.
-            node.width = px(width.max(16. + 7. * name.chars().count() as f32));
+            // A longer translation takes the place that it needs, and a gap before the next box.
+            node.width = px(if name == original {
+                width
+            } else {
+                width.max(24. + 7. * name.chars().count() as f32)
+            });
             self.commands.entity(item).try_insert(node);
             if !row.enabled(self.draft) {
                 self.commands

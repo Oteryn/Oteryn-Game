@@ -55,8 +55,6 @@ pub fn setup(
             sheet::styled(
                 "options.panel",
                 Node {
-                    width: px(685.),
-                    height: px(550.),
                     max_width: percent(98.),
                     max_height: percent(98.),
                     flex_direction: FlexDirection::Column,
@@ -292,14 +290,15 @@ pub(super) fn category(
             crate::bevy_shell::game_ui::parts::arrow(commands, entity, page == current);
             let mark = commands
                 .spawn((
-                    Name::new("options.navigation.arrow"),
                     source::text(arrow, source::font(skins.font.clone(), false)),
                     Visibility::Hidden,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        right: px(4.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "options.navigation.arrow",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands.entity(entity).add_child(mark);

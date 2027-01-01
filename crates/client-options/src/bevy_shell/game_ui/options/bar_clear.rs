@@ -1,6 +1,7 @@
 //! Action Bars page: "Clear ... Action Bars: Bar 1 / Bar 2 / Bar 3" buttons per side.
 use super::*;
 use crate::bevy_shell::game_ui::shared::ROW_SLOTS;
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use bevy::ui_widgets::Activate;
 
@@ -23,13 +24,14 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
     for (side, rows) in SIDES {
         let bar = commands
             .spawn((
-                Node {
-                    height: px(25.),
-                    align_items: AlignItems::Center,
-                    column_gap: px(10.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "options.clear.row",
+                    Node {
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 ChildOf(block),
             ))
             .id();
@@ -38,11 +40,13 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 format!("Clear {side} Action Bars:"),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                width: px(142.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "options.clear.caption",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(bar),
         ));
         for (number, row) in rows.into_iter().enumerate() {

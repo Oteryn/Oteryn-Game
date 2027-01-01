@@ -1,5 +1,6 @@
 //! Select only objects whose current inventory ancestry proves they are carried.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 pub(super) fn carried(link: &crate::play::PlayLink) -> Vec<ItemEntry> {
     link.carried_shortcut_items()
 }
@@ -54,11 +55,7 @@ pub(super) fn project(
                             color: Color::NONE,
                             ..default()
                         },
-                        Node {
-                            width: px(32.),
-                            height: px(32.),
-                            ..default()
-                        },
+                        sheet::styled("hotkeys.picture", Node::default()),
                         Pickable::IGNORE,
                     ))
                     .id();

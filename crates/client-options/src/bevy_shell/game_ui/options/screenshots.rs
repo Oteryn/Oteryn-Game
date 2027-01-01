@@ -1,5 +1,6 @@
 //! Screenshot destination edits use the same scoped Apply/OK/Cancel owner as other options.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     text::EditableText,
     ui_widgets::{Activate, TextInput},
@@ -28,11 +29,13 @@ pub fn build(
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
             Name::new("screenshots.folder"),
-            Node {
-                width: percent(100.),
-                height: px(24.),
-                ..default()
-            },
+            sheet::styled_as(
+                "options.field",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
         ))
         .id();

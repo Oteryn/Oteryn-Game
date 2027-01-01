@@ -52,14 +52,16 @@ pub fn build(
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             sheet::styled(
                 "stash.panel",
-                Node {
-                    width: px(super::super::otui::STASH[0]),
-                    height: px(super::super::otui::STASH[1]),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                crate::bevy_shell::ui::window_layout::window(
+                    "stash",
+                    Node {
+                        max_width: percent(95.),
+                        max_height: percent(95.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                )
+                .1,
             ),
         ))
         .id();
@@ -205,11 +207,13 @@ pub fn build(
             let anchor = commands
                 .spawn((
                     ChildOf(top),
-                    Node {
-                        width: px(combo.width()),
-                        height: px(20.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "stash.combo",
+                        Node {
+                            width: px(combo.width()),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             let trigger = button(
@@ -497,10 +501,7 @@ fn supply_box(
         bevy::ui_widgets::Button,
         bevy::picking::hover::Hovered::default(),
         TabIndex(0),
-        Node {
-            width: px(240.),
-            ..source::checkbox_row(false)
-        },
+        sheet::styled("stash.supply_box", source::checkbox_row(false)),
         Control {
             generation: state.generation,
             revision: state.revision,
@@ -536,14 +537,15 @@ fn search_field(commands: &mut Commands, skins: &Skins, value: &str) -> Entity {
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: px(18.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "stash.search",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id()
 }
@@ -617,16 +619,16 @@ pub fn button(
     }
     let entity = entity.observe(activate).id();
     if matches!(kind, Kind::Stow(_)) {
-        commands.entity(entity).try_insert(Node {
-            width: px(width),
-            min_height: px(36.),
-            height: Val::Auto,
-            padding: px(2.).all(),
-            column_gap: px(6.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        });
+        commands.entity(entity).try_insert(sheet::styled(
+            "stash.item",
+            Node {
+                width: px(width),
+                height: Val::Auto,
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ));
     }
     if matches!(
         kind,
@@ -652,15 +654,16 @@ pub fn button(
 
 fn line(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            row_gap: px(3.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
-            flex_shrink: 0.,
-            flex_wrap: FlexWrap::Wrap,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "stash.line",
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                flex_shrink: 0.,
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity

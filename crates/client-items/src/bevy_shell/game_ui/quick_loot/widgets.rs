@@ -129,14 +129,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             sheet::styled(
                 "quick_loot.panel",
-                Node {
-                    width: px(super::super::otui::QUICKLOOT[0]),
-                    height: px(super::super::otui::QUICKLOOT[1]),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                crate::bevy_shell::ui::window_layout::window(
+                    "quick_loot",
+                    Node {
+                        max_width: percent(95.),
+                        max_height: percent(95.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                )
+                .1,
             ),
         ))
         .id();
@@ -190,37 +192,22 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(content).add_child(body);
-    let left = pane(
-        commands,
-        body,
-        "quick_loot.left",
-        super::super::otui::LOOT_COLUMNS[0],
-    );
-    let middle = pane(
-        commands,
-        body,
-        "quick_loot.middle",
-        super::super::otui::LOOT_COLUMNS[1],
-    );
-    let right = pane(
-        commands,
-        body,
-        "quick_loot.right",
-        super::super::otui::LOOT_COLUMNS[2],
-    );
+    let left = pane(commands, body, "quick_loot.left");
+    let middle = pane(commands, body, "quick_loot.middle");
+    let right = pane(commands, body, "quick_loot.right");
     let footer = row_node(commands, content);
     commands
         .entity(footer)
-        .try_insert(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            border: UiRect::top(px(1.)),
-            padding: UiRect::top(px(6.)),
-            align_items: AlignItems::Center,
-            column_gap: px(4.),
-            ..default()
-        })
-        .try_insert(BorderColor::all(Color::srgb_u8(28, 28, 28)));
+        .try_insert(sheet::styled(
+            "quick_loot.footer",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .try_insert(sheet::border_color("quick_loot.footer"));
     if panel.destinations_selected {
         destinations::header(commands, skins, left, key, panel);
     }
@@ -402,18 +389,17 @@ pub(super) fn render(
         panel,
     );
 }
-fn pane(commands: &mut Commands, body: Entity, name: &'static str, width: f32) -> Entity {
+fn pane(commands: &mut Commands, body: Entity, name: &'static str) -> Entity {
     commands
         .spawn((
             ChildOf(body),
-            Name::new(name),
-            Node {
-                width: px(width),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                name,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id()
 }
@@ -422,15 +408,16 @@ fn scrolling(commands: &mut Commands, parent: Entity, name: &'static str, index:
     let outer = commands
         .spawn((
             ChildOf(parent),
-            Node {
-                width: percent(100.),
-                flex_basis: px(0.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                border: px(1.).all(),
-                ..default()
-            },
-            BorderColor::all(Color::srgba_u8(0, 0, 0, 120)),
+            sheet::styled(
+                "quick_loot.list_frame",
+                Node {
+                    width: percent(100.),
+                    flex_basis: px(0.),
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
+            sheet::border_color("quick_loot.list_frame"),
             BackgroundColor(if index == 0 {
                 Color::srgba_u8(255, 255, 255, 17)
             } else {
@@ -444,18 +431,15 @@ fn scrolling(commands: &mut Commands, parent: Entity, name: &'static str, index:
             Name::new(name),
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("quick_loot", index),
-            Node {
-                width: percent(100.),
-                padding: UiRect {
-                    right: px(13.),
-                    top: px(1.),
-                    bottom: px(3.),
-                    left: px(1.),
+            sheet::styled_as(
+                "quick_loot.list",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     super::super::hud_panes::scroll::spawn(commands, outer, None, target);
@@ -629,27 +613,29 @@ fn gold_pouch_button(
 
 fn column(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
-        .spawn(Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "quick_loot.column",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity
 }
 fn row_node(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
-        .spawn(Node {
-            column_gap: px(4.),
-            flex_wrap: FlexWrap::Wrap,
-            row_gap: px(3.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "quick_loot.row",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -728,14 +714,13 @@ fn button(
             } else {
                 skins.unchecked.clone()
             }),
-            Node {
-                width: px(12.),
-                height: px(12.),
-                position_type: PositionType::Absolute,
-                left: px(5.),
-                top: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.check",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
         ));
     }
     let text = commands
@@ -808,16 +793,15 @@ fn filter_button(
                 number: definition.to_string(),
                 name: item_facts::label(names, definition).to_lowercase(),
             },
-            Node {
-                width: percent(100.),
-                height: px(36.),
-                margin: UiRect::bottom(px(2.)),
-                flex_shrink: 0.,
-                padding: px(4.).horizontal(),
-                column_gap: px(6.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled_as(
+                "quick_loot.item",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ));
         let appearance = Some(seen)
             .filter(|seen| *seen != 0)

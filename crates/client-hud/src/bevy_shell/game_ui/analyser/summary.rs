@@ -1,5 +1,6 @@
 //! Layout and confirmed party values for the compact docked report.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 pub(super) fn party(
     panel: &oteryn_client_ui::analyser::Panel,
@@ -83,12 +84,14 @@ pub(super) fn heading(
         .spawn((
             ChildOf(parent),
             source::text(label, source::font(skins.font.clone(), false)),
-            Node {
-                height: px(19.),
-                flex_shrink: 0.,
-                margin: UiRect::top(px(gap)),
-                ..default()
-            },
+            sheet::styled(
+                "analyser.heading",
+                Node {
+                    flex_shrink: 0.,
+                    margin: UiRect::top(px(gap)),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands
@@ -99,16 +102,17 @@ pub(super) fn heading(
 pub(super) fn divider(commands: &mut Commands, parent: Entity, gap: f32) {
     commands.spawn((
         ChildOf(parent),
-        Node {
-            height: px(2.),
-            flex_shrink: 0.,
-            width: percent(100.),
-            margin: UiRect::bottom(px(gap)),
-            border: UiRect::bottom(px(1.)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb_u8(103, 103, 103)),
-        BackgroundColor(Color::srgb_u8(30, 30, 30)),
+        sheet::styled(
+            "analyser.divider",
+            Node {
+                flex_shrink: 0.,
+                width: percent(100.),
+                margin: UiRect::bottom(px(gap)),
+                ..default()
+            },
+        ),
+        sheet::border_color("analyser.divider"),
+        sheet::background("analyser.divider"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         Pickable::IGNORE,
     ));
@@ -129,16 +133,16 @@ pub(super) fn level_bar(commands: &mut Commands, parent: Entity) -> Entity {
     let track = commands
         .spawn((
             ChildOf(parent),
-            Node {
-                width: percent(100.),
-                height: px(5.),
-                flex_shrink: 0.,
-                border: UiRect::all(px(1.)),
-                margin: UiRect::new(px(0.), px(0.), px(1.), px(9.)),
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(18, 18, 18)),
-            BackgroundColor(Color::srgb_u8(34, 34, 34)),
+            sheet::styled(
+                "analyser.level",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::border_color("analyser.level"),
+            sheet::background("analyser.level"),
             Pickable::IGNORE,
         ))
         .id();
@@ -146,12 +150,15 @@ pub(super) fn level_bar(commands: &mut Commands, parent: Entity) -> Entity {
         .spawn((
             ChildOf(track),
             LevelBar,
-            Node {
-                width: percent(0.),
-                height: percent(100.),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(42, 151, 46)),
+            sheet::styled(
+                "analyser.level.bar",
+                Node {
+                    width: percent(0.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
+            sheet::background("analyser.level.bar"),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
         ))

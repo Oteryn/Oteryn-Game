@@ -1,5 +1,6 @@
 //! Incoming grants use server consent handles and outgoing grants use contact entries.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 #[derive(Component)]
 pub struct Section;
@@ -36,12 +37,14 @@ pub fn setup(mut commands: Commands, list: Query<Entity, With<List>>) {
     let section = commands
         .spawn((
             Section,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "vip.consent",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(list).add_child(section);

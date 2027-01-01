@@ -1,5 +1,6 @@
 use super::super::{art, otui};
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
 
@@ -238,15 +239,17 @@ impl Summary {
                     _ => {}
                 }
                 let row = commands
-                    .spawn(Node {
-                        width: percent(100.),
-                        height: px(summary::row_height(tool, index, row_count)),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::SpaceBetween,
-                        column_gap: px(3.),
-                        ..default()
-                    })
+                    .spawn(sheet::styled(
+                        "analyser.value",
+                        Node {
+                            width: percent(100.),
+                            height: px(summary::row_height(tool, index, row_count)),
+                            flex_shrink: 0.,
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..default()
+                        },
+                    ))
                     .id();
                 let key = commands
                     .spawn((
@@ -354,29 +357,31 @@ pub(super) fn build(
                 order: 2,
                 modal: false,
             },
-            Node {
-                width: px(174.),
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                border: UiRect::all(px(1.)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(29, 29, 29)),
-            BackgroundColor(Color::srgb_u8(65, 65, 65)),
+            sheet::styled(
+                "analyser.report",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
+            sheet::border_color("analyser.report"),
+            sheet::background("analyser.report"),
         ))
         .id();
     let header = commands
         .spawn((
-            Node {
-                height: px(otui::REPORT_HEADER),
-                flex_shrink: 0.,
-                padding: UiRect::horizontal(px(1.)),
-                align_items: AlignItems::Center,
-                column_gap: px(2.),
-                ..default()
-            },
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 45)),
+            sheet::styled(
+                "analyser.report.title",
+                Node {
+                    height: px(otui::REPORT_HEADER),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("analyser.report.title"),
         ))
         .id();
     let badge = match tool {
@@ -391,12 +396,12 @@ pub(super) fn build(
         Tool::Bosses => "boss",
         _ => "chart",
     };
-    let glyph = art::spawn(
+    let glyph = art::styled(
         commands,
         &skins.font,
         format!("report-{badge}"),
         "",
-        Vec2::splat(otui::REPORT_ICON),
+        "analyser.report.icon",
     );
     commands.entity(glyph).try_insert(Pickable::IGNORE);
     commands.entity(header).add_child(glyph);
@@ -409,20 +414,23 @@ pub(super) fn build(
     let caption = commands
         .spawn((
             source::text(title(tool), caption_font),
-            Node {
-                min_width: px(0.),
-                flex_grow: 1.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "analyser.report.caption",
+                Node {
+                    flex_grow: 1.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands
         .entity(caption)
         .try_insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
-    commands
-        .entity(caption)
-        .try_insert((Pickable::IGNORE, TextColor(Color::srgb_u8(185, 185, 185))));
+    commands.entity(caption).try_insert((
+        Pickable::IGNORE,
+        sheet::text_color("analyser.report.caption"),
+    ));
     commands.entity(header).add_child(caption);
     // Keep reports and all configuration fields in the same scroll surface:
     // no overlapping floating windows and no hidden keyboard-only actions.
@@ -430,21 +438,23 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             ScrollPosition::default(),
-            Node {
-                height: px(compact),
-                width: percent(100.),
-                flex_shrink: 0.,
-                padding: UiRect {
-                    left: px(5.),
-                    right: px(super::super::otui::SCROLL_W + super::super::otui::SCROLL_RIGHT),
-                    bottom: px(3.),
+            sheet::styled(
+                "analyser.report.body",
+                Node {
+                    height: px(compact),
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    padding: UiRect {
+                        left: px(5.),
+                        right: px(super::super::otui::SCROLL_W + super::super::otui::SCROLL_RIGHT),
+                        bottom: px(3.),
+                        ..default()
+                    },
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
-                row_gap: px(3.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ),
         ))
         .id();
     let scroll = commands
@@ -493,7 +503,9 @@ pub(super) fn build(
         .into_iter()
         .enumerate()
     {
-        let button = art::fixed(commands, &skins.font, key, Vec2::splat(otui::REPORT_ICON));
+        let text = art::fallback(key);
+        let name = "analyser.report.button";
+        let button = art::styled(commands, &skins.font, key, text, name);
         commands.entity(button).try_insert((
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
@@ -551,13 +563,15 @@ pub(super) fn build(
                 linebreak: bevy::text::LineBreak::WordOrCharacter,
                 ..default()
             },
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            TextColor(Color::srgb_u8(217, 217, 210)),
+            sheet::styled(
+                "analyser.report.text",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::text_color("analyser.report.text"),
         ))
         .id();
     let mut list = |shown: bool| {
@@ -591,12 +605,14 @@ pub(super) fn build(
     let has_rate = rates.clone().next().is_some();
     if goal || prices || has_rate || matches!(tool, Tool::Input | Tool::Bosses | Tool::Kills) {
         let inputs = commands
-            .spawn(Node {
-                flex_wrap: FlexWrap::Wrap,
-                row_gap: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "analyser.fields",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
             .id();
         for (index, label) in [
             (0, "XP still needed"),
@@ -654,13 +670,15 @@ pub(super) fn build(
                     source::font(skins.font.clone(), false),
                     TextColor(source::TEXT_COLOR),
                     bevy::input_focus::tab_navigation::TabIndex(0),
-                    Node {
-                        width: percent(100.),
-                        padding: UiRect::axes(px(4.), px(3.)),
-                        overflow: Overflow::clip(),
-                        height: px(if index == 3 { 64. } else { 24. }),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "analyser.field",
+                        Node {
+                            width: percent(100.),
+                            overflow: Overflow::clip(),
+                            height: px(if index == 3 { 64. } else { 24. }),
+                            ..default()
+                        },
+                    ),
                     BackgroundColor(Color::srgb(0.05, 0.05, 0.05)),
                 ))
                 .id();
@@ -692,12 +710,14 @@ pub(super) fn build(
             commands.entity(panel).add_child(inputs);
         }
         let actions = commands
-            .spawn(Node {
-                flex_wrap: FlexWrap::Wrap,
-                row_gap: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "analyser.choices",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
             .id();
         let mut controls = vec![
             (ConfigKind::Goal, "Set XP goal"),
@@ -787,12 +807,14 @@ pub(super) fn build(
         commands.entity(panel).add_child(actions);
     }
     let buttons = commands
-        .spawn(Node {
-            row_gap: px(2.),
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "analyser.encounters",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     use oteryn_client_ui::boss_encounter::Intent;
     let queries = match tool {

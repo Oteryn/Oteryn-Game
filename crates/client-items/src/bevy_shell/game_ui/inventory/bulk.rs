@@ -464,7 +464,6 @@ pub fn project(
             sheet::styled(
                 "item_bulk.panel",
                 Node {
-                    width: px(280.),
                     max_width: percent(95.),
                     max_height: percent(95.),
                     flex_direction: FlexDirection::Column,

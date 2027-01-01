@@ -174,7 +174,6 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             sheet::styled(
                 "item_amount.panel",
                 Node {
-                    width: px(245.),
                     max_width: percent(95.),
                     flex_direction: FlexDirection::Column,
                     ..default()

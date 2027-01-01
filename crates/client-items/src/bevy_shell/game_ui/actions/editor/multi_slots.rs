@@ -4,6 +4,7 @@ use super::*;
 use crate::bevy_shell::game_ui::actions::{
     ActionControl, Generation, ROW_SLOTS, drag_picture::SlotDrag,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::{
     events::{PointerCancel, PointerDragDrop, PointerDragEnd, PointerDragStart},
     hover::Hovered,
@@ -74,12 +75,14 @@ pub(super) fn clear_sources(owner: &HostOwner, sources: &[usize], moved: &[BarAc
 pub(super) fn spawn(commands: &mut Commands, parent: Entity, skins: &Skins) {
     let row = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                column_gap: px(5.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.places",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -89,17 +92,17 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 Place(index),
                 Hovered::default(),
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: px(PLACE),
-                    padding: px(4.).horizontal(),
-                    column_gap: px(4.),
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "action_editor.place",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        height: px(PLACE),
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
                 ChildOf(row),
             ))
             .observe(hold)

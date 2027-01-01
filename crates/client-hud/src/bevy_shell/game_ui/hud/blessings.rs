@@ -689,13 +689,15 @@ pub fn icon(
 ) {
     let cell = commands
         .spawn((
-            Node {
-                width: px(AMOUNT.x),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.icon",
+                Node {
+                    width: px(AMOUNT.x),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -717,14 +719,16 @@ pub fn icon(
         commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: px(AMOUNT.x),
-                    min_height: px(AMOUNT.y),
-                    padding: UiRect::horizontal(px(4.)),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "blessings.icon.amount",
+                    Node {
+                        width: px(AMOUNT.x),
+                        min_height: px(AMOUNT.y),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(cell),
             ))
             .id()
@@ -732,13 +736,13 @@ pub fn icon(
         store_button(commands, skins, cell);
         commands
             .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(4.),
-                    right: px(1.),
-                    bottom: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "blessings.icon.glyph",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
                 ZIndex(3),
                 Pickable::IGNORE,
                 ChildOf(slot),

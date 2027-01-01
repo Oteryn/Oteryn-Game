@@ -48,14 +48,16 @@ pub fn setup(
     let font = source::font(skins.font.clone(), false);
     let row = |commands: &mut Commands| {
         commands
-            .spawn(Node {
-                width: percent(100.),
-                height: px(STATUS_ICON.y),
-                flex_shrink: 0.,
-                column_gap: px(2.),
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "vitals.line",
+                Node {
+                    width: percent(100.),
+                    height: px(STATUS_ICON.y),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .id()
     };
     let vitals = commands

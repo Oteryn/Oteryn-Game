@@ -362,11 +362,13 @@ pub fn project(
             } else {
                 let text = commands
                     .spawn(source::button_caption(&row.name, skins.font.clone()))
-                    .try_insert(Node {
-                        max_width: px(146.),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    })
+                    .try_insert(sheet::styled(
+                        "action_editor.spell.name",
+                        Node {
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ))
                     .id();
                 commands.entity(button).add_child(text);
             }
@@ -396,15 +398,16 @@ fn spell_row(
     commands
         .entity(button)
         .remove::<(source::Frame, ImageNode)>();
-    commands.entity(button).try_insert(Node {
-        width: percent(100.),
-        height: px(ROW_HEIGHT),
-        padding: px(2.).horizontal(),
-        column_gap: px(4.),
-        align_items: AlignItems::Center,
-        flex_shrink: 0.,
-        ..default()
-    });
+    commands.entity(button).try_insert(sheet::styled(
+        "action_editor.spell",
+        Node {
+            width: percent(100.),
+            height: px(ROW_HEIGHT),
+            align_items: AlignItems::Center,
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     let mut picture = row
         .cell
         .map_or_else(ImageNode::default, |cell| spell_art::image(assets, cell));

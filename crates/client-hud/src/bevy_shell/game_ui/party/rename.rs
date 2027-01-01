@@ -1,5 +1,6 @@
 //! Rename the session-local dock through the existing Party List preferences.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets::TextInput};
 use oteryn_client_ui::party::ListAction;
 
@@ -20,19 +21,20 @@ pub(super) fn title(panel: &PartyPanel) -> &str {
 
 pub(super) fn build(commands: &mut Commands, skin: &Skins, title: &str) -> Widgets {
     let row = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            column_gap: px(4.),
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "party.rename_row",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     let mut text = EditableText::new(title);
     text.max_characters = Some(64);
     let field = commands
         .spawn((
-            Name::new("party.list-title"),
             TextInput,
             text,
             source::font(skin.font.clone(), false),
@@ -40,15 +42,15 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, title: &str) -> Widge
             TextLayout::no_wrap(),
             TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_basis: px(0.),
-                flex_grow: 1.,
-                min_width: px(0.),
-                height: px(20.),
-                padding: px(2.).all(),
-                overflow: Overflow::clip_x(),
-                ..default()
-            },
+            sheet::styled(
+                "party.list-title",
+                Node {
+                    flex_basis: px(0.),
+                    flex_grow: 1.,
+                    overflow: Overflow::clip_x(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands

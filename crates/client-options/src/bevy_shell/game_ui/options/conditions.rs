@@ -1,6 +1,7 @@
 //! Row 158: the HUD page's condition matrix; each condition shows or hides on the HUD above the
 //! character and in the status bar independently, and Up / Down set the order both use.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{
         art,
@@ -65,12 +66,13 @@ fn picture(commands: &mut Commands, line: Entity, skins: &Skins, key: &str, labe
     let holder = commands
         .spawn((
             Name::new(format!("hud.conditions.name.{key}")),
-            Node {
-                min_width: px(0.),
-                align_items: AlignItems::Center,
-                column_gap: px(4.),
-                ..default()
-            },
+            sheet::styled_as(
+                "options.conditions.name",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if let Some(sentence) = state_sentence(key) {
@@ -101,23 +103,23 @@ fn line(
 ) -> Entity {
     let line = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(20.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                display: Display::Grid,
-                grid_template_columns: vec![
-                    GridTrack::flex(1.),
-                    GridTrack::px(104.),
-                    GridTrack::px(104.),
-                    GridTrack::px(30.),
-                    GridTrack::px(34.),
-                ],
-                column_gap: px(2.),
-                padding: px(3.).horizontal(),
-                ..default()
-            },
+            sheet::styled(
+                "options.conditions.line",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    display: Display::Grid,
+                    grid_template_columns: vec![
+                        GridTrack::flex(1.),
+                        GridTrack::px(104.),
+                        GridTrack::px(104.),
+                        GridTrack::px(30.),
+                        GridTrack::px(34.),
+                    ],
+                    ..default()
+                },
+            ),
             BackgroundColor(if stripe {
                 Color::srgba(1., 1., 1., 0.07)
             } else {
@@ -153,13 +155,15 @@ pub fn build(
     let table = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(2.)),
-                ..default()
-            },
+            sheet::styled(
+                "options.conditions.table",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(table);
@@ -174,14 +178,16 @@ pub fn build(
     let list = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                height: px(120.),
-                flex_shrink: 0.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "options.conditions.list",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(table).add_child(list);

@@ -396,25 +396,25 @@ pub fn setup(
         .spawn((
             ShellToolbar,
             TabGroup::new(0),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(8.),
-                left: px(8.),
-                right: px(8.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
+            sheet::styled(
+                "shell.toolbar",
+                Node {
+                    position_type: PositionType::Absolute,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             GlobalZIndex(10),
         ))
         .id();
     let toolbar = commands
-        .spawn(Node {
-            column_gap: px(6.),
-            row_gap: px(3.),
-            flex_wrap: FlexWrap::Wrap,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "shell.toolbar.buttons",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     let shell_feedback = commands
         .spawn((
@@ -475,19 +475,15 @@ pub fn setup(
             // Tibia Global options: 685 wide; a 129px category column beside a 470px page.
             crate::bevy_shell::ui::window_layout::window(
                 "options",
-                Node {
-                    max_width: percent(98.),
-                    max_height: percent(98.),
-                    padding: UiRect {
-                        left: px(14.),
-                        right: px(14.),
-                        top: px(27.),
-                        bottom: px(14.),
+                sheet::layout(
+                    "options.window",
+                    Node {
+                        max_width: percent(98.),
+                        max_height: percent(98.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(8.),
-                    ..default()
-                },
+                ),
             ),
         ))
         .id();
@@ -496,14 +492,15 @@ pub fn setup(
     let content = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            Node {
-                column_gap: px(10.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "options.window.content",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let nav = commands
@@ -521,13 +518,14 @@ pub fn setup(
     commands.entity(graphics).add_child(caption);
     commands.entity(nav).add_child(graphics);
     let page = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            min_width: px(0.),
-            flex_grow: 1.,
-            row_gap: px(10.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.window.page",
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                ..default()
+            },
+        ))
         .id();
     let title = commands
         .spawn(source::text(
@@ -599,11 +597,13 @@ pub fn setup(
     commands.entity(page).add_child(feedback);
     commands.entity(content).add_children(&[nav, page]);
     let footer = commands
-        .spawn(Node {
-            column_gap: px(8.),
-            justify_content: JustifyContent::End,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.window.footer",
+            Node {
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+        ))
         .id();
     for (control, caption) in [
         (Control::Ok, "Ok"),

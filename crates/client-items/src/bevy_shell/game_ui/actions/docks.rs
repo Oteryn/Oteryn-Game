@@ -240,14 +240,15 @@ pub(super) fn multi_mark(
         .spawn((
             SlotMulti(slot),
             ImageNode::new(picture.clone()),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(1.),
-                top: px(1.),
-                width: px(size.x),
-                height: px(size.y),
-                ..default()
-            },
+            sheet::styled(
+                "action_bar.multi",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(size.x),
+                    height: px(size.y),
+                    ..default()
+                },
+            ),
             bar_size(size),
             Visibility::Hidden,
             Pickable::IGNORE,

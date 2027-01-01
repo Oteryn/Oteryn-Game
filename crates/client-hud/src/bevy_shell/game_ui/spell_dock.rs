@@ -9,6 +9,7 @@ use super::{
         Browser, Card, Dock, Entry, Root, ask_vocation, level_allowed, matches_search,
     },
 };
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use crate::play::feature_0287_actor_spell_catalog::view::{SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS};
 use bevy::{
@@ -96,7 +97,7 @@ fn activate(
     }
     dock.last = None;
 }
-pub fn container(c: &mut Commands, parent: Entity, node: Node, gray: u8) -> Entity {
+pub fn container(c: &mut Commands, parent: Entity, node: impl Bundle, gray: u8) -> Entity {
     let id = c
         .spawn((node, BackgroundColor(Color::srgb_u8(gray, gray, gray))))
         .id();
@@ -123,15 +124,17 @@ fn button(
         .spawn(source::button(s.buttons.clone(), w))
         .try_insert((
             action,
-            Node {
-                width: px(w),
-                height: px(h),
-                border: px(1.).all(),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "spells.button",
+                Node {
+                    width: px(w),
+                    height: px(h),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     c.entity(parent).add_child(id);
@@ -143,15 +146,16 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let root = container(
         c,
         parent,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            padding: px(2.).all(),
-            border: px(1.).all(),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.dock",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
         65,
     );
     c.entity(root)
@@ -159,13 +163,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let bar = container(
         c,
         root,
-        Node {
-            width: percent(100.),
-            height: px(15.),
-            align_items: AlignItems::Center,
-            column_gap: px(2.),
-            ..default()
-        },
+        sheet::styled(
+            "spells.dock.title",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
         44,
     );
     let badge = super::art::fixed(c, &s.font, "control-spellbook", Vec2::splat(13.));
@@ -201,12 +206,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let line = container(
         c,
         body,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "spells.search_row",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
         37,
     );
     let mut field = EditableText::new("");
@@ -217,17 +224,18 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
             TextInput,
             field,
             source::font(s.font.clone(), false),
-            TextColor(Color::WHITE),
+            sheet::text_color("spells.search"),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                flex_grow: 1.,
-                width: px(0.),
-                height: px(20.),
-                padding: px(2.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "spells.search",
+                Node {
+                    flex_grow: 1.,
+                    width: px(0.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     c.entity(line).add_child(edit);
@@ -235,13 +243,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let hint = label(c, s, line, tr("Type to search"));
     c.entity(hint).try_insert((
         Hint,
-        TextColor(Color::srgb_u8(148, 148, 148)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(5.),
-            top: px(3.),
-            ..default()
-        },
+        sheet::text_color("spells.search.hint"),
+        sheet::styled(
+            "spells.search.hint",
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+        ),
     ));
     let results = container(
         c,
@@ -259,12 +268,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let bottom = container(
         c,
         body,
-        Node {
-            width: percent(100.),
-            justify_content: JustifyContent::Center,
-            padding: px(4.).all(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.dock.list",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
         65,
     );
     button(c, s, bottom, tr("Show More"), Action::More, 90., 21.);
@@ -325,16 +336,16 @@ fn entry_row(
     let row = container(
         c,
         list,
-        Node {
-            height: px(36.),
-            width: percent(100.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            padding: UiRect::horizontal(px(3.)),
-            column_gap: px(5.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.entry",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
         if index.is_multiple_of(2) { 47 } else { 54 },
     );
     if selected {
@@ -348,12 +359,13 @@ fn entry_row(
             .spawn((
                 spell_art::image(assets, *cell),
                 Pickable::IGNORE,
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "spells.entry.picture",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         c.entity(row).add_child(image);
@@ -455,14 +467,15 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
     let filters = container(
         c,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(18.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
-            padding: UiRect::horizontal(px(3.)),
-            ..default()
-        },
+        sheet::styled(
+            "spells.details.heading",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            },
+        ),
         46,
     );
     label(
@@ -484,14 +497,16 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
     let title = container(
         c,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.details.tools",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
         65,
     );
     label(c, s, title, &shown.title);
@@ -500,14 +515,16 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
         let line = container(
             c,
             parent,
-            Node {
-                width: percent(100.),
-                min_height: px(if *key == "Vocation" { 28. } else { 14. }),
-                flex_shrink: 0.,
-                column_gap: px(4.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "spells.details.row",
+                Node {
+                    width: percent(100.),
+                    min_height: px(if *key == "Vocation" { 28. } else { 14. }),
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             tint,
         );
         let caption = container(

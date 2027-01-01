@@ -15,13 +15,14 @@ pub(super) fn clock(commands: &mut Commands, panel: Entity, handle: &Handle<Imag
             .spawn((
                 Strip::Day(tail),
                 ImageNode::new(handle.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: px(6.),
-                    height: px(31.),
-                    display: Display::None,
-                    ..default()
-                },
+                sheet::styled(
+                    "minimap.clock.strip",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();

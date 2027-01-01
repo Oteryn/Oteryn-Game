@@ -2,7 +2,10 @@
 use super::*;
 use crate::bevy_shell::{
     game_ui::{art, parts::HoverText},
-    ui::window_layout::{WindowId, resize::ResizeGrip},
+    ui::{
+        sheet,
+        window_layout::{WindowId, resize::ResizeGrip},
+    },
     window_drag::DraggableDialog,
 };
 use bevy::{picking::hover::Hovered, ui_widgets::Button};
@@ -60,33 +63,38 @@ pub(super) fn title(
     commands
         .entity(root)
         .try_insert((WindowId(ID), UiTransform::default()));
-    commands
-        .entity(caption)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.padding.left = px(10.);
-            node.right = px(48.);
-            node.justify_content = JustifyContent::FlexStart;
-            node.overflow = Overflow::clip_x();
-        });
+    commands.entity(caption).try_insert(sheet::styled(
+        "unjustified.title",
+        Node {
+            position_type: PositionType::Absolute,
+            justify_content: JustifyContent::FlexStart,
+            align_items: AlignItems::Center,
+            overflow: Overflow::clip_x(),
+            ..default()
+        },
+    ));
     let tools = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(2.),
-                right: px(4.),
-                column_gap: px(2.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "unjustified.title.buttons",
+                Node {
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
-    for (tool, key, size) in [
-        (Tool::Lock, "bar-unlocked", Vec2::new(8., 12.)),
-        (Tool::Minimise, "widget-minimise", Vec2::splat(12.)),
+    for (tool, key, name) in [
+        (Tool::Lock, "bar-unlocked", "unjustified.title.lock"),
+        (
+            Tool::Minimise,
+            "widget-minimise",
+            "unjustified.title.minimise",
+        ),
     ] {
-        let slot = art::fixed(commands, &skins.font, key, size);
+        let slot = art::styled(commands, &skins.font, key, art::fallback(key), name);
         commands
             .entity(slot)
             .try_insert((tool, Button, ChildOf(tools)))
@@ -97,7 +105,9 @@ pub(super) fn title(
                 .try_insert((Hovered::default(), HoverText(String::new())));
         }
     }
-    let close = art::fixed(commands, &skins.font, "widget-close", Vec2::splat(12.));
+    let key = "widget-close";
+    let text = art::fallback(key);
+    let close = art::styled(commands, &skins.font, key, text, "unjustified.title.close");
     commands
         .entity(close)
         .try_insert((Control(generation), Button, ChildOf(tools)))

@@ -61,34 +61,35 @@ pub fn setup(
         .id();
     let bars = commands
         .spawn((
-            Name::new("hud.action_bars"),
-            Node {
-                width: percent(100.),
-                min_height: px(36.),
-                max_height: px(156.),
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "hud.action_bars",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             source::frame(skins.frame.clone(), [2.; 4]),
         ))
         .id();
     let chat = commands
         .spawn((
-            Name::new("hud.console"),
             source::frame(skins.frame.clone(), [2.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(150.),
-                min_height: px(90.),
-                max_height: percent(50.),
-                flex_shrink: 0.,
-                padding: UiRect::all(px(2.)),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "hud.console",
+                Node {
+                    width: percent(100.),
+                    height: px(150.),
+                    min_height: px(90.),
+                    max_height: percent(50.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let column = |commands: &mut Commands, shown: bool| {
@@ -157,13 +158,14 @@ pub fn setup(
                     right: Color::srgb_u8(33, 33, 31),
                     bottom: Color::srgb_u8(33, 33, 31),
                 },
-                Node {
-                    border: UiRect::all(px(1.)),
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_grow: 1.,
-                    ..default()
-                },
+                sheet::styled(
+                    "hud.sidebar_rest",
+                    Node {
+                        width: percent(100.),
+                        flex_grow: 1.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(pane).add_child(fill);

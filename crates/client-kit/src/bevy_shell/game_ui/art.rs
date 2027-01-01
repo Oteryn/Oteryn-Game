@@ -2,6 +2,7 @@
 //! `images/game/sidebar/` in the `--ui-assets` directory and is loaded through the asset server
 //! the same way as the shared skin files; until that image has loaded (or when the file is
 //! absent) the slot shows its short text fallback instead.
+use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 mod condition_art;
 mod cyclo_glyphs;
@@ -141,15 +142,7 @@ pub fn spawn(
                 color: Color::NONE,
                 ..default()
             },
-            Node {
-                width: px(size.x),
-                height: px(size.y),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            slot_node(size),
         ))
         .id();
     // The hand of the PvP button lies on a button already.
@@ -172,6 +165,36 @@ pub fn spawn(
         ))
         .id();
     commands.entity(slot).add_child(caption);
+    slot
+}
+fn slot_node(size: Vec2) -> Node {
+    Node {
+        width: px(size.x),
+        height: px(size.y),
+        flex_shrink: 0.,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        overflow: Overflow::clip(),
+        ..default()
+    }
+}
+/// Spawns a slot whose size and gaps are in the look sheet's rule for `name`.
+pub fn styled(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    key: impl Into<String>,
+    text: &str,
+    name: &'static str,
+) -> Entity {
+    let rule = sheet::scaled(name);
+    let size = Vec2::new(
+        rule.width.unwrap_or_default(),
+        rule.height.unwrap_or_default(),
+    );
+    let slot = spawn(commands, font, key, text, size);
+    commands
+        .entity(slot)
+        .try_insert(sheet::styled(name, slot_node(size)));
     slot
 }
 /// Spawns a fixed slot from [`SLOTS`].

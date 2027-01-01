@@ -21,6 +21,7 @@ fn bar_font(size: f32) -> ScaledFont {
     }
 }
 use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
 use crate::play::BarGesture;
 use bevy::{
     picking::{
@@ -312,15 +313,14 @@ pub fn setup(
                     SlotGrey(slot),
                     Name::new(format!("Action slot {} unusable", slot + 1)),
                     Pickable::IGNORE,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(1.),
-                        right: px(1.),
-                        top: px(1.),
-                        bottom: px(1.),
-                        display: Display::None,
-                        ..default()
-                    },
+                    sheet::styled_as(
+                        "action_bar.unusable",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            ..default()
+                        },
+                    ),
                     BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
                 ))
                 .id();
@@ -338,18 +338,14 @@ pub fn setup(
     let cooldown = commands
         .spawn((
             CooldownLine,
-            Node {
-                width: percent(100.),
-                min_height: px(super::otui::CD_HEIGHT),
-                padding: UiRect {
-                    left: px(super::otui::CD_LEFT),
-                    top: px(super::otui::CD_TOP),
+            sheet::styled(
+                "action_bar.cooldowns",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::clip(),
                     ..default()
                 },
-                column_gap: px(super::otui::CD_GAP),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            ),
         ))
         .id();
     let hint = commands

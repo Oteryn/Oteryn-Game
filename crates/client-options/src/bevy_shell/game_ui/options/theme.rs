@@ -84,12 +84,13 @@ pub fn choices(
     super::section::label(commands, parent, skins, tr!("Interface Theme"));
     let group = commands
         .spawn((
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(5.),
-                row_gap: px(4.),
-                ..default()
-            },
+            crate::bevy_shell::ui::sheet::styled(
+                "options.theme",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -115,27 +116,27 @@ pub fn choices(
         }
         let sample = commands
             .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(5.),
-                    top: px(4.),
-                    width: px(15.),
-                    height: px(10.),
-                    border: UiRect::all(px(1.)),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                crate::bevy_shell::ui::sheet::styled(
+                    "options.theme.sample",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 paint::Swatch(theme, Role::Panel),
                 Pickable::IGNORE,
                 ChildOf(button),
             ))
             .id();
         commands.spawn((
-            Node {
-                height: px(3.),
-                width: percent(100.),
-                ..default()
-            },
+            crate::bevy_shell::ui::sheet::styled(
+                "options.theme.accent",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
             paint::Swatch(theme, Role::Accent),
             Pickable::IGNORE,
             ChildOf(sample),

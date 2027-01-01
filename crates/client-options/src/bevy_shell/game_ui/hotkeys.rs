@@ -276,11 +276,7 @@ fn button(
         .spawn((
             Button,
             control,
-            Node {
-                min_height: px(22.),
-                padding: UiRect::all(px(3.)),
-                ..default()
-            },
+            sheet::styled("hotkeys.button", Node::default()),
             BackgroundColor(Color::srgb(0.22, 0.22, 0.22)),
             bevy::input_focus::tab_navigation::TabIndex(0),
         ))

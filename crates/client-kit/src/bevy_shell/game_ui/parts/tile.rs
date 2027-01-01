@@ -177,13 +177,15 @@ impl Default for Tile {
 pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) -> Entity {
     let entity = commands
         .spawn((
-            Node {
-                width: px(tile.size + 2.),
-                height: px(tile.size + 2.),
-                padding: px(1.).all(),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "part.tile",
+                Node {
+                    width: px(tile.size + 2.),
+                    height: px(tile.size + 2.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             source::frame(skins.inset.clone(), [1.; 4]),
             Hovered::default(),
         ))

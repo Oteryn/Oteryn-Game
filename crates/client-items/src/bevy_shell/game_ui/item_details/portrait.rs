@@ -1,5 +1,6 @@
 //! Resolve the inspected incarnation against the current visible appearance dictionary.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::inspection::OutfitPortrait;
 #[derive(Component)]
 pub struct Portrait(pub oteryn_session::EntityRef);
@@ -18,11 +19,7 @@ pub fn spawn(
                 color: Color::NONE,
                 ..default()
             },
-            Node {
-                width: px(96.),
-                height: px(96.),
-                ..default()
-            },
+            sheet::styled("inspect.portrait", Node::default()),
         ))
         .id();
     let status = commands

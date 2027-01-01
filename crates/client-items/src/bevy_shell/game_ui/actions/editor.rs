@@ -314,16 +314,17 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             let choices = commands
                 .spawn((
                     catalog::CatalogRoot,
-                    Node {
-                        width: percent(100.),
-                        height: px(92.),
-                        min_height: px(92.),
-                        flex_wrap: FlexWrap::Wrap,
-                        column_gap: px(3.),
-                        row_gap: px(3.),
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_editor.spells",
+                        Node {
+                            width: percent(100.),
+                            height: px(92.),
+                            min_height: px(92.),
+                            flex_wrap: FlexWrap::Wrap,
+                            overflow: Overflow::scroll_y(),
+                            ..default()
+                        },
+                    ),
                     bevy::ui_widgets::ScrollArea,
                 ))
                 .id();

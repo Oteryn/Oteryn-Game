@@ -950,9 +950,9 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
 fn imported_sizes_survive_window_projection_defaults() -> TestResult {
     for (name, size) in [
         ("cyclopedia", otui::CYCLOPEDIA),
-        ("quick_loot", otui::QUICKLOOT),
+        ("quick_loot", [700., 425.]),
         ("reward_wall", otui::REWARDWALL),
-        ("stash", otui::STASH),
+        ("stash", [789., 570.]),
     ] {
         assert_eq!(layout(name)?.size, Some(Vec2::from_array(size)), "{name}");
     }

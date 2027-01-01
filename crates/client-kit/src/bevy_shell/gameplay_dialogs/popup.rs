@@ -1,5 +1,6 @@
 //! The Tibia Global popup menu: anchored at the cursor, sized to its entries, kept inside the
 //! window. A press outside closes it through the scrim's observer; there is no Cancel.
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     ecs::{message::MessageCursor, system::SystemParam},
     picking::{
@@ -272,13 +273,15 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
             Item::Separator => {
                 let line = commands
                     .spawn((
-                        Node {
-                            height: px(1.),
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb_u8(112, 112, 112)),
+                        sheet::styled(
+                            "popup.separator",
+                            Node {
+                                width: percent(100.),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ),
+                        sheet::background("popup.separator"),
                         crate::bevy_shell::local_art::skin::Dress::Separator,
                     ))
                     .id();
@@ -294,15 +297,16 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                         PopupEntry(entries.len()),
                         bevy::ui_widgets::Button,
                         Hovered::default(),
-                        Node {
-                            height: px(ENTRY_HEIGHT),
-                            min_height: px(ENTRY_HEIGHT),
-                            flex_direction: FlexDirection::Row,
-                            align_items: AlignItems::Center,
-                            column_gap: px(4.),
-                            padding: UiRect::horizontal(px(2.)),
-                            ..default()
-                        },
+                        sheet::styled(
+                            "popup.entry",
+                            Node {
+                                height: px(ENTRY_HEIGHT),
+                                min_height: px(ENTRY_HEIGHT),
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ),
                         BackgroundColor(Color::NONE),
                     ))
                     .id();

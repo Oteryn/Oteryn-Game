@@ -106,7 +106,7 @@ pub(super) fn watch(app: &mut App) {
     live_file::watch(
         app,
         "live-window-sizes",
-        live_file::checked_in("window_layout/window_sizes.json"),
+        live_file::source("window_layout/window_sizes.json", FILE),
         parse,
     );
     app.add_systems(

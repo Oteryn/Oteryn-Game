@@ -1,6 +1,7 @@
 //! Row 147: General and Action Bar Hotkeys key bindings; each action gets a primary and a secondary chord.
 use super::*;
 use crate::bevy_shell::game_ui::{modal::CapturesKeys, shared::chord as pressed_chord};
+use crate::bevy_shell::ui::sheet;
 use crate::play::{PreferenceBinding, ReferencePreferences, preference_bindings};
 use bevy::{text::EditableText, ui_widgets::Activate};
 
@@ -72,25 +73,21 @@ pub fn build(
             localized("Key", "Klawisz"),
             source::font(skins.font.clone(), false),
         ),
-        Node {
-            width: px(72.),
-            ..default()
-        },
+        sheet::styled("hotkeys.binding.caption", Node::default()),
         ChildOf(row),
     ));
     let shown = commands
         .spawn((
-            Node {
-                flex_basis: px(138.),
-                flex_grow: 1.,
-                min_width: px(105.),
-                height: px(24.),
-                align_items: AlignItems::Center,
-                padding: UiRect::horizontal(px(4.)),
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.binding.chord",
+                Node {
+                    flex_basis: px(138.),
+                    flex_grow: 1.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
-            Name::new("hotkeys.binding.chord"),
             ChildOf(row),
         ))
         .id();
@@ -166,31 +163,31 @@ pub(super) fn labeled_field(
     value: &str,
 ) -> (Entity, Entity) {
     let row = section::bar(commands, parent);
-    commands.entity(row).try_insert(Node {
-        width: percent(100.),
-        flex_shrink: 0.,
-        align_items: AlignItems::Center,
-        column_gap: px(5.),
-        flex_wrap: FlexWrap::Wrap,
-        row_gap: px(2.),
-        ..default()
-    });
-    commands.spawn((
-        source::text(label, source::font(skins.font.clone(), false)),
+    commands.entity(row).try_insert(sheet::styled(
+        "hotkeys.binding.line",
         Node {
-            width: px(72.),
+            width: percent(100.),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            flex_wrap: FlexWrap::Wrap,
             ..default()
         },
+    ));
+    commands.spawn((
+        source::text(label, source::font(skins.font.clone(), false)),
+        sheet::styled("hotkeys.binding.caption", Node::default()),
         ChildOf(row),
     ));
     let holder = commands
         .spawn((
-            Node {
-                flex_basis: px(138.),
-                flex_grow: 1.,
-                min_width: px(105.),
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.binding.holder",
+                Node {
+                    flex_basis: px(138.),
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id();

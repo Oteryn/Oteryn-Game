@@ -213,9 +213,8 @@ pub fn hidden(filter: Filter, list: &BattleListPreferences) -> bool {
     }
 }
 
-/// The size of a filter button and of the creature icon.
-use crate::bevy_shell::game_ui::otui;
-const FILTER: f32 = otui::FILTER_CELL;
+use crate::bevy_shell::{game_ui::otui, ui::sheet};
+/// The size of the creature icon.
 const CREATURE_ICON: f32 = 18.;
 // OTUI CreatureButton reserves a 20px portrait and a 5px spacer before the bar.
 const ROW_HEIGHT: f32 = CREATURE_ICON + 2.;
@@ -609,6 +608,10 @@ pub fn project(
     let current = lists.get(active);
     let docked = !header.is_empty();
     let compact = docked && current.is_some_and(|list| list.filters_collapsed);
+    let button_size = sheet::scaled("battle.filters.button")
+        .width
+        .unwrap_or_default();
+    let filter_gap = sheet::layout("battle.filters.row", Node::default()).column_gap;
     let filters = commands
         .spawn(Node {
             width: percent(100.),
@@ -617,11 +620,11 @@ pub fn project(
             } else {
                 Display::Flex
             },
-            min_height: px(if docked { otui::FILTER_H } else { FILTER }),
+            min_height: px(if docked { otui::FILTER_H } else { button_size }),
             align_items: AlignItems::Center,
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
-            row_gap: px(otui::FILTER_GAP),
+            row_gap: sheet::layout("battle.filters", Node::default()).row_gap,
             ..default()
         })
         .id();
@@ -647,14 +650,16 @@ pub fn project(
     if docked {
         commands.entity(filters).with_child((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                bottom: px(0.),
-                height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(39, 39, 39)),
+            sheet::styled(
+                "battle.filters.line",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
+                    ..default()
+                },
+            ),
+            sheet::background("battle.filters.line"),
         ));
     }
     if let Ok(host) = pinned.single() {
@@ -666,12 +671,8 @@ pub fn project(
     let [first_row, second_row] = [(); 2].map(|()| {
         let row = commands
             .spawn(Node {
-                width: if docked {
-                    px(otui::FILTER_W)
-                } else {
-                    percent(100.)
-                },
-                column_gap: px(otui::FILTER_GAP),
+                width: percent(100.),
+                column_gap: filter_gap,
                 ..default()
             })
             .id();
@@ -682,7 +683,7 @@ pub fn project(
         for row in [first_row, second_row] {
             commands
                 .entity(row)
-                .try_insert(Name::new("battle.filters.row"));
+                .try_insert(sheet::styled("battle.filters.row", Node::default()));
         }
     }
     let buttons = battle_filters(otui::BATTLE_CLICKS)
@@ -706,14 +707,14 @@ pub fn project(
         {
             continue;
         }
-        let size = Vec2::splat(FILTER);
+        let size = Vec2::splat(button_size);
         let native = icons
             .as_deref()
             .and_then(|icons| icons.get(key))
             .filter(|(_, mode)| *mode == 0 && caption.is_some())
             .and_then(|(handle, _)| Some((handle, images.as_deref()?.get(handle)?.size())));
         let slot = if let Some((handle, dimensions)) = native {
-            filter_icon::spawn(&mut commands, key, handle, dimensions, FILTER)
+            filter_icon::spawn(&mut commands, key, handle, dimensions, button_size)
         } else if let Some((fallback, _)) = caption {
             super::super::art::spawn(&mut commands, &skins.font, key, fallback, size)
         } else {

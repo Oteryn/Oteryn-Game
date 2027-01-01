@@ -55,13 +55,16 @@ impl Widgets<'_, '_, '_> {
                 source::frame(self.skins.frame.clone(), [4., 17., 4., 4.]),
                 sheet::styled(
                     "depot.panel",
-                    Node {
-                        width: px(640.),
-                        max_width: percent(95.),
-                        max_height: percent(95.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
+                    crate::bevy_shell::ui::window_layout::window(
+                        "depot",
+                        Node {
+                            max_width: percent(95.),
+                            max_height: percent(95.),
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    )
+                    .1,
                 ),
             ))
             .id();

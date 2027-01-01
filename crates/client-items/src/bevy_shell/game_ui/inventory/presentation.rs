@@ -1,5 +1,6 @@
 //! Session-local container window state and authoritative browse-page navigation.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui_bevy as source;
 use oteryn_session::{
     ItemHandle,
@@ -201,12 +202,13 @@ pub(super) fn page_row(
     let mut place = || {
         commands
             .spawn((
-                Node {
-                    width: px(20.),
-                    height: px(20.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "inventory.page_button",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id()

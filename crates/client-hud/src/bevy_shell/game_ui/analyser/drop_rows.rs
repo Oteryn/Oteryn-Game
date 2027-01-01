@@ -1,5 +1,6 @@
 //! The items that the Drop Tracker follows; the right button on one takes it, or all, out.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{
         hud_panes::context_menu,
@@ -91,13 +92,15 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
             Name::new(format!("Tracked item {}", item.item)),
             Hint(item.name.clone()),
             ContentMenu,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                margin: UiRect::bottom(px(3.)),
-                overflow: Overflow::clip(),
-                ..column.clone()
-            },
+            sheet::styled_as(
+                "analyser.drop",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..column.clone()
+                },
+            ),
         ))
         .observe(open)
         .id();
@@ -105,12 +108,13 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
         .spawn((
             ChildOf(row),
             Pickable::IGNORE,
-            Node {
-                min_height: px(32.),
-                column_gap: px(4.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "analyser.drop.head",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if let Some(appearance) = crate::play::PlayLink::definition_appearance(item.item) {
@@ -142,12 +146,13 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
             .spawn((
                 ChildOf(row),
                 Pickable::IGNORE,
-                Node {
-                    padding: UiRect::left(px(8.)),
-                    column_gap: px(3.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "analyser.drop.monster",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         text(

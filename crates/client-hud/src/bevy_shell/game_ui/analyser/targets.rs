@@ -1,5 +1,6 @@
-use super::super::{GameModal, otui};
+use super::super::GameModal;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input::keyboard::KeyboardInput,
     input_focus::{
@@ -29,13 +30,14 @@ impl Goal {
         };
         if labels::polish() { pl } else { en }
     }
-    fn size(self) -> [f32; 2] {
+    /// The rule of the dialog in the look sheet.
+    fn rule(self) -> &'static str {
         match self {
-            Self::Rate(Rate::Dps | Rate::Hps) => otui::IMPACTTARGET,
-            Self::Rate(Rate::Loot) => otui::LOOTTARGET,
-            Self::Rate(Rate::Supply) => otui::SUPPLYTARGET,
-            Self::Rate(Rate::Xp) => otui::XPTARGET,
-            Self::Drops => otui::DROPTARGET,
+            Self::Rate(Rate::Dps | Rate::Hps) => "analyser.target.impact",
+            Self::Rate(Rate::Loot) => "analyser.target.loot",
+            Self::Rate(Rate::Supply) => "analyser.target.supply",
+            Self::Rate(Rate::Xp) => "analyser.target.xp",
+            Self::Drops => "analyser.target.drops",
         }
     }
     fn hint(self) -> &'static str {
@@ -125,7 +127,11 @@ fn launch(
         Goal::Rate(rate) => panel.display.targets.get(&rate).copied().unwrap_or(0),
         Goal::Drops => panel.auto_track_value,
     };
-    let [w, h] = goal.size();
+    let size = sheet::scaled(goal.rule());
+    let (w, h) = (
+        size.width.unwrap_or_default(),
+        size.height.unwrap_or_default(),
+    );
     let layer = commands
         .spawn((
             GameModal,
@@ -135,15 +141,18 @@ fn launch(
                 order: 0,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 65)),
+            sheet::styled(
+                "analyser.target.layer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("analyser.target.layer"),
         ))
         .id();
     let window = commands
@@ -155,12 +164,13 @@ fn launch(
                     .map_or_else(|| skins.frame.clone(), |f| f.0.clone()),
                 [4., 17., 4., 4.],
             ),
-            Node {
-                width: px(w),
-                height: px(h),
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled_as(
+                goal.rule(),
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
             ChildOf(layer),
         ))
         .id();

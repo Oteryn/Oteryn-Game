@@ -52,17 +52,24 @@ Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, u
 
 ## Edit window sizes, spacing and colours while the client runs
 
-Two checked-in files below `crates/client-kit/src/bevy_shell/ui/` hold the numbers. Both are compiled into every build. A client built with `--features live-ui` also reads them again within a moment after you save, with no restart.
+Three checked-in files below `crates/client-kit/src/bevy_shell/ui/` hold the look. All are compiled into every build. A client built with `--features live-ui` also reads them again within a moment after you save, with no restart.
 
 | File | Holds |
 | --- | --- |
 | `window_layout/window_sizes.json` | the default and the smallest size of every window, by window id |
 | `toolbar/widget_defaults.json` | the look of a part by its node name: `left`, `top`, `right`, `bottom`, `width`, `height`, `min_*`, `max_*`, `padding`, `margin`, `border` (sides in the order top, right, bottom, left), `row_gap`, `column_gap`, `font_size`, `text_rgb`, `background`, `border_color` |
+| `window_tree/windows.json` | the structure of some windows, see the next section |
 
 1. Build once: `cargo build --release -p oteryn-client --features live-ui --bin oteryn-client`.
-2. Set `OTERYN_ASSET_DIR` to your checkout if the client runs on another machine or from another folder than the one that built it. Leave `OTERYN_LIVE_SIDEBAR` unset: with it the client reads `widget-styles.json` next to that sidebar instead of `widget_defaults.json`.
-3. Start the client (or the preview), open the window, edit the file and save. F10 and `live_nodes.py list` show node names. A part without a rule takes one as soon as its name has an entry; a part without a name needs one in Rust.
-4. Commit the changed JSON. It is the source, so nothing has to be copied back.
+2. Set `OTERYN_UI_DIR` to a folder of your own, outside any checkout, for example `$env:OTERYN_UI_DIR = 'D:\oteryn-ui'`. At its start the client writes the compiled `window_sizes.json`, `widget_defaults.json` and `windows.json` there, side by side, when they are missing. It never overwrites a file that exists, so a build that resets its checkout does not touch your edits.
+3. Start the client (or the preview), open the window, edit the file in that folder and save. F10 and `live_nodes.py list` show node names. A part without a rule takes one as soon as its name has an entry; a part without a name needs one in Rust.
+4. To make the edits the default, copy the changed files back into the repository, each to its place in the table, and commit them: `window_sizes.json` to `window_layout/`, `widget_defaults.json` to `toolbar/`, `windows.json` to `window_tree/`. Until then only your client shows them.
+
+After an update of the client, your folder still holds the files of the older build, and every number in them wins over a new default. Compare them with the repository, keep only your own rules in `widget_defaults.json` (a rule or field that is missing has the compiled look), or delete a file to get the new default at the next start. An old `windows.json` without a window of the new build is refused as a whole, with the reason in the log.
+
+Without `OTERYN_UI_DIR` the client follows the checked-in files of the checkout that built it, or of the one that `OTERYN_ASSET_DIR` names. Leave `OTERYN_LIVE_SIDEBAR` unset: with it the look always comes from `widget-styles.json` next to that sidebar instead of `widget_defaults.json`; the two other files still follow `OTERYN_UI_DIR`.
+
+Parts that are alike share one rule, also when each has a name of its own: in Rust they carry `sheet::styled_as("rule", ..)`, so `options.field` styles every text field of the options and `quick_loot.list` both lists of Quick Loot. A rule for one of those own names has no effect. A text has its size in Rust; give its rule a `font_size` to change it. Rules that a part only reads when it is built, such as `stash.tooltip`, show an edit after the file is copied back and built.
 
 A file with a mistake (syntax, an unknown field, a value out of range) changes nothing: the client keeps the last valid one and logs the reason. Removing a rule from the file gives the compiled look back. A window follows `window_sizes.json` while it has the default size; a size the player chose stays and only grows to a larger minimum ("Reset window layout" gives the default back).
 

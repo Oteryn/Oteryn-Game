@@ -1,5 +1,6 @@
 //! Projection of retained regions and server-bound item appearances.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 pub fn project(owner: NonSend<HostOwner>, mut roots: Query<&mut Node, With<GameRoot>>) {
     let display = if owner.play.is_some() {
@@ -170,12 +171,13 @@ pub fn item_appearances(
             let label = commands
                 .spawn((
                     source::text("?", source::font(skins.font.clone(), false)),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(10.),
-                        top: px(7.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "item.unknown",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands
@@ -187,12 +189,13 @@ pub fn item_appearances(
             let label = commands
                 .spawn((
                     source::text(count.to_string(), source::font(skins.font.clone(), false)),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        right: px(0.),
-                        bottom: px(0.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "item.count",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            ..default()
+                        },
+                    ),
                     ZIndex(100),
                 ))
                 .id();

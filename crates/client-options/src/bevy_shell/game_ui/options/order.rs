@@ -1,5 +1,6 @@
 //! The HUD page orders the skill rows; the Skills window shows the saved order.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::Activate;
 use oteryn_client_ui::skill_progress::SKILL_LABELS;
 
@@ -32,15 +33,15 @@ pub fn build(
     for (index, family) in families(draft).into_iter().enumerate() {
         let bar = commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    min_height: px(20.),
-                    column_gap: px(2.),
-                    padding: px(3.).horizontal(),
-                    ..default()
-                },
+                sheet::styled(
+                    "options.order.row",
+                    Node {
+                        width: percent(100.),
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if index % 2 == 0 {
                     Color::srgba(1., 1., 1., 0.07)
                 } else {

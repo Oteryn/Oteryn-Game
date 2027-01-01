@@ -1,6 +1,7 @@
 //! The blessings that the character got and lost, newest first, in the place of the other parts.
 use super::{super::*, label, section};
 use crate::bevy_shell::game_ui::parts::scrollbar;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     ui::ScrollPosition,
@@ -92,17 +93,18 @@ pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity) {
         .spawn((
             bevy::ui_widgets::Button,
             TabIndex(0),
-            Name::new("blessings.history.toggle"),
             ToggleHistory,
             source::text(
                 oteryn_client_ui::tr!("History"),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                padding: UiRect::axes(px(6.), px(3.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.history.toggle",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .try_insert(Pickable::default())
@@ -213,13 +215,14 @@ pub(super) fn project(
 fn row(commands: &mut Commands, skins: &Skins, parent: Entity, texts: [&str; 2], shade: Color) {
     let row = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(5.), px(2.)),
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.history.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BackgroundColor(shade),
             ChildOf(parent),
         ))

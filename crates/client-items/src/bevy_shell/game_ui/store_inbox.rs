@@ -252,14 +252,17 @@ fn project(
             ScrollArea,
             sheet::styled(
                 "store_inbox.panel",
-                Node {
-                    width: px(620.),
-                    max_width: percent(96.),
-                    max_height: percent(92.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
+                crate::bevy_shell::ui::window_layout::window(
+                    "store_inbox",
+                    Node {
+                        max_width: percent(96.),
+                        max_height: percent(92.),
+                        flex_direction: FlexDirection::Column,
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                )
+                .1,
             ),
         ))
         .id();

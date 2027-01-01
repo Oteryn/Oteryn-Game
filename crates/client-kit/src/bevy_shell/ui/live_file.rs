@@ -1,6 +1,8 @@
 //! An interface data file that a `live-ui` build reads again when it changes. The file is read
 //! on its own thread; the client gets only contents that parsed.
 use bevy::prelude::*;
+#[cfg(any(test, feature = "live-ui"))]
+use std::path::Path;
 use std::{
     io::Read,
     path::PathBuf,
@@ -80,10 +82,42 @@ impl<T> Reader<T> {
     }
 }
 
-/// A checked-in file below `crates/client-kit/src/bevy_shell/ui`. `OTERYN_ASSET_DIR` names the
-/// checkout when the client runs on another machine than the one that built it.
+/// The edited copy of `file` in a plain folder, by its name alone. The compiled content is
+/// written there when the folder has no such file; a file that exists is never touched.
+#[cfg(any(test, feature = "live-ui"))]
+fn in_folder(folder: &Path, file: &str, compiled: &str) -> PathBuf {
+    let path = folder.join(Path::new(file).file_name().unwrap_or(file.as_ref()));
+    if let Err(error) = provide(folder, &path, compiled) {
+        warn!("Cannot write {}: {error}", path.display());
+    }
+    path
+}
+
+#[cfg(any(test, feature = "live-ui"))]
+fn provide(folder: &Path, path: &Path, compiled: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let mut file = match std::fs::File::create_new(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+        file => file?,
+    };
+    let written = std::io::Write::write_all(&mut file, compiled.as_bytes());
+    if written.is_err() {
+        // Half a file would stay invalid for good.
+        drop(file);
+        std::fs::remove_file(path)?;
+    }
+    written
+}
+
+/// The file to follow for `file`, a path below `crates/client-kit/src/bevy_shell/ui` whose
+/// compiled content is `compiled`. `OTERYN_UI_DIR` names a plain folder with the edited files,
+/// apart from any checkout. Without it, the checked-in file is the one; `OTERYN_ASSET_DIR` names
+/// the checkout when the client runs on another machine than the one that built it.
 #[cfg(feature = "live-ui")]
-pub fn checked_in(file: &str) -> PathBuf {
+pub fn source(file: &str, compiled: &str) -> PathBuf {
+    if let Some(folder) = std::env::var_os("OTERYN_UI_DIR").filter(|folder| !folder.is_empty()) {
+        return in_folder(Path::new(&folder), file, compiled);
+    }
     std::env::var_os("OTERYN_ASSET_DIR")
         .map(|root| PathBuf::from(root).join("crates/client-kit"))
         .filter(|folder| folder.is_dir())
@@ -141,6 +175,23 @@ mod tests {
         assert!(reader.poll().is_none(), "an error is reported once");
         assert_eq!(inbox.take(), Some(7));
         assert_eq!(inbox.take(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_plain_folder_gets_the_missing_defaults_and_keeps_the_edited_files()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let parent = tempfile::tempdir()?;
+        let folder = parent.path().join("ui");
+        let path = in_folder(&folder, "toolbar/value.json", "1");
+        assert_eq!(path, folder.join("value.json"));
+        assert_eq!(std::fs::read_to_string(&path)?, "1");
+        std::fs::write(&path, "2")?;
+        assert_eq!(in_folder(&folder, "toolbar/value.json", "3"), path);
+        assert_eq!(std::fs::read_to_string(&path)?, "2");
+        // A folder that cannot hold the file leaves the client with its compiled values.
+        let blocked = in_folder(&path, "other.json", "1");
+        assert!(!blocked.exists());
         Ok(())
     }
 }

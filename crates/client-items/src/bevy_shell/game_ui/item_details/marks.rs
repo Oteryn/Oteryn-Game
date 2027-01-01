@@ -4,6 +4,7 @@ use crate::bevy_shell::game_ui::{
     art,
     parts::{self, HoverText, imbuements},
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui_bevy as source;
 
 /// The side of one imbuement beside the name of the item.
@@ -42,13 +43,14 @@ pub(super) fn tier(commands: &mut Commands, skin: &Skins, cell: Entity, item: &I
                 source::font(skin.font.clone(), false),
             ))
             .try_insert((
-                TextColor(Color::srgb_u8(255, 215, 120)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(2.),
-                    top: px(0.),
-                    ..default()
-                },
+                sheet::text_color("inspect.tier"),
+                sheet::styled(
+                    "inspect.tier",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
                 ZIndex(3),
                 Pickable::IGNORE,
                 ChildOf(cell),

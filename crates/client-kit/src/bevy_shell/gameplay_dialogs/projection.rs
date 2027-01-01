@@ -1,5 +1,6 @@
 //! Per-frame projection of the active owner dialog into the Bevy overlay.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use channel_switch::{SwitchView, TableRow};
 
 #[allow(clippy::too_many_arguments)]
@@ -170,16 +171,17 @@ pub(super) fn project(
                 order: 3,
                 modal: true,
             },
-            Node {
-                width: px(if switch.is_some() { 460. } else { 300. }),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect::axes(px(16.), px(29.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "gameplay_dialog.window",
+                Node {
+                    width: px(if switch.is_some() { 460. } else { 300. }),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(window);

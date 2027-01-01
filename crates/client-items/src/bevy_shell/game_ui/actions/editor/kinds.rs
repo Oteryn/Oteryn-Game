@@ -135,17 +135,16 @@ pub(super) fn spawn_footer(commands: &mut Commands, panel: Entity, skins: &Skins
 }
 
 /// 43 x 20, or as wide as a longer translated word needs.
-pub(super) fn footer_button() -> Node {
-    Node {
-        min_width: px(43.),
-        height: px(20.),
-        padding: px(3.).horizontal(),
-        border: px(1.).all(),
-        flex_shrink: 0.,
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..default()
-    }
+pub(super) fn footer_button() -> impl Bundle {
+    sheet::styled(
+        "action_editor.footer_button",
+        Node {
+            flex_shrink: 0.,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    )
 }
 
 fn row(
@@ -158,14 +157,15 @@ fn row(
     let row = commands
         .spawn(source::button_width(skins.buttons.clone(), percent(100.)))
         .try_insert(if radio {
-            Node {
-                width: percent(100.),
-                height: px(15.),
-                column_gap: px(4.),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            }
+            sheet::layout(
+                "action_editor.radio",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            )
         } else {
             Node {
                 width: percent(100.),
@@ -175,7 +175,10 @@ fn row(
         .id();
     // A choice has no button around it; the check box stands in a sunk frame.
     if radio {
-        commands.entity(row).remove::<(source::Frame, ImageNode)>();
+        commands
+            .entity(row)
+            .remove::<(source::Frame, ImageNode)>()
+            .try_insert(Name::new("action_editor.radio"));
     } else {
         commands
             .entity(row)

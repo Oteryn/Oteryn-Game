@@ -1,5 +1,6 @@
 //! Compact HUD groups share the same preference controls as the other pages.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::play::ReferencePreferences;
 
 const OWN: &[&str] = &[
@@ -90,19 +91,20 @@ pub(super) fn build(
         let pair = commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    display: Display::Grid,
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    grid_template_columns: vec![
-                        GridTrack::flex(1.),
-                        GridTrack::px(1.),
-                        GridTrack::flex(1.),
-                    ],
-                    padding: UiRect::all(px(4.)),
-                    column_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "options.hud.pair",
+                    Node {
+                        display: Display::Grid,
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        grid_template_columns: vec![
+                            GridTrack::flex(1.),
+                            GridTrack::px(1.),
+                            GridTrack::flex(1.),
+                        ],
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(parent).add_child(pair);
@@ -117,12 +119,13 @@ pub(super) fn build(
                 commands.entity(pair).add_child(separator);
             }
             let column = commands
-                .spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    min_width: px(0.),
-                    row_gap: px(1.),
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "options.hud.column",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(pair).add_child(column);
             for (index, id) in group.iter().enumerate() {

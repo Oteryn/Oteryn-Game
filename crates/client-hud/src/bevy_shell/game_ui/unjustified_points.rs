@@ -4,6 +4,7 @@ use super::super::{
     ui::Skins,
 };
 use super::modal::ModalGuard;
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::party_skull::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
@@ -172,30 +173,33 @@ fn project(
     } else {
         let root = commands
             .spawn((
-                Name::new("unjustified_points.window"),
                 GlobalZIndex(150),
                 bevy::ui_widgets::ScrollArea,
                 bevy::input_focus::tab_navigation::TabGroup::new(5),
                 crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(8.),
-                    top: px(70.),
-                    width: px(super::otui::UNJUSTIFIEDPOINTS[0]),
-                    min_height: px(super::otui::UNJUSTIFIEDPOINTS[1]),
-                    max_width: percent(95.),
-                    max_height: percent(85.),
-                    overflow: Overflow::scroll_y(),
-                    padding: UiRect {
-                        top: px(22.),
-                        bottom: px(6.),
-                        left: px(6.),
-                        right: px(6.),
-                    },
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4.),
-                    ..default()
-                },
+                sheet::styled(
+                    "unjustified_points.window",
+                    crate::bevy_shell::ui::window_layout::window(
+                        frame::ID,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            min_height: px(super::otui::UNJUSTIFIEDPOINTS[1]),
+                            max_width: percent(95.),
+                            max_height: percent(85.),
+                            overflow: Overflow::scroll_y(),
+                            // `frame::shape` changes the padding of a minimised window.
+                            padding: UiRect {
+                                top: px(22.),
+                                bottom: px(6.),
+                                left: px(6.),
+                                right: px(6.),
+                            },
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    )
+                    .1,
+                ),
             ))
             .id();
         let caption = source::dialog_caption(
@@ -214,12 +218,14 @@ fn project(
         let actions = commands
             .spawn((
                 frame::Below,
-                Node {
-                    width: percent(100.),
-                    column_gap: px(3.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "unjustified.actions",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(root).add_child(actions);
@@ -250,13 +256,15 @@ fn project(
     let content = commands
         .spawn((
             frame::Below,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "unjustified.body",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(content);
@@ -266,18 +274,20 @@ fn project(
     let root = commands
         .spawn((
             Details,
-            Node {
-                display: if compact && !state.expanded {
-                    Display::None
-                } else {
-                    Display::Flex
+            sheet::styled(
+                "unjustified.details",
+                Node {
+                    display: if compact && !state.expanded {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
                 },
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(content).add_child(root);
@@ -370,13 +380,15 @@ fn project(
                 );
                 let track = commands
                     .spawn((
-                        Node {
-                            width: percent(100.),
-                            height: px(6.),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                        BackgroundColor(Color::BLACK),
+                        sheet::styled(
+                            "unjustified.bar",
+                            Node {
+                                width: percent(100.),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ),
+                        sheet::background("unjustified.bar"),
                     ))
                     .id();
                 let ratio = window.points_milli.min(limit) as f64 / limit as f64;

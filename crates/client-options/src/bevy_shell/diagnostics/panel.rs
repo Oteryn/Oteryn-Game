@@ -11,6 +11,7 @@ use super::{
     },
     capture::Dashboard,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabGroup,
     prelude::*,
@@ -143,13 +144,14 @@ fn button(
 
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let id = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(4.),
-            row_gap: px(4.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "diagnostics.row",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(id);
     id
@@ -180,21 +182,17 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
             Sheet,
             DraggableDialog,
             source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: if large { percent(96.) } else { px(720.) },
-                height: if large { percent(96.) } else { px(530.) },
-                max_width: percent(96.),
-                max_height: percent(96.),
-                padding: UiRect {
-                    left: px(12.),
-                    right: px(12.),
-                    top: px(25.),
-                    bottom: px(10.),
+            sheet::styled(
+                "diagnostics.panel",
+                Node {
+                    width: if large { percent(96.) } else { px(720.) },
+                    height: if large { percent(96.) } else { px(530.) },
+                    max_width: percent(96.),
+                    max_height: percent(96.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(7.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -219,18 +217,18 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
         .spawn((
             ReportScroll,
             ScrollArea,
-            Name::new("diagnostics.scroll"),
             BackgroundColor(Color::srgba(0.075, 0.08, 0.10, 0.93)),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                padding: UiRect::all(px(10.)),
-                ..default()
-            },
+            sheet::styled(
+                "diagnostics.scroll",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let body = commands
@@ -241,12 +239,15 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
                 font: skins.font.clone().into(),
                 ..TextFont::from_font_size(13.)
             },
-            TextColor(Color::srgb_u8(227, 230, 236)),
-            Node {
-                flex_shrink: 0.,
-                width: percent(100.),
-                ..default()
-            },
+            sheet::text_color("diagnostics.report"),
+            sheet::styled(
+                "diagnostics.report",
+                Node {
+                    flex_shrink: 0.,
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();
@@ -295,14 +296,14 @@ fn mount(
         if mounted.badge.is_none() {
             let id = commands
                 .spawn((
-                    Name::new("diagnostics.recording"),
                     GlobalZIndex(405),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        top: px(48.),
-                        right: px(8.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "diagnostics.recording",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             button(

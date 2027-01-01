@@ -6,6 +6,7 @@ use super::super::{
     owner::{HostOwner, Phase},
     ui::Skins,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::play::PerformancePacer;
 use bevy::{
     ecs::entity::Entities,
@@ -46,14 +47,10 @@ pub fn content(commands: &mut Commands) -> Entity {
     commands
         .spawn((
             OverlayBody,
-            Name::new("diagnostics.text"),
             Text::new(""),
             TextFont::from_font_size(11.),
             TextColor(Color::srgb(0.85, 0.95, 0.85)),
-            Node {
-                padding: UiRect::all(px(4.)),
-                ..default()
-            },
+            sheet::styled("diagnostics.text", Node::default()),
             Pickable::IGNORE,
         ))
         .id()
@@ -64,16 +61,15 @@ pub(super) fn setup(mut commands: Commands) {
     commands
         .spawn((
             Overlay,
-            Name::new("diagnostics.overlay"),
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(8.),
-                top: px(24.),
-                width: px(380.),
-                flex_direction: FlexDirection::Column,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "diagnostics.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    flex_direction: FlexDirection::Column,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0.02, 0.02, 0.02, 0.82)),
             GlobalZIndex(400),
             Pickable::IGNORE,
