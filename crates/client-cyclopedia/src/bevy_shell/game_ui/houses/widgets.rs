@@ -18,7 +18,7 @@ pub struct View {
     /// The combo boxes for the town, the state and the order.
     pub above: [Entity; 3],
     pub kinds: [Entity; 2],
-    pub map: Entity,
+    pub map: super::ground::Parts,
     pub card: Entity,
     pub acts: Entity,
     /// The right column with the list, and the one with the open form.
@@ -121,7 +121,12 @@ impl Build<'_, '_, '_> {
             self.gold(row);
         }
     }
-    pub fn button(&mut self, parent: Entity, act: Act, (value, width): (&'static str, f32)) {
+    pub fn button(
+        &mut self,
+        parent: Entity,
+        act: Act,
+        (value, width): (&'static str, f32),
+    ) -> Entity {
         let button = self
             .commands
             .spawn((
@@ -136,6 +141,7 @@ impl Build<'_, '_, '_> {
             source::button_caption(caption(value), self.skins.font.clone()),
             ChildOf(button),
         ));
+        button
     }
     fn above(&mut self, bar: Entity, filter: Filter) -> [Entity; 3] {
         let row = self.row(bar, 5.);
@@ -232,6 +238,7 @@ pub(super) fn build(
             ChildOf(left),
         ))
         .id();
+    let map = ground::build(build.commands, skins, map);
     let card = build.node(left, sheet::named("cyclopedia.houses.card"));
     // The first button stands at the right edge, the next ones on its left.
     let acts = build.node(

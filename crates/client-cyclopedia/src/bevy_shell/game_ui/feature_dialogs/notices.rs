@@ -16,14 +16,17 @@ pub struct Banner;
 #[derive(Component)]
 pub struct NoticeOverlay;
 #[derive(Component)]
-pub struct NoticeText;
-#[derive(Component)]
 pub struct CloseNotice(pub u64);
 
 #[path = "death_controls.rs"]
 pub mod death_controls;
 pub fn install(app: &mut App) {
-    app.add_systems(Update, super::guide::project_index.after(project));
+    app.add_systems(
+        Update,
+        (super::guide::project, super::guide::project_tree)
+            .chain()
+            .after(project),
+    );
     app.add_systems(
         Update,
         (death_controls::auto_reconnect, death_controls::project)
@@ -34,7 +37,13 @@ pub fn install(app: &mut App) {
 
 pub fn setup(mut commands: Commands, skins: Res<Skins>) {
     let death = overlay(&mut commands, 175, DeathOverlay);
-    let panel = notice_panel(&mut commands, &skins, death, tr!("You are dead"));
+    let panel = notice_panel(
+        &mut commands,
+        &skins,
+        death,
+        tr!("You are dead"),
+        "notices.window",
+    );
     commands.entity(panel).try_insert(death_controls::Panel);
     let text = commands
         .spawn((
@@ -61,20 +70,9 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands
         .entity(notices)
         .try_insert(crate::bevy_shell::ui::window_layout::WindowLayer("notices"));
-    let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
-    let scroll = commands
-        .spawn((ScrollArea, sheet::named("notices.scroll")))
-        .id();
-    let text = commands
-        .spawn((
-            source::text("", source::font(skins.font.clone(), false)),
-            NoticeText,
-        ))
-        .try_insert(TextLayout::default())
-        .id();
-    commands.entity(scroll).add_child(text);
-    commands.entity(panel).add_child(scroll);
-    super::guide::setup(&mut commands, &skins, scroll);
+    let title = tr!("Compendium");
+    let panel = notice_panel(&mut commands, &skins, notices, title, "guide.window");
+    super::guide::setup(&mut commands, &skins, panel);
     close_button(&mut commands, &skins, panel, 0);
 }
 fn overlay<C: Component>(commands: &mut Commands, z: i32, marker: C) -> Entity {
@@ -94,7 +92,13 @@ fn overlay<C: Component>(commands: &mut Commands, z: i32, marker: C) -> Entity {
         ))
         .id()
 }
-fn notice_panel(commands: &mut Commands, skins: &Skins, overlay: Entity, title: &str) -> Entity {
+fn notice_panel(
+    commands: &mut Commands,
+    skins: &Skins,
+    overlay: Entity,
+    title: &str,
+    look: &'static str,
+) -> Entity {
     let panel = commands
         .spawn((
             DraggableDialog,
@@ -103,7 +107,7 @@ fn notice_panel(commands: &mut Commands, skins: &Skins, overlay: Entity, title: 
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::named("notices.window"),
+            sheet::named(look),
         ))
         .id();
     source::dialog_caption(commands, panel, title, skins.font.clone());
@@ -223,13 +227,11 @@ pub fn project(
     mut death: Query<(Entity, &mut Node), (With<DeathOverlay>, Without<NoticeOverlay>)>,
     mut notice: Query<&mut Node, (With<NoticeOverlay>, Without<DeathOverlay>)>,
     mut death_scroll: Query<&mut ScrollPosition, With<DeathScroll>>,
-    mut texts: Query<(&mut Text, Has<DeathText>, Has<Banner>, Has<NoticeText>)>,
+    mut texts: Query<(&mut Text, Has<DeathText>, Has<Banner>)>,
     close: Query<(Entity, &CloseNotice, &ChildOf)>,
     mut focus: ResMut<InputFocus>,
     mut previous: Local<(Option<(u64, u64)>, bool)>,
-    mut guide: ResMut<super::guide::State>,
 ) {
-    guide.session(owner.generation());
     let (death_id, dead) = owner
         .play
         .as_ref()
@@ -295,7 +297,7 @@ pub fn project(
         focus.clear();
     }
     *previous = (death_id, notices.is_some());
-    for (mut text, is_death, is_banner, is_notice) in &mut texts {
+    for (mut text, is_death, is_banner) in &mut texts {
         let value = if is_death {
             Some(dead.clone().unwrap_or_default())
         } else if is_banner {
@@ -312,20 +314,6 @@ pub fn project(
                         .filter(|text| !text.is_empty())
                         .collect::<Vec<_>>()
                         .join("\n")
-                    })
-                    .unwrap_or_default(),
-            )
-        } else if is_notice {
-            Some(
-                notices
-                    .as_ref()
-                    .map(|panel| {
-                        if guide.shows_news() {
-                            let title = oteryn_client_ui::localization::tr("News");
-                            format!("{title}\n\n{}", owner.news_text())
-                        } else {
-                            guide.text(panel)
-                        }
                     })
                     .unwrap_or_default(),
             )

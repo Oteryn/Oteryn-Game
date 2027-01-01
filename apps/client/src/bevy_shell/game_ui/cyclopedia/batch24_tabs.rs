@@ -24,15 +24,16 @@ fn tabs() -> impl Iterator<Item = Tab> {
 fn line(tab: Tab) -> &'static str {
     match tab {
         Tab::General => "Experience: 987,654",
-        Tab::Character(CharacterTab::Offence) => "Critical Chance: 12.3000%",
-        Tab::Character(CharacterTab::Defence) => "Armor: 37 ",
-        Tab::Character(CharacterTab::Misc) => "Momentum: 4.5600%",
+        Tab::Character(CharacterTab::Offence) => "Chance: + 12.3%",
+        Tab::Character(CharacterTab::Defence) => "Armor Value: 37",
+        Tab::Character(CharacterTab::Misc) => "Momentum: + 4.56%",
         Tab::Character(CharacterTab::RecentDeaths) => "Died at Level 41 by Dragon",
         Tab::Character(CharacterTab::RecentPvpKills) => "Fallen Rival",
-        Tab::Character(CharacterTab::Achievements) => "First Discovery | Grade 1",
+        Tab::Character(CharacterTab::Achievements) => "First Discovery",
         Tab::Items => "sword: 2",
-        Tab::Character(CharacterTab::Appearances) => "Mount: Armoured War Horse",
-        Tab::Familiars => "Familiar: Skullfrost",
+        Tab::Character(CharacterTab::Appearances) => "Shining Nobleman",
+        Tab::Mounts => "Armoured War Horse",
+        Tab::Familiars => "Skullfrost",
         Tab::Character(CharacterTab::StoreSummary) => "Prey wildcards: 3",
         Tab::Character(CharacterTab::Inspection) => "You are inspecting: Explorer",
         Tab::Badges => "Fledgeling Hero — Earned",
@@ -53,7 +54,7 @@ fn read(tab: Tab) -> (u32, u32, &'static [u8]) {
         Tab::Character(CharacterTab::RecentPvpKills) => &[3, 0, 0, 20],
         Tab::Character(CharacterTab::Achievements) => &[128, 0],
         Tab::Items => &[130, 0, 0],
-        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => &[129, 0, 0],
+        Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => &[129, 0, 0],
         Tab::Character(CharacterTab::StoreSummary) => &[6, 0, 0, 20],
         Tab::Character(CharacterTab::Inspection) => &[132],
         Tab::Badges => return (199, 387, &[0xf0, 0]),
@@ -157,11 +158,16 @@ fn answer(tab: Tab) -> TestResult<Vec<u8>> {
             }
             .encode(),
         ),
-        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => wire(
+        Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => wire(
             gallery::Page {
                 offset: 0,
-                total: 2,
+                total: 3,
                 entries: vec![
+                    gallery::Entry {
+                        kind: gallery::Kind::Outfit,
+                        key: "oteryn:content.outfit.shining_nobleman".into(),
+                        look_type: 132,
+                    },
                     gallery::Entry {
                         kind: gallery::Kind::Mount,
                         key: "oteryn:content.mount.armoured_war_horse".into(),
@@ -365,10 +371,6 @@ fn only_own_lines(app: &mut App, tab: Tab) {
     let (marked, lines) = shown(app);
     assert_eq!(marked, [tab]);
     for other in tabs().filter(|other| *other != tab) {
-        // The list of all appearances holds the familiars too.
-        if tab == Tab::Character(CharacterTab::Appearances) && other == Tab::Familiars {
-            continue;
-        }
         assert!(
             !has(&lines, line(other)),
             "{tab:?} shows {other:?}: {lines:?}"

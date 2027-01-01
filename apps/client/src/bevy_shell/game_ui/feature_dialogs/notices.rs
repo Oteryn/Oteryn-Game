@@ -7,7 +7,7 @@ pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::n
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::notices::{
-    Banner, DeathOverlay, DeathText, NoticeOverlay, NoticeText, install, keyboard, project, setup,
+    Banner, DeathOverlay, DeathText, NoticeOverlay, install, keyboard, project, setup,
 };
 
 #[cfg(test)]

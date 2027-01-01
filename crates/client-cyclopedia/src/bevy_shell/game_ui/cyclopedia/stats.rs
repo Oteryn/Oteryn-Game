@@ -1,8 +1,10 @@
 //! The character stats page and what the client knows about its own character.
 use super::{
-    Control, CyclopediaCharacterPanel, Kind,
+    Control, CyclopediaCharacterPanel, Kind, artwork,
     draw::{Draw, grey, value_ink},
-    hints, purchases, rows,
+    hints,
+    live::Live,
+    purchases, rows,
     widgets::{Scene, localized, sized_button},
 };
 use crate::bevy_shell::ui::sheet;
@@ -10,16 +12,27 @@ use crate::{
     bevy_shell::game_ui::{
         art::skill_icon,
         cyclopedia_frame::comma,
-        parts::{HoverText, Picture},
+        cyclopedia_items::{worth, worth_mark},
+        parts::{HoverText, Picture, picture},
+        species::species_name,
     },
     play::PlayLink,
 };
 use bevy::prelude::*;
-use oteryn_client_runtime::skill_display::SkillDisplay;
+use oteryn_client_runtime::{
+    cyclopedia_character::{
+        Badge,
+        gallery::{Entry, Kind as EntryKind},
+    },
+    depot::ItemEntry,
+    premium_overview::State as PremiumState,
+    skill_display::SkillDisplay,
+};
 use oteryn_client_ui::{
     cyclopedia_character as model,
     localization::{Language, current},
 };
+use std::time::{Duration, Instant};
 
 /// The most minutes of stamina and of offline training.
 const STAMINA: u64 = 2520;
@@ -32,7 +45,10 @@ pub(super) struct Facts {
     vocation: Option<u8>,
     look: Option<u32>,
     /// The colours of the own outfit.
-    pub dye: Option<super::artwork::Dye>,
+    pub dye: Option<artwork::Dye>,
+    addons: u8,
+    /// The addons that the character may wear with each of its outfits.
+    allowed_addons: Vec<(u32, u8)>,
     skills: Option<SkillDisplay>,
     /// The values of the Skills window: XP rate, boost, hit points, mana, soul, capacity,
     /// speed, food and stamina.
@@ -41,10 +57,82 @@ pub(super) struct Facts {
     stamina_rate: Option<u32>,
     /// The lines of the running XP boosts.
     boosts: String,
-    /// Purchases of the store summary by label and value.
-    pub purchases: Vec<(String, String)>,
+    /// The running potions.
+    pub concoctions: Vec<Concoction>,
+    /// Purchases of the store summary.
+    pub purchases: Vec<purchases::Line>,
     /// The worn items by their slot number; the backpack has none.
     pub worn: Vec<(Option<u8>, Picture)>,
+    /// The colour of the value of an item on the profile, by its slot.
+    pub marks: Vec<(Option<u8>, Color)>,
+    pub about: About,
+}
+
+/// What the client knows about its own character from other windows.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct About {
+    outfit: Option<String>,
+    prey: Vec<&'static str>,
+    title: Option<&'static str>,
+    pub premium: Option<bool>,
+}
+impl About {
+    pub fn read(link: &PlayLink) -> Self {
+        let chosen = link.appearance_panel().confirmed;
+        let prey = link.prey_panel().confirmed;
+        let titles = link.character_info_panel().own_titles;
+        Self {
+            outfit: chosen.map(|worn| {
+                model::Gallery::display_name(&Entry {
+                    kind: EntryKind::Outfit,
+                    key: worn.selection.outfit_key,
+                    look_type: 0,
+                })
+            }),
+            prey: prey.map_or_else(Vec::new, |prey| {
+                let chosen = prey.slots.iter().map(|slot| slot.selected.as_str());
+                chosen.filter_map(species_name).collect()
+            }),
+            title: titles
+                .and_then(|titles| titles.selected)
+                .map(|title| title.name()),
+            premium: (link.premium_overview_facts().1)
+                .map(|facts| facts.state == PremiumState::Active && facts.left_seconds > 0),
+        }
+    }
+    /// The lines of the profile below the vocation.
+    pub fn lines(&self) -> Vec<(&'static str, String)> {
+        let mut lines = Vec::new();
+        if let Some(outfit) = &self.outfit {
+            lines.push((localized("Outfit", "Strój"), outfit.clone()));
+        }
+        if !self.prey.is_empty() {
+            lines.push((localized("Prey", "Ofiara"), self.prey.join(", ")));
+        }
+        if let Some(title) = self.title {
+            lines.push((localized("Title", "Tytuł"), title.to_owned()));
+        }
+        lines
+    }
+}
+
+/// The colours of the items that the profile shows; a shared item goes before the worn one.
+fn marks(link: &PlayLink, panel: &CyclopediaCharacterPanel) -> Vec<(Option<u8>, Color)> {
+    let shared = panel.profile.iter().flat_map(|profile| &profile.equipment);
+    let mut items: Vec<_> = shared
+        .filter_map(|item| Some((Some(item.slot), PlayLink::key_definition(&item.definition)?)))
+        .collect();
+    if panel.target.is_none()
+        && let Some(inventory) = link.inventory_panel().inventory
+    {
+        let id = |item: &ItemEntry| item.item_definition_ref.get();
+        items.extend(inventory.main_backpack.iter().map(|item| (None, id(item))));
+        let equipment = inventory.equipment.iter();
+        items.extend(equipment.map(|row| (Some(row.slot as u8), id(&row.item))));
+    }
+    (items.into_iter())
+        .filter_map(|(slot, id)| Some((slot, worth_mark(worth(link, id)?)?)))
+        .collect()
 }
 impl Facts {
     pub fn read(link: &PlayLink, panel: &CyclopediaCharacterPanel) -> Self {
@@ -58,12 +146,17 @@ impl Facts {
                 vocation: panel.vocation_id,
                 look: None,
                 dye: None,
+                addons: 0,
+                allowed_addons: Vec::new(),
                 skills: None,
                 values: [None; 9],
                 stamina_rate: None,
                 boosts: String::new(),
+                concoctions: Vec::new(),
                 purchases: Vec::new(),
                 worn: Vec::new(),
+                marks: marks(link, panel),
+                about: About::default(),
             };
         }
         let skills = link.skill_progress_panel().complete;
@@ -77,10 +170,20 @@ impl Facts {
                 outfits.iter().find(|row| row.key == chosen.outfit_key)
             })
             .map(|outfit| outfit.look_type)
-            .or(own.map(|(look, _)| look));
+            .or(own.map(|(look, ..)| look));
+        let addons = chosen
+            .map(|chosen| chosen.addons)
+            .or(own.map(|(_, _, addons)| addons))
+            .unwrap_or_default();
+        let allowed_addons = catalogue.map_or_else(Vec::new, |catalogue| {
+            let outfits = catalogue.outfits.iter();
+            outfits
+                .map(|outfit| (outfit.look_type, outfit.permitted_addons))
+                .collect()
+        });
         let dye = chosen
             .map(|chosen| chosen.colours)
-            .or(own.map(|(_, colours)| colours))
+            .or(own.map(|(_, colours, _)| colours))
             .and_then(|colours| {
                 let colour = |part: u16| catalogue?.palette.get(usize::from(part)).copied();
                 let [head, primary, secondary, detail] = colours.map(colour);
@@ -112,23 +215,75 @@ impl Facts {
             vocation: panel.vocation_id.or(link.own_hud_vocation().0),
             look,
             dye,
+            addons,
+            allowed_addons,
             values: link.skill_resource_values(),
             stamina_rate: link.own_stamina_rate(),
             boosts: boosts(link),
+            concoctions: concoctions(link),
             purchases: purchases::read(link, panel),
             skills,
             worn,
+            marks: marks(link, panel),
+            about: About::read(link),
         }
     }
-    pub fn outfit(&self) -> Picture {
-        self.look
-            .map_or(Picture::Art("cyclo-character", ""), Picture::Look)
+    /// The own outfit in its colours and with its addons, `size` pixels wide and high.
+    pub fn outfit(&self, draw: &mut Draw, parent: Entity, size: f32) -> Entity {
+        let Some(look) = self.look else {
+            let unknown = Picture::Art("cyclo-character", "");
+            return picture(draw.commands, draw.skins, parent, &unknown, size);
+        };
+        let portrait = artwork::Portrait {
+            look,
+            dye: self.dye,
+            addons: self.addons,
+            walking: false,
+        };
+        let node = Node {
+            width: px(size),
+            height: px(size),
+            ..default()
+        };
+        let node = sheet::styled("part.picture", node);
+        draw.node(parent, (portrait, Pickable::IGNORE, node))
+    }
+    pub fn allowed_addons(&self, look: u32) -> u8 {
+        let outfit = self.allowed_addons.iter().find(|(own, _)| *own == look);
+        outfit.map_or(0, |(_, addons)| *addons)
     }
     pub fn vocation_title(&self) -> &'static str {
         self.vocation
             .and_then(oteryn_client_ui::cyclopedia_character_vocation::vocation_title)
             .map_or("", rows::vocation)
     }
+}
+
+/// A potion whose effect runs.
+pub(super) struct Concoction {
+    pub item: u32,
+    pub name: &'static str,
+    pub ends: Instant,
+}
+
+/// The running potions; the boosts of experience stand with the experience.
+pub(super) fn concoctions(link: &PlayLink) -> Vec<Concoction> {
+    let potions = link.potion_durations_panel();
+    let Some((snapshot, at)) = potions.snapshot.zip(potions.received_at) else {
+        return Vec::new();
+    };
+    let now = Instant::now();
+    (snapshot.active.iter())
+        .filter(|effect| effect.item_id != 0)
+        .filter_map(|effect| {
+            let ends = at.checked_add(Duration::from_millis(effect.remaining_ms))?;
+            (ends > now).then(|| Concoction {
+                item: effect.item_id,
+                name: oteryn_client_ui::potion_durations::potion_name(effect.item_id),
+                ends,
+            })
+        })
+        .collect()
 }
 
 /// The running store and daily XP boosts with their remaining time.
@@ -142,6 +297,36 @@ fn boosts(link: &PlayLink) -> String {
             oteryn_client_ui::daily_boost::xp_boost_lines(&snapshot.active, elapsed)
         })
         .unwrap_or_default()
+}
+
+/// The text of one of `PlayLink::skill_resource_values`.
+pub(super) fn resource(index: usize, values: &[Option<i64>; 9]) -> Option<String> {
+    let value = (*values.get(index)?)?;
+    Some(match index {
+        7 if value < 0 => localized("Unlimited", "Bez limitu").to_owned(),
+        7 => {
+            let seconds = (value + 999) / 1000;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        }
+        8 => format!("{}:{:02}", value / 60, value % 60),
+        _ => signed(value),
+    })
+}
+
+/// A line whose value keeps itself current.
+fn live_pair(
+    draw: &mut Draw,
+    column: Entity,
+    label: impl Into<String>,
+    index: usize,
+    text: String,
+) {
+    let row = draw.node(column, sheet::named("cyclopedia.pair"));
+    draw.text(row, label, super::draw::label_ink());
+    let value = draw.text(row, text, value_ink());
+    draw.commands
+        .entity(value)
+        .try_insert(Live::Resource(index));
 }
 
 fn signed(value: i64) -> String {
@@ -172,7 +357,7 @@ fn gauge(draw: &mut Draw, column: Entity, part: (u64, u64), color: Color, text: 
         .and_modify(|mut node| node.margin.top = px(2. - LINE_GAP));
 }
 
-fn half(draw: &mut Draw, columns: Entity) -> Entity {
+pub(super) fn half(draw: &mut Draw, columns: Entity) -> Entity {
     let column = draw.column(columns, Val::Auto);
     draw.commands
         .entity(column)
@@ -218,6 +403,7 @@ pub(super) fn general(
         let (label, value) = rows::card(card);
         match index {
             0 => {
+                let value = facts.level.map_or(value, |level| level.to_string());
                 draw.pair(left, label, value, value_ink());
                 if let Some(skills) = &facts.skills {
                     let part = (u64::from(skills.level_percent), 10_000);
@@ -226,7 +412,12 @@ pub(super) fn general(
                 }
             }
             1 => {
-                let value = value.parse().map_or(value, comma);
+                // What was gained since the answer counts too.
+                let gained = facts.skills.as_ref().map(|skills| skills.experience);
+                let value = match gained.or_else(|| value.parse().ok()) {
+                    Some(experience) => comma(experience),
+                    None => value,
+                };
                 draw.pair(left, label, value, value_ink());
                 experience(draw, left, control, panel, facts);
             }
@@ -237,8 +428,8 @@ pub(super) fn general(
                 } else {
                     localized("Mana", "Mana")
                 };
-                let value = facts.values[index - 1].map(signed).unwrap_or_default();
-                draw.pair(left, label, value, value_ink());
+                let value = resource(index - 1, &facts.values).unwrap_or_default();
+                live_pair(draw, left, label, index - 1, value);
                 if index == 4 {
                     resources(draw, left, facts);
                 }
@@ -252,7 +443,7 @@ pub(super) fn general(
                     .and_then(|minutes| u64::try_from(minutes).ok())
                     .unwrap_or(u64::from(stats.stamina_minutes));
                 let value = format!("{}:{:02}", minutes / 60, minutes % 60);
-                draw.pair(left, label, value, value_ink());
+                live_pair(draw, left, label, 8, value);
                 gauge(
                     draw,
                     left,
@@ -290,7 +481,48 @@ pub(super) fn general(
         !panel.selected,
         140.,
     );
+    if panel.target.is_none() {
+        account(draw, left, facts.about.premium);
+    }
+    if let Some(earned) = &panel.badges {
+        badges(draw, left, earned);
+    }
     true
+}
+
+/// The state of the own account.
+fn account(draw: &mut Draw, parent: Entity, premium: Option<bool>) {
+    let green = Color::srgb_u8(68, 173, 37);
+    draw.pair(
+        parent,
+        localized("Online", "Online"),
+        localized("Yes", "Tak"),
+        green,
+    );
+    if let Some(premium) = premium {
+        let (value, ink) = if premium {
+            (localized("Premium", "Premium"), green)
+        } else {
+            (localized("Free", "Darmowe"), Color::srgb_u8(192, 0, 0))
+        };
+        let label = localized("Account Status", "Stan konta");
+        draw.pair(parent, label, value, ink);
+    }
+}
+
+/// The names of the earned badges; the cursor tells what a badge was given for.
+fn badges(draw: &mut Draw, parent: Entity, earned: &[u8]) {
+    let mut earned = Badge::ALL
+        .into_iter()
+        .filter(|badge| earned.contains(&badge.id()))
+        .peekable();
+    if earned.peek().is_some() {
+        draw.text(parent, localized("Badges", "Odznaki"), grey(247));
+    }
+    for badge in earned {
+        let line = draw.text(parent, badge.name(), value_ink());
+        hint(draw, line, badge.description().into());
+    }
 }
 
 fn experience(
@@ -331,20 +563,9 @@ fn resources(draw: &mut Draw, left: Entity, facts: &Facts) {
         (5, localized("Capacity", "Udźwig")),
         (7, localized("Food", "Jedzenie")),
     ] {
-        let Some(value) = facts.values[index] else {
-            continue;
-        };
-        let value = if index == 7 {
-            if value < 0 {
-                localized("Unlimited", "Bez limitu").to_owned()
-            } else {
-                let seconds = (value + 999) / 1000;
-                format!("{}:{:02}", seconds / 60, seconds % 60)
-            }
-        } else {
-            signed(value)
-        };
-        draw.pair(left, label, value, value_ink());
+        if let Some(value) = resource(index, &facts.values) {
+            live_pair(draw, left, label, index, value);
+        }
     }
 }
 

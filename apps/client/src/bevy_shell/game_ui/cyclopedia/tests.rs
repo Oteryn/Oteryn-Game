@@ -178,7 +178,7 @@ fn texts(app: &mut App) -> Vec<String> {
 fn cyclopedia_tab_requests_data() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     assert_eq!(command(&outbox, &mut commands)?.payload, [1, 0, 0, 20]);
-    let expected_tabs: [(Tab, &[u8]); 13] = [
+    let expected_tabs: [(Tab, &[u8]); 14] = [
         (Tab::General, &[1, 0, 0, 20]),
         (Tab::Character(CharacterTab::Offence), &[8, 0, 0, 20]),
         (Tab::Character(CharacterTab::Defence), &[9, 0, 0, 20]),
@@ -188,6 +188,7 @@ fn cyclopedia_tab_requests_data() -> TestResult {
         (Tab::Character(CharacterTab::Achievements), &[128, 0]),
         (Tab::Items, &[130, 0, 0]),
         (Tab::Character(CharacterTab::Appearances), &[129, 0, 0]),
+        (Tab::Mounts, &[129, 0, 0]),
         (Tab::Familiars, &[129, 0, 0]),
         (Tab::Character(CharacterTab::StoreSummary), &[6, 0, 0, 20]),
         (Tab::Character(CharacterTab::Inspection), &[132]),
@@ -442,10 +443,7 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
     );
     click(&mut app, Kind::HoldingsLayout)?;
     assert!(commands.try_recv().is_err());
-    click(
-        &mut app,
-        Kind::Tab(Tab::Character(CharacterTab::Appearances)),
-    )?;
+    click(&mut app, Kind::Tab(Tab::Mounts))?;
     assert_eq!(
         command(&outbox, &mut commands)?.payload,
         gallery::request(0)
@@ -468,7 +466,7 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
     assert!(
         texts(&mut app)
             .iter()
-            .any(|row| row == "Mount: Armoured War Horse")
+            .any(|row| row == "Armoured War Horse")
     );
     Ok(())
 }
@@ -545,12 +543,10 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
     }
     let rows = texts(&mut app);
     for name in ["First discovery", "Second discovery"] {
-        assert!(
-            rows.iter()
-                .any(|row| row.contains(name) && row.contains("Earned: 2023-11-14 22:13:20 UTC")),
-            "{rows:?}"
-        );
+        assert!(rows.iter().any(|row| row == name), "{rows:?}");
     }
+    let earned = "Grade 1 | 1 points | Earned: 2023-11-14 22:13:20 UTC";
+    assert!(rows.iter().any(|row| row == earned), "{rows:?}");
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -804,12 +800,16 @@ mod character_cases;
 #[path = "opening_cases.rs"]
 mod opening_cases;
 
+#[path = "account_cases.rs"]
+mod account_cases;
 #[path = "achievement_sort_cases.rs"]
 mod achievement_sort_cases;
 #[path = "dye_cases.rs"]
 mod dye_cases;
 #[path = "fight_row_cases.rs"]
 mod fight_row_cases;
+#[path = "live_cases.rs"]
+mod live_cases;
 #[path = "purchase_cases.rs"]
 mod purchase_cases;
 

@@ -90,6 +90,8 @@ pub struct HostOwner {
     /// The toolbar asked for the boss slots while another boss request was pending.
     pub boss_slots_due: bool,
     pub boss_tab: BossTab,
+    /// Opens or closes the Cyclopedia page that was shown last, for its toolbar button.
+    pub cyclopedia_page: Option<fn(&mut HostOwner)>,
     /// The session that shows the task tracker in the sidebar.
     pub task_tracker: Option<u64>,
     pub scope: Scope,
@@ -156,6 +158,7 @@ impl HostOwner {
             device_sign_out: None,
             boss_slots_due: false,
             boss_tab: BossTab::Catalogue,
+            cyclopedia_page: None,
             task_tracker: None,
             scope: Scope {
                 character: None,
@@ -192,6 +195,7 @@ impl HostOwner {
         self.dialogs.clear();
         self.boss_slots_due = false;
         self.boss_tab = BossTab::Catalogue;
+        self.cyclopedia_page = None;
         self.scope = Scope {
             character,
             generation: self.scope.generation.saturating_add(1),

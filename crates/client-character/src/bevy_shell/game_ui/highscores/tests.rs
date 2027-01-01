@@ -237,6 +237,15 @@ fn highscores_routed_shortcut_is_ctrl_h_without_repeat() -> TestResult {
     ]));
     Ok(())
 }
+/// The arrow to the first page asks for it at once instead of for every page on the way.
+#[test]
+fn highscores_first_page_is_one_request() -> TestResult {
+    let mut p = panel();
+    p.reply.as_mut().ok_or("reply")?.page = 4;
+    let q = query(&mut p, Kind::First)?;
+    assert_eq!((q.page, q.snapshot_id), (1, 7));
+    Ok(())
+}
 #[test]
 fn highscores_first_and_last_follow_snapshot_until_boundary() -> TestResult {
     for (kind, start, end) in [(Kind::First, 4, 1), (Kind::Last, 2, 5)] {

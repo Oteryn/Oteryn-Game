@@ -526,6 +526,13 @@ fn activate(
         ControlButton::Grid(Control::Analysers) => {
             widgets.toggle(Widget::AnalyticsSelector);
         }
+        // The Cyclopedia opens with the page that was shown last, as in Tibia.
+        ControlButton::Grid(Control::Shortcut("cyclopedia")) => match owner.cyclopedia_page {
+            Some(page) => page(&mut owner),
+            None => {
+                open_toolbar(&mut owner, Control::Shortcut("cyclopedia"));
+            }
+        },
         ControlButton::Grid(control) => {
             open_toolbar(&mut owner, control);
         }

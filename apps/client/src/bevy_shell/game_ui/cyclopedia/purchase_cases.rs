@@ -53,6 +53,10 @@ fn the_store_summary_lists_the_known_boosts_and_reward_access() -> TestResult {
         "Remaining Store XP Boost Time: 01:30",
         "Remaining Daily Reward XP Boost Time: 00:00",
         "Instant Reward Access: 7",
+        // Each part has its heading.
+        "XP Boosts",
+        "Prey",
+        "Daily Reward",
     ] {
         assert!(page.lines().any(|shown| shown == line), "{line}: {page}");
     }

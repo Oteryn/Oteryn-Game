@@ -38,9 +38,11 @@ pub struct View {
     pub amount: Entity,
 }
 
-/// The marks in OTClient's order, where NPCs and houses stand between the player's icons.
+/// The marks in OTClient's order, where NPCs and houses stand between the player's icons. The
+/// marks of quests, which it does not have, follow.
 const ORDER: [u8; MARKS as usize] = [
-    0, 1, 2, 3, 4, QUEST, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, PERSONAL, 15, 16, 17, 18, 19,
+    0, 1, 2, 3, 4, NPC, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, HOUSE, 15, 16, 17, 18, 19, QUEST,
+    PERSONAL,
 ];
 /// The points of the rose with their places on it.
 const ROSE: [(&str, i32, i32, [f32; 4]); 8] = [
@@ -228,6 +230,8 @@ impl Build<'_, '_, '_> {
             let hint = match mark {
                 QUEST => caption("Quest marks"),
                 PERSONAL => caption("Own quest marks"),
+                NPC => caption("NPCs you have met"),
+                HOUSE => caption("Houses"),
                 _ => "",
             };
             if !hint.is_empty() {
@@ -235,7 +239,7 @@ impl Build<'_, '_, '_> {
                     .entity(button)
                     .try_insert(HoverText(hint.into()));
             }
-            overlay::symbol(self.commands, button, mark);
+            overlay::picture(self.commands, &self.skins.font, button, mark);
         }
         let all = self.check(area, caption("Show All"), Control::ShowAll);
         self.commands
@@ -472,6 +476,7 @@ pub(super) fn build(
             crate::bevy_shell::ui::window_layout::ContentWheel,
             crate::bevy_shell::ui::window_layout::ContentMenu,
             RelativeCursorPosition::default(),
+            HoverText(String::new()),
             sheet::named("cyclopedia.map.view"),
             sheet::background("cyclopedia.map.view"),
             ChildOf(field),

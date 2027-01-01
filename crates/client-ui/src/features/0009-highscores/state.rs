@@ -95,6 +95,8 @@ impl HighscoresPanel {
             Some(Action::Next)
         } else if query.page == reply.page.saturating_sub(1) {
             Some(Action::Previous)
+        } else if query.page == 1 {
+            Some(Action::First)
         } else {
             None
         }
@@ -129,6 +131,7 @@ pub enum Action {
     ShowMe,
     Next,
     Previous,
+    First,
     Filter {
         category: u32,
         vocation: u32,

@@ -71,6 +71,37 @@ impl Assets {
         )?;
         Ok(pixels)
     }
+    /// The look facing the player on a clear ground as 96x96 RGBA pictures, each with the time
+    /// it stands in milliseconds: one picture standing, or every step of the walk.
+    pub fn draw_steps(
+        &mut self,
+        look_type: u32,
+        addons: u8,
+        colours: Option<[[u8; 3]; 4]>,
+        walking: bool,
+    ) -> Result<Vec<(u32, Vec<u8>)>, String> {
+        let phases = self
+            .index
+            .outfit_preview(look_type, walking)
+            .ok_or("Outfit artwork unavailable")?
+            .phase_ms
+            .clone();
+        let steps = if walking { phases.len().max(1) } else { 1 };
+        let mut elapsed = 0;
+        let mut drawn = Vec::with_capacity(steps);
+        for step in 0..steps {
+            let stands = phases.get(step).copied().unwrap_or(0);
+            let mut pixels = vec![0; 96 * 96 * 4];
+            let view = (2, elapsed, walking);
+            self.draw_look(look_type, addons, colours, false, view, &mut pixels)?;
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            elapsed += u64::from(stands);
+            drawn.push((stands, pixels));
+        }
+        Ok(drawn)
+    }
     #[cfg(any(test, feature = "test-support"))]
     pub fn draw_panel(
         &mut self,
@@ -259,6 +290,22 @@ impl Assets {
             }
         }
         Ok(())
+    }
+}
+/// The artwork while it is read away from the game schedule.
+#[cfg(bevy_shell)]
+pub struct Loading(bevy_tasks::Task<Option<Assets>>);
+#[cfg(bevy_shell)]
+impl Loading {
+    pub fn start(root: std::path::PathBuf) -> Self {
+        let pool = bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+        });
+        Self(pool.spawn(async move { Assets::load(&root).ok() }))
+    }
+    /// The answer once it is there; `Some(None)` when the files cannot be read.
+    pub fn ready(&mut self) -> Option<Option<Assets>> {
+        bevy_tasks::futures::check_ready(&mut self.0)
     }
 }
 #[cfg(bevy_shell)]

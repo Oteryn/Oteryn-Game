@@ -30,7 +30,11 @@ const BATTLE_WITH_CREDITS: [Tab; 3] = [
     Tab::Character(CharacterTab::RecentPvpKills),
     Tab::KillCredits,
 ];
-const LOOKS: [Tab; 2] = [Tab::Character(CharacterTab::Appearances), Tab::Familiars];
+const LOOKS: [Tab; 3] = [
+    Tab::Character(CharacterTab::Appearances),
+    Tab::Mounts,
+    Tab::Familiars,
+];
 
 /// The width of every line of the list.
 const WIDTH: f32 = 150.;
@@ -268,7 +272,7 @@ fn header(
     if scene.tab == inspection {
         draw.commands.entity(button).try_insert(Checked);
     }
-    let outfit = picture(draw.commands, draw.skins, button, &facts.outfit(), 64.);
+    let outfit = facts.outfit(draw, button, 64.);
     draw.commands
         .entity(outfit)
         .entry::<Node>()

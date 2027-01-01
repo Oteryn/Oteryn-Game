@@ -335,7 +335,7 @@ fn offence() -> Result<Exchange, Box<dyn std::error::Error>> {
 
 async fn open_blessings(app: &mut App) -> TestResult {
     click(app, Kind::Tab(Tab::Character(CharacterTab::Offence)))?;
-    rendered(app, "Critical Chance: 0.1000%").await?;
+    rendered(app, "Chance: + 0.1%").await?;
     click(app, Kind::Blessings)
 }
 

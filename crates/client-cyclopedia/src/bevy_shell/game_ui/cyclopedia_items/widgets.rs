@@ -260,7 +260,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             ChildOf(row),
         ))
         .id();
-    let drawn = picture(build.commands, skins, slot, &Picture::Unknown, 32.);
+    let drawn = picture(build.commands, skins, slot, &Picture::None, 32.);
     let side = build.node(row, sheet::named("cyclopedia.items.side"));
     build.text(side, &format!("{}:", caption("Search")));
     let line = build.row(side);

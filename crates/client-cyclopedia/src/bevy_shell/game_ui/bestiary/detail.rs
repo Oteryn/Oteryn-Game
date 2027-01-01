@@ -41,7 +41,8 @@ fn creature(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail
         top,
         sheet::styled("bestiary.detail.creature", Node { ..column(0.) }),
     );
-    parts::picture(commands, skins, left, &detail.picture, 96.);
+    let shown = parts::picture(commands, skins, left, &detail.picture, 96.);
+    super::super::cyclopedia::artwork::walk(commands, shown, &detail.picture);
     let caption = localized("Track Kills", "Śledź zabicia");
     let checked = detail.tracking.is_some_and(|tracking| tracking.checked);
     let track = parts::check_box(commands, skins, left, caption, checked);
@@ -302,7 +303,18 @@ fn drop_tile(commands: &mut Commands, skins: &Skins, slots: Entity, item: &LootI
     } else {
         format!("{} ({}-{})", item.name, item.counts.0, item.counts.1)
     };
-    let tile = parts::tile(commands, skins, slots, parts::Tile { hover, ..default() });
+    let shown = parts::Tile {
+        picture: (item.definition)
+            .map_or(Picture::Unknown, super::super::cyclopedia_items::drawing),
+        hover,
+        ..default()
+    };
+    let tile = parts::tile(commands, skins, slots, shown);
+    if let Some(color) = item.mark {
+        commands
+            .entity(tile)
+            .try_insert(Outline::new(px(1.), px(-1.), color));
+    }
     commands.spawn((
         source::text(count, source::font(skins.font.clone(), true)),
         sheet::named("bestiary.loot.count"),

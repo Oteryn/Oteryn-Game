@@ -385,7 +385,7 @@ fn finish(
         state.seek = panel
             .reply
             .as_ref()
-            .filter(|_| matches!(kind, Kind::First | Kind::Last))
+            .filter(|_| kind == Kind::Last)
             .map(|reply| (kind, reply.snapshot_id));
         state.reveal_own = kind == Kind::Own;
         if state.reveal_own {

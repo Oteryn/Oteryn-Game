@@ -1,82 +1,109 @@
-//! Every category, article and topic of the player guide under the mouse in the whole client.
-use super::super::notices::NoticeText;
-use super::{Browse, Topic};
+//! Every category and article of the Compendium under the mouse in the whole client.
+use super::{ArticlePage, Browse};
 use crate::bevy_shell::{
     HostOwner,
     click_harness::{Client, SIZES, TestResult, scenario},
     ui::toolbar::grid::ControlButton,
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::Checked};
 
-/// Each category, its articles and what only that article says.
-const PAGES: [(&str, [(&str, &str); 2]); 4] = [
+/// A category in the order of the window, some of its articles and what only that article says.
+/// An article stands under a heading that must be opened first, or is listed at once.
+type Page = (&'static str, &'static str, &'static str);
+const PAGES: [(&str, &[Page]); 5] = [
     (
         "Major Updates",
-        [
-            ("Daily rewards", "grants the day's rewards in one step"),
-            ("Weapon Proficiency", "introduced weapon proficiency"),
+        &[
+            ("", "Daily rewards", "grants the day's rewards in one step"),
+            (
+                "Summer Update",
+                "Weapon Proficiency",
+                "introduced weapon proficiency",
+            ),
+        ],
+    ),
+    (
+        "Player Guide",
+        &[
+            ("", "Movement", "click a reachable map tile to move"),
+            (
+                "Fighting",
+                "Combat",
+                "Choose attack, balanced or defensive stance",
+            ),
+            ("Items and trade", "Inventory", "Drag items to move them"),
         ],
     ),
     (
         "Client Features",
-        [
-            ("Outfit editor", "to change your appearance"),
-            ("Battle List", "shows nearby creatures"),
+        &[
+            ("", "Outfit editor", "to change your appearance"),
+            ("Controls", "Battle List", "shows nearby creatures"),
+            (
+                "Helpful windows",
+                "Quests and help",
+                "Open Journal with Ctrl+J",
+            ),
         ],
     ),
     (
         "Useful Info",
-        [
-            ("Event calendar", "choose Calendar"),
-            ("The Store", "before confirming a purchase"),
+        &[
+            ("", "Event calendar", "choose Calendar"),
+            ("", "The Store", "before confirming a purchase"),
         ],
     ),
     (
         "Support",
-        [
-            ("Support tickets", "about an account or game issue"),
-            ("Bug Reporting", "what you expected to happen"),
+        &[
+            ("", "Support tickets", "about an account or game issue"),
+            ("", "Bug Reporting", "what you expected to happen"),
         ],
     ),
 ];
 
-/// The topics of the first category and what only that topic says.
-const TOPICS: [(&str, &str); 4] = [
-    ("Movement", "click a reachable map tile to move"),
-    ("Combat", "Choose attack, balanced or defensive stance"),
-    ("Inventory", "Drag items to move them"),
-    ("Quests and help", "Open Journal with Ctrl+J"),
-];
-
-/// The guide's shown buttons of this kind with their captions, in their order.
-fn buttons<Kind: Component>(app: &mut App) -> Vec<(Entity, String)> {
+/// The shown buttons of the Compendium with their captions, in their order.
+fn buttons(app: &mut App) -> Vec<(Entity, Browse, String)> {
     let world = app.world_mut();
     world
-        .query_filtered::<(Entity, &Node, &Children), With<Kind>>()
+        .query::<(Entity, &Browse, &Node, &Children)>()
         .iter(world)
-        .filter(|(_, node, _)| node.display != Display::None)
-        .filter_map(|(entity, _, children)| {
+        .filter(|(_, _, node, _)| node.display != Display::None)
+        .filter_map(|(entity, browse, _, children)| {
             let caption = children.iter().find_map(|child| world.get::<Text>(child))?;
-            Some((entity, caption.0.clone()))
+            Some((entity, *browse, caption.0.clone()))
         })
         .collect()
 }
 
-fn press<Kind: Component>(client: &mut Client, caption: &str) -> TestResult {
+fn press(client: &mut Client, caption: &str) -> TestResult {
     client.click_scrolled(caption, |app| {
-        buttons::<Kind>(app)
+        buttons(app)
             .into_iter()
-            .find_map(|(entity, text)| (text == caption).then_some(entity))
+            .find_map(|(entity, _, text)| (text == caption).then_some(entity))
     })
 }
 
-fn text(app: &mut App) -> String {
+/// Everything that the right side says, each text on lines of its own.
+pub(crate) fn text(app: &mut App) -> String {
+    fn collect(world: &World, entity: Entity, texts: &mut Vec<String>) {
+        if let Some(text) = world.get::<Text>(entity) {
+            texts.push(text.0.clone());
+        }
+        for child in world.get::<Children>(entity).into_iter().flatten() {
+            collect(world, *child, texts);
+        }
+    }
     let world = app.world_mut();
-    world
-        .query_filtered::<&Text, With<NoticeText>>()
+    let pages: Vec<Entity> = world
+        .query_filtered::<Entity, With<ArticlePage>>()
         .iter(world)
-        .map(|text| text.0.as_str())
-        .collect()
+        .collect();
+    let mut texts = Vec::new();
+    for page in pages {
+        collect(world, page, &mut texts);
+    }
+    texts.join("\n\n")
 }
 
 /// The page begins with these lines and says this.
@@ -87,16 +114,21 @@ fn page(client: &mut Client, begins: &str, says: &str) -> TestResult {
     })
 }
 
-/// The articles that the window offers.
+/// The articles that the list shows.
 fn articles(app: &mut App) -> Vec<String> {
-    buttons::<Browse>(app)
+    buttons(app)
         .into_iter()
-        .filter(|(entity, _)| {
-            app.world()
-                .get::<Browse>(*entity)
-                .is_some_and(|browse| matches!(browse, Browse::Article(_)))
-        })
-        .map(|(_, caption)| caption)
+        .filter(|(_, browse, _)| matches!(browse, Browse::Article(_)))
+        .map(|(.., caption)| caption)
+        .collect()
+}
+
+/// The pressed category and the marked article.
+fn chosen(app: &mut App) -> Vec<String> {
+    buttons(app)
+        .into_iter()
+        .filter(|(entity, ..)| app.world().get::<Checked>(*entity).is_some())
+        .map(|(.., caption)| caption)
         .collect()
 }
 
@@ -112,7 +144,10 @@ fn opened(size: [u32; 2]) -> TestResult<Client> {
                     .then_some(entity)
             })
     })?;
-    client.wait("the guide", |app| text(app).starts_with("Guide — 0 / 4"))?;
+    // It opens on the first article of the first category.
+    client.wait("the guide", |app| {
+        text(app).starts_with("Daily rewards\n\n")
+    })?;
     Ok(client)
 }
 
@@ -122,27 +157,65 @@ fn every_category_offers_and_opens_its_own_articles() -> TestResult {
         for size in SIZES {
             let mut client = opened(size)?;
             for (category, pages) in PAGES {
-                press::<Browse>(&mut client, category)?;
+                press(&mut client, category)?;
                 // The first article is open at once.
-                let (first, says) = pages[0];
-                page(&mut client, &format!("{category}\n\n{first}\n\n"), says)?;
-                let mut offered = articles(&mut client.app);
-                offered.sort_unstable();
-                let mut titles = pages.map(|(title, _)| title);
-                titles.sort_unstable();
-                assert_eq!(offered, titles, "{category}");
-                for (title, says) in pages {
-                    press::<Browse>(&mut client, title)?;
-                    page(&mut client, &format!("{category}\n\n{title}\n\n"), says)?;
+                let (_, first, says) = pages[0];
+                page(&mut client, &format!("{first}\n\n"), says)?;
+                for (heading, title, says) in pages {
+                    if !heading.is_empty() {
+                        assert!(!articles(&mut client.app).contains(&title.to_string()));
+                        press(&mut client, heading)?;
+                        client.wait(heading, |app| articles(app).contains(&title.to_string()))?;
+                    }
+                    press(&mut client, title)?;
+                    page(&mut client, &format!("{title}\n\n"), says)?;
+                    client.wait("the marks", |app| {
+                        let mut marks = chosen(app);
+                        marks.sort_unstable();
+                        let mut wanted = [category.to_owned(), title.to_string()];
+                        wanted.sort_unstable();
+                        marks == wanted
+                    })?;
+                }
+                let others = PAGES.iter().filter(|(name, _)| *name != category);
+                let offered = articles(&mut client.app);
+                for (_, title, _) in others.flat_map(|(_, pages)| pages.iter()) {
+                    assert!(!offered.contains(&title.to_string()), "{title}: {category}");
                 }
             }
-            press::<Browse>(&mut client, "Player Guide")?;
-            for (read, (title, says)) in TOPICS.into_iter().enumerate() {
-                press::<Topic>(&mut client, title)?;
-                let read = read + 1;
-                page(&mut client, &format!("Guide — {read} / 4"), says)?;
-            }
-            assert_eq!(articles(&mut client.app), Vec::<String>::new());
+        }
+        Ok(())
+    })
+}
+
+/// The categories stand over the list, and the list stands left of the text.
+#[test]
+fn the_categories_are_above_the_list_and_the_text_is_beside_it() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = opened(size)?;
+            let find = |caption: &'static str| {
+                move |app: &mut App| {
+                    buttons(app)
+                        .into_iter()
+                        .find_map(|(entity, _, text)| (text == caption).then_some(entity))
+                }
+            };
+            let (_, category) = client.shown("a category", find("Major Updates"))?;
+            let (_, last) = client.shown("the last category", find("News"))?;
+            let (_, article) = client.shown("an article", find("Daily rewards"))?;
+            let (_, page) = client.shown("the text", |app| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, With<ArticlePage>>()
+                    .iter(world)
+                    .next()
+            })?;
+            assert_eq!(category.min.y, last.min.y, "one row");
+            assert!(category.max.x < last.min.x);
+            assert!(category.max.y < article.min.y, "{category:?} {article:?}");
+            assert!(article.max.x < page.min.x, "{article:?} {page:?}");
+            assert!(page.width() > article.width() && page.height() > 300.);
         }
         Ok(())
     })
@@ -163,9 +236,9 @@ fn the_link_of_the_support_article_opens_the_ticket_page_once() -> TestResult {
             .non_send_mut::<HostOwner>()
             .configure_test_web_link(config);
         assert!(configured);
-        press::<Browse>(&mut client, "Support")?;
-        press::<Browse>(&mut client, "Support tickets")?;
-        press::<Browse>(&mut client, "Open support tickets")?;
+        press(&mut client, "Support")?;
+        press(&mut client, "Support tickets")?;
+        press(&mut client, "Open support tickets")?;
         let mut uris: Vec<String> = Vec::new();
         client.wait("the page in the browser", |_| {
             uris.extend(received.try_iter());
@@ -191,16 +264,18 @@ fn the_news_category_shows_the_published_news() -> TestResult {
                 .world_mut()
                 .non_send_mut::<HostOwner>()
                 .bulletin
-                .replace(r#"{"news":[{"title":"Harvest feast","body":"The mills open at dawn."}],"events":[]}"#)?;
-            press::<Browse>(&mut client, "News")?;
+                .replace(
+                    r#"{"news":[{"title":"Harvest feast","body":"The mills open at dawn."},{"title":"New roads","body":"Two bridges are built."}],"events":[]}"#,
+                )?;
+            press(&mut client, "News")?;
             page(
                 &mut client,
-                "News\n\nHarvest feast",
-                "The mills open at dawn.",
+                "News\n\nHarvest feast\n\nThe mills open at dawn.\n\nNew roads\n\nTwo bridges",
+                "No events published.",
             )?;
             assert_eq!(articles(&mut client.app), Vec::<String>::new());
-            press::<Browse>(&mut client, "Player Guide")?;
-            page(&mut client, "Guide — 0 / 4", "")?;
+            press(&mut client, "Player Guide")?;
+            page(&mut client, "Movement\n\n", "")?;
         }
         Ok(())
     })

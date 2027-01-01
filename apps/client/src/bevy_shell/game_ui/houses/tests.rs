@@ -28,6 +28,8 @@ mod access;
 mod browse;
 #[path = "tests/link.rs"]
 mod link;
+#[path = "tests/picture.rs"]
+mod picture;
 #[path = "tests/sale.rs"]
 mod sale;
 

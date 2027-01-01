@@ -72,6 +72,7 @@ pub fn caption(label: &str) -> &str {
         "Other" => "Inna",
         "Type" => "Rodzaj",
         "Rune" => "Runa",
+        "Instant" => "Zaklęcie",
         "Cooldown" => "Odnowienie",
         "Level" => "Poziom",
         "Mana / Soul" => "Mana / Dusza",

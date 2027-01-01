@@ -27,6 +27,12 @@ const RAT: NonZeroU32 = NonZeroU32::MIN.saturating_add(20);
 /// The price of each stage of Dodge as this server asks it; the last stage has no next one.
 const PRICES: [u32; 4] = [240, 480, 960, 0];
 
+/// The text of Dodge as `charm_details.rs` of the server writes it.
+const DETAIL: &str = "Avoid the creature's attack.\r\n\
+    Stage 1: Trigger chance 5.00%; cost 240 Charm Points\r\n\
+    Stage 2: Trigger chance 10.00%; cost 480 Charm Points\r\n\
+    Stage 3: Trigger chance 11.50%; cost 960 Charm Points";
+
 fn card(id: NonZeroU32, name: &str, category: &str, look: u32) -> Result<Card, String> {
     Ok(Card {
         race: u16::try_from(id.get()).map_err(fault)?,
@@ -73,7 +79,10 @@ impl Book {
                 categories: vec!["Major".into()],
                 cards: vec![
                     card(WOUND, "Wound", "Major", 0)?,
-                    card(DODGE, "Dodge", "Major", 0)?,
+                    Card {
+                        detail: DETAIL.into(),
+                        ..card(DODGE, "Dodge", "Major", 0)?
+                    },
                 ],
             },
             _ => {
@@ -191,6 +200,22 @@ pub(super) fn row(app: &mut App, name: &str) -> Option<Entity> {
         })
 }
 
+fn locked(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world
+        .query::<&super::super::charm_page::LockedCharm>()
+        .iter(world)
+        .count()
+}
+
+#[test]
+fn the_value_of_a_charm_stage_is_read_from_its_text() {
+    use super::super::model::stage_value;
+    assert_eq!(stage_value(DETAIL, 1).as_deref(), Some("5%"));
+    assert_eq!(stage_value(DETAIL, 3).as_deref(), Some("11.5%"));
+    assert_eq!(stage_value(DETAIL, 4), None);
+}
+
 #[test]
 fn a_charm_is_unlocked_at_its_price_and_assigned_to_the_chosen_creature() -> TestResult {
     let assign = Action::Assign {
@@ -246,8 +271,10 @@ fn a_charm_is_unlocked_at_its_price_and_assigned_to_the_chosen_creature() -> Tes
             played.reads("Charm unlocked.")?;
             assert_eq!(actions(&played), [unlock, unlock]);
             played.wait("the next price", |app| {
-                line(app, "480") && line(app, "260") && line(app, "Upgrade")
+                line(app, "480") && line(app, "260") && line(app, "Upgrade to 10%")
             })?;
+            // Only Wound is still under the dots.
+            played.wait("one locked charm", |app| locked(app) == 1)?;
 
             // The finished creatures stand beside the charm; typing narrows them.
             played.wait("both creatures", |app| {

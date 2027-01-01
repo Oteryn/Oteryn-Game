@@ -33,11 +33,8 @@ fn cyclopedia_render_model_never_shows_previous_tab_rows_under_selection() -> Te
             .map_err(|e| format!("{e:?}"))?;
         response(&outbox, offence.clone());
         app.update();
-        let offence_visible = |app: &mut App| {
-            texts(app)
-                .iter()
-                .any(|row| row.contains("Critical Chance: 12.3000%"))
-        };
+        let offence_visible =
+            |app: &mut App| texts(app).iter().any(|row| row.contains("Chance: + 12.3%"));
         assert!(offence_visible(&mut app));
         click(&mut app, Kind::Refresh)?;
         command(&outbox, &mut commands)?;
@@ -203,7 +200,7 @@ fn cyclopedia_paging_model_uses_displayed_page_between_replies_and_projection() 
             let page_visible = |app: &mut App, offset| {
                 let rows = texts(app);
                 if matches!(surface, Surface::Gallery) {
-                    let label = format!("Outfit: Server Page {offset} 0");
+                    let label = format!("Server Page {offset} 0");
                     rows.iter().any(|row| row == &label)
                 } else {
                     rows.iter()
@@ -676,13 +673,16 @@ fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlock
     );
     app.update();
     let rows = texts(&mut app);
-    assert!(rows.iter().any(|row| row == "Familiar: Sorcerer"));
+    assert!(rows.iter().any(|row| row == "Sorcerer"));
     assert!(
         !rows
             .iter()
-            .any(|row| row == "Mount: Bear" || row.contains("oteryn:mount/bear"))
+            .any(|row| row == "Bear" || row.contains("oteryn:mount/bear"))
     );
-    assert!(rows.iter().any(|row| row.contains("not account unlocks")));
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("those you do not have yet"))
+    );
     click(&mut app, Kind::Refresh)?;
     assert_eq!(
         command(&outbox, &mut commands)?.payload,

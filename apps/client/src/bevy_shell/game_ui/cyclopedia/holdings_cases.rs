@@ -183,12 +183,12 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
         .map_err(|_| "first gallery page")?,
     );
     app.update();
+    // The list starts with the outfits; the window turns to the familiars by itself.
     assert!(
-        texts(&mut app)
+        !texts(&mut app)
             .iter()
-            .any(|row| row.contains("No confirmed familiars on this appearance page"))
+            .any(|row| row.contains("No familiars here"))
     );
-    click(&mut app, Kind::Next)?;
     assert_eq!(
         command(&outbox, &mut commands)?.payload,
         gallery::request(24)
@@ -212,7 +212,7 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
         app.world_mut()
             .query::<&super::cyclopedia::artwork::Portrait>()
             .iter(app.world())
-            .map(|portrait| portrait.0)
+            .map(|portrait| portrait.look)
             .collect::<Vec<_>>(),
         [13]
     );

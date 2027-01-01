@@ -321,7 +321,7 @@ fn scenario() -> Result {
     let queries = queries.lock().map_err(|e| e.to_string())?;
     assert_eq!(
         queries.iter().map(|q| q.page).collect::<Vec<_>>(),
-        [1, 1, 1, 1, 2, 1, 2, 3, 2, 1, 2]
+        [1, 1, 1, 1, 2, 1, 2, 3, 1, 2]
     );
     assert_eq!(queries[1].category, 2);
     assert_eq!(queries[2].vocation, 1);

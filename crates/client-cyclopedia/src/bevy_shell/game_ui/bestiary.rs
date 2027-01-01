@@ -311,12 +311,13 @@ fn project(
             (seen.level, seen.gold),
         )))
     } else if let Stage::Creature(race) = seen.view.stage {
-        model::Model::Detail(Box::new(model::detail(
-            &seen.panel,
-            race,
-            seen.tracking,
-            seen.masteries,
-        )))
+        let mut detail = model::detail(&seen.panel, race, seen.tracking, seen.masteries);
+        for item in detail.loot.iter_mut().flatten().flatten() {
+            item.mark = (item.definition)
+                .and_then(|id| super::cyclopedia_items::worth(&play.link, id))
+                .and_then(super::cyclopedia_items::worth_mark);
+        }
+        model::Model::Detail(Box::new(detail))
     } else {
         model::Model::Grid(model::grid(&seen.panel, &seen.view, seen.masteries))
     };

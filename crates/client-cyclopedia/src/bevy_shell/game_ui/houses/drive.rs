@@ -1,5 +1,6 @@
 //! What the tab asks the server for and what it makes of the answers.
 use super::{captions::caption, *};
+use oteryn_client_runtime::premium_overview::State as Premium;
 
 /// The feedback of an accepted catalogue command.
 fn done(feedback: &str) -> bool {
@@ -33,6 +34,11 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
         state.stale = true;
     }
     state.answered(&panel);
+    state.premium = match link.premium_overview_facts().1 {
+        Some(facts) if facts.state == Premium::Active => Some(facts.left_seconds > 0),
+        Some(facts) if facts.state != Premium::Unavailable => Some(false),
+        _ => None,
+    };
     let blocked = play.view.gameplay_input_blocked(link);
     if state.own && !panel.ownership.model.pending() {
         if !panel.ownership.model.available() {

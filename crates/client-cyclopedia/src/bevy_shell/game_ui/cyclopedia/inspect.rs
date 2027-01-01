@@ -53,7 +53,7 @@ pub(super) fn profile(
         draw.commands
             .entity(panel_node)
             .try_insert(Name::new("cyclopedia.outfit"));
-        picture(draw.commands, draw.skins, panel_node, &facts.outfit(), 106.);
+        facts.outfit(draw, panel_node, 106.);
     } else {
         draw.commands
             .entity(panel_node)
@@ -87,7 +87,12 @@ pub(super) fn profile(
                     ..default()
                 },
             };
-            tile(draw.commands, draw.skins, space, shown);
+            let tile = tile(draw.commands, draw.skins, space, shown);
+            if let Some((_, color)) = facts.marks.iter().find(|(marked, _)| *marked == slot) {
+                draw.commands
+                    .entity(tile)
+                    .try_insert(Outline::new(px(1.), px(-1.), *color));
+            }
         }
     }
     for (kind, icon, label) in [
@@ -136,6 +141,9 @@ pub(super) fn profile(
     if !vocation.is_empty() {
         let label = localized("Vocation", "Profesja");
         fact(draw, parent, label, vocation);
+    }
+    for (label, value) in facts.about.lines() {
+        fact(draw, parent, label, &value);
     }
     if profile.equipment.is_empty() {
         draw.text(
@@ -323,8 +331,9 @@ pub(super) fn pager(
     };
     let number = match tab {
         Tab::Items => (panel.items.page.as_ref()).map(|page| counted(page.offset, page.total)),
-        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
-            (panel.gallery.page.as_ref()).map(|page| counted(page.offset, page.total))
+        // The pages of the mounts and familiars lie behind those of the outfits.
+        Tab::Character(CharacterTab::Appearances) => {
+            (panel.gallery.page.as_ref()).map(|shown| page(shown.offset, 24).to_string())
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => panel
             .displayed_offset

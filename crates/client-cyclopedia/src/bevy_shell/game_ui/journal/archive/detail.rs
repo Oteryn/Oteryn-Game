@@ -36,9 +36,12 @@ impl Detail {
                 .collect();
             rows.push(("Group", groups.join(", ")));
         }
-        if entry.rune_item.is_some() {
-            rows.push(("Type", caption("Rune").to_owned()));
-        }
+        let kind = if entry.rune_item.is_some() {
+            "Rune"
+        } else {
+            "Instant"
+        };
+        rows.push(("Type", caption(kind).to_owned()));
         if let Some(info) = info {
             let times: Vec<_> = std::iter::once(info.cooldown_ms)
                 .chain(info.group_cooldowns_ms.iter().map(|(_, time)| *time))

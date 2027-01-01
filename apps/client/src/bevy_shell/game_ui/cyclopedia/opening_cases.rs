@@ -334,7 +334,9 @@ fn cyclopedia_achievement_controls_and_incomplete_row_r60_german() -> TestResult
                 "Zurück",
                 "Weiter",
                 "Seite 1",
-                "Explorer | Stufe 1 | 7 Punkte | Nicht abgeschlossen\nDiscover a new place",
+                "Explorer",
+                "Stufe 1 | 7 Punkte | Nicht abgeschlossen",
+                "Discover a new place",
             ];
             let missing: Vec<_> = expected
                 .into_iter()
@@ -553,11 +555,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             tokio::task::yield_now().await;
         }
         app.update();
-        assert!(
-            texts(app)
-                .iter()
-                .any(|row| row.contains("Critical Chance: 12.3000%"))
-        );
+        assert!(texts(app).iter().any(|row| row.contains("Chance: + 12.3%")));
         Ok(())
     })
 }

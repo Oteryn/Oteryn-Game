@@ -115,6 +115,9 @@ const GRADES: [LocalPicture; 3] = [
     LocalPicture::whole("images/backdrop_charmgrade3.png", 46, 46),
 ];
 
+/// The dots over a charm that is not unlocked.
+const LOCKED: LocalPicture = LocalPicture::whole("images/ditherpattern.png", 40, 40);
+
 fn currency_picture(minor: bool) -> LocalPicture {
     if minor { ECHOES } else { POINTS }
 }
@@ -165,7 +168,23 @@ fn icon(commands: &mut Commands, skins: &Skins, parent: Entity, name: &str, stag
         GREY
     };
     parts::picture(commands, skins, place, &charm_picture(name, ink), 32.);
+    if stage == 0 {
+        let veil = Picture::Local(LOCKED, Box::default());
+        let veil = parts::picture(commands, skins, place, &veil, 40.);
+        commands
+            .entity(veil)
+            .try_insert(LockedCharm)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.position_type = PositionType::Absolute;
+                node.left = px(1.);
+                node.top = px(1.);
+            });
+    }
 }
+/// The dots over a charm the player has not unlocked.
+#[derive(Component)]
+pub struct LockedCharm;
 
 /// A price in a sunken field.
 fn price(
@@ -202,9 +221,12 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     let chosen = charms.chosen.as_ref();
     let stage = chosen.map_or(0, |chosen| chosen.stage);
     let caption = match stage {
-        0 => localized("Unlock", "Odblokuj"),
-        1..LAST_STAGE => localized("Upgrade", "Ulepsz"),
-        _ => localized("Fully Unlocked", "W pełni odblokowany"),
+        0 => localized("Unlock", "Odblokuj").to_owned(),
+        1..LAST_STAGE => match chosen.and_then(|chosen| chosen.next.as_deref()) {
+            Some(next) => format!("{} {next}", localized("Upgrade to", "Ulepsz do")),
+            None => localized("Upgrade", "Ulepsz").to_owned(),
+        },
+        _ => localized("Fully Unlocked", "W pełni odblokowany").to_owned(),
     };
     let affordable = chosen.is_some_and(|chosen| chosen.affordable);
     let full = stage >= LAST_STAGE;
@@ -212,7 +234,7 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         commands,
         skins,
         place,
-        (caption, 92.),
+        (caption.as_str(), 92.),
         Act::Ask(Question::Unlock),
         charms.busy || full || !affordable,
     );

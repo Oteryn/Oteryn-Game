@@ -221,7 +221,7 @@ impl Cache {
             .as_ref()
             .map(|ground| (ground.look, ground.explored.is_some(), &ground.image))
     }
-    fn open(&mut self) {
+    pub fn open(&mut self) {
         if let Some(result) = self
             .opening
             .as_mut()
@@ -247,6 +247,88 @@ impl Cache {
             self.error = Some(NO_FILES.into());
         }
     }
+    /// Takes the map files another picture has opened.
+    pub fn share(&mut self, other: &Self) {
+        if self.root.is_none() && other.root.is_some() {
+            self.root.clone_from(&other.root);
+        }
+        if self.shelf.is_none() && other.shelf.is_some() {
+            self.shelf.clone_from(&other.shelf);
+            self.opening = None;
+            self.error = None;
+        }
+    }
+    /// Forgets the picture; the files stay open.
+    pub fn close(&mut self) {
+        self.task = None;
+        self.ground = None;
+        self.error = None;
+        if let Some(shelf) = &self.shelf {
+            shelf
+                .read
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+        }
+    }
+    /// Whether there is anything to forget.
+    pub fn used(&self) -> bool {
+        self.task.is_some() || self.ground.is_some() || self.error.is_some()
+    }
+    /// Draws the look beside the game, one picture at a time.
+    pub fn draw(&mut self, look: Look, view: &PlayView, images: &mut Assets<Image>) {
+        let finished = self
+            .task
+            .as_mut()
+            .and_then(|(look, task)| Some((*look, block_on(future::poll_once(task))?)));
+        if let Some((done, result)) = finished {
+            self.task = None;
+            self.ground = Some(match result {
+                Ok(Some(image)) => Ground {
+                    look: done,
+                    explored: None,
+                    empty: false,
+                    image: images.add(image),
+                },
+                Ok(None) => explored(done, view, images),
+                Err(error) => {
+                    self.error = Some(error);
+                    explored(done, view, images)
+                }
+            });
+        }
+        let known = view.satellite_map(|cells, _| cells.len());
+        let current = self.ground.as_ref().is_some_and(|ground| {
+            ground.look == look && ground.explored.is_none_or(|count| count == known)
+        });
+        if current || self.task.is_some() {
+            return;
+        }
+        if self.error.is_some() {
+            self.ground = Some(explored(look, view, images));
+        } else if let Some(shelf) = self.shelf.clone() {
+            let task = AsyncComputeTaskPool::get().spawn(async move { look.image(&shelf) });
+            self.task = Some((look, task));
+        }
+    }
+    /// Puts the picture where the sight wants it. Until the next one is ready, the last one moves
+    /// and grows with the map.
+    pub fn place(&self, sight: Sight, image: &mut Mut<ImageNode>, node: &mut Mut<Node>) {
+        let Some(ground) = &self.ground else {
+            return;
+        };
+        if image.image != ground.image {
+            image.image = ground.image.clone();
+        }
+        let shown = ground.look.sight;
+        let corner = shown.origin();
+        let at = sight.point(corner.x, corner.y);
+        let size = shown.size.as_vec2() * (sight.scale() / shown.scale()) as f32;
+        let place = [px(at.x), px(at.y), px(size.x), px(size.y)];
+        if [node.left, node.top, node.width, node.height] != place {
+            [node.left, node.top, node.width, node.height] = place;
+        }
+    }
 }
 
 pub(super) fn paint(
@@ -257,17 +339,8 @@ pub(super) fn paint(
     mut nodes: Query<(&mut ImageNode, &mut Node)>,
 ) {
     let (Some(view), Some(play)) = (state.view, &owner.play) else {
-        if cache.task.is_some() || cache.ground.is_some() || cache.error.is_some() {
-            cache.task = None;
-            cache.ground = None;
-            cache.error = None;
-            if let Some(shelf) = &cache.shelf {
-                shelf
-                    .read
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clear();
-            }
+        if cache.used() {
+            cache.close();
         }
         return;
     };
@@ -288,53 +361,9 @@ pub(super) fn paint(
             100
         },
     };
-    let known = play.view.satellite_map(|cells, _| cells.len());
-    let finished = cache
-        .task
-        .as_mut()
-        .and_then(|(look, task)| Some((*look, block_on(future::poll_once(task))?)));
-    if let Some((done, result)) = finished {
-        cache.task = None;
-        cache.ground = Some(match result {
-            Ok(Some(image)) => Ground {
-                look: done,
-                explored: None,
-                empty: false,
-                image: images.add(image),
-            },
-            Ok(None) => explored(done, &play.view, &mut images),
-            Err(error) => {
-                cache.error = Some(error);
-                explored(done, &play.view, &mut images)
-            }
-        });
-    }
-    let current = cache.ground.as_ref().is_some_and(|ground| {
-        ground.look == look && ground.explored.is_none_or(|count| count == known)
-    });
-    if !current && cache.task.is_none() {
-        if cache.error.is_some() {
-            cache.ground = Some(explored(look, &play.view, &mut images));
-        } else if let Some(shelf) = cache.shelf.clone() {
-            let task = AsyncComputeTaskPool::get().spawn(async move { look.image(&shelf) });
-            cache.task = Some((look, task));
-        }
-    }
-    let (Some(ground), Ok((mut image, mut node))) = (&cache.ground, nodes.get_mut(view.ground))
-    else {
-        return;
-    };
-    if image.image != ground.image {
-        image.image = ground.image.clone();
-    }
-    // Until the next picture is ready, the last one moves and grows with the map.
-    let shown = ground.look.sight;
-    let corner = shown.origin();
-    let at = sight.point(corner.x, corner.y);
-    let size = shown.size.as_vec2() * (sight.scale() / shown.scale()) as f32;
-    let place = [px(at.x), px(at.y), px(size.x), px(size.y)];
-    if [node.left, node.top, node.width, node.height] != place {
-        [node.left, node.top, node.width, node.height] = place;
+    cache.draw(look, &play.view, &mut images);
+    if let Ok((mut image, mut node)) = nodes.get_mut(view.ground) {
+        cache.place(sight, &mut image, &mut node);
     }
 }
 
