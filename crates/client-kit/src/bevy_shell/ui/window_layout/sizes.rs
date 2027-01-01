@@ -168,6 +168,7 @@ mod tests {
             ("imbuing", 740., None, [530., 300.]),
             ("item_details", 482., None, [340., 300.]),
             ("journal", 785., Some(637.), [550., 430.]),
+            ("locker_search", 620., Some(420.), [430., 300.]),
             ("market", 1000., Some(645.), [800., 480.]),
             ("minimap", 176., None, [176., 130.]),
             ("module.analytics_selector", 176., None, [176., 38.]),
@@ -199,7 +200,7 @@ mod tests {
             let id = format!("module.container.{view}");
             assert_eq!(size(&id), Some((176., None, [176., 56.])), "{id}");
         }
-        assert_eq!(WINDOWS.len(), 32 + 16);
+        assert_eq!(WINDOWS.len(), 33 + 16);
     }
 
     #[test]

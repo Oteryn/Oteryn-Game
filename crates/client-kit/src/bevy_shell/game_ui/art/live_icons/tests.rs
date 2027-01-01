@@ -100,7 +100,10 @@ fn a_slot_without_its_picture_shows_its_text_again() -> TestResult {
         )?));
     app.update();
     let node = app.world().get::<ImageNode>(slot).ok_or("no slot")?;
-    assert_eq!((node.color, &node.image), (Color::NONE, &default()));
+    assert_eq!(
+        (node.color, &node.image),
+        (Color::NONE, &ImageNode::default().image)
+    );
     let caption = app
         .world()
         .get::<Children>(slot)
