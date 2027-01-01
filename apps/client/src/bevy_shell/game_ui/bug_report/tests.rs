@@ -80,6 +80,11 @@ fn edit(app: &mut App, field: usize, value: &str) -> Result {
 #[test]
 fn bug_report_send_calls_flow() -> Result {
     let (mut app, mut commands, outbox) = fixture()?;
+    let reserved = (app.world_mut().query::<(&Text, &Node)>())
+        .iter(app.world())
+        .filter(|(text, node)| text.0.is_empty() && node.min_height == px(14.))
+        .count();
+    assert_eq!(reserved, 1, "the answer has its row before it comes");
     show_details(&mut app)?;
     let category = action(&mut app, Kind::Category(2))?;
     app.world_mut().trigger(Activate { entity: category });

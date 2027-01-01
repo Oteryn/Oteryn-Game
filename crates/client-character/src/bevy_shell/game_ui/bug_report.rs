@@ -375,6 +375,11 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
     };
     let comment = field(commands, panel, 1);
     let feedback = label(commands, skins, panel, &model.feedback);
+    // The row stays while it is empty, so that an answer does not move the buttons below it.
+    commands
+        .entity(feedback)
+        .entry::<Node>()
+        .and_modify(|mut node| node.min_height = px(14.));
     let send = button(commands, skins, panel, generation, Kind::Send, tr!("Send"));
     button(
         commands,
