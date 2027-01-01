@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn xp_estimates_reset_on_idle_loss_and_manual_reset() {
         let mut state = State::default();
-        let minute = |n| Duration::from_secs(60 * n);
+        let minute = |n: u64| Duration::from_secs(60 * n);
         state.observe(minute(0), 9_300, 10, 0);
         let text = state.estimate(minute(0));
         let missing = experience_of(11) - 9_300;
