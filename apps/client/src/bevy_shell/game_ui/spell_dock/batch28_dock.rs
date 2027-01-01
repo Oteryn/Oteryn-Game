@@ -323,7 +323,9 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
 
             // The list answers beside the open options too.
             let app = &mut played.client.app;
-            app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+            app.world_mut()
+                .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
+                .open_graphics();
             app.update();
             let entity = control(app, fold).ok_or("the fold button")?;
             app.world_mut()
@@ -332,7 +334,9 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
                 texts.iter().all(|text| text != "1 / 5")
             })?;
             let app = &mut played.client.app;
-            app.world_mut().non_send_mut::<HostOwner>().cancel();
+            app.world_mut()
+                .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
+                .cancel();
             app.update();
             press(&mut played, "unfold after the options", fold)?;
 
