@@ -42,6 +42,14 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<Output = oteryn_protocol_oteryn::inspection::Reply> {
             async { oteryn_protocol_oteryn::inspection::Reply::refused(2) }
         }
+        fn inspection_described_player(
+            &self,
+            _admitted: AdmittedSession,
+            _id: u64,
+            _target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+        ) -> impl std::future::Future<Output = (oteryn_protocol_oteryn::inspection::Reply, Option<String>)> {
+            async { (oteryn_protocol_oteryn::inspection::Reply::refused(2), None) }
+        }
     };
 }
 pub(super) use authority_methods;
@@ -57,6 +65,18 @@ macro_rules! composed_methods {
             inspection::inspect(self, admitted, id, request, views)
                 .await
                 .unwrap_or_else(|| oteryn_protocol_oteryn::inspection::Reply::refused(2))
+        }
+        async fn inspection_described_player(
+            &self,
+            admitted: AdmittedSession,
+            id: u64,
+            target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+        ) -> (oteryn_protocol_oteryn::inspection::Reply, Option<String>) {
+            oteryn_gameplay_dispatch_items::gameplay_transport::inspection::inspect_described_player(
+                &self.items(), admitted, id, target,
+            )
+            .await
+            .unwrap_or_else(|| (oteryn_protocol_oteryn::inspection::Reply::refused(2), None))
         }
     };
 }
@@ -515,6 +535,14 @@ mod tests {
                 .is_some_and(|text| text.contains("Powerful Strike") && text.contains("20:00h"))
         );
         assert_eq!(field("Imbuement Slot 2"), Some("empty"));
+        let mut ending = metadata.clone();
+        ending.imbuements[0].remaining_ms = 9_001;
+        let short = details(&record, 0, 1, 1, Some(&ending), Some(12345)).ok_or("short")?;
+        assert!(
+            short
+                .attributes
+                .contains(&("Combat seconds 1".into(), "10".into()))
+        );
         let sword = active
             .native_gameplay()
             .ok_or("native")?

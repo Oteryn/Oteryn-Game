@@ -46,7 +46,7 @@ pub fn request(panel: &mut BossEncounterPanel, intent: Intent) -> Option<Feature
                 return None;
             }
         };
-        let payload = request.encode()?;
+        let payload = request.encode_for_panel()?;
         panel.pending = true;
         panel.pending_kind = boss_encounter::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS;
         panel.pending_catalogue = None;

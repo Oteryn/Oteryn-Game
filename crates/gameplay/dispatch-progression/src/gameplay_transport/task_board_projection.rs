@@ -69,6 +69,53 @@ fn offer(task: &rules::BountyTask, extended: bool) -> full_wire::BountyOffer {
     }
 }
 
+pub(super) fn creature_page<'a>(
+    races: impl Iterator<Item = &'a str>,
+    page: u16,
+    search: String,
+) -> Option<Vec<u8>> {
+    use full_wire::catalogue::{Page, SIZE};
+    let needle = search.trim().to_ascii_lowercase();
+    let start = usize::from(page) * SIZE;
+    let mut total = 0u16;
+    let mut rows = Vec::new();
+    for race in races {
+        if !needle.is_empty()
+            && !race
+                .strip_prefix("oteryn:creature.")
+                .unwrap_or(race)
+                .replace('_', " ")
+                .to_ascii_lowercase()
+                .contains(&needle)
+        {
+            continue;
+        }
+        if usize::from(total) >= start && rows.len() < SIZE {
+            rows.push(race.to_owned());
+        }
+        total = total.checked_add(1)?;
+    }
+    Page {
+        page,
+        total,
+        search,
+        races: rows,
+    }
+    .encode()
+    .ok()
+}
+
+#[test]
+fn creature_pages_search_the_whole_generation() {
+    let source = (0..15)
+        .map(|id| format!("oteryn:creature.cave_rat_{id:02}"))
+        .collect::<Vec<_>>();
+    let bytes =
+        creature_page(source.iter().map(String::as_str), 1, "Cave Rat".into()).unwrap_or_default();
+    let decoded = full_wire::catalogue::Page::decode(&bytes);
+    assert!(decoded.is_ok_and(|p| p.total == 15 && p.races == source[12..] && !p.has_next()));
+}
+
 pub fn full(
     commit: &TaskBoardCommit,
     include_results: bool,
@@ -199,7 +246,11 @@ pub fn full(
                 } else {
                     rules::shop_price(item, data.promotion_points).ok()?
                 },
-                primary: u32::from(item.appearance_or_item),
+                primary: if item.kind == rules::TaskBoardShopKind::Promotion {
+                    u32::from(data.promotion_points.min(50))
+                } else {
+                    u32::from(item.appearance_or_item)
+                },
                 secondary: u32::from(item.second_item.unwrap_or(0)),
                 addon: item.addon,
                 bought: at_limit || data.shop_purchases.contains(&item.id),

@@ -169,6 +169,27 @@ fn scenario() -> TestResult {
             .ok_or("Dodge catalogue entry")?;
         let dodge = NonZeroU32::new(u32::try_from(index + 1)?).ok_or("Dodge wire ID")?;
         let race = clean.bestiary.first().ok_or("completed race")?.race;
+        // Exercise the one-time waiver before the paid reset scenario.
+        let unlocked = reply(
+            &owner,
+            &mut admitted,
+            CharmProgressionAction::Unlock {
+                charm: dodge,
+                expected_stage: 0,
+            },
+        )
+        .await?;
+        assert_eq!(
+            unlocked.outcome,
+            CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked)
+        );
+        let free = reply(&owner, &mut admitted, CharmProgressionAction::ResetAll).await?;
+        assert_eq!(
+            free.outcome,
+            CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
+        );
+        assert_eq!(free.fee_gold, 0);
+        assert_eq!(free.charms, clean.charms);
         let unlocked = reply(
             &owner,
             &mut admitted,
@@ -277,7 +298,7 @@ fn scenario() -> TestResult {
         };
 
         let committed = reset_custody(&harness).await?;
-        assert_eq!(committed, (gold - fee + 5, 1, fee, 0, 0));
+        assert_eq!(committed, (gold - fee + 5, 2, fee, 0, 0));
         super::maintain_ready(owner.root).await?;
         let loss = owner.lose_control(lost, Duration::ZERO, None).await;
         assert_eq!(loss, ControlLossResult::Recorded);

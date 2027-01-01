@@ -7,6 +7,7 @@ pub enum Query {
         category: u8,
         search: [u8; 64],
         len: u8,
+        alphabetical: bool,
     },
     Drops {
         reference: u32,
@@ -14,6 +15,10 @@ pub enum Query {
     },
 }
 pub fn items(after: u32, category: u8, search: &str) -> Result<Query> {
+    ordered_items(after, category, search, false)
+}
+/// The category has at most 64 choices. Bit 7 opts into name order.
+pub fn ordered_items(after: u32, category: u8, search: &str, alphabetical: bool) -> Result<Query> {
     if search.len() > 64 || search.contains('\0') || category > 64 {
         return Err(WireError::LimitExceeded);
     }
@@ -24,6 +29,7 @@ pub fn items(after: u32, category: u8, search: &str) -> Result<Query> {
         category,
         search: bytes,
         len: search.len() as u8,
+        alphabetical,
     })
 }
 pub fn search(query: Query) -> Result<String> {
@@ -44,14 +50,17 @@ pub fn encode(query: Query) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     match query {
         Query::Items {
-            after, category, ..
+            after,
+            category,
+            alphabetical,
+            ..
         } => {
             if category > 64 {
                 return Err(WireError::LimitExceeded);
             }
             out.push(1);
             out.extend(after.to_le_bytes());
-            out.push(category);
+            out.push(category | (u8::from(alphabetical) << 7));
             out.extend(search(query)?.as_bytes());
         }
         Query::Drops { reference, after } if reference > 0 && after <= 1024 => {
@@ -69,10 +78,11 @@ pub fn decode(bytes: &[u8]) -> Result<Query> {
     }
     let value = u32::from_le_bytes(bytes[1..5].try_into().map_err(|_| WireError::Malformed)?);
     let query = match bytes[0] {
-        1 => items(
+        1 => ordered_items(
             value,
-            bytes[5],
+            bytes[5] & 127,
             std::str::from_utf8(&bytes[6..]).map_err(|_| WireError::Malformed)?,
+            bytes[5] & 128 != 0,
         )?,
         2 if bytes.len() == 7 => Query::Drops {
             reference: value,
@@ -90,6 +100,7 @@ mod tests {
     fn item_catalogue_queries_are_bounded_and_round_trip() -> Result<()> {
         for query in [
             items(10, 2, "silver")?,
+            ordered_items(10, 2, "silver", true)?,
             Query::Drops {
                 reference: 7,
                 after: 10,
@@ -97,6 +108,12 @@ mod tests {
         ] {
             assert_eq!(decode(&encode(query)?)?, query);
         }
+        assert_eq!(encode(items(0, 64, "")?)?, [1, 0, 0, 0, 0, 64]);
+        assert_eq!(
+            encode(ordered_items(0, 64, "", true)?)?,
+            [1, 0, 0, 0, 0, 192]
+        );
+        assert!(decode(&[1, 0, 0, 0, 0, 193]).is_err());
         assert!(items(0, 0, &"x".repeat(65)).is_err());
         assert!(items(0, 65, "").is_err());
         assert!(decode(&[2, 0, 0, 0, 0, 0, 0]).is_err());

@@ -40,12 +40,9 @@ pub fn panel_text(p: &super::ItemForgePanel) -> String {
                 if rows.is_empty() {
                     s.push_str(tr!("\nNo forge operations yet"));
                 }
-                for (ordinal, receipt) in rows {
-                    s.push_str(&lfmt!(
-                        "\nHistory #{ordinal}\n{}",
-                        super::reply::render(receipt),
-                        ordinal = ordinal
-                    ));
+                for (ordinal, receipt, date) in rows {
+                    let title = super::reply::history_title(*ordinal, date.as_deref());
+                    s.push_str(&format!("\n{title}\n{}", super::reply::render(receipt)));
                 }
             }
         }

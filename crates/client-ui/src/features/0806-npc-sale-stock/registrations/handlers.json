@@ -1,0 +1,23 @@
+{
+  "mechanic": "0806-npc-sale-stock",
+  "kind": "handlers",
+  "id": "0806-npc-sale-stock-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 806,
+  "entry_owner": "native",
+  "entry": "bevy_shell/game_ui/npc_shop/sales.rs::eligible",
+  "reducer": "bevy_shell/game_ui/npc_shop/sales.rs::advance",
+  "test": "bevy_shell/game_ui/npc_shop/tests/bulk_sales.rs::closed_bags_are_included_in_bulk_sales",
+  "push_messages": [
+    "NpcTradeWindowV1"
+  ],
+  "not_applicable": {
+    "state": "The shop window holds quote details.",
+    "protocol": "Session decodes sale stock with capability 806.",
+    "input": "Existing sell-all action.",
+    "settings": "Existing equipment and exclusion options.",
+    "view": "Sell tab displays the same quotes."
+  }
+}

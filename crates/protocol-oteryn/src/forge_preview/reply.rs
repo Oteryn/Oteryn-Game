@@ -112,7 +112,19 @@ impl Reply {
                     })
             }
             Payload::Resource(q) => q.valid(),
-            Payload::Page(p) => {
+            Payload::Page(p) | Payload::SlotPage(p, _) => {
+                if let Payload::SlotPage(_, groups) = &self.payload
+                    && (groups.len() != p.items.len()
+                        || !p.items.iter().zip(groups).all(|(item, &group)| {
+                            if item.container {
+                                group == 0
+                            } else {
+                                (1..=9).contains(&group)
+                            }
+                        }))
+                {
+                    return false;
+                }
                 resources_valid(&p.resources)
                     && p.items.len() <= PAGE_SIZE
                     && p.items.iter().all(item_valid)
@@ -161,14 +173,21 @@ impl Reply {
                 out.extend(q.after_slivers.to_le_bytes());
                 out.extend(q.after_cores.to_le_bytes());
             }
-            Payload::Page(p) => {
-                out.push(1);
+            Payload::Page(p) | Payload::SlotPage(p, _) => {
+                out.push(if matches!(&self.payload, Payload::SlotPage(..)) {
+                    5
+                } else {
+                    1
+                });
                 out.extend(p.after.to_le_bytes());
                 out.extend(p.next.unwrap_or(0).to_le_bytes());
                 write_resources(&mut out, p.resources);
                 out.push(p.items.len() as u8);
                 for i in &p.items {
                     write_item(&mut out, i);
+                }
+                if let Payload::SlotPage(_, groups) = &self.payload {
+                    out.extend_from_slice(groups);
                 }
             }
             Payload::Quote(q) => {
@@ -231,7 +250,7 @@ impl Reply {
                     after_cores: r.u64()?,
                 })
             }
-            1 => {
+            tag @ (1 | 5) => {
                 let after = r.u64()?;
                 let next = match r.u64()? {
                     0 => None,
@@ -246,12 +265,19 @@ impl Reply {
                 for _ in 0..n {
                     items.push(r.item()?);
                 }
-                Payload::Page(Page {
+                let page = Page {
                     after,
                     next,
                     resources,
                     items,
-                })
+                };
+                if tag == 5 {
+                    let groups = r.0.get(..n)?.to_vec();
+                    r.0 = &r.0[n..];
+                    Payload::SlotPage(page, groups)
+                } else {
+                    Payload::Page(page)
+                }
             }
             2 => {
                 let raw = r.0.get(..51)?;

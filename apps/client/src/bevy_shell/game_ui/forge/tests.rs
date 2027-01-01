@@ -322,7 +322,7 @@ fn forge_paid_result_refreshes_balances_without_resubmitting() -> Result<(), Err
     assert_eq!(command.kind, wire::COMMAND_TYPE_FORGE_PREVIEW);
     assert!(matches!(
         wire::Request::decode(&command.payload).map(|request| request.selection),
-        Some(wire::Selection::Browse { after: 0 })
+        Some(wire::Selection::BrowseSlots { after: 0 })
     ));
     assert!(current(&app)?.retry.is_none());
     assert!(matches!(
@@ -358,7 +358,7 @@ fn forge_result_timeout_refresh() -> Result<(), Error> {
     };
     assert!(matches!(
         wire::Request::decode(&c.payload).map(|r| r.selection),
-        Some(wire::Selection::Browse { after: 0 })
+        Some(wire::Selection::BrowseSlots { after: 0 })
     ));
     assert_eq!(current(&app)?.retry, Some(paid));
     assert!(current(&app)?.pending);
@@ -407,7 +407,7 @@ fn forge_shortcut_opens_and_requests_data() -> Result<(), Error> {
     app.update();
     assert!(current(&app)?.open);
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(c) if wire::Request::decode(&c.payload).is_some_and(|r| r.selection == wire::Selection::Browse { after: 0 }))
+        matches!(commands.try_recv()?, PlayCommand::Feature(c) if wire::Request::decode(&c.payload).is_some_and(|r| r.selection == wire::Selection::BrowseSlots { after: 0 }))
     );
     Ok(())
 }
@@ -579,6 +579,7 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
                 bonus: 3,
                 resources: None,
             },
+            Some("2026-12-01 09:05:07".into()),
         ),
         (
             7,
@@ -590,6 +591,7 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
                 bonus: 0,
                 resources: None,
             },
+            None,
         ),
     ]));
     let (mut app, _, _) = fixture(p)?;
@@ -601,6 +603,8 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
         .map(|text| text.0.as_str())
         .collect();
     assert!(lines.iter().any(|text| text.contains("History #8")));
+    let date = "2026-12-01 09:05:07 UTC";
+    assert!(lines.iter().any(|text| text.contains(date)));
     assert!(lines.iter().any(|text| text.contains("No gold consumed")));
     assert!(lines.iter().any(|text| text.contains("History #7")));
     Ok(())
@@ -655,7 +659,7 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
     p.decoded = Some(Reply::History(
         (1..=11)
             .rev()
-            .map(|index| (index, receipt.clone()))
+            .map(|index| (index, receipt.clone(), None))
             .collect(),
     ));
     let (mut app, _, outbox) = fixture(p.clone())?;
@@ -749,12 +753,15 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
     apply_preview(
         &outbox,
         commands.try_recv()?,
-        wire::Payload::Page(wire::Page {
-            after: 0,
-            next: None,
-            items: vec![item(2, 1)?, item(3, 1)?],
-            resources,
-        }),
+        wire::Payload::SlotPage(
+            wire::Page {
+                after: 0,
+                next: None,
+                items: vec![item(2, 1)?, item(3, 1)?],
+                resources,
+            },
+            vec![5, 5],
+        ),
     )?;
     app.update();
     assert!(has_text(
@@ -857,12 +864,15 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
     apply_preview(
         &outbox,
         commands.try_recv()?,
-        wire::Payload::Page(wire::Page {
-            after: 0,
-            next: None,
-            items: vec![quote.first.clone(), quote.second.clone()],
-            resources: quote.resources,
-        }),
+        wire::Payload::SlotPage(
+            wire::Page {
+                after: 0,
+                next: None,
+                items: vec![quote.first.clone(), quote.second.clone()],
+                resources: quote.resources,
+            },
+            vec![5, 5],
+        ),
     )?;
     app.update();
     click(&mut app, Kind::First(4))?;

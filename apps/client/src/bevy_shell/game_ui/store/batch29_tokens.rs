@@ -29,6 +29,7 @@ fn mounts() -> Result<Vec<u8>, String> {
     let products = [FIRST, SECOND]
         .into_iter()
         .map(|(key, title, price)| browse::Product {
+            details: None,
             category: "cosmetics.mounts".into(),
             revision: format!("{key}-revision"),
             artwork: browse::Artwork::default(),

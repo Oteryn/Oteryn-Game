@@ -60,6 +60,7 @@ impl Stepper for Peer {
                         },
                     ],
                     products: vec![b::Product {
+                        details: None,
                         category: q.category,
                         revision: "reference-price-870".into(),
                         offer: store::StoreOffer {

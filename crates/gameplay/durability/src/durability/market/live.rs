@@ -148,7 +148,7 @@ async fn open_offers(
     world: crate::foundation::WorldId,
     from: FeedPlace,
 ) -> Result<Vec<Offer>> {
-    sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND state=1 AND (expires_at_us,offer_id)>($2,encode($3,'hex')::uuid) ORDER BY game_market_offers.expires_at_us,game_market_offers.offer_id LIMIT $4")
+    sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending,CASE WHEN NOT game_market_offers.anonymous THEN (SELECT r.name FROM game_character_roots r WHERE r.character_id=game_market_offers.character_id AND r.world_id=game_market_offers.world_id AND r.lifecycle=1) END AS holder_name FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND state=1 AND (expires_at_us,offer_id)>($2,encode($3,'hex')::uuid) ORDER BY game_market_offers.expires_at_us,game_market_offers.offer_id LIMIT $4")
         .bind(world.as_bytes().as_slice())
         .bind(from.at)
         .bind(from.id.as_slice())
@@ -212,7 +212,7 @@ async fn changes_of(
     if settled.is_empty() && asked.is_none() {
         return Ok(MarketChanges::default());
     }
-    let offers = sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND offer_id IN(SELECT s.offer_id FROM game_market_settlements s WHERE s.transaction_id=ANY($2::text[]::uuid[]) UNION SELECT h.offer_id FROM game_market_history h WHERE h.transaction_id=ANY($2::text[]::uuid[]) UNION SELECT encode($3,'hex')::uuid)")
+    let offers = sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending,CASE WHEN NOT game_market_offers.anonymous THEN (SELECT r.name FROM game_character_roots r WHERE r.character_id=game_market_offers.character_id AND r.world_id=game_market_offers.world_id AND r.lifecycle=1) END AS holder_name FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND offer_id IN(SELECT s.offer_id FROM game_market_settlements s WHERE s.transaction_id=ANY($2::text[]::uuid[]) UNION SELECT h.offer_id FROM game_market_history h WHERE h.transaction_id=ANY($2::text[]::uuid[]) UNION SELECT encode($3,'hex')::uuid)")
         .bind(world.as_bytes().as_slice())
         .bind(&settled)
         .bind(asked.as_ref().map(<[u8; 16]>::as_slice))

@@ -629,6 +629,7 @@ fn npc_shop_decoded_names_and_extended_amounts_reach_rows_and_commands() -> Resu
         .live
         .window;
     window.details = vec![npc_service::NpcQuoteDetails {
+        nested_sell_units: 0,
         name: "meat".into(),
         packed: None,
         maximum_quantity: 150,
@@ -723,6 +724,7 @@ fn price_button_sorts_rows_without_changing_quote_identity() -> Result {
     });
     window.details = ["apple", "Zebra"]
         .map(|name| npc_service::NpcQuoteDetails {
+            nested_sell_units: 0,
             name: name.into(),
             packed: None,
             maximum_quantity: 10,

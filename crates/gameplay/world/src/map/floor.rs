@@ -464,6 +464,23 @@ fn resolve_landing_with_exhaust(
         |at| table.teleport(at),
         owns_transition,
     )
+    .map(|(cell, starts_stairhop, _)| (cell, starts_stairhop))
+}
+
+/// The landing cell, whether the step starts a stairhop, and the facing of its last floor change.
+type Landing = (Cell, bool, Option<MovementFacing>);
+
+/// Crystal game.cpp:1866-1875: a creature turns to the way its last floor change moved it. A
+/// straight or exactly diagonal change keeps the direction of the step (tools.cpp:642-686).
+fn floor_change_facing(from: Cell, to: Cell) -> Option<MovementFacing> {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    match dx.abs().cmp(&dy.abs()) {
+        std::cmp::Ordering::Greater if dx > 0 => Some(MovementFacing::East),
+        std::cmp::Ordering::Greater => Some(MovementFacing::West),
+        std::cmp::Ordering::Less if dy > 0 => Some(MovementFacing::South),
+        std::cmp::Ordering::Less => Some(MovementFacing::North),
+        std::cmp::Ordering::Equal => None,
+    }
 }
 
 fn resolve_landing_with_teleports(
@@ -474,12 +491,12 @@ fn resolve_landing_with_teleports(
     mask: &impl Fn(Cell) -> u8,
     teleport: impl Fn(TilePos) -> Option<TilePos>,
     owns_transition: &impl Fn(Cell) -> bool,
-) -> Result<(Cell, bool), Refusal> {
+) -> Result<Landing, Refusal> {
     let (dx, dy) = direction.delta();
     let next = (origin.0 + dx, origin.1 + dy, origin.2);
     match ground(next) {
         Ground::Absent => Err(Refusal::Absent),
-        Ground::Blocked if owns_transition(next) => Ok((next, false)),
+        Ground::Blocked if owns_transition(next) => Ok((next, false, None)),
         Ground::Blocked => Err(Refusal::Blocked),
         Ground::Walkable => follow(&ground, &landable, &teleport, next, mask, owns_transition),
     }
@@ -493,9 +510,10 @@ fn follow(
     mut next: Cell,
     floor_mask: &impl Fn(Cell) -> u8,
     owns_transition: &impl Fn(Cell) -> bool,
-) -> Result<(Cell, bool), Refusal> {
+) -> Result<Landing, Refusal> {
     let mut changed_floor = false;
-    let land = |cell: Cell, changed_floor: bool| match ground(cell) {
+    let mut turn = None;
+    let land = |cell: Cell, changed_floor: bool, turn: Option<MovementFacing>| match ground(cell) {
         Ground::Walkable => {
             let target = teleported(
                 ground,
@@ -503,7 +521,11 @@ fn follow(
                 &|at| teleport(at).filter(|_| !owns_transition(cell)),
                 cell,
             );
-            Ok((target, changed_floor || target != cell))
+            Ok((
+                target,
+                changed_floor || target != cell,
+                turn.filter(|_| target == cell),
+            ))
         }
         _ => Err(Refusal::Blocked),
     };
@@ -512,17 +534,17 @@ fn follow(
         if entered == Ground::Blocked {
             // A callback may own a blocked tile below a hole, like Crystal's waterfall cliff.
             return owns_transition(next)
-                .then_some((next, changed_floor))
+                .then_some((next, changed_floor, turn))
                 .ok_or(Refusal::Blocked);
         }
         let mask = floor_mask(next);
         if mask != 0 && owns_transition(next) {
             return (entered == Ground::Walkable)
-                .then_some((next, changed_floor))
+                .then_some((next, changed_floor, turn))
                 .ok_or(Refusal::Blocked);
         }
         if mask == 0 {
-            return land(next, changed_floor);
+            return land(next, changed_floor, turn);
         }
         let target = if mask & DOWN != 0 {
             let below = (next.0, next.1, next.2 + 1);
@@ -548,7 +570,7 @@ fn follow(
                 }
                 shifted(offset.0, offset.1)
             } else {
-                return land(next, changed_floor);
+                return land(next, changed_floor, turn);
             }
         } else {
             let mut offset = (0, 0);
@@ -567,9 +589,10 @@ fn follow(
             (next.0 + offset.0, next.1 + offset.1, next.2 - 1)
         };
         if ground(target) == Ground::Absent {
-            return land(next, changed_floor);
+            return land(next, changed_floor, turn);
         }
         changed_floor |= target.2 != next.2;
+        turn = floor_change_facing(next, target);
         next = target;
     }
     Err(Refusal::Chain)
@@ -630,7 +653,7 @@ pub fn resolve_teleport_arrival(
 
 /// The floor table of the bundle `cells` run over; `None` on a fixture or source World.
 pub fn table_of(cells: &NativeEntryMovementCells) -> Option<&FloorTable> {
-    bundle_map(cells).map(|map| &map.floors)
+    bundle_map(cells).map(|map| map.floors.as_ref())
 }
 
 fn bundle_map(cells: &NativeEntryMovementCells) -> Option<&super::boot::BundleMap> {
@@ -777,6 +800,7 @@ pub struct BundleStepProof<'a> {
     closed: &'a dyn CellBlocker,
     destination: MovementLocalPosition,
     starts_stairhop: bool,
+    turn: Option<MovementFacing>,
 }
 
 /// Proves `actor`'s step `direction` from its current position over the bundle `cells`.
@@ -798,7 +822,7 @@ pub fn prepare_bundle_step<'a>(
 ) -> Result<BundleStepProof<'a>, MovementError> {
     let table = table_of(cells).ok_or(MovementError::NotQualified)?;
     qualify_origin(runtime, cells, actor, session, expected, Some(direction))?;
-    let (destination, starts_stairhop) = destination(
+    let (destination, starts_stairhop, turn) = destination(
         runtime.arbaziloth_doomforge_open(),
         cells,
         table,
@@ -818,6 +842,7 @@ pub fn prepare_bundle_step<'a>(
         closed,
         destination,
         starts_stairhop,
+        turn,
     };
     proof.validate(runtime)?;
     Ok(proof)
@@ -958,7 +983,7 @@ pub fn blocked_step_source(
     if live_floor_mask(cells, table, cell(entered)) == 0 {
         return None;
     }
-    let (landing, _) = destination(
+    let (landing, ..) = destination(
         runtime.arbaziloth_doomforge_open(),
         cells,
         table,
@@ -979,7 +1004,7 @@ fn destination(
     direction: CardinalStep,
     pz_blocked: bool,
     closed: &dyn CellBlocker,
-) -> Result<(MovementLocalPosition, bool), MovementError> {
+) -> Result<(MovementLocalPosition, bool, Option<MovementFacing>), MovementError> {
     // A closed door blocks the entered tile and every tile a floor change resolves onto
     // before any teleport on it applies (WORLD-INTERACTION-0 §6.6); `landable` guards the
     // teleport destination.
@@ -1006,7 +1031,7 @@ fn destination(
         }
     };
     let floor = height::entry_floor(cells, table, origin, direction, closed, pz_blocked, &ground);
-    let ((x, y, z), starts_stairhop) = resolve_landing_with_teleports(
+    let ((x, y, z), starts_stairhop, turn) = resolve_landing_with_teleports(
         ground,
         landable_of(cells, pz_blocked, closed),
         (origin.x, origin.y, floor),
@@ -1051,6 +1076,7 @@ fn destination(
             floor: i16::try_from(z).map_err(|_| MovementError::CoordinateOverflow)?,
         },
         starts_stairhop,
+        turn,
     ))
 }
 
@@ -1089,7 +1115,7 @@ impl BundleStepProof<'_> {
             self.pz_blocked,
             self.closed,
         )?;
-        if observed != (self.destination, self.starts_stairhop) {
+        if observed != (self.destination, self.starts_stairhop, self.turn) {
             return Err(MovementError::SnapshotMismatch);
         }
         let origin = self.expected.position();
@@ -1144,7 +1170,7 @@ impl crate::foundation::SourceStepCommitProof for BundleStepProof<'_> {
         MovementLocalPosition,
         MovementFacing,
     ) {
-        let facing = self.direction.facing();
+        let facing = self.turn.unwrap_or(self.direction.facing());
         (self.actor, self.expected, self.destination, facing)
     }
 }
@@ -1630,6 +1656,45 @@ mod tests {
             Err(Refusal::Chain)
         );
         assert_eq!(looped.validate(&w), Err(pos(3, 2, 7).expect("pos")));
+    }
+
+    #[test]
+    fn the_last_floor_change_turns_the_creature() {
+        let turn = |table: &FloorTable, origin, direction| {
+            resolve_landing_with_teleports(
+                world(&[7, 8, 9], &[]),
+                |_| true,
+                origin,
+                direction,
+                &|cell| table.mask(cell),
+                |at| table.teleport(at),
+                &|_| false,
+            )
+            .map(|(_, _, turn)| turn)
+        };
+        // A north stair entered from the side turns the creature north, and back south below it.
+        let up = table(&[((3, 3, 8), NORTH)]);
+        assert_eq!(
+            turn(&up, (4, 3, 8), CardinalStep::West),
+            Ok(Some(MovementFacing::North))
+        );
+        let down = table(&[((3, 3, 8), NORTH), ((3, 3, 7), DOWN)]);
+        assert_eq!(
+            turn(&down, (4, 3, 7), CardinalStep::West),
+            Ok(Some(MovementFacing::South))
+        );
+        // The longer axis decides, and an exact diagonal keeps the step's direction.
+        let long = table(&[((3, 3, 8), EASTALT | NORTH)]);
+        assert_eq!(
+            turn(&long, (3, 4, 8), CardinalStep::North),
+            Ok(Some(MovementFacing::East))
+        );
+        let corner = table(&[((3, 3, 8), EAST | NORTH)]);
+        assert_eq!(turn(&corner, (4, 3, 8), CardinalStep::West), Ok(None));
+        // A level step and a straight fall keep the step's direction.
+        assert_eq!(turn(&up, (6, 6, 8), CardinalStep::West), Ok(None));
+        let hole = table(&[((3, 3, 7), DOWN)]);
+        assert_eq!(turn(&hole, (4, 3, 7), CardinalStep::West), Ok(None));
     }
 
     #[test]

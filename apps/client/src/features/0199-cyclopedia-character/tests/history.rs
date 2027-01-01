@@ -150,10 +150,11 @@ fn store_summary_uses_newest_entitlement_revision_for_navigation() -> Result<(),
     outbox.cyclopedia_character_initialize(true);
     link.cyclopedia_character_request(Intent::SelectTab(CharacterTab::StoreSummary));
     let _ = commands.try_recv().map_err(|_| "store request")?;
-    let newest = StoreSummary { blessings: vec!["new entitlement".into()], permanent_prey_slots: 2, prey_wildcards: 3, hirelings: 1 };
+    let newest = StoreSummary { blessings: vec!["new entitlement".into()], permanent_prey_slots: 2, prey_wildcards: 3, hirelings: 1, purchased_furniture: Some(3) };
     outbox.cyclopedia_character_result(&accepted(TabView::StoreSummary(newest).encode().map_err(|_| "encode")?, 5));
-    let stale = StoreSummary { blessings: vec!["old entitlement".into()], permanent_prey_slots: 1, prey_wildcards: 0, hirelings: 0 };
+    let stale = StoreSummary { blessings: vec!["old entitlement".into()], permanent_prey_slots: 1, prey_wildcards: 0, hirelings: 0, purchased_furniture: None };
     outbox.cyclopedia_character_result(&accepted(TabView::StoreSummary(stale).encode().map_err(|_| "encode")?, 4));
+    assert_eq!(link.cyclopedia_character_panel().store.and_then(|summary| summary.purchased_furniture), Some(3));
     assert_eq!(link.cyclopedia_character_panel().store.and_then(|summary| summary.blessings.into_iter().next()).as_deref(), Some("new entitlement"));
     Ok(())
 }

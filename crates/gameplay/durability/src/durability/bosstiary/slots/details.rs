@@ -27,6 +27,7 @@ pub(super) fn slot_details(
         bonuses[i] = loot_bonus_percent(points, mastered);
     }
     SlotDetails {
+        progress: None,
         base_bonus: loot_bonus_percent(points, false),
         bonuses,
         boosted: boosted.into(),

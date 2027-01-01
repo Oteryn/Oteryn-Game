@@ -140,6 +140,7 @@ fn scenario() -> TestResult {
                 view: 0,
                 key: SortKey::StackSize,
                 descending: false,
+                containers_first: true,
                 recursive: true,
             };
             // A closed target cannot authorize sorting.
@@ -237,6 +238,7 @@ fn scenario() -> TestResult {
                     let r = Request {
                         key,
                         descending,
+                        containers_first: true,
                         recursive: false,
                         ..request
                     };
@@ -295,6 +297,7 @@ fn scenario() -> TestResult {
                 view: 0,
                 key: SortKey::Name,
                 descending: false,
+                containers_first: true,
                 recursive: false,
             };
             assert_eq!(
@@ -331,6 +334,7 @@ fn scenario() -> TestResult {
             view: 0,
             key: SortKey::Name,
             descending: false,
+            containers_first: true,
             recursive: true,
         };
         let command = plain.continuity.next_command_id + 1;

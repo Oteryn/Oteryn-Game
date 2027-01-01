@@ -342,6 +342,10 @@ impl ProductionProficiencyCatalogue {
                         .flat_attack
                         .checked_add(value.numerator / i64::try_from(value.denominator).ok()?)?;
                 }
+                ProjectV2ProficiencyPerk::AttackRange { value } => {
+                    let tiles = u8::try_from(proficiency_defense_points(*value)?).ok()?;
+                    effects.attack_range = effects.attack_range.checked_add(tiles)?;
+                }
                 ProjectV2ProficiencyPerk::Defence { value } => {
                     effects.defense = effects
                         .defense
@@ -448,6 +452,8 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProficiencyAttackEffects {
     pub flat_attack: i64,
+    /// Tiles added to the shoot range.
+    pub attack_range: u8,
     /// Flat selected proficiency inputs required by player mitigation.
     pub defense: i32,
     pub weapon_shield_modifier: i32,

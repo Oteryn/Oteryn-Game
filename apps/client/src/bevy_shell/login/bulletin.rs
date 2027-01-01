@@ -20,6 +20,11 @@ impl State {
         self.refresh();
         Ok(())
     }
+    pub(in crate::bevy_shell) fn show_news(&mut self) {
+        self.calendar = false;
+        self.visible = true;
+        self.refresh();
+    }
     fn text(&self) -> &str {
         if self.body.is_empty() {
             if self.calendar {

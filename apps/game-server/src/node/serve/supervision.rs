@@ -4,20 +4,27 @@ use crate::map::boot::BundleCollisionIndexExt;
 mod item_audit_cleanup;
 
 pub(super) struct Serving<'a, 'f, 's> {
-    pub(super) listener: &'a TcpListener,
     pub(super) control: &'a UnixListener,
-    pub(super) listener_config: GameplayListenerConfig,
-    pub(super) owners: GameplaySeamOwners<'a, 'f, 's>,
+    /// Every Channel of this node. The first fences the World work that names a Channel.
+    pub(super) channels: Vec<ServingChannel<'a, 'f, 's>>,
     pub(super) material: &'a Material,
     pub(super) journal: Option<journal_worker::PreparedJournal>,
     pub(super) worker_coins: Option<crate::native_admission_source::coins::CoinClient>,
+    pub(super) shutdown: &'a CancellationToken,
+    pub(super) reset_epoch: u64,
+    pub(super) signalled: &'a CancellationToken,
+}
+
+/// What runs once for each Channel.
+pub(super) struct ServingChannel<'a, 'f, 's> {
+    pub(super) channel: ChannelId,
+    pub(super) listener: &'a TcpListener,
+    pub(super) listener_config: GameplayListenerConfig,
+    pub(super) owners: GameplaySeamOwners<'a, 'f, 's>,
     pub(super) readiness: &'a BootReadiness<'a>,
     pub(super) reporter: Option<super::super::runtime_status::Reporter<SystemClock>>,
-    pub(super) shutdown: &'a CancellationToken,
     pub(super) last_position_flush: &'a crate::gameplay_transport::LastPositionFlush,
-    pub(super) reset_epoch: u64,
     pub(super) generation: u64,
-    pub(super) signalled: &'a CancellationToken,
     pub(super) timed_npcs: bundle_npcs::TimedNpcSpawns,
     /// The room the qualification `spawn` command places creatures in.
     pub(super) spawn_room: &'a crate::content::QualifiedNativeEntryRoom,
@@ -44,95 +51,204 @@ fn scheduled_holder_family<F: Future>(
 
 pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootError> {
     let Serving {
-        listener,
         control,
-        listener_config,
-        owners,
+        channels,
         material,
         journal,
         worker_coins,
-        readiness,
-        reporter,
         shutdown,
-        last_position_flush,
         reset_epoch,
-        generation,
         signalled,
-        timed_npcs,
-        spawn_room,
     } = serving;
-    let root = owners.root;
-    let authority = owners.character;
-    let proof = owners.holder;
-    let evidence = owners.evidence;
-    let achievements = owners.achievements;
-    let native = owners
+    use super::super::admin_socket;
+    let config = &material.config;
+    let loops_stop = CancellationToken::new();
+    let reset_watch = world_reset::ResetWatch::default();
+    let drains: Vec<_> = channels
+        .iter()
+        .map(|_| {
+            crate::gameplay_transport::gameplay_drain::GameplayDrain::at_reset_epoch(reset_epoch)
+        })
+        .collect();
+    let first = channels.first().ok_or(BootError::Serve)?;
+    let root = first.owners.root;
+    let authority = first.owners.character;
+    let proof = first.owners.holder;
+    let evidence = first.owners.evidence;
+    let achievements = first.owners.achievements;
+    let native = first
+        .owners
         .active_generation
         .and_then(|active| active.native_gameplay());
-    let runtime = owners.runtime;
-    let movement_cells = owners.movement_cells;
-    let premium = owners.premium_coordinator;
-    let config = &material.config;
-    let (active_layers_epoch, active_layers) =
-        super::super::raid_scheduler::world_change_layers(owners.movement_cells);
-    let map = match owners.movement_cells.index() {
-        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-            Some(index.map())
-        }
-        _ => None,
+    let premium = first.owners.premium_coordinator;
+    let npc_talk = first.owners.npc_talk.clone();
+    let first_channel = first.channel;
+    let first_generation = first.generation;
+    let spawn_owners = super::qualification_fixture::SpawnOwners {
+        runtime: first.owners.runtime,
+        room: first.spawn_room,
     };
-    let npc_talk = owners.npc_talk.clone();
     // What the players owe is settled first, then the list of the Channel is saved, then come the
     // last positions. Each has its own time.
     let settle_budget = LAST_POSITION_FLUSH_BUDGET + crate::gameplay_transport::DEBTS_AT_STOP;
-    let flush_budget = if owners.background_save {
+    let flush_budget = if first.owners.background_save {
         settle_budget + crate::gameplay_transport::LIST_SAVED_AT_STOP
     } else {
         settle_budget
     };
-    let raids = super::super::raid_scheduler::RaidScheduler {
-        root,
-        character: authority,
-        node: proof,
-        runtime,
-        npc_talk: npc_talk.as_deref(),
-        map,
-        movement_cells: owners.movement_cells,
-        world: material.world,
-        channel: material.channel,
-        generation,
-        reset_epoch,
-        active_layers_epoch,
-        active_layers,
-        bundle_digest: config
-            .world_bundle
-            .as_ref()
-            .and_then(|bundle| bundle.digest_bytes()),
-    };
-    let outfit_correction = config
-        .admin
-        .as_ref()
-        .filter(|admin| admin.outfit_correction_enabled)
-        .and_then(|_| {
-            super::super::admin_outfit_correction::OutfitCorrectionExecutor::from_channel_owners(
-                &owners,
-            )
-        });
-    let loops_stop = CancellationToken::new();
-    let reset_watch = world_reset::ResetWatch::default();
-    let drain =
-        crate::gameplay_transport::gameplay_drain::GameplayDrain::at_reset_epoch(reset_epoch);
     // Box each long-lived family before the supervisor retains it. Inline loop
     // futures also inflate the enclosing boot/run construction and poll frames,
     // leaving too little of the node stack for a player's first command.
-    let mut gameplay = holder_family(Box::pin(world_reset::serve_watching_reset(
-        listener,
-        listener_config,
-        owners,
-        shutdown,
-        &reset_watch,
-        &drain,
-    )));
+    let mut gameplay = Vec::with_capacity(channels.len());
+    let mut raids = Vec::with_capacity(channels.len());
+    let mut spawns = Vec::with_capacity(channels.len());
+    let mut timed_npcs = Vec::with_capacity(channels.len());
+    let mut lights = Vec::with_capacity(channels.len());
+    let mut closures = Vec::with_capacity(channels.len());
+    let mut admin_channels = Vec::with_capacity(channels.len());
+    let mut readiness = Vec::with_capacity(channels.len());
+    let mut reporters = Vec::with_capacity(channels.len());
+    let mut flushes = Vec::with_capacity(channels.len());
+    for (channel, drain) in channels.into_iter().zip(&drains) {
+        let owners = channel.owners;
+        let runtime = owners.runtime;
+        let movement_cells = owners.movement_cells;
+        let (active_layers_epoch, active_layers) =
+            super::super::raid_scheduler::world_change_layers(movement_cells);
+        let map = match movement_cells.index() {
+            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
+                Some(index.map())
+            }
+            _ => None,
+        };
+        let raid = super::super::raid_scheduler::RaidScheduler {
+            root,
+            character: authority,
+            node: proof,
+            runtime,
+            npc_talk: npc_talk.as_deref(),
+            map,
+            movement_cells,
+            world: material.world,
+            channel: channel.channel,
+            generation: channel.generation,
+            reset_epoch,
+            active_layers_epoch,
+            active_layers,
+            bundle_digest: config
+                .world_bundle
+                .as_ref()
+                .and_then(|bundle| bundle.digest_bytes()),
+        };
+        let outfit_correction = config
+            .admin
+            .as_ref()
+            .filter(|admin| admin.outfit_correction_enabled)
+            .and_then(|_| {
+                super::super::admin_outfit_correction::OutfitCorrectionExecutor::from_channel_owners(
+                    &owners,
+                )
+            });
+        let admin_raid = admin_socket::raid::Context::from_config(&raid, config.admin.as_ref())
+            .map_err(|_| BootError::ContentActivation("admin_raid_allowlist"))?;
+        let admin_spawn = admin_socket::spawn::Context::from_config(&raid, config.admin.as_ref());
+        let admin_messages =
+            admin_socket::messages::Context::from_config(&raid, config.admin.as_ref(), drain);
+        let rescue_map = {
+            let locked = runtime.lock().await;
+            let pin = locked.content_pin();
+            admin_socket::RescuePlacementMap {
+                world: material.world,
+                channel: channel.channel,
+                registration: proof.fact(),
+                generation: channel.generation,
+                cells: movement_cells,
+                activation_sequence: pin.activation_sequence(),
+                frame_digest: pin.frame_binding_digest(),
+                client_digest: pin.client_artifact_digest(),
+                map_digest: locked.map_revision_digest(),
+                reset_epoch,
+            }
+        };
+        let value_changes = config
+            .admin
+            .as_ref()
+            .and_then(|admin| admin.value_changes.as_ref())
+            .and_then(|policy| {
+                admin_socket::adm_g10::Owner::capture(root, authority, native, policy)
+            });
+        admin_channels.push(admin_socket::channels::ChannelAdmin {
+            scope: admin_socket::staff_rename::StaffRenameRoute::new(
+                root,
+                authority,
+                proof,
+                material.world,
+                channel.channel,
+                channel.generation,
+            )
+            .into_scope(
+                value_changes,
+                admin_raid,
+                admin_spawn,
+                admin_messages,
+                drains.iter().map(|drain| drain.saves().clone()).collect(),
+            ),
+            rescue_map,
+            outfit_correction,
+        });
+        gameplay.push(holder_family(Box::pin(world_reset::serve_watching_reset(
+            channel.listener,
+            channel.listener_config,
+            owners,
+            shutdown,
+            &reset_watch,
+            drain,
+        ))));
+        raids.push(Box::pin(super::super::raid_scheduler::run(
+            raid,
+            config.admin.as_ref(),
+            drain.messages(),
+            &loops_stop,
+            drains.len() > 1,
+        )));
+        spawns.push(holder_family(Box::pin(admin_socket::spawn::run(
+            admin_spawn,
+            &loops_stop,
+        ))));
+        timed_npcs.push(Box::pin(timed_npc_loop(
+            runtime,
+            channel.timed_npcs,
+            map.map(|map| &map.facts),
+            &loops_stop,
+            crate::world_clock::now_utc_ms,
+            async |contact_events| {
+                // Crystal a_piece_of_cake_config.lua:456-483 uses a committed next-save
+                // flag for Brutus. Read errors keep the last known presence.
+                let brutus = root.cake_brutus_present(material.world).await;
+                let contacts = bundle_npcs::TimedNpcSpawns::read_event_contacts(
+                    root,
+                    material.world,
+                    contact_events,
+                )
+                .await;
+                (brutus, contacts)
+            },
+        )));
+        lights.push(Box::pin(light_period_loop(runtime, map, &loops_stop)));
+        closures.push(Box::pin(account_closure_offline_loop(
+            root,
+            authority,
+            proof,
+            runtime,
+            (material.world, channel.channel),
+            &loops_stop,
+        )));
+        readiness.push(channel.readiness);
+        reporters.push(channel.reporter);
+        flushes.push(channel.last_position_flush);
+    }
+    admin_socket::messages::join(&mut admin_channels);
+    let mut gameplay = channel_set::GameplayLoops::new(gameplay);
     let mut control_task = holder_family(Box::pin(control_loop(
         control,
         root,
@@ -142,60 +258,14 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         &material.intents,
         config,
         native,
-        Some(super::qualification_fixture::SpawnOwners {
-            runtime,
-            room: spawn_room,
-        }),
+        Some(spawn_owners),
         premium,
         shutdown,
     )));
-    use super::super::admin_socket;
-    let admin_raid = admin_socket::raid::Context::from_config(&raids, config.admin.as_ref())
-        .map_err(|_| BootError::ContentActivation("admin_raid_allowlist"))?;
-    let admin_spawn = admin_socket::spawn::Context::from_config(&raids, config.admin.as_ref());
-    let admin_messages =
-        admin_socket::messages::Context::from_config(&raids, config.admin.as_ref(), &drain);
-    let rescue_map = {
-        let channel = runtime.lock().await;
-        let pin = channel.content_pin();
-        admin_socket::RescuePlacementMap {
-            world: material.world,
-            channel: material.channel,
-            registration: proof.fact(),
-            generation,
-            cells: movement_cells,
-            activation_sequence: pin.activation_sequence(),
-            frame_digest: pin.frame_binding_digest(),
-            client_digest: pin.client_artifact_digest(),
-            map_digest: channel.map_revision_digest(),
-            reset_epoch,
-        }
-    };
-    let value_changes = config
-        .admin
-        .as_ref()
-        .and_then(|admin| admin.value_changes.as_ref())
-        .and_then(|policy| admin_socket::adm_g10::Owner::capture(root, authority, native, policy));
     let mut admin = holder_family(Box::pin(admin_socket::serve(
         config.admin.as_ref(),
         root,
-        admin_socket::staff_rename::StaffRenameRoute::new(
-            root,
-            authority,
-            proof,
-            material.world,
-            material.channel,
-            generation,
-        )
-        .into_scope(
-            value_changes,
-            admin_raid,
-            admin_spawn,
-            admin_messages,
-            drain.saves().clone(),
-        ),
-        rescue_map,
-        outfit_correction.as_ref(),
+        admin_channels,
         &loops_stop,
     )));
     let mut expiry = holder_family(Box::pin(both(
@@ -229,7 +299,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 ))),
             ),
             both(
-                holder_family(Box::pin(admin_socket::spawn::run(admin_spawn, &loops_stop))),
+                channel_set::every(spawns),
                 holder_family(Box::pin(super::super::maintenance_stages::run(
                     config
                         .admin
@@ -300,8 +370,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                                     root,
                                     authority,
                                     proof,
-                                    RuntimeScopeRefV1::channel(material.world, material.channel),
-                                    generation,
+                                    RuntimeScopeRefV1::channel(material.world, first_channel),
+                                    first_generation,
                                     &loops_stop,
                                 ),
                             )),
@@ -315,12 +385,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                         ),
                     ),
                 ),
-                super::super::raid_scheduler::run(
-                    raids,
-                    config.admin.as_ref(),
-                    drain.messages(),
-                    &loops_stop,
-                ),
+                channel_set::every(raids),
             ),
             account_characters_loop(
                 root,
@@ -389,36 +454,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 &loops_stop,
             ),
             both(
-                timed_npc_loop(
-                    runtime,
-                    timed_npcs,
-                    map.map(|map| &map.facts),
-                    &loops_stop,
-                    crate::world_clock::now_utc_ms,
-                    async |contact_events| {
-                        // Crystal a_piece_of_cake_config.lua:456-483 uses a committed next-save
-                        // flag for Brutus. Read errors keep the last known presence.
-                        let brutus = root.cake_brutus_present(material.world).await;
-                        let contacts = bundle_npcs::TimedNpcSpawns::read_event_contacts(
-                            root,
-                            material.world,
-                            contact_events,
-                        )
-                        .await;
-                        (brutus, contacts)
-                    },
-                ),
-                both(
-                    light_period_loop(runtime, map, &loops_stop),
-                    account_closure_offline_loop(
-                        root,
-                        authority,
-                        proof,
-                        runtime,
-                        (material.world, material.channel),
-                        &loops_stop,
-                    ),
-                ),
+                channel_set::every(timed_npcs),
+                both(channel_set::every(lights), channel_set::every(closures)),
             ),
         ),
     )));
@@ -427,14 +464,16 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let mut serve_error = None;
     let mut admin_done = false;
     // A loop that ended is never polled again.
-    let (mut gameplay_done, mut control_done, mut expiry_done) = (false, false, false);
+    let (mut control_done, mut expiry_done) = (false, false);
     let reason = poll_fn(|context| {
         if signal.as_mut().poll(context).is_ready() {
             return Poll::Ready("signal");
         }
-        if let Poll::Ready(result) = gameplay.as_mut().poll(context) {
-            serve_error = result.err();
-            gameplay_done = true;
+        // One Channel that ends takes the node down. Under a World reset the others end their own
+        // drain first.
+        if gameplay.drive(context, &mut serve_error)
+            && (gameplay.all_ended() || !reset_watch.requested())
+        {
             return Poll::Ready("gameplay loop ended");
         }
         if !admin_done && let Poll::Ready(result) = admin.as_mut().poll(context) {
@@ -466,7 +505,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     // Drop an unfinished admin transaction before flush or withdrawal needs its holder.
     drop(admin);
     event(&format!("event=shutdown reason=\"{reason}\""));
-    if let Some(reporter) = &reporter {
+    for reporter in reporters.iter().flatten() {
         reporter.stop_heartbeats();
     }
     // D3 step 10: withdraw readiness first, within the shutdown budget. The
@@ -475,19 +514,26 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let budget = tokio::time::Instant::now() + SHUTDOWN_BUDGET;
     // CHAR-POSITION-0 §3.2: the tracked last positions are written while the sessions are still
     // fenced in, so before the withdrawal, within its own share of the budget.
-    if !gameplay_done {
-        last_position_flush.request();
-        let mut flushed = pin!(first(
-            last_position_flush.done(),
-            tokio::time::sleep(flush_budget),
-        ));
+    // Every Channel writes at the same time, so they share this one share.
+    if !gameplay.all_ended() {
+        let mut flushing = Vec::with_capacity(flushes.len());
+        for (channel, flush) in flushes.iter().enumerate() {
+            if !gameplay.ended(channel) {
+                flush.request();
+            }
+            flushing.push(Box::pin(flush.done()));
+        }
+        let mut flushed = vec![false; flushing.len()];
+        let mut deadline = pin!(tokio::time::sleep(flush_budget));
         poll_fn(|context| {
-            if flushed.as_mut().poll(context).is_ready() {
+            for (flushed, flush) in flushed.iter_mut().zip(&mut flushing) {
+                *flushed = *flushed || flush.as_mut().poll(context).is_ready();
+            }
+            if gameplay.flushed(&flushed) || deadline.as_mut().poll(context).is_ready() {
                 return Poll::Ready(());
             }
-            if let Poll::Ready(result) = gameplay.as_mut().poll(context) {
-                serve_error = result.err();
-                gameplay_done = true;
+            gameplay.drive(context, &mut serve_error);
+            if gameplay.flushed(&flushed) {
                 return Poll::Ready(());
             }
             if !control_done && control_task.as_mut().poll(context).is_ready() {
@@ -510,15 +556,12 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let budget = budget.max(
         tokio::time::Instant::now() + SHUTDOWN_BUDGET.saturating_sub(LAST_POSITION_FLUSH_BUDGET),
     );
-    let mut withdrawal = pin!(readiness.withdraw(budget));
-    let (withdrawn, activity_withdrawn) = poll_fn(|context| {
+    let mut withdrawal = pin!(channel_set::withdraw(readiness.iter().copied(), budget));
+    let withdrawn = poll_fn(|context| {
         if let Poll::Ready(result) = withdrawal.as_mut().poll(context) {
             return Poll::Ready(result);
         }
-        if !gameplay_done && let Poll::Ready(result) = gameplay.as_mut().poll(context) {
-            serve_error = serve_error.take().or(result.err());
-            gameplay_done = true;
-        }
+        gameplay.drive(context, &mut serve_error);
         if !control_done && control_task.as_mut().poll(context).is_ready() {
             control_done = true;
         }
@@ -534,18 +577,20 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         Poll::Pending
     })
     .await;
-    if let Some(reporter) = &reporter {
-        reporter.withdrawn(withdrawn.as_ref().ok());
-    }
-    if let Err(error) = withdrawn {
-        event(&format!(
-            "event=readiness ready=false result=failed reason=\"{error}\""
-        ));
-    }
-    if let Err(error) = activity_withdrawn {
-        event(&format!(
-            "event=readiness ready=false result=failed scope=activity reason=\"{error}\""
-        ));
+    for ((withdrawn, activity_withdrawn), reporter) in withdrawn.into_iter().zip(&reporters) {
+        if let Some(reporter) = reporter {
+            reporter.withdrawn(withdrawn.as_ref().ok());
+        }
+        if let Err(error) = withdrawn {
+            event(&format!(
+                "event=readiness ready=false result=failed reason=\"{error}\""
+            ));
+        }
+        if let Err(error) = activity_withdrawn {
+            event(&format!(
+                "event=readiness ready=false result=failed scope=activity reason=\"{error}\""
+            ));
+        }
     }
     shutdown.cancel();
     loops_stop.cancel();
@@ -553,9 +598,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     // midway: each runs to its own outcome under the bounds of its durability
     // passes and Platform exchanges. The supervisor's stop timeout is the
     // outer bound; a kill after it is recovered like any crash.
-    if !gameplay_done {
-        let _ = gameplay.as_mut().await;
-    }
+    gameplay.finish().await;
     if !control_done {
         control_task.as_mut().await;
     }
@@ -568,7 +611,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     if !commands_done {
         commands.as_mut().await;
     }
-    if let Some(reporter) = reporter {
+    for reporter in reporters.into_iter().flatten() {
         reporter
             .finish(budget.saturating_duration_since(tokio::time::Instant::now()))
             .await;

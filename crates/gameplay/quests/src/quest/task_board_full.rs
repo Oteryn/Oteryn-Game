@@ -44,6 +44,10 @@ pub struct TaskBoardData {
     /// Committed server-save day of the most recent Task Board token claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daily_bounty_claim_day: Option<i64>,
+    /// Oldest first. Unknown acquisition days cover legacy stock and grants
+    /// from the separate reward wall. The shared ledger still owns quantity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroll_token_days: Vec<Option<i64>>,
 }
 
 impl TaskBoardData {
@@ -263,6 +267,7 @@ pub enum TaskBoardAction {
     #[serde(rename = "ClaimDailyReroll")]
     RetiredDailyReroll,
     ClaimDailyBountyToken,
+    ReplaceOldestBountyToken,
     SetPreferred {
         slot: u8,
         race: Option<String>,
@@ -459,6 +464,31 @@ pub fn apply_action(
     let mut funds = balances.clone();
     settle_period(&mut next, &mut funds, context.period)?;
     let result = apply_inner(&mut next, &mut funds, action, context, draw)?;
+    if result.reroll_tokens_spent != 0 || result.reroll_tokens_granted != 0 {
+        // Only the Task Board spends tokens. Any balance increase between
+        // commands is an external grant, appended after existing stock.
+        let days = &mut next.reroll_token_days;
+        if context.reroll_tokens > MAX_REROLL_TOKENS {
+            // Historical excess is spendable, never extended or replaced.
+            days.clear();
+        } else {
+            let count = usize::try_from(context.reroll_tokens)
+                .map_err(|_| TaskBoardRefusal::InvalidInput)?;
+            if days.len() > count {
+                days.drain(..days.len() - count);
+            }
+            days.resize(count, None);
+            if result.reroll_tokens_spent == 1 {
+                if days.is_empty() {
+                    return Err(TaskBoardRefusal::InsufficientResources);
+                }
+                days.remove(0);
+            }
+            if result.reroll_tokens_granted == 1 {
+                days.push(context.reset_day);
+            }
+        }
+    }
     *data = next;
     *balances = funds;
     Ok(result)
@@ -640,9 +670,14 @@ fn apply_inner(
             generate_bounty(&mut data.bounty, context, draw)?;
         }
         TaskBoardAction::RetiredDailyReroll => return Err(TaskBoardRefusal::RetiredAction),
-        TaskBoardAction::ClaimDailyBountyToken => {
+        TaskBoardAction::ClaimDailyBountyToken | TaskBoardAction::ReplaceOldestBountyToken => {
             let day = context.reset_day.ok_or(TaskBoardRefusal::WrongState)?;
-            if context.reroll_tokens >= MAX_REROLL_TOKENS {
+            if matches!(action, TaskBoardAction::ReplaceOldestBountyToken) {
+                if context.reroll_tokens != MAX_REROLL_TOKENS {
+                    return Err(TaskBoardRefusal::WrongState);
+                }
+                effects.reroll_tokens_spent = 1;
+            } else if context.reroll_tokens >= MAX_REROLL_TOKENS {
                 return Err(TaskBoardRefusal::LimitReached);
             }
             if data.daily_bounty_claimed_for_committed_reset(day) {

@@ -108,6 +108,7 @@ fn restored_window_asks_again_after_a_read_in_flight() -> TestResult {
 fn slots(remove_fee: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 4,
             bonuses: [4, 0],
             boosted: String::new(),

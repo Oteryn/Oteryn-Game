@@ -60,7 +60,7 @@ impl ChatRuntime {
                 },
                 speaker_name,
                 text: text.into(),
-                mode: ChatSpeechMode::MonsterSay,
+                mode: ChatSpeechMode::MonsterYell,
                 position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
                     x: at.x,
                     y: at.y,

@@ -285,3 +285,57 @@ fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> T
     );
     Ok(())
 }
+
+#[test]
+fn saved_bag_open_uses_the_selected_column_and_category() -> TestResult {
+    use oteryn_client_ui::quick_loot::DestinationKind;
+    use oteryn_session::quick_loot::{
+        QuickLootDestination, QuickLootDestinations, encode_quick_loot_destinations,
+    };
+    for kind in [DestinationKind::Loot, DestinationKind::Obtain] {
+        let (mut app, mut commands, outbox) = fixture(true)?;
+        outbox.bevy_quick_loot_destinations_selected();
+        crate::play::PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(Default::default()),
+            Some(Default::default()),
+            true,
+            true,
+        );
+        open(&mut app)?;
+        assert_eq!(
+            managed_request(&mut commands)?.action,
+            QuickLootAction::ReviewDestinations
+        );
+        let bag = |id| QuickLootDestination {
+            category: Some(Category::Gold),
+            recipient: Recipient::Container,
+            recipient_id: Some([id; 16]),
+        };
+        let saved = QuickLootDestinations {
+            loot: vec![bag(42)],
+            obtain: vec![bag(43)],
+            fallback_to_main: false,
+        };
+        outbox.bevy_quick_loot_destinations_response(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: encode_quick_loot_destinations(&saved)
+                .map_err(|error| format!("{error:?}"))?,
+        });
+        app.update();
+        let entity = control(&mut app, Kind::OpenBag(kind, Some(Category::Gold)))?;
+        app.world_mut().trigger(Activate { entity });
+        assert_eq!(
+            commands.try_recv()?,
+            PlayCommand::ContainerView(
+                oteryn_session::container_tree::ContainerViewIntent::OpenDestination {
+                    obtain: kind == DestinationKind::Obtain,
+                    category: Category::Gold as u8,
+                },
+            )
+        );
+    }
+    Ok(())
+}

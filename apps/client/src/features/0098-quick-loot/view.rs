@@ -37,6 +37,10 @@ fn loot_panel(mailbox: &crate::play::mailbox::Mailbox) -> oteryn_client_ui::quic
 pub enum QuickLootControl {
     Request(oteryn_client_ui::quick_loot::Action),
     OpenDestination(Option<oteryn_client_ui::quick_loot::QuickLootCategory>),
+    OpenBag(
+        oteryn_client_ui::quick_loot::DestinationKind,
+        Option<oteryn_client_ui::quick_loot::QuickLootCategory>,
+    ),
     Catalogue,
     Store,
     Close,
@@ -59,6 +63,40 @@ impl PlayLink {
         }
         let panel = &mut mailbox.discovery.loot;
         let action = match control {
+            QuickLootControl::OpenBag(kind, category) => {
+                if !panel.selected || !panel.destinations_selected || panel.pending.is_some() {
+                    return false;
+                }
+                let obtain = kind == oteryn_client_ui::quick_loot::DestinationKind::Obtain;
+                let Some(saved) = &panel.saved_destinations else {
+                    return false;
+                };
+                let rows = if obtain { &saved.obtain } else { &saved.loot };
+                if !rows.iter().any(|entry| {
+                    entry.category == category
+                        && entry.recipient == QuickLootRecipient::Container
+                        && entry.recipient_id.is_some()
+                }) || mailbox.inventory_shutdown
+                {
+                    return false;
+                }
+                let Some(intent) = mailbox
+                    .containers
+                    .open_saved_destination(obtain, category.map_or(0, |value| value as u8))
+                else {
+                    return false;
+                };
+                if self
+                    .commands
+                    .send(crate::combat_input::PlayCommand::ContainerView(intent))
+                    .is_err()
+                {
+                    mailbox.containers.end();
+                    return false;
+                }
+                mailbox.containers.open = true;
+                return true;
+            }
             QuickLootControl::OpenDestination(category) => {
                 let main = if panel.destinations_selected {
                     panel.saved_destinations.as_ref().is_some_and(|saved| saved.loot.iter().chain(&saved.obtain).any(|entry|

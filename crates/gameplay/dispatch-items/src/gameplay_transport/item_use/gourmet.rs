@@ -13,7 +13,7 @@ use crate::durability::item_use::{
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
-use crate::gameplay_transport::item_use::{UseSource, unix_ms};
+use crate::gameplay_transport::item_use::{UseSource, cues, unix_ms};
 use crate::interaction_chest_use::entry_chest;
 use crate::spell::actor_conditions::{gourmet_conditions, stage_gourmet_food};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -336,16 +336,20 @@ pub async fn use_gourmet(
             });
         }
     }
-    Some(Ok(
-        crate::gameplay_transport::item_use::gourmet::pending::finish(
-            &mut states,
-            actor,
-            session,
-            result,
-            owner.owner_now().get(),
-        )
-        .unwrap_or(UseDisposition::Rejected),
-    ))
+    let eaten = crate::gameplay_transport::item_use::gourmet::pending::finish(
+        &mut states,
+        actor,
+        session,
+        result,
+        owner.owner_now().get(),
+    )
+    .unwrap_or(UseDisposition::Rejected);
+    if eaten == UseDisposition::Committed
+        && let Some(word) = cues::dish_word(item_id)
+    {
+        cues::say(&owner.states.chat, &runtime, actor, session, word);
+    }
+    Some(Ok(eaten))
 }
 
 /// Periodic and terminal checkpoints come from the same live native conditions.

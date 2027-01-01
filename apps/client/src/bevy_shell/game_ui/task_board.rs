@@ -52,6 +52,7 @@ enum Kind {
     ConfirmDeliver,
     Start(u8),
     Search,
+    Creatures(u16),
     Store,
     Category,
     Buy(u16),
@@ -310,6 +311,22 @@ fn project(
     }
     extras::shop_confirmation(&mut commands, &skins, frame, &state, panel);
     let link = owner.play.as_ref().map(|play| &play.link);
+    if state.tab == Tab::Shop
+        && panel
+            .weekly
+            .as_ref()
+            .is_some_and(|board| board.shop.iter().any(|o| o.kind == 2))
+        && let Some(catalogue) = link.and_then(|link| link.appearance_panel().catalogue)
+        && let Some(selected) = &catalogue.selected
+    {
+        extras::outfit_colours(
+            &mut commands,
+            &skins,
+            frame,
+            selected.selection.colours,
+            &catalogue.palette,
+        );
+    }
     extras::delivery_confirmation(&mut commands, &skins, frame, &state, link);
     widget(
         &mut commands,
@@ -462,9 +479,29 @@ fn activate(
         Kind::Store => {
             play.link.task_board_store(&panel);
         }
+        Kind::Creatures(page) if state.tab == Tab::Preferences && !panel.pending => {
+            if let Ok(field) = fields.single() {
+                let query = field.value().to_string().trim().to_ascii_lowercase();
+                let page = if panel.creatures.as_ref().is_some_and(|p| p.search == query) {
+                    page
+                } else {
+                    0
+                };
+                state.search.clone_from(&query);
+                play.link
+                    .task_board_full_request(FullIntent::Creatures(page, query));
+                state.dirty = true;
+            }
+        }
         Kind::Search => {
             if let Ok(field) = fields.single() {
                 state.search = field.value().to_string();
+                if state.tab == Tab::Preferences && panel.creatures.is_some() {
+                    play.link.task_board_full_request(FullIntent::Creatures(
+                        0,
+                        state.search.trim().to_ascii_lowercase(),
+                    ));
+                }
                 extras::restart_filter(&play.link, &panel, &mut state);
                 state.dirty = true;
             }

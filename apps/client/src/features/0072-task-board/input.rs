@@ -150,6 +150,7 @@ impl PlayLink {
                     | FullIntent::BuyShop(_)
                     | FullIntent::Elite(_)
                     | FullIntent::ClaimDailyBountyToken
+                    | FullIntent::ReplaceOldestBountyToken
             )
         {
             return false;

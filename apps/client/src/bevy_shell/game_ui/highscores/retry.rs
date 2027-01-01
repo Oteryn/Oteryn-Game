@@ -95,6 +95,7 @@ mod tests {
         panel.selected = true;
         panel.reply = Some(oteryn_client_runtime::highscores::wire::HighscoresResult {
             world: None,
+            total_pages: None,
             own_page: None,
             category: 1,
             snapshot_id: 7,

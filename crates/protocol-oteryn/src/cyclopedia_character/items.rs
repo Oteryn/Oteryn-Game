@@ -9,6 +9,8 @@ pub enum Location {
     Depot,
     Stash,
     Inbox,
+    /// Server-side subset of Inbox, never a fifth quantity bucket.
+    StoreInbox,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {

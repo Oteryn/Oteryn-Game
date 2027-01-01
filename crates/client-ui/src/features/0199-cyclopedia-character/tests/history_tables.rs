@@ -63,3 +63,31 @@ fn pvp_history_table_filters_confirmed_kill_kinds_without_changing_the_page()
     assert_eq!(p.offset, 0);
     Ok(())
 }
+
+#[test]
+fn character_history_rejects_complete_reply_exceeding_requested_page()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut panel = CyclopediaCharacterPanel {
+        selected: true,
+        tab: CharacterTab::RecentDeaths,
+        limit: 1,
+        result: Some("confirmed".into()),
+        ..Default::default()
+    };
+    let payload =
+        TabView::RecentDeaths(vec![(1, "First death".into()), (2, "Second death".into())])
+            .encode()
+            .map_err(|_| "encode")?;
+    assert!(request(&mut panel, Intent::Tab).is_some());
+    assert!(!apply_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        }
+    ));
+    assert_eq!(panel.result.as_deref(), Some("confirmed"));
+    Ok(())
+}

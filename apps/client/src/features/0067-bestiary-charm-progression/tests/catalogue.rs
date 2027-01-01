@@ -88,6 +88,7 @@ fn t080_bestiary_catalogue_caller_keeps_confirmed_art_combat_and_loot()
         .charm_progression
         .reply = Some(
         oteryn_client_runtime::charm_progression::CharmProgressionReply {
+            totals: None,
             outcome: oteryn_client_runtime::charm_progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![
@@ -226,6 +227,7 @@ fn creature_details_follow_confirmed_discovery_stages() -> Result<(), Box<dyn st
             p.selected = true;
             p.fields[1] = "7".into();
             p.reply = Some(w::CharmProgressionReply {
+                totals: None,
                 outcome: w::CharmProgressionOutcome::Query,
                 fee_gold: 0,
                 bestiary: vec![w::bestiary::BestiaryRaceProgress {

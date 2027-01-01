@@ -203,6 +203,29 @@ pub struct ScopeConfig {
     pub monster_tasks: Option<u32>,
 }
 
+/// Channels one process may run, the one in `[scope]` included.
+pub const MAX_CHANNELS: usize = 8;
+
+/// One further Channel (`[[channels]]`). What it does not name it shares with the first.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FurtherChannelConfig {
+    pub channel_id: String,
+    pub address: SocketAddr,
+    /// The Channel has its own route, so its own revision.
+    pub route_revision: String,
+    pub preproduction_actor_capacity: u32,
+    #[serde(default)]
+    pub max_players: Option<u32>,
+    #[serde(default)]
+    pub premium_only: bool,
+    /// Both files or neither; without them the Channel serves with the listener's identity.
+    #[serde(default)]
+    pub certificate_chain_file: Option<PathBuf>,
+    #[serde(default)]
+    pub private_key_file: Option<PathBuf>,
+}
+
 impl ScopeConfig {
     /// How the Channel plans its creatures; `None` for a value outside its bounds.
     pub fn monster_planning(&self) -> Option<crate::gameplay_transport::MonsterPlanning> {
@@ -670,6 +693,9 @@ pub struct NodeConfig {
     pub staff: Option<crate::durability::staff::StaffConfig>,
     pub listener: ListenerConfig,
     pub scope: ScopeConfig,
+    /// Further Channels of the same World in this process; `scope` names the first one.
+    #[serde(default)]
+    pub channels: Vec<FurtherChannelConfig>,
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
@@ -926,6 +952,71 @@ impl NodeConfig {
             })
     }
 
+    /// This configuration as the further Channel `channel` runs under it.
+    #[must_use]
+    pub fn for_channel(&self, channel: &FurtherChannelConfig) -> Self {
+        let mut config = self.clone();
+        config.channels.clear();
+        config.scope.channel_id.clone_from(&channel.channel_id);
+        config.scope.premium_only = channel.premium_only;
+        config.scope.max_players = channel.max_players;
+        config.scope.preproduction_actor_capacity = channel.preproduction_actor_capacity;
+        config.listener.address = channel.address;
+        if let (Some(chain), Some(key)) =
+            (&channel.certificate_chain_file, &channel.private_key_file)
+        {
+            config.listener.certificate_chain_file.clone_from(chain);
+            config.listener.private_key_file.clone_from(key);
+        }
+        config
+            .readiness
+            .route_revision
+            .clone_from(&channel.route_revision);
+        config
+    }
+
+    fn check_channels(&self) -> Result<(), ConfigError> {
+        if self.channels.len() >= MAX_CHANNELS {
+            return reject("channels");
+        }
+        let mut ids = vec![self.scope.channel_id.to_ascii_lowercase()];
+        let mut addresses = vec![self.listener.address];
+        addresses.extend(self.metrics.iter().map(|metrics| metrics.address));
+        let mut routes = vec![self.readiness.route_revision.as_str()];
+        for channel in &self.channels {
+            let id = channel.channel_id.to_ascii_lowercase();
+            if !v7_uuid(&channel.channel_id) || ids.contains(&id) {
+                return reject("channels.channel_id");
+            }
+            if channel.address.port() == 0 || addresses.contains(&channel.address) {
+                return reject("channels.address");
+            }
+            if !token(&channel.route_revision, 128, b"")
+                || routes.contains(&channel.route_revision.as_str())
+            {
+                return reject("channels.route_revision");
+            }
+            if channel.preproduction_actor_capacity != PREPRODUCTION_FIRST_SLICE_ACTOR_CAPACITY {
+                return reject("channels.preproduction_actor_capacity");
+            }
+            if channel
+                .max_players
+                .is_some_and(|players| !players_fit(players, self.listener.max_connections))
+            {
+                return reject("channels.max_players");
+            }
+            match (&channel.certificate_chain_file, &channel.private_key_file) {
+                (None, None) => {}
+                (Some(chain), Some(key)) if absolute(chain) && absolute(key) && chain != key => {}
+                _ => return reject("channels.certificate_chain_file"),
+            }
+            ids.push(id);
+            addresses.push(channel.address);
+            routes.push(&channel.route_revision);
+        }
+        Ok(())
+    }
+
     fn validate(&self) -> Result<(), ConfigError> {
         if self
             .chat_relay
@@ -1077,6 +1168,7 @@ impl NodeConfig {
         {
             return reject("metrics.address");
         }
+        self.check_channels()?;
         let readiness = &self.readiness;
         crate::gameplay_transport::world_required_capabilities::validate_declared(
             &readiness.required_gameplay_capabilities,
@@ -1258,6 +1350,14 @@ impl NodeConfig {
                 &self.listener.certificate_chain_file,
                 &self.listener.private_key_file,
             ];
+            for channel in &self.channels {
+                taken.extend(
+                    channel
+                        .certificate_chain_file
+                        .iter()
+                        .chain(&channel.private_key_file),
+                );
+            }
             let mut authorities = vec![
                 platform.source_authority.as_str(),
                 readiness.source_authority.as_str(),
@@ -3183,6 +3283,89 @@ source_authority = "oteryn:game:primary"
                 .as_bytes(),
         )
         .expect("no new check without the key");
+    }
+
+    const FURTHER: &str = r#"
+[[channels]]
+channel_id = "01890a4c-3b2a-7c01-8d11-9a321b7c0004"
+address = "0.0.0.0:7772"
+route_revision = "route-2"
+preproduction_actor_capacity = 131072
+"#;
+
+    fn with_channels(channels: &str) -> Result<NodeConfig, ConfigError> {
+        NodeConfig::parse(format!("{NODE}{channels}").as_bytes())
+    }
+
+    #[test]
+    fn a_further_channel_changes_only_what_it_names() {
+        let node = NodeConfig::parse(NODE.as_bytes()).expect("one Channel");
+        assert!(node.channels.is_empty());
+        let node = with_channels(&format!("{FURTHER}max_players = 40\n")).expect("two Channels");
+        let second = node.for_channel(&node.channels[0]);
+        let mut expected = node.clone();
+        expected.channels.clear();
+        expected.scope.channel_id = "01890a4c-3b2a-7c01-8d11-9a321b7c0004".into();
+        expected.scope.max_players = Some(40);
+        expected.listener.address = "0.0.0.0:7772".parse().expect("address");
+        expected.readiness.route_revision = "route-2".into();
+        assert_eq!(second, expected);
+        let own = with_channels(&format!(
+            "{FURTHER}certificate_chain_file = \"/etc/c2.pem\"\nprivate_key_file = \"/etc/k2.pem\"\n"
+        ))
+        .expect("own identity");
+        let own = own.for_channel(&own.channels[0]).listener;
+        assert_eq!(own.certificate_chain_file, PathBuf::from("/etc/c2.pem"));
+        assert_eq!(own.private_key_file, PathBuf::from("/etc/k2.pem"));
+    }
+
+    #[test]
+    fn a_further_channel_that_clashes_is_refused_by_name() {
+        let node = NodeConfig::parse(NODE.as_bytes()).expect("node");
+        let first = node.scope.channel_id.as_str();
+        let address = node.listener.address.to_string();
+        let second = "01890a4c-3b2a-7c01-8d11-9a321b7c0004";
+        for (from, to, key) in [
+            (second, first, "channels.channel_id"),
+            (second, "not-a-uuid", "channels.channel_id"),
+            ("0.0.0.0:7772", address.as_str(), "channels.address"),
+            ("0.0.0.0:7772", "0.0.0.0:0", "channels.address"),
+            ("route-2", "route-1", "channels.route_revision"),
+            ("131072", "131071", "channels.preproduction_actor_capacity"),
+            ("131072", "131072\nmax_players = 0", "channels.max_players"),
+            (
+                "131072",
+                "131072\nprivate_key_file = \"/etc/k2.pem\"",
+                "channels.certificate_chain_file",
+            ),
+        ] {
+            let refused = with_channels(&FURTHER.replace(from, to)).expect_err("refused");
+            assert_eq!(refused.key, key, "{to}");
+        }
+        assert_eq!(
+            with_channels(&FURTHER.repeat(2)).expect_err("twice").key,
+            "channels.channel_id"
+        );
+        assert!(with_channels(&format!("{FURTHER}world_id = \"{second}\"\n")).is_err());
+    }
+
+    #[test]
+    fn one_process_runs_at_most_eight_channels() {
+        let further = |count: usize| {
+            (0..count)
+                .map(|index| {
+                    FURTHER
+                        .replace("9a321b7c0004", &format!("9a321b7c01{index:02}"))
+                        .replace("7772", &format!("{}", 7780 + index))
+                        .replace("route-2", &format!("route-further-{index}"))
+                })
+                .collect::<String>()
+        };
+        assert_eq!(with_channels(&further(7)).expect("eight").channels.len(), 7);
+        assert_eq!(
+            with_channels(&further(8)).expect_err("nine").key,
+            "channels"
+        );
     }
 
     #[test]

@@ -7,7 +7,7 @@ pub(super) mod world_changes;
 use super::{
     boot_report::{self, Step},
     runtime_status::workers::{self, Worker},
-    scheduler_diagnostics::pass,
+    scheduler_diagnostics::pass_in,
     serve::{BootErrorKind, PROCESS, emit},
 };
 use crate::durability::DurabilityRoot;
@@ -297,6 +297,7 @@ pub(super) async fn run(
     admin: Option<&super::config::AdminConfig>,
     messages: &crate::gameplay_transport::ChannelMessages,
     stop: &CancellationToken,
+    several_channels: bool,
 ) {
     let Some(bundle_digest) = scheduler.bundle_digest else {
         return;
@@ -314,9 +315,11 @@ pub(super) async fn run(
         }
     };
     boot_report::loaded(Step::Raids, catalogue.records().len());
-    workers::started(Worker::Raid);
+    let channel = several_channels.then(|| super::uuid_text(scheduler.channel.as_bytes()));
+    let channel = channel.as_deref();
+    workers::started_in(Worker::Raid, channel);
     if scheduler.reset_epoch != 0 {
-        workers::started(Worker::WorldChanges);
+        workers::started_in(Worker::WorldChanges, channel);
     }
     let robbery_sites = match oteryn_gameplay_world::bank_robbery::loaded(scheduler.movement_cells)
     {
@@ -360,8 +363,9 @@ pub(super) async fn run(
         }
         creature_cycles::observe(&scheduler, generation, &mut horses).await;
         if scheduler.reset_epoch != 0 {
-            let pass = pass(
+            let pass = pass_in(
                 Worker::WorldChanges,
+                channel,
                 "world_changes_pass",
                 Some(Duration::from_secs(1)),
             );
@@ -381,7 +385,7 @@ pub(super) async fn run(
                     return;
                 }
             };
-            let pass = pass(Worker::Raid, "raid_schedule_pass", None);
+            let pass = pass_in(Worker::Raid, channel, "raid_schedule_pass", None);
             let mut late = false;
             let succeeded = match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
                 Err(error) => {

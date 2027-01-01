@@ -10,7 +10,7 @@ pub fn panel_text(panel: &ExivaPanel) -> String {
         return tr!("Loading Exiva permissions…").into();
     };
     lfmt!(
-        "Exiva allow list ({}/100)\r\n{}",
+        "Exiva allow list ({}/200)\r\n{}",
         list.players.len(),
         list.players
             .iter()

@@ -60,6 +60,7 @@ impl Stepper for Peer {
                 ];
                 let products = (0..2)
                     .map(|n| b::Product {
+                        details: None,
                         category: "consumables.exercise-weapons".into(),
                         revision: format!("rev-{n}"),
                         offer: store::StoreOffer {

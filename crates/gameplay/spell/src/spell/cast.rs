@@ -324,7 +324,7 @@ pub use wheel_attack::{PreparedWheelAttackHit, WheelAttackActor, WheelAttackComp
 pub use gate::{
     CastContext, admit_condition_gates, cast, condition_gate, disposition, store_condition_gate,
 };
-pub use live_skill::SwingSkills;
+pub use live_skill::{SwingSkills, TrainedLevels};
 pub use prepare::{
     OwnerCastRefusal, PaidFocusOwnerCast, PaidNativeCallbackCast, PaidNativeCast, PaidOrdinaryCast,
     PaidSourceSelfCast, admit_cast_in_protection_zone, prepare_conjure_owner_cast_with_caster,

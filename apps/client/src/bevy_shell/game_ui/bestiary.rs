@@ -97,7 +97,16 @@ fn current_fee(
     panel: &Panel,
     intent: Intent,
 ) -> Option<u64> {
-    let expansion = panel.reply.as_ref()?.charms.assignment_slot_limit.is_none();
+    let reply = panel.reply.as_ref()?;
+    if intent == Intent::ResetAll
+        && reply
+            .totals
+            .as_ref()
+            .is_some_and(|totals| totals.first_reset_free)
+    {
+        return Some(0);
+    }
+    let expansion = reply.charms.assignment_slot_limit.is_none();
     let level = play.link.skill_progress_panel().complete?.level;
     fee(intent, level, expansion)
 }

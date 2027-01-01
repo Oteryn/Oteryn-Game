@@ -60,9 +60,17 @@ pub(in crate::bevy_shell) fn open(owner: &HostOwner, target: &Target) -> bool {
     play.link.rule_violation_open(&target.name);
     play.link.player_report_panel().open
 }
-fn reasons() -> impl ExactSizeIterator<Item = (u8, String)> {
-    (0..=wire::MAX_REPORT_REASON).map(|id| {
-        let mut panel = Panel::default();
+fn reasons(named: bool) -> impl ExactSizeIterator<Item = (u8, String)> {
+    let last = if named {
+        wire::MAX_NAMED_REPORT_REASON
+    } else {
+        wire::MAX_REPORT_REASON
+    };
+    (0..=last).map(move |id| {
+        let mut panel = Panel {
+            named_selected: named,
+            ..Panel::default()
+        };
         panel.fields[0] = id.to_string();
         (id, panel.reason_help())
     })
@@ -78,12 +86,15 @@ fn actions() -> [(u8, &'static str); 3] {
         (2, "Bot"),
     ]
 }
-fn suggestions() -> [(wire::SanctionSuggestion, &'static str); 3] {
-    use wire::SanctionSuggestion::{AccountBan, Namelock, None};
+fn suggestions() -> [(wire::SanctionSuggestion, &'static str); 6] {
+    use wire::SanctionSuggestion::{AccountBan, FinalWarning, IpBan, Namelock, None, Notation};
     [
         (None, tr("No suggestion", "Bez sugestii")),
         (AccountBan, tr("Suggest account ban", "Blokada konta")),
         (Namelock, tr("Suggest namelock", "Blokada nazwy")),
+        (FinalWarning, oteryn_client_ui::tr!("Final warning")),
+        (Notation, oteryn_client_ui::tr!("Notation")),
+        (IpBan, oteryn_client_ui::tr!("IP ban")),
     ]
 }
 #[derive(Component)]
@@ -318,7 +329,7 @@ fn project(
     }
     label(&mut commands, &skins, body, tr("Reason:", "Powód:"), 9.);
     let list = choices(&mut commands, body, "reasonList", 100.);
-    for (id, help) in reasons() {
+    for (id, help) in reasons(panel.named_selected) {
         let name = help.lines().next().unwrap_or(&help);
         option(
             &mut commands,
@@ -347,18 +358,26 @@ fn project(
             name,
         );
     }
-    // Never offer an IP ban. The wire supports only these three suggestions.
     if panel.named_selected {
-        let line = row(&mut commands, body, 20., 5.);
-        for (suggestion, name) in suggestions() {
-            option(
-                &mut commands,
-                &skins,
-                line,
-                generation,
-                Kind::Suggestion(suggestion),
-                name,
-            );
+        label(
+            &mut commands,
+            &skins,
+            body,
+            oteryn_client_ui::tr!("Suggestion only. Staff decide."),
+            5.,
+        );
+        for group in suggestions().chunks(3) {
+            let line = row(&mut commands, body, 20., 5.);
+            for &(suggestion, name) in group {
+                option(
+                    &mut commands,
+                    &skins,
+                    line,
+                    generation,
+                    Kind::Suggestion(suggestion),
+                    name,
+                );
+            }
         }
     }
     label(

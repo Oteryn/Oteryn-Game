@@ -75,7 +75,7 @@ fn the_death_window_lists_the_blessing_and_every_loss_before_continue() -> TestR
         vec![
             (664, vec![], vec![0]),
             general(legacy_stats()),
-            (6331, vec![], report),
+            (6331, vec![1], report),
         ],
         async |app, outbox| {
             rendered(app, "Level: 42").await?;

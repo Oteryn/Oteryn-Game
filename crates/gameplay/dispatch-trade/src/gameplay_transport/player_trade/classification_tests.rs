@@ -46,3 +46,24 @@ fn player_trade_refusal_causes_are_preserved() {
         "durability_durability_work_is_unavailable"
     );
 }
+
+#[test]
+fn player_trade_offer_refusals_name_their_reason() {
+    let text = |outcome: CommandOutcome| offer_refusal_text(&outcome, "Bob");
+    let crowded = CommandOutcome::from(Refusal::TooManyItems);
+    assert_eq!(crowded.code, ResultCode::NotTradeable);
+    assert_eq!(
+        text(crowded).as_deref(),
+        Some("You can not trade more than 100 items.")
+    );
+    let hidden = CommandOutcome {
+        cause: SIGHT_BLOCKED.to_owned(),
+        ..ResultCode::TooFar.into()
+    };
+    assert_eq!(text(hidden).as_deref(), Some("Creature is not reachable."));
+    assert_eq!(
+        text(Refusal::TooFar.into()).as_deref(),
+        Some("Bob tells you to move closer.")
+    );
+    assert_eq!(text(Refusal::NotTradeable.into()), None);
+}

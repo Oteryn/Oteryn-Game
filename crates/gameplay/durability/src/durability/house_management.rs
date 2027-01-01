@@ -176,10 +176,22 @@ fn binding(
             list,
             expected_revision,
             members,
+            names,
             guild_selectors,
             ordered,
         } => {
-            hash.update([if *ordered { 5 } else { 1 }]);
+            // Bind names before resolution: a retry cannot grant access to a new name holder.
+            if names.is_empty() {
+                hash.update([if *ordered { 5 } else { 1 }]);
+            } else {
+                hash.update([if *ordered { 8 } else { 7 }]);
+                hash.update(
+                    u64::try_from(names.len())
+                        .map_err(|_| HouseManagementError::Rejected)?
+                        .to_be_bytes(),
+                );
+                hash_guild_rules(&mut hash, names)?;
+            }
             hash.update(list.key().ok_or(HouseManagementError::Rejected)?.as_bytes());
             hash.update(expected_revision.to_be_bytes());
             for member in members {
@@ -286,6 +298,7 @@ pub(super) async fn apply(
             list,
             expected_revision,
             members,
+            names,
             guild_selectors,
             ordered,
         } => {
@@ -307,7 +320,7 @@ pub(super) async fn apply(
                 owner == fence.character_id.as_bytes(),
                 property.try_get::<&str, _>("ownership_generation")?,
                 (*list, *expected_revision, current),
-                members,
+                (members, names),
             )
             .await?
         }

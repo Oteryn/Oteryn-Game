@@ -28,6 +28,14 @@ pub enum DailyBountyClaim {
 }
 
 impl TaskBoardPanel {
+    pub fn can_replace_oldest_bounty_token(&self) -> bool {
+        self.daily_bounty_claim() == DailyBountyClaim::AtTokenCap
+            && self.weekly.as_ref().is_some_and(|board| {
+                board.bounty.rerolls == REROLL_TOKEN_CAP
+                    && !board.bounty.daily_bounty_claimed_for_committed_reset
+            })
+    }
+
     pub fn daily_bounty_claim(&self) -> DailyBountyClaim {
         if !self.daily_bounty_selected || !self.daily_bounty_claimed_selected {
             return DailyBountyClaim::Unavailable;

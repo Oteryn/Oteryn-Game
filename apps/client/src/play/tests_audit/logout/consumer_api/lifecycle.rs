@@ -211,6 +211,7 @@ fn a2_stash_reply_uses_negotiation_and_holds_decode_failure() -> Result<(), Wire
                 definition_revision: "r1".into(),
                 quantity: 150,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: Some(100),
             }],
         })

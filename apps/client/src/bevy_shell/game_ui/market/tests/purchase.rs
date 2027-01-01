@@ -17,6 +17,9 @@ fn offer() -> oteryn_client_runtime::market::market::MarketRow {
         amount: 5,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: true,
     }
 }

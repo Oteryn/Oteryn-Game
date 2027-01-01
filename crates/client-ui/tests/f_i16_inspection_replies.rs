@@ -58,8 +58,17 @@ fn permission_ack_revoke_removes_the_confirmed_grant() -> Result<(), &'static st
     let target_entity = target.ok_or("grant target")?;
     assert!(panel.confirmed_grants.contains(&target_entity));
 
+    assert!(!panel.wheel_grants.contains(&target_entity));
+    for (id, action, shared) in [(2, 7, true), (3, 8, false), (4, 7, true)] {
+        request(&mut panel, Request::Permission { action, target }).ok_or("wheel permission")?;
+        assert_ne!(panel.wheel_grants.contains(&target_entity), shared);
+        receive(&mut panel, id, PERMISSION_UPDATED);
+        assert_eq!(panel.wheel_grants.contains(&target_entity), shared);
+        assert!(panel.confirmed_grants.contains(&target_entity));
+    }
     request(&mut panel, Request::Permission { action: 3, target }).ok_or("revoke request")?;
-    receive(&mut panel, 2, PERMISSION_UPDATED);
+    receive(&mut panel, 5, PERMISSION_UPDATED);
+    assert!(!panel.wheel_grants.contains(&target_entity));
     assert!(!panel.pending);
     assert!(!panel.confirmed_grants.contains(&target_entity));
     assert_eq!(panel.feedback, "Permission updated");

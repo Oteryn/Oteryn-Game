@@ -1650,6 +1650,7 @@ where
                 session,
                 command,
                 arrived_while_buffered,
+                buffered_original.then_some(received_at),
             )),
         )
         .await
@@ -2192,6 +2193,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => matches!(
             wire::container_tree::decode_container_view_intent(payload),
             Ok(wire::container_tree::ContainerViewIntent::Open { .. }
+                | wire::container_tree::ContainerViewIntent::OpenDestination { .. }
                 | wire::container_tree::ContainerViewIntent::Up { .. })
         ),
         wire::depot::COMMAND_TYPE_DEPOT_INTENT => {
@@ -2241,7 +2243,12 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         | wire::cyclopedia_tracker::COMMAND_TYPE_BESTIARY_TRACKER
         | wire::cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER => payload.is_empty(),
         wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS => wire::exiva::Request::decode(payload)
-            .is_some_and(|request| request.operation == wire::exiva::Operation::List),
+            .is_some_and(|request| {
+                matches!(
+                    request.operation,
+                    wire::exiva::Operation::List | wire::exiva::Operation::GuildList
+                )
+            }),
         wire::item_forge::COMMAND_TYPE_ITEM_FORGE => wire::item_forge::Request::decode(payload)
             .is_some_and(|request| request.operation == wire::item_forge::Operation::QueryHistory),
         wire::hireling::COMMAND_TYPE_HIRELING => matches!(

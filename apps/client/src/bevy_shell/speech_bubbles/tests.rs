@@ -108,6 +108,15 @@ fn header_and_colour_follow_the_mode() {
     assert_eq!(header(ChatSpeechMode::Whisper, "Ann"), "Ann whispers:\n");
     assert_eq!(header(ChatSpeechMode::Yell, "Ann"), "Ann yells:\n");
     assert_eq!(header(ChatSpeechMode::MonsterSay, "Rat"), "");
+    assert_eq!(header(ChatSpeechMode::MonsterYell, "Rat"), "");
+    assert_eq!(
+        colour(ChatSpeechMode::MonsterYell),
+        colour(ChatSpeechMode::MonsterSay)
+    );
+    assert_eq!(
+        lifetime_ms(ChatSpeechMode::MonsterYell, "A"),
+        2 * lifetime_ms(ChatSpeechMode::MonsterSay, "A")
+    );
     for mode in [
         ChatSpeechMode::Say,
         ChatSpeechMode::Whisper,

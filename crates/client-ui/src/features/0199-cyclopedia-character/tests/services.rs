@@ -15,6 +15,7 @@ fn store_summary_cards_and_blessings_come_from_the_validated_reply()
         permanent_prey_slots: 1,
         prey_wildcards: 7,
         hirelings: 2,
+        purchased_furniture: Some(3),
     })
     .encode()
     .map_err(|_| "encode")?;
@@ -33,7 +34,8 @@ fn store_summary_cards_and_blessings_come_from_the_validated_reply()
             ("Permanent prey slots", "1".into()),
             ("Prey wildcards", "7".into()),
             ("Hirelings", "2".into()),
-            ("Blessings", "2".into())
+            ("Blessings", "2".into()),
+            ("Purchased house items", "3".into())
         ]
     );
     assert_eq!(store_blessings(&p), "Wisdom\r\nProtection");
@@ -55,6 +57,7 @@ fn blessings_overview_distinguishes_empty_protection_from_unloaded_state()
         permanent_prey_slots: 0,
         prey_wildcards: 0,
         hirelings: 0,
+        purchased_furniture: None,
     })
     .encode()
     .map_err(|_| "encode")?;
@@ -104,6 +107,7 @@ fn refused_blessing_holdings_refresh_displays_fresh_ownership() -> Result<(), &'
             permanent_prey_slots: 0,
             prey_wildcards: 0,
             hirelings: 0,
+            purchased_furniture: None,
         })
         .encode()
         .map_err(|_| "ownership payload")

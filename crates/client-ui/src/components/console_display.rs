@@ -36,7 +36,9 @@ impl ConsoleDisplay {
 pub fn speaker(line: &ChatLine) -> Option<&str> {
     match line {
         ChatLine::Local {
-            mode: oteryn_client_runtime::chat::ChatSpeechMode::MonsterSay,
+            mode:
+                oteryn_client_runtime::chat::ChatSpeechMode::MonsterSay
+                | oteryn_client_runtime::chat::ChatSpeechMode::MonsterYell,
             ..
         } => None,
         ChatLine::Local { speaker_name, .. }

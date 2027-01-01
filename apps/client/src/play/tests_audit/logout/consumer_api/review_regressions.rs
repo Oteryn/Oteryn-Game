@@ -395,6 +395,7 @@ fn malformed_stash_reverse_probe_leaves_session_serviceable() -> Result<(), Wire
             definition_revision: "r1".into(),
             quantity: 1,
             migration_required: false,
+            marketable: None,
             stack_maximum: None,
         };
         {

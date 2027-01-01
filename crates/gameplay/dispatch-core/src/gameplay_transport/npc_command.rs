@@ -972,8 +972,40 @@ impl NpcConversations {
         })
     }
 
+    pub fn sale_quote_subtypes(
+        &self,
+        session: GameSessionId,
+        window: &NpcTradeWindow,
+        items: &ItemDefinitionIndex,
+    ) -> Option<Vec<Option<i16>>> {
+        let sessions = self.sessions.lock().ok()?;
+        let state = sessions.get(&session)?;
+        let (npc, _) = state.window?;
+        if window.open?.0 != npc {
+            return None;
+        }
+        let mut offers = projected(&state.window_offers, items);
+        Some(
+            window
+                .offers
+                .iter()
+                .map(|shown| {
+                    let (offer, source) = offers.next()?;
+                    if offer != *shown || offer.side != oteryn_protocol_oteryn::npc_service::NpcTradeSide::Sell {
+                        return None;
+                    }
+                    if oteryn_gameplay_content::content::npc_catalogue::subtype_trades::fluid_container(&source.item.key) {
+                        i16::try_from(source.sub_type.unwrap_or(0)).ok().filter(|v| (0..=20).contains(v))
+                    } else {
+                        Some(0)
+                    }
+                })
+                .collect(),
+        )
+    }
+
     /// Which shown offers a packed purchase caps at one unit: an annual single
-    /// purchase. Each shown offer that matches the projected offer at its
+    /// purchase, or the blank scroll of Albinius. Each shown offer that matches the projected offer at its
     /// position maps to `Some(capped)`; any other shown offer maps to `None`, so one
     /// mismatch leaves the other offers' packed quotes intact. The outer `None` means the
     /// shown window is not the session's window.
@@ -1000,7 +1032,8 @@ impl NpcConversations {
                         oteryn_gameplay_economy::npc_trade::annual_single_purchase(
                             &state.window_npc_key,
                             &source.item.key,
-                        )
+                        ) || (state.window_npc_key == oteryn_gameplay_content::content::npc_catalogue::quest_shops::ALBINIUS
+                            && source.item.key == oteryn_gameplay_content::content::npc_catalogue::quest_shops::BLANK_IMBUEMENT_SCROLL)
                     })
                 })
                 .collect(),

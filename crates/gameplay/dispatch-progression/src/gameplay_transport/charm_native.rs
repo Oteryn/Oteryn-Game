@@ -215,6 +215,8 @@ impl CharmConnectionContent {
         encode_bestiary_view(&bestiary).map_err(|_| CharmPortUnavailable)?;
         encode_charm_view(&charms).map_err(|_| CharmPortUnavailable)?;
         Ok(CharmConnectionViews {
+            first_reset_free: snapshot.first_reset_free,
+            balance: snapshot.balance,
             combat_state: snapshot.state,
             revision: snapshot.character_revision,
             bestiary,
@@ -251,6 +253,8 @@ fn indexed<T>(entries: &[T], index: NonZeroU32) -> Option<&T> {
 /// Both snapshots have the same durable revision, ready for connection domain envelopes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharmConnectionViews {
+    pub first_reset_free: bool,
+    pub(crate) balance: crate::domain::charm::CharmBalance,
     pub(crate) combat_state: crate::durability::charm_state::CharacterCharmState,
     pub revision: CharacterRevision,
     pub bestiary: Vec<BestiaryRaceProgress>,

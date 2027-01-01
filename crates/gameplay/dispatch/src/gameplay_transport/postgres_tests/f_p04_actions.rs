@@ -1,3 +1,6 @@
+#[path = "task_board/replace_oldest.rs"]
+mod replace_oldest;
+
 use std::sync::Arc;
 use std::time::Duration;
 

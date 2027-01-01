@@ -65,6 +65,7 @@ fn content() -> CharmConnectionContent {
 fn snapshot() -> CharacterCharmProgressionSnapshot {
     CharacterCharmProgressionSnapshot {
         character_revision: CharacterRevision::new(8).expect("revision"),
+        first_reset_free: true,
         state: CharacterCharmState {
             unlocks: BTreeMap::from([(key(), CharmStage::FIRST)]),
             assignments: BTreeMap::from([(

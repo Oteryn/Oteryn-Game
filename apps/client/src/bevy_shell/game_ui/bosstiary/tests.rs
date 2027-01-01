@@ -379,6 +379,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
 
     let slots = |bosses: [&str; 2]| BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 4,
             bonuses: [4, 0],
             boosted: String::new(),
@@ -395,7 +396,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
     tab(&mut app, BossTab::Slots)?;
     // The first visit to the slots tab requests the server snapshot.
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode())
+        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode_for_panel())
     );
     outbox.bevy_bosstiary_result(&accepted(slots(["", ""]).encode().ok_or("slots")?));
     assert!(window_text(&mut app).contains("Slot 1: Empty"));

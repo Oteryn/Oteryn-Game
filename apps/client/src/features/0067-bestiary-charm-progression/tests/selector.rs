@@ -15,6 +15,7 @@ fn t081_named_selector_uses_confirmed_descriptions_and_routes_all_operations()
         .charm_progression
         .selected = true;
     let mut reply = w::CharmProgressionReply {
+        totals: None,
         outcome: w::CharmProgressionOutcome::Query,
         fee_gold: 0,
         bestiary: vec![
@@ -230,6 +231,7 @@ fn cancelled_selector_does_not_consume_progression_reply() -> Result<(), Box<dyn
             return Err("progression query".into());
         };
         let reply = w::CharmProgressionReply {
+            totals: None,
             outcome: w::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: Vec::new(),
@@ -261,6 +263,7 @@ fn one_refused_name_read_is_retried_once() -> Result<(), Box<dyn std::error::Err
         let p = &mut m.properties.charm_progression;
         p.selected = true;
         p.reply = Some(w::CharmProgressionReply {
+            totals: None,
             outcome: w::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![w::bestiary::BestiaryRaceProgress {

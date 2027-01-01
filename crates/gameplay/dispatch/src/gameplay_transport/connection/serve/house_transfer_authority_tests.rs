@@ -212,8 +212,8 @@ impl FreshAdmissionAuthority for CommandAuthority {
         })
     }
 
-    async fn mana_shield_remaining(&self, _: AdmittedSession) -> Option<u32> {
-        Some(37)
+    async fn mana_shield_remaining(&self, _: AdmittedSession) -> Option<(u32, u32)> {
+        Some((37, 80))
     }
 
     fn set_raid_subscription(&self, _: AdmittedSession, subscribed: bool) -> Option<bool> {

@@ -127,6 +127,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
                 status: oteryn_session::CommandStatus::Accepted,
                 payload: progression::encode_charm_progression_reply(
                     &progression::CharmProgressionReply {
+                        totals: None,
                         outcome: progression::CharmProgressionOutcome::Query,
                         fee_gold: 0,
                         bestiary: vec![progression::bestiary::BestiaryRaceProgress {
@@ -388,6 +389,7 @@ pub(super) fn charm_reply(
     let (stage, race, cost) = first;
     Ok(
         progression::encode_charm_progression_reply(&progression::CharmProgressionReply {
+            totals: None,
             outcome,
             fee_gold,
             bestiary: vec![progression::bestiary::BestiaryRaceProgress {

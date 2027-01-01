@@ -1,7 +1,7 @@
 //! Wire ordinals: Canary lua_definitions.hpp:181–201, commit
 //! 666a60f6fef803b043cbaf1c7b5fab219da9bfa9. Labels and guidance are Oteryn-authored.
 use super::Panel;
-const REASONS: [(&str, &str); 21] = [
+const REASONS: [(&str, &str); 22] = [
     (
         "Inappropriate name",
         "Quote the exact name and explain the naming-rule concern.",
@@ -86,22 +86,34 @@ const REASONS: [(&str, &str); 21] = [
         "Service agreement",
         "Identify the agreement requirement and explain the observed conduct.",
     ),
+    (
+        "Sanction evasion",
+        "Describe the suspected evasion without sharing private data.",
+    ),
 ];
 impl Panel {
+    fn available_reasons(&self) -> &'static [(&'static str, &'static str)] {
+        if self.named_selected {
+            &REASONS
+        } else {
+            &REASONS[..=usize::from(oteryn_client_runtime::player_report::MAX_REPORT_REASON)]
+        }
+    }
     pub fn cycle_reason(&mut self, forward: bool) {
         if self.pending {
             return;
         }
+        let count = self.available_reasons().len();
         let current = self.fields[0]
             .trim()
             .parse::<usize>()
             .ok()
-            .filter(|n| *n < REASONS.len());
+            .filter(|n| *n < count);
         let next = current.map_or(0, |n| {
             if forward {
-                (n + 1) % REASONS.len()
+                (n + 1) % count
             } else {
-                (n + REASONS.len() - 1) % REASONS.len()
+                (n + count - 1) % count
             }
         });
         self.fields[0] = next.to_string();
@@ -110,7 +122,7 @@ impl Panel {
     }
     pub fn reason_help(&self) -> String {
         let reason = self.fields[0].trim().parse::<usize>().ok();
-        match reason.and_then(|n| REASONS.get(n).map(|value| (n, value))) {
+        match reason.and_then(|n| self.available_reasons().get(n).map(|value| (n, value))) {
             Some((n, (label, example))) => lfmt!(
                 "Reason {n}: {label}\r\nEvidence: {example}",
                 example = crate::localization::tr(example),

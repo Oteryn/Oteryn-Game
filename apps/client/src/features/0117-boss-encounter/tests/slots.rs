@@ -81,6 +81,7 @@ impl Stepper for SlotPeer {
                 ready_at_ms: self.ready,
                 bosses: [self.assigned.clone(), String::new()],
                 details: Some(SlotDetails {
+                    progress: None,
                     base_bonus: 67,
                     bonuses: [if self.assigned.is_empty() { 0 } else { 92 }, 0],
                     boosted: "oteryn:creature.drume".into(),

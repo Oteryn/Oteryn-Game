@@ -20,7 +20,7 @@ fn w19_house_base_facts_exclude_channel_door_rotation_and_callback_overrides() {
         sub_type: 0,
     };
     let mut facts = BundleFacts::default();
-    facts.palette.push(PaletteFacts {
+    std::sync::Arc::make_mut(&mut facts.palette).push(PaletteFacts {
         static_surface: false,
         family: Family::Item,
         id: 17,
@@ -30,7 +30,7 @@ fn w19_house_base_facts_exclude_channel_door_rotation_and_callback_overrides() {
         door: PaletteDoor::No,
         door_predicates: DoorPredicates::default(),
     });
-    facts.placements.push((
+    std::sync::Arc::make_mut(&mut facts.placements).push((
         key,
         Placement {
             palette: 0,
@@ -122,7 +122,7 @@ fn an_item_ground_keeps_its_speed_after_a_callback_revision() {
         )
         .expect("placement");
         let mut facts = BundleFacts::default();
-        facts.palette.push(palette);
+        std::sync::Arc::make_mut(&mut facts.palette).push(palette);
         let mut callbacks = CallbackStates::default();
         callbacks.changed.insert(key, (1, palette.facts));
         facts.projected_ground_speed(&callbacks, key, (true, 95), None)

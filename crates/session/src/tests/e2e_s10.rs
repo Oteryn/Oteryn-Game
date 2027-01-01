@@ -34,6 +34,7 @@ fn e2e_s10_rashid_shop_conversation_and_window_replay() -> Result<(), BoxError> 
         let open = Some((NPC, 2));
         let window = npc_service::NpcTradeWindow {
             details: vec![NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "Rashid offer".into(),
                 maximum_quantity: 5,
                 packed: Some(oteryn_protocol_oteryn::trade_details::NpcPackedQuote {

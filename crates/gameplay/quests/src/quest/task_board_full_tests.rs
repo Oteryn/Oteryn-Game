@@ -46,6 +46,57 @@ fn apply(
 }
 
 #[test]
+fn oldest_replacement_is_fifo_and_shares_the_daily_reset() -> Result<(), TaskBoardRefusal> {
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    let mut ctx = context(&[]);
+    let replace = TaskBoardAction::ReplaceOldestBountyToken;
+    for balance in [0, 9, 11] {
+        ctx.reroll_tokens = balance;
+        assert_eq!(
+            apply(&mut data, &mut balances, replace.clone(), &ctx),
+            Err(TaskBoardRefusal::WrongState)
+        );
+        assert_eq!(data, TaskBoardData::default());
+    }
+    ctx.reroll_tokens = 10;
+    data.reroll_token_days = (1..=10).map(Some).collect();
+    let effects = apply(&mut data, &mut balances, replace.clone(), &ctx)?;
+    assert_eq!(
+        (effects.reroll_tokens_spent, effects.reroll_tokens_granted),
+        (1, 1)
+    );
+    assert_eq!(
+        data.reroll_token_days,
+        (2..=10).chain([42]).map(Some).collect::<Vec<_>>()
+    );
+    let once = data.clone();
+    assert_eq!(
+        apply(&mut data, &mut balances, replace.clone(), &ctx),
+        Err(TaskBoardRefusal::Cooldown)
+    );
+    ctx.reroll_tokens = 9;
+    assert_eq!(
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::ClaimDailyBountyToken,
+            &ctx
+        ),
+        Err(TaskBoardRefusal::Cooldown)
+    );
+    assert_eq!(data, once);
+    ctx.reset_day = Some(43);
+    ctx.reroll_tokens = 10;
+    apply(&mut data, &mut balances, replace, &ctx)?;
+    assert_eq!(
+        data.reroll_token_days,
+        (3..=10).chain([42, 43]).map(Some).collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[test]
 fn task_board_tier_thresholds_match_reference() {
     let catalogue = creatures();
     let mut ctx = context(&catalogue);

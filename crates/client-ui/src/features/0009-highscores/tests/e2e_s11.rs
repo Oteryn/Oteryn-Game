@@ -31,6 +31,7 @@ fn assert_malformed_reply_keeps_the_visible_page() -> Result<(), BoxError> {
     panel.category = 1;
     let kept = wire::HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: None,
         category: 1,
         snapshot_id: 1,

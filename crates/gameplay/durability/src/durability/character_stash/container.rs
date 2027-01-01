@@ -196,7 +196,7 @@ impl DurabilityRoot {
                 }
                 let ordinal = i16::try_from(index + 1).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let intent = encode_stash_intent(request.intent).map_err(|_| DurabilityError::InvalidStoredState)?;
-                let writer = StashWriter { fence, channel, request: &request, intent: &intent, house_key: None };
+                let writer = StashWriter { permit, fence, channel, request: &request, intent: &intent, house_key: None };
                 writer.write(&mut tx, planned, 0, ordinal).await?;
                 // The next stack may advance this same balance, so prove the current ledger head now.
                 sqlx::raw_sql(

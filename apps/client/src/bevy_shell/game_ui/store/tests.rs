@@ -44,6 +44,7 @@ fn page(total: u64) -> browse::Page {
             },
         ],
         products: vec![browse::Product {
+            details: None,
             category: "featured".into(),
             revision: "server-revision".into(),
             artwork: browse::Artwork::default(),

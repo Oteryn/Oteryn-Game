@@ -271,6 +271,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let ranking = oteryn_dev_client::client_runtime::highscores::command(
         oteryn_dev_client::client_runtime::highscores::wire::HighscoresQuery {
             world: None,
+            page_count: false,
             details: false,
             category: 1,
             vocation: 0,

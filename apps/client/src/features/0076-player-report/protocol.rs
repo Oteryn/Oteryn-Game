@@ -45,8 +45,8 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
             request.target = panel.fields[2].trim().to_owned();
         }
     }
-    wire::validate_player_report(&request).map_err(|_| tr!("Invalid report fields"))?;
     if intent == Intent::Violation && panel.named_selected {
+        wire::validate_named_rule_violation(&request).map_err(|_| tr!("Invalid report fields"))?;
         let payload = wire::encode_named_rule_violation(
             &request,
             panel.suggestion.unwrap_or(wire::SanctionSuggestion::None),
@@ -58,6 +58,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
             payload,
         });
     }
+    wire::validate_player_report(&request).map_err(|_| tr!("Invalid report fields"))?;
     let payload = wire::encode_player_report_request(&request)
         .map_err(|_| tr!("Comment must fit 1,024 UTF-8 bytes; target must fit 29 bytes"))?;
     Ok(FeatureCommand {

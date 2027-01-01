@@ -19,6 +19,8 @@ enum ChatSpeechMode {
   CHAT_SPEECH_MODE_YELL = 3;
   // Server-owned; only with capability 288 selected. Invalid in ChatSayV1 intents.
   CHAT_SPEECH_MODE_MONSTER_SAY = 4;
+  // Server-only, requires 805. Older clients receive mode 4 with ambient sound.
+  CHAT_SPEECH_MODE_MONSTER_YELL = 5;
 }
 
 enum ChatRoom {

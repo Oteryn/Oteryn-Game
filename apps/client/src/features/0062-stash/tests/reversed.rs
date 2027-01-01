@@ -48,6 +48,7 @@ async fn reversed_withdrawal_preserves_receipt_on_failed_page_probe() -> Result<
             definition_revision: "r1".into(),
             quantity: 12,
             migration_required: false,
+            marketable: None,
             stack_maximum: None,
         }];
     }

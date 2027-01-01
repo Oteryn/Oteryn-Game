@@ -256,6 +256,27 @@ pub(super) fn render(
     }
     let mut out = String::new();
     if let Some(details) = &slots.details {
+        if let Some(progress) = details.progress {
+            if let Some((points, bonus)) = progress.next {
+                let _ = writeln!(
+                    out,
+                    "{}: +{bonus}% / {points} {}",
+                    caption("Next bonus", "Następna premia"),
+                    caption("points", "pkt")
+                );
+            }
+            if !details.boosted.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "{}: +{}% {} / x{} {}",
+                    caption("Daily boss", "Boss dnia"),
+                    progress.boosted_loot,
+                    caption("equipment loot", "do wyposażenia"),
+                    progress.kill_multiplier,
+                    caption("kill credit", "zaliczeń")
+                );
+            }
+        }
         let remaining = slots.ready_at_ms.saturating_sub(details.now);
         if remaining > 0 {
             let _ = writeln!(

@@ -349,6 +349,7 @@ fn blessings_dialog_requests_self_and_reduces_the_real_server_reply()
         permanent_prey_slots: 0,
         prey_wildcards: 0,
         hirelings: 0,
+        purchased_furniture: None,
     })
     .encode()
     .map_err(|_| "encode store")?;

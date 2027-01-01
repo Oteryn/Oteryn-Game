@@ -9,8 +9,7 @@ Find Person privacy state.
 `16` VIP). `[1, character_uuid]` adds a player, `[2, character_uuid]` removes one,
 `[3, guild_uuid]` adds a guild, and `[4, guild_uuid]` removes one.
 UUIDs are the canonical 16 network bytes. Added players and non-disbanded guilds must be in
-the admitted character's World. Each list is deduplicated and capped at 100 (Canary
-`config.lua.dist:99` at `47dfd51f`). Removing an absent entry is harmless.
+the admitted character's World. Each list is deduplicated and capped at 200. Removing an absent entry is harmless.
 Unknown bits, lengths and operations are refused without changing durable state.
 
 P17C extends this existing command without allocating another capability or command:
@@ -39,12 +38,16 @@ The five requested modes use the existing Find Person privacy policy. A caster i
 by the guild allow list when their current durable guild is listed. This command does not
 add a new World-type configuration policy.
 
+`[7]` reads the guild list. `[8, name_utf8...]` adds a live guild by name in the same World.
+`[9, enabled]` (0 or 1) sets only the guild allow-list mode. The guild list reply uses
+tag 3 in place of tag 2 and a single enable bit, with the same bounded name grammar.
+
 ## Reply
 
 Edits retain the one-byte result: `1` committed, `0` refused. A successful read
 returns `[2, modes, count]` followed by `count` entries of `[uuid_16, name_len_u8,
-name_utf8...]`. At most 100 entries, each name at most 29 bytes: maximum response
-4603 bytes. Reject duplicate UUIDs, unknown modes, malformed names and trailing
+name_utf8...]`. At most 200 entries, each name at most 29 bytes: maximum response
+9203 bytes. Reject duplicate UUIDs, unknown modes, malformed names and trailing
 bytes. A read creates no privacy revision or edit receipt; authority is checked
 under the same session-generation fence as edits. The ordinary command status
 carries success/refusal. A rejected read returns `[0]`.

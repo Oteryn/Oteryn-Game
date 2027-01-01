@@ -48,6 +48,13 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
             ),
         };
         entry(rows, text, action);
+        if panel.can_replace_oldest_bounty_token() {
+            entry(
+                rows,
+                "Replace oldest reroll token with today's token",
+                Some(Kind::Extra(extras::Action::ReplaceOldestToken)),
+            );
+        }
     };
     let Some(r) = &panel.weekly else {
         entry(&mut rows, "Refresh to load the Task Board", None);
@@ -295,6 +302,9 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                     model::shop_offer_text(offer, r.points),
                     (!offer.bought).then_some(Kind::Buy(offer.index)),
                 );
+                if let Some(description) = model::shop_description(offer) {
+                    entry(&mut rows, description, None);
+                }
             }
         }
     }

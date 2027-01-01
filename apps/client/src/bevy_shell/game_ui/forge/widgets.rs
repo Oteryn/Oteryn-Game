@@ -191,7 +191,7 @@ pub(super) fn render(
                             !panel.pending && key.history_page < last,
                         );
                     }
-                    for (ordinal, receipt) in rows
+                    for (ordinal, receipt, date) in rows
                         .iter()
                         .skip(key.history_page * HISTORY_PAGE_SIZE)
                         .take(HISTORY_PAGE_SIZE)
@@ -200,7 +200,11 @@ pub(super) fn render(
                             commands,
                             skins,
                             body,
-                            format!("History #{ordinal}\n{}", item_forge::reply::render(receipt)),
+                            format!(
+                                "{}\n{}",
+                                item_forge::reply::history_title(*ordinal, date.as_deref()),
+                                item_forge::reply::render(receipt)
+                            ),
                         );
                     }
                 }
@@ -362,7 +366,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             } else {
                 "Select receiver"
             },
-            panel.editing(),
+            panel.editing() && panel.slot_compatible(true, id),
         );
         button(
             commands,
@@ -375,7 +379,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             } else {
                 select_source
             },
-            panel.editing(),
+            panel.editing() && panel.slot_compatible(false, id),
         );
     }
     if !panel.preview.selected {

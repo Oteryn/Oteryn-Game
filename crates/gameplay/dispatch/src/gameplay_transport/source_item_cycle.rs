@@ -365,7 +365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.quests().call_from_empty_rooms(lures).await;
             }
             if let Some(tick_started) = tick_started {
-                super::node_metrics::record_channel_tick(tick_started.elapsed());
+                super::node_metrics::record_channel_tick(self.channel_id, tick_started.elapsed());
             }
         }
     }

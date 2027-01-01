@@ -434,6 +434,7 @@ mod tests {
     fn exclusion_requires_prowess_and_an_empty_ready_unlocked_slot() {
         let mut reply = BossSlotReply {
             details: Some(oteryn_protocol_oteryn::bosstiary_slots::SlotDetails {
+                progress: None,
                 base_bonus: 0,
                 bonuses: [0; 2],
                 boosted: "boss".into(),

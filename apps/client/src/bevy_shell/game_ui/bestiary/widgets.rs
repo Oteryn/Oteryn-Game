@@ -554,13 +554,19 @@ pub(super) fn build(
             if let Some(bonus) = panel.catalogue.animus_bonus(&panel.fields[1]) {
                 text(commands, skin, body, bonus);
             }
-            if let Some(loot) = loot
-                && let Some((description, _)) = detail
-                    .detail
-                    .split_once(oteryn_client_ui::charm_progression::catalogue::LOOT_HEADER)
+            if let Some((description, lines)) = detail
+                .detail
+                .split_once(oteryn_client_ui::charm_progression::catalogue::LOOT_HEADER)
             {
                 text(commands, skin, body, description);
-                loot_rows(commands, skin, body, control, panel, loot);
+                if let Some(loot) = loot.filter(|_| !panel.catalogue.drops.is_empty()) {
+                    loot_rows(commands, skin, body, control, panel, loot);
+                } else {
+                    text(commands, skin, body, tr!("Loot"));
+                    for line in lines.lines() {
+                        loot_label(commands, skin, body, line);
+                    }
+                }
             } else {
                 text(commands, skin, body, detail.detail.as_str());
             }
@@ -600,6 +606,10 @@ pub(super) fn build(
     }
     (root, Some(editor))
 }
+#[path = "loot_display.rs"]
+mod loot_display;
+use loot_display::loot_label;
+
 fn loot_rows(
     commands: &mut Commands,
     skin: &Skins,
@@ -614,7 +624,7 @@ fn loot_rows(
         text(commands, skin, body, &loot.feedback);
     }
     for (index, drop) in panel.catalogue.drops.iter().enumerate() {
-        text(commands, skin, body, &drop.label);
+        loot_label(commands, skin, body, &drop.label);
         let Some(definition) = drop.definition else {
             continue;
         };
@@ -653,6 +663,9 @@ fn loot_rows(
     }
 }
 
+#[path = "charm_balances.rs"]
+mod charm_balances;
+
 /// Charm runes from the last progression reply, with the actions on the chosen charm.
 fn charms(
     commands: &mut Commands,
@@ -675,23 +688,7 @@ fn charms(
         return;
     };
     let view = &reply.charms;
-    text(
-        commands,
-        skin,
-        parent,
-        format!(
-            "{}: {} | {}: {} | {}: {}",
-            localized("Charms — points", "Amulety — punkty"),
-            view.charm_points_available,
-            localized("minor echoes", "mniejsze echa"),
-            view.minor_charm_echoes_available,
-            localized("assignment slots", "miejsca"),
-            view.assignment_slot_limit.map_or_else(
-                || localized("unlimited", "bez limitu").into(),
-                |limit| limit.to_string()
-            )
-        ),
-    );
+    charm_balances::balances(commands, skin, parent, panel);
     let busy = panel.pending || !panel.selected;
     let chosen = view
         .charms

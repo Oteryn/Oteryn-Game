@@ -28,7 +28,7 @@ const CAPABILITIES: [u32; 4] = [
 
 /// The query of a first page in the order of popularity, written out byte by byte.
 fn query(category: &str, search: &str) -> TestResult<Vec<u8>> {
-    let mut bytes = b"SBQ1".to_vec();
+    let mut bytes = b"SBQ2".to_vec();
     for text in [category, search] {
         bytes.extend(u16::try_from(text.len())?.to_le_bytes());
         bytes.extend(text.as_bytes());
@@ -41,6 +41,7 @@ fn query(category: &str, search: &str) -> TestResult<Vec<u8>> {
 /// An offer of `rulesets/economy/store` with its artwork: an item is of kind 1, a mount of 3.
 fn product(category: &str, key: &str, title: &str, price: u64, artwork: (u8, u32)) -> Product {
     Product {
+        details: None,
         category: category.into(),
         revision: "1".into(),
         offer: StoreOffer {

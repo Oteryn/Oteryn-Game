@@ -487,8 +487,11 @@ impl From<ActivationSpawnPointFacts> for ActivationSpawnPoint {
     }
 }
 
-/// SPAWN-1a: what one respawn drive did, in run order. The warning is reported, not
-/// broadcast: no client effect exists for it yet.
+/// The most warning flashes kept for the effect owner; more are not shown.
+const SPAWN_FLASHES_MAX: usize = 4_096;
+
+/// SPAWN-1a: what one respawn drive did, in run order. The effect owner reads the flashes of
+/// a warning with [`ChannelRuntimeV1::take_due_spawn_flashes`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpawnDriveReport {
     pub warnings: Vec<MovementLocalPosition>,
@@ -1389,10 +1392,67 @@ impl ChannelRuntimeV1 {
         }
         Ok(players)
     }
+    /// Queues the teleport flashes of one warning (Crystal spawn_monster.cpp
+    /// `scheduleSpawn`): one now and, unless the point repeats its warning itself, one each
+    /// third of the warning. Cosmetic: a full queue drops them and the respawn goes on.
+    pub(super) fn queue_spawn_flashes(
+        &mut self,
+        point: spawn::SpawnPoint,
+        cell: MovementLocalPosition,
+        now_micros: u64,
+    ) {
+        let flashes = if self.current_xml_spawn(point).unwrap_or(true) {
+            1
+        } else {
+            3
+        };
+        for flash in 0..flashes {
+            if self.spawn_flashes.len() >= SPAWN_FLASHES_MAX {
+                return;
+            }
+            let due = now_micros.saturating_add(spawn::SPAWN_WARNING_MICROS / 3 * flash);
+            self.spawn_flashes.insert((due, cell.x, cell.y, cell.floor));
+        }
+    }
+    /// Takes the warning flashes due at `now_micros`, oldest first. Each is shown once.
+    pub fn take_due_spawn_flashes(&mut self, now_micros: u64) -> Vec<MovementLocalPosition> {
+        let mut due = Vec::new();
+        while self
+            .spawn_flashes
+            .first()
+            .is_some_and(|flash| flash.0 <= now_micros)
+        {
+            if let Some((_, x, y, floor)) = self.spawn_flashes.pop_first() {
+                due.push(MovementLocalPosition { x, y, floor });
+            }
+        }
+        due
+    }
 }
 
 impl ChannelActorCarrier {
     // AI-2 (§4.3, §4.9, D116): spawn realization and respawn.
+
+    /// Places a creature of a spawn point. It faces north (Crystal spawn_monster.cpp:97: the
+    /// direction of a point that names none, and no point of the donor maps names one).
+    pub(super) fn place_spawned_creature(
+        &mut self,
+        continuity: &NamespaceContinuityGuard,
+        actor: ActorRef,
+        position_context: PreProductionPositionContext,
+        cell: LocalPosition,
+    ) -> Result<(), CarrierError> {
+        self.initialize_position(continuity, actor, position_context, cell)?;
+        let index = self.validate_ref(continuity, actor)?;
+        if let Slot::CreatureOccupied {
+            position: Some(position),
+            ..
+        } = &mut self.slots[index]
+        {
+            position.facing = Some(MovementFacing::North);
+        }
+        Ok(())
+    }
 
     fn spawn_kill_gate(&self, source: SpawnSourceId) -> Option<&SpawnKillGate> {
         self.spawn_kill_gates
@@ -1533,7 +1593,7 @@ impl ChannelActorCarrier {
                 &point.creature_target_identity,
                 point.creature_initial_health,
             )?;
-            self.initialize_position(continuity, actor, position_context, *cell)?;
+            self.place_spawned_creature(continuity, actor, position_context, *cell)?;
             cells.push(SpawnCellState {
                 live: Some(ExactActorRef(actor)),
                 attempt: 0,
@@ -1627,7 +1687,7 @@ impl ChannelActorCarrier {
             attempt: 0,
             successor: 0,
         });
-        self.initialize_position(continuity, actor, position_context, cell)?;
+        self.place_spawned_creature(continuity, actor, position_context, cell)?;
         Ok(())
     }
     /// True when some other *live* actor (player or creature, `health > 0`) currently occupies
@@ -1837,7 +1897,7 @@ impl ChannelActorCarrier {
                 return Err(error);
             }
         };
-        if let Err(error) = self.initialize_position(continuity, actor, position_context, cell) {
+        if let Err(error) = self.place_spawned_creature(continuity, actor, position_context, cell) {
             self.slots = slots_before;
             self.free_head = free_head_before;
             self.occupied = occupied_before;
@@ -1903,7 +1963,7 @@ impl ChannelActorCarrier {
             Some((initial_health, target_identity)),
             false,
         )?;
-        if let Err(error) = self.initialize_position(continuity, actor, position_context, cell) {
+        if let Err(error) = self.place_spawned_creature(continuity, actor, position_context, cell) {
             let _ = self.remove(continuity, actor);
             return Err(error);
         }

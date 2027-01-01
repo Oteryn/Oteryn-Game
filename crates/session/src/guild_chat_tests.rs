@@ -23,6 +23,17 @@ fn monster_mount_voice_requires_the_negotiated_capability() -> Result<(), BoxErr
         oteryn_protocol_oteryn::chat::encode_chat_line(&line).map_err(|e| format!("{e:?}"))?;
     assert!(crate::guild_chat::decode_line(&bytes, &[6, 7]).is_err());
     assert_eq!(crate::guild_chat::decode_line(&bytes, &[6, 7, 288])?, line);
+    let mut yell = line;
+    if let ChatLine::Local { mode, .. } = &mut yell {
+        *mode = ChatSpeechMode::MonsterYell;
+    }
+    let bytes =
+        oteryn_protocol_oteryn::chat::encode_chat_line(&yell).map_err(|e| format!("{e:?}"))?;
+    assert!(crate::guild_chat::decode_line(&bytes, &[6, 7, 288]).is_err());
+    assert_eq!(
+        crate::guild_chat::decode_line(&bytes, &[6, 7, 288, 805])?,
+        yell
+    );
     Ok(())
 }
 

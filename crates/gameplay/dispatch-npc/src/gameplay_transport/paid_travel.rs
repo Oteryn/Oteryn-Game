@@ -69,10 +69,11 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
         shown: Option<EntityRef>,
     ) -> Option<npc_command::NpcUpdate> {
-        let runtime = self.runtime.lock().await;
+        let mut runtime = self.runtime.lock().await;
         let conversations = self.host.npc_conversations();
         let chat = self.host.chat();
         let mut update = conversations.follow(chat, &runtime, session, shown);
+        chat.face_newest_customer(&mut runtime, session);
         if let Ok(mut prompts) = self.host.newhaven_travel().paid_prompts.lock()
             && let Some(prompt) = prompts.get(&session)
         {

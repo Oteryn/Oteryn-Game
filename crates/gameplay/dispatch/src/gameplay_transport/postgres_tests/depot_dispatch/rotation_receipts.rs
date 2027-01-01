@@ -1,10 +1,10 @@
-//! Channel explicit instance and base rotations share recovery with ordinary map USE.
+//! Only explicit instance and base rotations write receipts. Ordinary map USE leaves chairs alone.
 use super::super::item_mutation_receipt::{recover, reserve};
 use super::super::parameter_spell_fixtures::exchange;
 use super::{TestResult, debug, id};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_rotate::{Target, execute};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::overlay::TilePos;
@@ -103,44 +103,18 @@ pub(super) async fn channel(
         UseDisposition::Committed
     );
 
-    for legacy in [false, true] {
+    for _ in 0..2 {
         tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
         let target = WorldObjectTarget {
             placement: placement.clone(),
             expected_revision: map.facts.object_revision(key),
         };
-        let intent = if legacy {
-            encode_use_intent(&target).map_err(debug)?
-        } else {
-            item_rotate::encode(&UseTarget::WorldObject(target.clone())).map_err(debug)?
-        };
+        let intent = item_rotate::encode(&UseTarget::WorldObject(target.clone())).map_err(debug)?;
         let (stream, reference) = reserve(owner, &admitted, &intent)?;
-        if legacy {
-            let result = owner
-                .use_world_object(
-                    admitted.runtime_actor.ok_or("actor")?,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: reference.command_id().get(),
-                        item_fence: Some(fence),
-                    },
-                    target,
-                )
-                .await;
-            assert_eq!(result.disposition, UseDisposition::Committed);
-        } else {
-            assert_eq!(
-                execute(
-                    owner,
-                    admitted,
-                    reference.command_id().get(),
-                    Target::Map(target),
-                    &intent
-                )
-                .await,
-                Some(UseDisposition::Committed)
-            );
-        }
+        assert_eq!(
+            execute(owner, admitted, reference.command_id().get(), Target::Map(target), &intent).await,
+            Some(UseDisposition::Committed)
+        );
         // Lose the connection after the write but before the result reaches ingress.
         drop(stream);
         let (next, payload) = recover(owner, admitted, reference).await?;
@@ -180,13 +154,31 @@ pub(super) async fn channel(
         false, false,
     ).await?;
     assert_eq!(replies[0], (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()));
-    assert_eq!(decode_use_result(&replies[1].1).map_err(debug)?, UseDisposition::Committed);
+    assert_eq!(decode_use_result(&replies[1].1).map_err(debug)?, UseDisposition::NothingToUse);
+    assert_eq!(map.facts.object_revision(key), 2);
+    let rejected_id = admitted.continuity.next_command_id - 1;
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM game_terrain_tool_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+    ).bind(admitted.game_session_id.as_bytes().as_slice())
+     .bind(rejected_id.to_string()).fetch_one(pool).await?;
+    assert_eq!(receipts, 0);
+
+    // Nonminimal but valid explicit Rotate must retain the exact original bytes.
+    let mut padded = vec![canonical[0] | 0x80, 0];
+    padded.extend_from_slice(&canonical[1..]);
+    assert_eq!(item_rotate::decode(&padded).map_err(debug)?, UseTarget::WorldObject(target));
+    tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
+    let (replies, _) = exchange(
+        owner, &mut admitted, &[(item_rotate::COMMAND_TYPE_ITEM_ROTATE, padded.clone())], false, false,
+    ).await?;
+    assert_eq!(decode_use_result(&replies[0].1).map_err(debug)?, UseDisposition::Committed);
     let stored: Vec<u8> = sqlx::query_scalar(
         "SELECT intent FROM game_terrain_tool_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
     ).bind(admitted.game_session_id.as_bytes().as_slice())
      .bind((admitted.continuity.next_command_id - 1).to_string()).fetch_one(pool).await?;
-    assert_eq!(stored, long);
+    assert_eq!(stored, padded);
     assert_eq!(map.facts.object_revision(key), 3);
 
     Ok(())

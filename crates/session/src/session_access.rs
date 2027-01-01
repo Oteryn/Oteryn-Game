@@ -54,17 +54,42 @@ impl<S: SessionStream> Session<S> {
     /// The detailed form of [`Self::admit`], retaining the accepted session id when the join
     /// snapshot fails after `ServerAccepted`.
     pub async fn admit_with_acceptance(
-        mut stream: S,
+        stream: S,
         admission: Admission<'_>,
     ) -> Result<Self, AdmissionError> {
+        Self::admit_inner(stream, admission, None).await
+    }
+
+    /// Send the UI language on initial admission. Resume keeps the original session.
+    pub async fn admit_with_language(
+        stream: S,
+        admission: Admission<'_>,
+        language: &str,
+    ) -> Result<Self, SessionError> {
+        Self::admit_inner(stream, admission, Some(language))
+            .await
+            .map_err(AdmissionError::into_source)
+    }
+
+    async fn admit_inner(
+        mut stream: S,
+        admission: Admission<'_>,
+        language: Option<&str>,
+    ) -> Result<Self, AdmissionError> {
         let before_acceptance = AdmissionError::before_acceptance;
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
+        let value = ClientBootstrapValue {
             schema_revision: admission.schema_revision,
             character_id: admission.character_id,
             admission_material: admission.admission_material,
             client_build_id: admission.client_build_id,
             supported_capabilities: admission.supported_capabilities,
-        })
+        };
+        let bootstrap = match language {
+            Some(code) => {
+                oteryn_protocol_oteryn::encode_client_bootstrap_with_language(&value, Some(code))
+            }
+            None => encode_client_bootstrap(&value),
+        }
         .map_err(|error| before_acceptance(error.into()))?;
         bounded(
             admission.deadline,

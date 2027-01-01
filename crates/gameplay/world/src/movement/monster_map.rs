@@ -300,6 +300,16 @@ impl MonsterMap {
                 .all(|(at, exempt)| exempt || self.tile(at).is_some_and(|tile| !tile.projectile))
         })
     }
+    /// [`Self::sight`] when every tile between the two is known.
+    fn known_sight(&self, from: MovementLocalPosition, to: MovementLocalPosition) -> Option<bool> {
+        let Ok(steps) = crate::native_world_read::source_sight_steps(from, to) else {
+            return Some(false);
+        };
+        steps
+            .iter()
+            .all(|(at, exempt)| *exempt || self.known(*at))
+            .then(|| self.sight(from, to))
+    }
     pub fn step(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -1473,6 +1483,41 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                 }
             }
         }
+    }
+    /// Whether a shot between two tiles is clear, by the tiles this map knows without asking the
+    /// database; `None` when one of them is not known.
+    pub async fn loaded_sight(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        from: MovementLocalPosition,
+        to: MovementLocalPosition,
+    ) -> Option<bool> {
+        let steps = crate::native_world_read::source_sight_steps(from, to).unwrap_or_default();
+        for (at, exempt) in steps {
+            if !exempt && !self.view.known(at) && self.reads_without_database(at) {
+                self.read(runtime, at).await;
+            }
+        }
+        if !self.view.matches(runtime) {
+            return None;
+        }
+        self.view.known_sight(from, to)
+    }
+    /// Whether [`Self::read`] answers this tile from memory: the copy of the Channel always does,
+    /// a transaction for a tile of the sealed map that it already found without items.
+    fn reads_without_database(&self, at: MovementLocalPosition) -> bool {
+        if matches!(self.source, MapSource::Memory(_)) {
+            return true;
+        }
+        let mut position = Vec::with_capacity(10);
+        position.extend_from_slice(&at.x.to_be_bytes());
+        position.extend_from_slice(&at.y.to_be_bytes());
+        position.extend_from_slice(&at.floor.to_be_bytes());
+        (self.ground_scope_empty == Some(true) || self.empty_tiles.contains(&position))
+            && matches!(
+                crate::native_world_read::tile::<std::convert::Infallible>(self.room, at),
+                Ok(Some(_))
+            )
     }
 }
 

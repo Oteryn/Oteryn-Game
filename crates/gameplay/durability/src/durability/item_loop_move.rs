@@ -1432,6 +1432,8 @@ async fn plan_loop_destination<C: ItemLoopContent>(
 
 #[derive(Clone, Copy)]
 enum MoveBatch {
+    // A single, unbatched shift-drag shares the corpse custody checks with quick loot.
+    CorpseSplit { id: [u8; 16], cell: [u8; 10] },
     QuickLoot(quick_loot::MoveContext),
     Managed(i16),
 }
@@ -1540,7 +1542,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     let equipment = if let Some(slot) = equipped_slot {
-        if request.count.is_some() || request.pickup_cell.is_some() {
+        if request.pickup_cell.is_some() || (request.count.is_some() && house.is_some()) {
             return refuse(LoopMoveRefusal::NotSupported);
         }
         let Some(revision) =
@@ -1556,6 +1558,28 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let ground_containers = match ground_at {
         Some(at) => Some(ground_container::lock(tx, fence, request, at).await?),
         None => None,
+    };
+
+    // Serialize the exact open corpse against movement and retirement before locking its child.
+    let corpse_split = if let Some(MoveBatch::CorpseSplit { id, cell }) = batch {
+        if lock_live_item(tx, id, world).await?.is_none() {
+            return refuse(LoopMoveRefusal::Stale);
+        }
+        let ordinal:Option<i64>=sqlx::query_scalar("SELECT g.stack_ordinal FROM game_item_ground_locations g
+           JOIN game_item_corpse_container_entries e ON e.parent_item_instance_id=g.item_instance_id
+           WHERE g.item_instance_id=encode($1,'hex')::uuid AND g.spatial_position=$2 AND g.stack_ordinal IS NOT NULL
+             AND e.item_instance_id=encode($3,'hex')::uuid AND e.world_id=g.world_id")
+           .bind(id.as_slice()).bind(cell.as_slice()).bind(request.item.as_slice()).fetch_optional(&mut **tx).await?;
+        let Some(stack_ordinal) = ordinal else {
+            return refuse(LoopMoveRefusal::Stale);
+        };
+        Some(quick_loot::MoveSource::Corpse {
+            id,
+            cell,
+            stack_ordinal,
+        })
+    } else {
+        None
     };
 
     // The source: locked first, then read in its own statement so the location is current.
@@ -1617,6 +1641,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let inbox_character = optional_uuid(row.try_get("inbox_character")?)?;
     let quick_source = match batch {
         Some(MoveBatch::QuickLoot(context)) => Some(context.source),
+        Some(MoveBatch::CorpseSplit { .. }) => corpse_split,
         _ => None,
     };
     if let Some(quick_loot::MoveSource::Carried(expected)) = quick_source {
@@ -1840,7 +1865,15 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         return refuse(LoopMoveRefusal::Rejected);
     }
     let partial = count < quantity;
-    if partial && matches!(source, SourceKind::Ground | SourceKind::Corpse) {
+    if corpse_split.is_some()
+        && (!partial || count != 1 || !matches!(request.destination, LoopDestination::MainBackpack))
+    {
+        return refuse(LoopMoveRefusal::Stale);
+    }
+    if partial
+        && corpse_split.is_none()
+        && matches!(source, SourceKind::Ground | SourceKind::Corpse)
+    {
         return refuse(LoopMoveRefusal::NotSupported);
     }
     let (height, size) = loop_subtree(tx, request.item).await?;
@@ -2095,7 +2128,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     if partial {
         lines.push(Line {
             item: request.item,
-            from: KIND_UNCHANGED,
+            from: if matches!(source, SourceKind::Equipment | SourceKind::Corpse) {
+                source.code()
+            } else {
+                KIND_UNCHANGED
+            },
             to: KIND_UNCHANGED,
             parent: None,
             capacity: None,
@@ -2195,6 +2232,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     .bind(match batch {
         Some(MoveBatch::QuickLoot(context)) => context.ordinal,
         Some(MoveBatch::Managed(ordinal)) => ordinal,
+        Some(MoveBatch::CorpseSplit{..})=>0,
         None => search.unwrap_or(0),
     })
     .bind(scope_kind).bind(instance.map(|id| id.to_vec()))
@@ -2232,8 +2270,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         .bind(i64::from(line.before))
         .bind(i64::from(line.after))
         .bind(line.revision.map(|revision| revision.to_string()))
-        .bind(equipment.as_ref().map(|(slot, _)| i16::from(*slot)))
-        .bind(equipment.as_ref().map(|(_, revision)| revision.as_str()))
+        .bind(equipment.as_ref().filter(|_|line.item==request.item).map(|(slot, _)| i16::from(*slot)))
+        .bind(equipment.as_ref().filter(|_|line.item==request.item).map(|(_, revision)| revision.as_str()))
         .execute(&mut **tx)
         .await?;
     }
@@ -2253,7 +2291,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     // Custody: the source leaves its location when it moves whole.
-    if let Some((slot, revision)) = equipment {
+    if let Some((slot, revision)) = equipment.filter(|_| !partial) {
         super::character_equipment::detach_drag_source(
             tx,
             character,
@@ -2396,11 +2434,13 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     // Run the deferred proofs inside the attempt, so a violation is a refusal, not a commit error.
     // A quick-loot or depot-search batch proves each exact line before the next child may top
     // it up. Its terminal parent receipt and all other deferred guards still run at batch commit.
-    sqlx::query(if batch.is_some() || search.is_some() {
-        "SET CONSTRAINTS game_item_loop_line_proven IMMEDIATE"
-    } else {
-        "SET CONSTRAINTS ALL IMMEDIATE"
-    })
+    sqlx::query(
+        if (batch.is_some() && corpse_split.is_none()) || search.is_some() {
+            "SET CONSTRAINTS game_item_loop_line_proven IMMEDIATE"
+        } else {
+            "SET CONSTRAINTS ALL IMMEDIATE"
+        },
+    )
     .execute(&mut **tx)
     .await?;
     let ground_fluid = if let LoopDestination::Ground(destination) = &request.destination
@@ -2827,7 +2867,7 @@ impl DurabilityRoot {
         }
     }
 
-    /// Detach the exact equipped source in the same transaction as its loop destination.
+    /// Keep a split remainder equipped and detach only a whole source in the destination transaction.
     #[allow(
         clippy::too_many_arguments,
         reason = "binds both custody locations and current authority"
@@ -2860,6 +2900,7 @@ impl DurabilityRoot {
             current,
             None,
             Some(equipped_slot),
+            None,
             None,
         )
         .await
@@ -2958,7 +2999,49 @@ impl DurabilityRoot {
     {
         self.commit_loop_with_source(
             permit, recovery, node, fence, command, content, request, depot, house, slot, hops,
-            current, reprove, None, None,
+            current, reprove, None, None, None,
+        )
+        .await
+    }
+
+    /// Take one item from an open corpse. The ordinary command-9 receipt is replayable
+    /// independently from quick loot, and the original stack stays on the corpse.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn commit_corpse_stack_split<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+        content: &C,
+        item: [u8; 16],
+        corpse: [u8; 16],
+        cell: [u8; 10],
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
+        let request = LoopMoveRequest {
+            item,
+            count: Some(1),
+            pickup_cell: None,
+            destination: LoopDestination::MainBackpack,
+        };
+        self.commit_loop_with_source(
+            Some(permit),
+            recovery,
+            node,
+            fence,
+            command,
+            content,
+            request,
+            None,
+            None,
+            None,
+            &[],
+            None,
+            None,
+            None,
+            None,
+            Some((corpse, cell)),
         )
         .await
     }
@@ -2981,6 +3064,7 @@ impl DurabilityRoot {
         reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
         equipped_slot: Option<u8>,
         ground_at: Option<&LoopGround>,
+        corpse: Option<([u8; 16], [u8; 10])>,
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         if house.is_none()
@@ -3012,7 +3096,9 @@ impl DurabilityRoot {
                     }
                     let attempt: LoopResult<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>> =
                         async {
-                            let intent = if let Some(context) = house.as_ref() {
+                            let intent = if let Some((id,cell))=corpse {
+                               serde_json::to_vec(&json!({"character":fence.character_id.as_bytes(),"request":request,"corpse":id,"cell":cell})).map_err(|_| DurabilityError::InvalidStoredState)?
+                            } else if let Some(context) = house.as_ref() {
                                 assert_recovery_fence(&mut tx,&record).await?;
                                 if context.fence() != fence || !house::custody_current(&mut tx, &node, context).await? {
                                     return Ok(Err(LoopMoveRefusal::Rejected));
@@ -3058,7 +3144,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None, None, ground_at,
+                                &request, &intent, depot, corpse.map(|(id,cell)|MoveBatch::CorpseSplit{id,cell}), None, house.as_ref(), false, hops, equipped_slot, None, None, ground_at,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {
@@ -3802,6 +3888,13 @@ mod split_capacity_tests {
                         height: 0, size: 1, destination: &LoopDestination::MainBackpack,
                     }, None, None).await.map_err(harness::debug)?;
                     assert_eq!(result.rest, 10);
+                    let split = plan_loop_destination(&mut tx, &Content, LoopPlan {
+                        character, world, item: Some(harness::id(240)), definition: &definition, facts: &facts,
+                        quantity: 100, count: 1, partial: true,
+                        source: SourceKind::Equipment,
+                        height: 0, size: 1, destination: &LoopDestination::MainBackpack,
+                    }, None, None).await.map_err(harness::debug)?;
+                    assert_eq!(split.rest, 1);
                     tx.rollback().await?;
                     let mut fixture = h.pool.begin().await?;
                     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *fixture).await?;
@@ -3818,6 +3911,13 @@ mod split_capacity_tests {
                         height: 0, size: 1, destination: &LoopDestination::MainBackpack,
                     }, None, None).await;
                     assert!(matches!(result, Err(LoopError::Refused(LoopMoveRefusal::NoRoom))));
+                    let split = plan_loop_destination(&mut tx, &Content, LoopPlan {
+                        character, world, item: Some(harness::id(240)), definition: &definition, facts: &facts,
+                        quantity: 100, count: 1, partial: true,
+                        source: SourceKind::Equipment,
+                        height: 0, size: 1, destination: &LoopDestination::MainBackpack,
+                    }, None, None).await;
+                    assert!(matches!(split, Err(LoopError::Refused(LoopMoveRefusal::NoRoom))));
                     tx.rollback().await?;
                     h.cleanup().await
                 })

@@ -75,6 +75,7 @@ pub(super) fn guard_recovered(error: &crate::durability::DurabilityError, attemp
 /// The canonical Bestiary races and the charm facts over them; `None` when the source does not
 /// decode, and the capability is then not offered.
 pub struct Bestiary {
+    pub maximum_points: u32,
     pub races: Vec<BestiaryRace>,
     pub facts: BestiaryCharmFacts,
     pub bosses: Vec<crate::domain::bosstiary::BosstiaryBoss>,
@@ -128,6 +129,9 @@ pub fn bestiary() -> Option<&'static Bestiary> {
         .ok()?
         .bosstiary;
         Some(Bestiary {
+            maximum_points: rows
+                .iter()
+                .try_fold(0_u32, |sum, (_, points)| sum.checked_add(*points))?,
             bosses,
             races: rows.into_iter().map(|(race, _)| race).collect(),
             facts,

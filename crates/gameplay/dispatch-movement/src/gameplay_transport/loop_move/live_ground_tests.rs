@@ -135,6 +135,12 @@ fn a_read_replaces_only_what_began_before_it() -> TestResult {
     assert!(shows(&cache, &late), "an older read came later");
     cache.keep_refreshed(epoch, true, &early);
     assert!(cache.cached().1.is_some());
+
+    // A magic wall cast after the read closes the way of a throw, not a tile beside the player.
+    assert!(cache.throw_picture(false).is_some());
+    cache.invalidate();
+    assert!(cache.throw_picture(false).is_none());
+    assert!(cache.throw_picture(true).is_some());
     Ok(())
 }
 

@@ -223,6 +223,7 @@ fn highscores_query_reads_only_the_admitted_session_under_capability_9()
         assert_eq!(frames, expected);
         let query = HighscoresQuery {
             world: None,
+            page_count: false,
             details: false,
             category: 1,
             vocation: 0,
@@ -302,14 +303,13 @@ fn highscores_refusal_detail_preserves_legacy_rejection_bytes() -> Result<(), Bo
                     .ok_or("bounded")?;
             let command = highscores_command(1, &[0x08, 0x01, 0x18, 0x01]);
             let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
-            let expected = encode_command_result(
-                ADMITTED_GENERATION,
-                1,
-                1,
-                CommandStatus::Rejected,
-                payload,
-            )?;
-            assert_eq!(frames.last(), Some(&expected), "selection {capabilities:?}: {end:?}");
+            let expected =
+                encode_command_result(ADMITTED_GENERATION, 1, 1, CommandStatus::Rejected, payload)?;
+            assert_eq!(
+                frames.last(),
+                Some(&expected),
+                "selection {capabilities:?}: {end:?}"
+            );
         }
         assert_eq!(authority.calls.borrow().len(), cases.len());
         Ok(())
@@ -327,6 +327,7 @@ fn cross_world_highscores_route_forwards_selection_without_replacing_session_aut
                 .ok_or("selected")?;
         let query = HighscoresQuery {
             world: Some(oteryn_protocol_oteryn::WorldId::decode(&uuid_v7(90))?),
+            page_count: false,
             details: true,
             category: 2,
             vocation: 1,

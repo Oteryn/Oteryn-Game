@@ -1102,7 +1102,7 @@ fn scenario(
                     assert!(map.base().tile(1, 0, -7).is_some());
                     assert!(map.base().tile(6, 1, -7).is_none());
                     for (command_id, target, expected) in [
-                        (101, cell(1), LoopMoveResult::TooFar),
+                        (101, cell(22), LoopMoveResult::TooFar),
                         (
                             102,
                             WorldTilePosition { y: 1, ..cell(6) },
