@@ -76,6 +76,8 @@ pub struct State {
     pub revision: u64,
     pub panel: Option<StashPanel>,
     pub root: Option<Entity>,
+    /// The frame in `root`. Both stay while the window is open.
+    frame: Option<Entity>,
     pub amount: Option<Amount>,
     dirty: bool,
     pub filter: Option<Kind>,
@@ -665,7 +667,8 @@ fn project(
                 .as_ref()
                 .is_some_and(|panel| !matches!(panel.container_stow, ContainerStow::Quoted { .. }))
     });
-    if let Some(root) = state.root.take() {
+    let window = state.root.take().zip(state.frame.take());
+    if let Some(window) = window {
         if focus
             .get()
             .is_some_and(|entity| search != Some(entity) && fields.contains(entity))
@@ -675,8 +678,13 @@ fn project(
         if let Some(search) = search {
             commands.entity(search).remove::<ChildOf>();
         }
-        commands.entity(root).despawn();
+        if same_session && panel.is_some() {
+            widgets::clear(&mut commands, window);
+        } else {
+            commands.entity(window.0).despawn();
+        }
     }
+    let window = window.filter(|_| same_session);
     state.generation = owner.generation();
     state.revision = state.revision.wrapping_add(1);
     state.panel = panel;
@@ -689,14 +697,17 @@ fn project(
         state.names.extend(asked);
     }
     if let Some(panel) = &state.panel {
-        state.root = Some(widgets::build(
+        let window = window.unwrap_or_else(|| widgets::shell(&mut commands, &skins));
+        widgets::build(
             &mut commands,
             &skins,
-            &state,
-            panel,
+            window,
+            (&state, panel),
             &mut focus,
             search,
-        ));
+        );
+        state.root = Some(window.0);
+        state.frame = Some(window.1);
     }
 }
 
