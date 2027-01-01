@@ -31,7 +31,8 @@ impl super::ReferencePreferences {
     #[must_use]
     pub fn creature_scale(&self) -> u16 {
         let scale = u32::from(self.interface_scale) * u32::from(self.creature_info_scale) / 100;
-        scale.clamp(1, 200) as u16
+        // Both go up to 200%.
+        scale.clamp(1, 400) as u16
     }
 
     pub fn scaled_hud_bounds(&self) -> [u16; 4] {

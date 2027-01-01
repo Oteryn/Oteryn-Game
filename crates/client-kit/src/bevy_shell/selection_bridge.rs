@@ -307,8 +307,10 @@ impl SelectionBridge {
         }
         while let Ok(request) = self.topology_requests.try_recv() {
             if self.topology_pending.is_none() && self.topology_active(&request) {
+                let paused = self.responses_paused;
                 let known = self.return_to.take().filter(|last| {
-                    !request.invalid
+                    !paused
+                        && !request.invalid
                         && request.worlds.iter().any(|world| {
                             world.id == last.world_id
                                 && world.channels.iter().any(|c| c.id == last.channel_id)
@@ -618,6 +620,38 @@ mod tests {
         assert!(bridge.known_worlds().is_empty());
         Ok(())
     }
+    #[test]
+    fn an_open_question_keeps_the_last_channel_from_being_entered() -> TestResult {
+        let (mut bridge, _) = SelectionBridge::new();
+        bridge.return_to = Some(TopologySelection {
+            world_id: "world".into(),
+            channel_id: "channel".into(),
+        });
+        bridge.pause_responses(true);
+        let worlds = [WorldChoice {
+            id: "world".into(),
+            name: "World".into(),
+            channels: rows().remove(0).channels,
+        }];
+        let selector = bridge.topology_selector();
+        let cancellation = CancellationToken::new();
+        let token = cancellation.clone();
+        let worker = std::thread::spawn(move || selector(&worlds, "world", false, token));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while bridge.topology_pending().is_none() && !worker.is_finished() {
+            assert!(Instant::now() < deadline, "the chooser never came");
+            bridge.poll();
+            std::thread::yield_now();
+        }
+        assert!(
+            bridge.topology_pending().is_some(),
+            "the chooser waits for the player"
+        );
+        cancellation.cancel();
+        assert!(worker.join().map_err(|_| "worker")?.is_none());
+        Ok(())
+    }
+
     #[test]
     fn expired_callback_returns_cancel_without_an_orphan_picker() -> TestResult {
         let (mut bridge, callback) = SelectionBridge::with_timeout(Duration::ZERO);

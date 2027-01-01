@@ -790,6 +790,13 @@ fn the_bar_over_a_creature_has_the_chosen_size() -> Result<(), Box<dyn std::erro
         .map_err(|error| format!("{error:?}"))?;
     let large = width(&view)?;
     assert!(large > usual * 1.5, "{usual} became {large}");
+    // A large interface leaves room for the choice.
+    let mut preferences = view.preferences().clone();
+    preferences.interface_scale = 200;
+    view.set_preferences(preferences)
+        .map_err(|error| format!("{error:?}"))?;
+    let largest = width(&view)?;
+    assert!(largest > large * 1.5, "{large} became {largest}");
     Ok(())
 }
 

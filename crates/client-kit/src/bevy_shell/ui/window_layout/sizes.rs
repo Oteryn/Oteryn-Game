@@ -87,7 +87,7 @@ pub fn follow(
         if layout.geometry != *old {
             continue;
         }
-        let untouched = layout.size == layout.initial_size();
+        let untouched = layout.untouched();
         layout.geometry = *new;
         layout.size = if untouched {
             layout.initial_size()
@@ -264,6 +264,23 @@ mod tests {
         assert!(saved["options"]["size"].is_null());
         assert_eq!(saved["market"]["size"], serde_json::json!([900., 500.]));
         assert_eq!(serde_json::from_value::<WindowLayouts>(saved)?, layouts);
+        Ok(())
+    }
+
+    #[test]
+    fn zooming_in_steps_saves_no_size() -> TestResult {
+        let screen = Vec2::new(3840., 2160.);
+        let mut layouts = WindowLayouts::default();
+        for id in ["market", "prey", "stash", "store"] {
+            let layout = layouts.0.get_mut(id).ok_or("window")?;
+            for zoom in [1.1, 1.2, 1.3, 1.2, 1.1, 1.2] {
+                layout.set_zoom(zoom, screen);
+            }
+        }
+        let saved = serde_json::to_value(&layouts)?;
+        for id in ["market", "prey", "stash", "store"] {
+            assert!(saved[id]["size"].is_null(), "{id}: {}", saved[id]);
+        }
         Ok(())
     }
 

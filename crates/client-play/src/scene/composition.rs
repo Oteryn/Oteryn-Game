@@ -25,7 +25,7 @@ impl Scene {
         let map_quads = sprites.len();
         let mut player_quads: Vec<_> = player_quads.into_iter().collect();
         let scale = f32::from(self.label_scale) / 100.0;
-        if !self.names.is_empty() && !(1..=200).contains(&self.label_scale) {
+        if !self.names.is_empty() && !(1..=400).contains(&self.label_scale) {
             return Err(BatchError::InvalidView);
         }
         for (index, (tile, label)) in self.names.iter().enumerate() {
