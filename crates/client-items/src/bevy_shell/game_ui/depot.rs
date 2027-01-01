@@ -174,6 +174,23 @@ fn search_locker(
         perform(&owner, &state, *control, None);
     }
 }
+fn open_stash(
+    event: On<Activate>,
+    controls: Query<&Control>,
+    guard: ModalGuard,
+    state: Res<State>,
+    owner: NonSend<HostOwner>,
+) {
+    if guard.allows(event.entity)
+        && !owner.input_locked()
+        && let Ok(control) = controls.get(event.entity)
+        && control.generation == owner.generation()
+        && let Some(play) = &owner.play
+    {
+        play.link.open_stash();
+        perform(&owner, &state, *control, None);
+    }
+}
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     owner: NonSend<HostOwner>,

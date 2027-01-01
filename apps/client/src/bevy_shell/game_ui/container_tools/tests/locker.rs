@@ -10,8 +10,8 @@ use crate::{
 use bevy::{prelude::*, ui::InteractionDisabled};
 use oteryn_client_runtime::{
     cui3::depot_search::{
-        DepotBox, ItemLocation, Outcome, Reply, Request, SearchResult, TierCount, decode_request,
-        encode_reply,
+        DepotBox, ItemLocation, MAX_RESULTS, Outcome, Reply, Request, SearchResult, TierCount,
+        decode_request, encode_reply,
     },
     server_mechanic::{CommandStatus, ServerMechanicResponse},
 };
@@ -109,8 +109,14 @@ fn open(size: [u32; 2]) -> TestResult<Client> {
     })?;
     client.press_own_key("0153-depot-search-open")?;
     assert_eq!(asked(&mut client)?, Request::Open { after: 0 });
-    reply(&client, Outcome::More, vec![stored(COIN, 7)])?;
-    assert_eq!(asked(&mut client)?, Request::Open { after: COIN });
+    // A full page leads on to the next one.
+    let page: Vec<_> = (COIN..)
+        .take(MAX_RESULTS)
+        .map(|item| stored(item, 7))
+        .collect();
+    let after = COIN + 63;
+    reply(&client, Outcome::More, page)?;
+    assert_eq!(asked(&mut client)?, Request::Open { after });
     reply(&client, Outcome::Listed, vec![stored(SWORD, 1)])?;
     client.wait("both items", |app| {
         tile(app, COIN).is_some() && tile(app, SWORD).is_some()

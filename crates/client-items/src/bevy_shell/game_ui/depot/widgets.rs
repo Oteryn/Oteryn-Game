@@ -257,28 +257,18 @@ impl Widgets<'_, '_, '_> {
         }
         self.label(root, panel.feedback);
         let footer = self.line(root);
-        // It is the close button of this window, and opens the other one before.
-        let search = self
-            .commands
-            .spawn((
-                source::button(self.skins.buttons.clone(), 145.),
-                Name::new("depot.search"),
-                Control {
-                    generation: self.state.generation,
-                    revision: self.state.revision,
-                    kind: Kind::Close,
-                },
-                ChildOf(footer),
-            ))
-            .observe(search_locker)
-            .id();
-        self.commands.spawn((
-            ChildOf(search),
-            source::button_caption(
-                caption("Search Locker", "Przeszukaj depozyt"),
-                self.skins.font.clone(),
-            ),
-        ));
+        self.neighbour(
+            footer,
+            "depot.stash",
+            caption("Supply Stash", "Magazyn"),
+            open_stash,
+        );
+        self.neighbour(
+            footer,
+            "depot.search",
+            caption("Search Locker", "Przeszukaj depozyt"),
+            search_locker,
+        );
         self.button(
             footer,
             Kind::Close,
@@ -286,6 +276,33 @@ impl Widgets<'_, '_, '_> {
             true,
         );
         overlay
+    }
+    /// A button to another window of the locker: it closes this one after it opened the other.
+    fn neighbour<M>(
+        &mut self,
+        parent: Entity,
+        name: &'static str,
+        caption: &str,
+        open: impl bevy::ecs::observer::IntoEntityObserver<M>,
+    ) {
+        let button = self
+            .commands
+            .spawn((
+                source::button(self.skins.buttons.clone(), 145.),
+                Name::new(name),
+                Control {
+                    generation: self.state.generation,
+                    revision: self.state.revision,
+                    kind: Kind::Close,
+                },
+                ChildOf(parent),
+            ))
+            .observe(open)
+            .id();
+        self.commands.spawn((
+            ChildOf(button),
+            source::button_caption(caption, self.skins.font.clone()),
+        ));
     }
     fn label(&mut self, parent: Entity, value: impl Into<String>) {
         let entity = self

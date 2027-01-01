@@ -152,7 +152,7 @@ fn show(p: &mut DepotSearchPanel, v: Reply) {
 mod tests {
     use super::*;
     use oteryn_client_runtime::cui3::depot_search::{
-        DepotBox, ItemLocation, Outcome, SearchResult, TierCount,
+        DepotBox, ItemLocation, MAX_RESULTS, Outcome, SearchResult, TierCount,
     };
     #[test]
     fn controls_encode_reply_and_refusal() {
@@ -250,7 +250,8 @@ mod tests {
         p.read_again();
         assert_eq!(ask(&mut p), Some(Request::Open { after: 0 }));
         assert_eq!(ask(&mut p), None, "one request at a time");
-        answer(&mut p, Outcome::More, vec![item(100, 2), item(200, 1)]);
+        let page = (200..).take(MAX_RESULTS).map(|id| item(id, 1)).collect();
+        answer(&mut p, Outcome::More, page);
         // A picked item goes before the next page.
         p.look = Some(200);
         assert_eq!(ask(&mut p), Some(Request::Search { client_id: 200 }));
@@ -272,9 +273,9 @@ mod tests {
         }];
         answer(&mut p, Outcome::Detailed, vec![detailed.clone()]);
         assert_eq!(p.located, Some(detailed));
-        assert_eq!(ask(&mut p), Some(Request::Open { after: 200 }));
+        assert_eq!(ask(&mut p), Some(Request::Open { after: 263 }));
         answer(&mut p, Outcome::Listed, vec![item(300, 1)]);
-        assert_eq!(p.listed.len(), 3);
+        assert_eq!(p.listed.len(), MAX_RESULTS + 1);
         assert_eq!(ask(&mut p), None);
 
         let all = Request::Retrieve {

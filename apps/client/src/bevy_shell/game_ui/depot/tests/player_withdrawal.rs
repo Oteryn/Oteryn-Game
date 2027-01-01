@@ -85,3 +85,33 @@ fn clicking_box_page_and_row_withdraws_that_stack() -> TestResult {
         Ok(())
     })
 }
+
+/// The locker of the original client leads from its depot to the stash and to the search.
+#[test]
+fn the_depot_leads_to_the_stash_and_to_the_search() -> TestResult {
+    use crate::bevy_shell::click_harness::options_page::named;
+
+    scenario(|| {
+        for (button, window) in [
+            ("Supply Stash", "stash.panel"),
+            ("Search Locker", "locker_search.panel"),
+        ] {
+            let mut client = Client::new(SIZES[0], |_, outbox| {
+                outbox.bevy_depot_initialize(true);
+                outbox.bevy_depot_search_initialize();
+                Ok(())
+            })?;
+            client.drain();
+            client.link()?.open_depot();
+            depot(&mut client)?;
+            client
+                .outbox
+                .bevy_depot_result(Some(page(1, 0, &[(11, 101, 1)])));
+            client.click(button, |app| button_captioned(app, button))?;
+            client.wait(window, |app| {
+                named(app, window).is_some() && named(app, "Depot").is_none()
+            })?;
+        }
+        Ok(())
+    })
+}
