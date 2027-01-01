@@ -12,7 +12,7 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
-/// OTClient's window and the width and height of its two columns.
+/// The width of OTClient's two columns.
 pub(super) const LEFT: f32 = 202.;
 const RIGHT: f32 = 756.;
 

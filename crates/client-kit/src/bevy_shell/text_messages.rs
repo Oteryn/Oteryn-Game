@@ -187,7 +187,7 @@ pub fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Op
 /// `textmessage.otui`: one column in the middle of the map holds the look, loot, event and
 /// warning lines; a private message stands between it and the top, the status line at the bottom.
 pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
-    let mut line = |name: &'static str, node: Node| {
+    let mut line = |name: &'static str| {
         commands
             .spawn((
                 oteryn_client_ui_bevy::text(
@@ -200,7 +200,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
                         max_width: percent(100.),
                         display: Display::None,
                         flex_shrink: 0.,
-                        ..node
+                        ..default()
                     },
                 ),
             ))
@@ -211,33 +211,15 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
             .id()
     };
     let areas = Area::ALL.map(|area| {
-        let (name, node) = match area {
-            Area::Private => ("text_messages.private", Node::default()),
-            Area::WorldInfo => (
-                "text_messages.world",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(10.),
-                    width: percent(80.),
-                    top: percent(6.),
-                    ..default()
-                },
-            ),
-            Area::Bottom => (
-                "text_messages.status",
-                Node {
-                    position_type: PositionType::Absolute,
-                    margin: UiRect::horizontal(auto()),
-                    ..default()
-                },
-            ),
-            Area::Look | Area::Loot | Area::Top | Area::Center => {
-                ("text_messages.line", Node::default())
-            }
+        let name = match area {
+            Area::Private => "text_messages.private",
+            Area::WorldInfo => "text_messages.world",
+            Area::Bottom => "text_messages.status",
+            Area::Look | Area::Loot | Area::Top | Area::Center => "text_messages.line",
         };
-        (area, line(name, node))
+        (area, line(name))
     });
-    let tracked_drop = line("text_messages.drop", Node::default());
+    let tracked_drop = line("text_messages.drop");
     for (area, entity) in areas {
         commands.entity(entity).insert(ScreenArea(area));
     }

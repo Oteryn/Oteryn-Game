@@ -8,8 +8,6 @@ use super::{
 };
 use crate::bevy_shell::ui::sheet;
 
-/// `SlotBossSlots`.
-
 /// The rows of the three boss lists and the picked row of each.
 pub type Lists = [(Vec<Row>, Option<usize>); 3];
 

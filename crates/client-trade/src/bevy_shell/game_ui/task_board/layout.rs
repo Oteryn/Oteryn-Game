@@ -109,9 +109,8 @@ const CARD: f32 = 229.;
 const WIDE_CARD: f32 = 296.;
 const BOUNTY_HEIGHT: f32 = 251.;
 const OFFER_HEIGHT: f32 = 146.;
-/// One of the two weekly panels, and a task in its three columns.
+/// A task in the three columns of a weekly panel.
 const TASK: [f32; 2] = [144., 100.];
-/// The least height of the talisman's panel and the width of one of its four paths.
 
 /// The overlay and the window with its caption, which stay while the content is drawn again.
 pub(super) fn window(commands: &mut Commands, skins: &Skins) -> Entity {

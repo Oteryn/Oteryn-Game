@@ -1117,7 +1117,7 @@
   "text_messages.drop": {"width": 303, "margin": [2, 0, 0, 0], "text_rgb": [255, 215, 0]},
   "text_messages.line": {"width": 303, "margin": [0, 0, 2, 0]},
   "text_messages.private": {"width": 290},
-  "text_messages.status": {"left": 0, "right": 0, "bottom": 7, "width": 300},
+  "text_messages.status": {"position": "absolute", "margin": [0, "auto", 0, "auto"], "left": 0, "right": 0, "bottom": 7, "width": 300},
   "Control buttons": {"margin": [4, 0, 0, 0], "justify": "space_between", "width": "100%", "shrink": 0},
   "Unjustified points tooltip": {"padding": [6, 6, 6, 6], "background": [25, 25, 25, 255], "position": "absolute"},
   "Unused weapon perk": {"right": 0, "top": 0, "position": "absolute"},
@@ -1422,7 +1422,7 @@
   "hints.cursor": {"position": "absolute"},
   "window.menu.layer": {"position": "absolute", "width": "100%", "height": "100%"},
   "window.menu": {"position": "absolute", "flow": "column"},
-  "control_buttons.header": {"justify": "space_between", "align": "center", "width": "100%", "shrink": 0},
+  "control_buttons.header": {"margin": [1, 0, 0, 0], "justify": "space_between", "align": "center", "width": "100%", "shrink": 0},
   "control_buttons.grid": {"align_content": "start", "shrink": 0},
   "control_buttons.side": {"flow": "column", "shrink": 0, "align": "center"},
   "control_buttons.pair": {"justify": "center"},
@@ -1456,7 +1456,7 @@
   "gameplay_dialog.context_layer": {"position": "absolute", "width": "100%", "height": "100%"},
   "gameplay_dialog.icon": {"justify": "center", "align": "center", "shrink": 0},
   "popup.menu": {"overflow": "scroll_y", "position": "absolute", "flow": "column", "background": [54, 54, 54, 255]},
-  "popup.check": {"shrink": 0},
+  "popup.check": {"width": 12, "height": 12, "shrink": 0},
   "popup.caption": {"grow": 1},
   "popup.shortcut": {"shrink": 0},
   "unjustified.bar.fill": {"height": "100%"},
@@ -1817,7 +1817,9 @@
   "imbuement_tracker.mark": {"text_rgb": [183, 194, 209]},
   "imbuing.tile.active": {"border_color": [200, 165, 90, 255]},
   "reward_wall.gold": {"text_rgb": [242, 205, 127]},
-  "task_board.offer.separator": {"border_color": [33, 33, 33, 255]}
+  "task_board.offer.separator": {"border_color": [33, 33, 33, 255]},
+  "text_messages.world": {"position": "absolute", "left": "10%", "width": "80%", "top": "6%"},
+  "control_buttons.badge.sign": {"text_rgb": [255, 204, 26]}
 },
 
 "windows": {

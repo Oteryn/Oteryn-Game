@@ -9,7 +9,7 @@ use oteryn_client_ui_bevy as source;
 
 const ROWS: usize = 9;
 const HEAD: f32 = 16.;
-/// The table with its frame, above the row of page buttons.
+/// The row of page buttons below the table.
 const ROW: f32 = 30.;
 /// The line between two captions.
 const SHADE: Color = Color::srgb_u8(112, 112, 112);

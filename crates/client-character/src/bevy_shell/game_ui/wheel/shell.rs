@@ -22,7 +22,6 @@ const COPY: ButtonArt = ButtonArt::new(
 );
 /// Opens and closes the summary of the gains.
 pub(super) const FOLD: [ButtonArt; 2] = [MAXIMISE, MINIMISE];
-/// OTClient's `mainPanel`.
 /// The height of the row of tabs and the width of one of the three.
 const TABS: f32 = 36.;
 const TAB: f32 = 322.;

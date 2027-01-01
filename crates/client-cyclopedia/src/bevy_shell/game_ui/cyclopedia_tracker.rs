@@ -33,7 +33,7 @@ use oteryn_client_ui_bevy as source;
 
 // Mirrors the durable Bestiary tracker add limit.
 const MAX_BESTIARY_TRACKED: usize = 50;
-/// `TrackerButton`: its height, the space below it, its picture and the width of one kill bar.
+/// `TrackerButton`: its picture and the width of one kill bar.
 const PORTRAIT: f32 = 16.;
 const BAR: Vec2 = Vec2::new(54., 15.);
 const INK: Color = Color::srgb_u8(136, 136, 136);

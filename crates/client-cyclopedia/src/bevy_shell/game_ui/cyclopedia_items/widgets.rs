@@ -43,7 +43,6 @@ pub struct View {
     pub loot: Entity,
 }
 
-/// OTClient's left column.
 const GAP: f32 = 5.;
 
 struct Build<'a, 'w, 's> {
