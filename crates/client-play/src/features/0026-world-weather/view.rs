@@ -1,9 +1,9 @@
 use crate::play::PlayView;
-#[cfg(bevy_shell)]
+#[cfg(any(bevy_shell, test))]
 use oteryn_client_ui::world_weather::{Sky, sky};
 impl PlayView {
     /// What the sky lays over the map, and how strongly, one to three.
-    #[cfg(bevy_shell)]
+    #[cfg(any(bevy_shell, test))]
     #[must_use]
     pub fn sky(&self) -> Option<(Sky, u8)> {
         if !self.preferences().graphics.weather {
