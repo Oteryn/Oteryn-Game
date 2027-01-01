@@ -1,7 +1,7 @@
 //! The outfits of the appearance gallery in the colours the character wears.
-use super::*;
+use super::{cyclopedia::artwork::Portrait, *};
 use oteryn_client_runtime::{
-    appearance::{Catalogue, Context, Selected, Selection},
+    appearance::{Catalogue, Context, OutfitOption, Selected, Selection},
     cyclopedia_character::gallery,
 };
 
@@ -18,7 +18,7 @@ fn the_gallery_shows_outfits_in_the_colours_the_character_wears() -> TestResult 
             selection: Selection {
                 outfit_key: "knight".into(),
                 colours: [3, 1, 0, 2],
-                addons: 0,
+                addons: 1,
                 mount_key: None,
             },
             revision: 1,
@@ -32,7 +32,11 @@ fn the_gallery_shows_outfits_in_the_colours_the_character_wears() -> TestResult 
             root_revision: 1,
             selected: None,
             palette: PALETTE.into(),
-            outfits: vec![],
+            outfits: vec![OutfitOption {
+                key: "knight".into(),
+                look_type: 131,
+                permitted_addons: 3,
+            }],
             mounts: vec![],
         }),
         ..Default::default()
@@ -56,14 +60,34 @@ fn the_gallery_shows_outfits_in_the_colours_the_character_wears() -> TestResult 
     };
     response(&outbox, page.encode().map_err(|_| "gallery page")?);
     app.update();
+    let worn = [PALETTE[3], PALETTE[1], PALETTE[0], PALETTE[2]];
+    let portrait = |look, dye, addons, walking| Portrait {
+        look,
+        dye,
+        addons,
+        walking,
+    };
+    // The character stands in the header; its outfits walk with every addon it may wear.
+    let own = portrait(131, Some(worn), 1, false);
+    let knight = portrait(131, Some(worn), 3, true);
+    assert_eq!(shown(&mut app), [own, knight]);
+
+    click(&mut app, Kind::Tab(Tab::Mounts))?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, page.encode().map_err(|_| "gallery page")?);
+    app.update();
+    assert_eq!(shown(&mut app), [own, portrait(392, None, 0, true)]);
+    Ok(())
+}
+
+/// The portraits of the window, the standing one first.
+fn shown(app: &mut App) -> Vec<Portrait> {
     let mut shown: Vec<_> = app
         .world_mut()
-        .query::<&super::cyclopedia::artwork::Portrait>()
+        .query::<&Portrait>()
         .iter(app.world())
-        .map(|portrait| (portrait.0, portrait.1))
+        .copied()
         .collect();
-    shown.sort_unstable();
-    let worn = [PALETTE[3], PALETTE[1], PALETTE[0], PALETTE[2]];
-    assert_eq!(shown, [(131, Some(worn)), (392, None)]);
-    Ok(())
+    shown.sort_by_key(|portrait| portrait.walking);
+    shown
 }

@@ -41,7 +41,8 @@ fn creature(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail
         top,
         sheet::styled("bestiary.detail.creature", Node { ..column(0.) }),
     );
-    parts::picture(commands, skins, left, &detail.picture, 96.);
+    let shown = parts::picture(commands, skins, left, &detail.picture, 96.);
+    super::super::cyclopedia::artwork::walk(commands, shown, &detail.picture);
     let caption = localized("Track Kills", "Śledź zabicia");
     let checked = detail.tracking.is_some_and(|tracking| tracking.checked);
     let track = parts::check_box(commands, skins, left, caption, checked);

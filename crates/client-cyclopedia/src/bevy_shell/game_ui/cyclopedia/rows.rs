@@ -95,22 +95,18 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
         Tab::Character(CharacterTab::Achievements) => {
             super::achievements::lines(panel, AchievementSort::default())
         }
-        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
-            .into_iter()
-            .map(|entry| {
-                use oteryn_client_runtime::cyclopedia_character::gallery::Kind;
-                let kind = match entry.kind {
-                    Kind::Outfit => "Outfit",
-                    Kind::Mount => "Mount",
-                    Kind::Familiar => "Familiar",
-                };
-                let name = model::Gallery::display_name(entry);
-                match panel.gallery.ownership_label(entry) {
-                    Some(ownership) => format!("{kind}: {name} ({ownership})"),
-                    None => format!("{kind}: {name}"),
-                }
-            })
-            .collect(),
+        Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => {
+            gallery_entries(tab, panel)
+                .into_iter()
+                .map(|entry| {
+                    let name = model::Gallery::display_name(entry);
+                    match panel.gallery.ownership_label(entry) {
+                        Some(ownership) => format!("{name} ({ownership})"),
+                        None => name,
+                    }
+                })
+                .collect()
+        }
         Tab::Character(CharacterTab::StoreSummary) => {
             let mut rows: Vec<_> = model::store_cards(panel)
                 .into_iter()
@@ -144,22 +140,12 @@ pub(super) fn gallery_entries(
     tab: Tab,
     panel: &CyclopediaCharacterPanel,
 ) -> Vec<&oteryn_client_runtime::cyclopedia_character::gallery::Entry> {
-    if !matches!(
-        tab,
-        Tab::Familiars | Tab::Character(CharacterTab::Appearances)
-    ) {
+    let Some(wanted) = tab.looks() else {
         return Vec::new();
-    }
-    panel
-        .gallery
-        .rows()
-        .into_iter()
-        .filter(|entry| {
-            tab != Tab::Familiars
-                || entry.kind
-                    == oteryn_client_runtime::cyclopedia_character::gallery::Kind::Familiar
-        })
-        .collect()
+    };
+    let mut rows = panel.gallery.rows();
+    rows.retain(|entry| entry.kind == wanted);
+    rows
 }
 
 #[test]

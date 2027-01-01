@@ -36,7 +36,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, generation: u64) -> W
 fn rows_key(tab: Tab, panel: &CyclopediaCharacterPanel) -> u32 {
     let page = match tab {
         Tab::Items => panel.items.page.as_ref().map_or(0, |p| u32::from(p.offset)),
-        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => {
+        Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => {
             (panel.gallery.page.as_ref()).map_or(0, |p| u32::from(p.offset))
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
@@ -63,13 +63,15 @@ pub(super) fn tab_caption(tab: Tab) -> &'static str {
         Tab::Character(CharacterTab::RecentPvpKills) => {
             localized("Recent PvP Kills", "Zabójstwa PvP")
         }
-        Tab::Character(CharacterTab::Appearances) => localized("All Appearances", "Wszystkie"),
         Tab::Character(CharacterTab::StoreSummary) => localized("Store Summary", "Sklep"),
         Tab::Character(CharacterTab::Inspection) => localized("Profile", "Profil"),
         Tab::Items => localized("Item Summary", "Przedmioty"),
         Tab::KillCredits => localized("Kill credits", "Punkty za zabójstwa"),
         Tab::Titles => localized("Character Titles", "Tytuły"),
-        Tab::Character(CharacterTab::Achievements) | Tab::Familiars | Tab::Badges => tab.label(),
+        Tab::Character(CharacterTab::Achievements | CharacterTab::Appearances)
+        | Tab::Mounts
+        | Tab::Familiars
+        | Tab::Badges => tab.label(),
     }
 }
 
@@ -241,91 +243,56 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(content).add_child(rows);
-    if matches!(
-        tab,
-        Tab::Familiars | Tab::Character(CharacterTab::Appearances)
-    ) {
-        if !panel.gallery.owned_selected {
-            text(
-                commands,
-                skin,
-                rows,
-                localized(
-                    "Familiars are content catalogue entries, not account unlocks.",
-                    "Katalog chowańców nie wskazuje, które odblokowano na koncie.",
-                ),
-            );
-        } else if tab == Tab::Character(CharacterTab::Appearances) && panel.target.is_none() {
-            let filters = commands.spawn(sheet::named("cyclopedia.filters")).id();
-            commands.entity(rows).add_child(filters);
-            for (source, name) in Gallery::source_filters() {
-                let choice = button(
-                    commands,
-                    skin,
-                    filters,
-                    Control {
-                        kind: Kind::GallerySource(source),
-                        ..control
-                    },
-                    &gallery_caption(name),
-                    panel.gallery.page.is_none(),
-                );
-                if panel.gallery.outfit_source == source {
-                    commands.entity(choice).try_insert(Checked);
-                }
-            }
-        }
-        if let Some(page) = &panel.gallery.page {
-            text(
-                commands,
-                skin,
-                rows,
-                format!(
-                    "{}: {}–{} {} {}.{}",
-                    if panel.gallery.owned_selected {
-                        localized("Owned appearances", "Posiadane wyglądy")
-                    } else {
-                        localized("Appearance catalogue", "Katalog wyglądów")
-                    },
-                    if page.total == 0 {
-                        0
-                    } else {
-                        usize::from(page.offset) + 1
-                    },
-                    usize::from(page.offset) + page.entries.len(),
-                    localized("of", "z"),
-                    page.total,
-                    if panel.gallery.owned_selected {
-                        ""
-                    } else {
-                        localized(
-                            " Familiar filtering applies to this page.",
-                            " Filtr chowańców dotyczy tej strony.",
-                        )
-                    },
-                ),
-            );
-        }
-    }
-    if !page_rows(commands, skin, rows, control, panel, scene) {
+    if tab == Tab::Familiars && !panel.gallery.owned_selected {
         text(
             commands,
             skin,
             rows,
-            if tab == Tab::Familiars && tab.can_page(true, panel) {
-                localized(
-                    "No confirmed familiars on this appearance page. Use Next to browse further pages.",
-                    "Brak chowańców na tej stronie. Wybierz Dalej, aby zobaczyć kolejną.",
-                )
-            } else if tab == Tab::Familiars {
-                localized(
-                    "No confirmed familiars on this appearance page.",
-                    "Brak chowańców na tej stronie.",
-                )
-            } else {
-                localized("No confirmed rows", "Brak potwierdzonych danych")
-            },
+            localized(
+                "All familiars of the game, also those you do not have yet.",
+                "Wszystkie chowańce w grze, także te, których jeszcze nie masz.",
+            ),
         );
+    }
+    if tab == Tab::Character(CharacterTab::Appearances)
+        && panel.gallery.owned_selected
+        && panel.target.is_none()
+    {
+        let filters = commands.spawn(sheet::named("cyclopedia.filters")).id();
+        commands.entity(rows).add_child(filters);
+        for (source, name) in Gallery::source_filters() {
+            let choice = button(
+                commands,
+                skin,
+                filters,
+                Control {
+                    kind: Kind::GallerySource(source),
+                    ..control
+                },
+                &gallery_caption(name),
+                panel.gallery.page.is_none(),
+            );
+            if panel.gallery.outfit_source == source {
+                commands.entity(choice).try_insert(Checked);
+            }
+        }
+    }
+    if !page_rows(commands, skin, rows, control, panel, scene) {
+        let empty = match tab {
+            _ if panel.gallery.page.is_none() => None,
+            // The footer says that the next page is on its way.
+            _ if tab.looks_further(panel) || (tab.looks().is_some() && panel.request_pending()) => {
+                Some("")
+            }
+            Tab::Character(CharacterTab::Appearances) => {
+                Some(localized("No outfits here.", "Brak strojów."))
+            }
+            Tab::Mounts => Some(localized("No mounts here.", "Brak wierzchowców.")),
+            Tab::Familiars => Some(localized("No familiars here.", "Brak chowańców.")),
+            _ => None,
+        };
+        let empty = empty.unwrap_or(localized("No confirmed rows", "Brak potwierdzonych danych"));
+        text(commands, skin, rows, empty);
     }
     if tab == Tab::Badges && panel.target.is_none() && panel.badge_visibility_known {
         let toggles = commands.spawn(sheet::named("cyclopedia.toggles")).id();
@@ -372,6 +339,7 @@ pub(super) fn render(
     );
     let paged = match tab {
         Tab::Items
+        | Tab::Mounts
         | Tab::Familiars
         | Tab::KillCredits
         | Tab::Character(
@@ -453,8 +421,8 @@ fn page_rows(
             true
         }
         Tab::Items => holdings::rows(draw, rows, panel, scene),
-        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
-            looks(draw, rows, tab, panel, scene.facts.dye)
+        Tab::Mounts | Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
+            looks(draw, rows, tab, panel, scene.facts)
         }
         Tab::Character(CharacterTab::Achievements) | Tab::Badges | Tab::Titles => {
             let lines = if tab == Tab::Character(CharacterTab::Achievements) {
@@ -476,7 +444,7 @@ fn looks(
     rows: Entity,
     tab: Tab,
     panel: &CyclopediaCharacterPanel,
-    dye: Option<artwork::Dye>,
+    facts: &stats::Facts,
 ) -> bool {
     use oteryn_client_runtime::cyclopedia_character::gallery::Kind;
     let entries = rows::gallery_entries(tab, panel);
@@ -505,9 +473,19 @@ fn looks(
         draw.commands
             .entity(card)
             .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
+        let outfit = entry.kind == Kind::Outfit;
         draw.commands.spawn((
-            // The character's own colours; mounts and familiars have none.
-            artwork::Portrait(entry.look_type, dye.filter(|_| entry.kind == Kind::Outfit)),
+            // The character's own colours and addons; mounts and familiars have none.
+            artwork::Portrait {
+                look: entry.look_type,
+                dye: facts.dye.filter(|_| outfit),
+                addons: if outfit {
+                    facts.allowed_addons(entry.look_type)
+                } else {
+                    0
+                },
+                walking: true,
+            },
             sheet::named("cyclopedia.gallery.portrait"),
             ChildOf(card),
         ));

@@ -1,11 +1,14 @@
 //! What each tab asks for, where it stands and how its pages turn.
 use super::{Group, Tab};
-use oteryn_client_runtime::cyclopedia_character::CharacterTab;
+use oteryn_client_runtime::cyclopedia_character::{
+    CharacterTab,
+    gallery::{Kind, Page},
+};
 use oteryn_client_ui::cyclopedia_character::{
     AugmentIntent, CyclopediaCharacterPanel, FeedbackTab, Intent,
 };
 impl Tab {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::General,
         Self::Character(CharacterTab::Offence),
         Self::Character(CharacterTab::Defence),
@@ -15,16 +18,39 @@ impl Tab {
         Self::Character(CharacterTab::Achievements),
         Self::Items,
         Self::Character(CharacterTab::Appearances),
+        Self::Mounts,
         Self::Familiars,
         Self::Character(CharacterTab::StoreSummary),
         Self::Character(CharacterTab::Inspection),
         Self::Badges,
         Self::Titles,
     ];
+    /// The kind of appearance that the page shows.
+    pub(super) fn looks(self) -> Option<Kind> {
+        match self {
+            Self::Character(CharacterTab::Appearances) => Some(Kind::Outfit),
+            Self::Mounts => Some(Kind::Mount),
+            Self::Familiars => Some(Kind::Familiar),
+            _ => None,
+        }
+    }
+    /// Whether the answered page holds only kinds that come before the wanted one.
+    pub(super) fn looks_further(self, panel: &CyclopediaCharacterPanel) -> bool {
+        let (Some(wanted), Some(page)) = (self.looks(), &panel.gallery.page) else {
+            return false;
+        };
+        !panel.request_pending()
+            && panel.feedback.is_none()
+            && panel.gallery.outfit_source.is_none()
+            && has_next(page)
+            && page.entries.iter().all(|entry| entry.kind < wanted)
+    }
     pub(super) fn intent(self) -> Option<Intent> {
         Some(match self {
             Self::General => Intent::SelectTab(CharacterTab::GeneralStats),
-            Self::Character(CharacterTab::Appearances) | Self::Familiars => Intent::Appearances,
+            Self::Character(CharacterTab::Appearances) | Self::Mounts | Self::Familiars => {
+                Intent::Appearances
+            }
             Self::Character(CharacterTab::Inspection) => Intent::ProfileInspection,
             Self::Character(tab) => Intent::SelectTab(tab),
             Self::Items => Intent::Items,
@@ -41,6 +67,7 @@ impl Tab {
             Self::Character(tab) => FeedbackTab::Character(tab),
             Self::Items => FeedbackTab::Items,
             Self::KillCredits => FeedbackTab::KillCredits,
+            Self::Mounts => FeedbackTab::Character(CharacterTab::Appearances),
             Self::Familiars => FeedbackTab::Familiars,
             Self::Badges => FeedbackTab::Badges,
             Self::Titles => FeedbackTab::Titles,
@@ -63,9 +90,7 @@ impl Tab {
                 localized("Recent PvP kills", "Ostatnie zabójstwa PvP")
             }
             Self::Character(CharacterTab::Achievements) => tr!("Achievements"),
-            Self::Character(CharacterTab::Appearances) => {
-                localized("All appearances", "Wszystkie wyglądy")
-            }
+            Self::Character(CharacterTab::Appearances) => localized("Outfits", "Stroje"),
             Self::Character(CharacterTab::StoreSummary) => {
                 localized("Store summary", "Podsumowanie sklepu")
             }
@@ -74,21 +99,19 @@ impl Tab {
             }
             Self::Items => localized("Item summary", "Zestawienie przedmiotów"),
             Self::KillCredits => localized("Player kill credits", "Punkty za zabójstwa graczy"),
+            Self::Mounts => localized("Mounts", "Wierzchowce"),
             Self::Familiars => localized("Familiars", "Chowańce"),
             Self::Badges => localized("Badges", "Odznaki"),
             Self::Titles => tr!("Titles"),
         }
     }
     pub(super) fn can_page(self, next: bool, panel: &CyclopediaCharacterPanel) -> bool {
-        if matches!(
-            self,
-            Self::Familiars | Self::Character(CharacterTab::Appearances)
-        ) {
+        if let Some(wanted) = self.looks() {
             return panel.gallery.page.as_ref().is_some_and(|page| {
                 if next {
-                    usize::from(page.offset) + page.entries.len() < usize::from(page.total)
+                    has_next(page) && page.entries.last().is_none_or(|row| row.kind <= wanted)
                 } else {
-                    page.offset > 0
+                    page.offset > 0 && page.entries.first().is_none_or(|row| row.kind >= wanted)
                 }
             });
         }
@@ -139,7 +162,7 @@ impl Tab {
                     Intent::ItemsPrevious
                 }
             }
-            Self::Character(CharacterTab::Appearances) | Self::Familiars => {
+            Self::Character(CharacterTab::Appearances) | Self::Mounts | Self::Familiars => {
                 if next {
                     Intent::GalleryNext
                 } else {
@@ -168,6 +191,9 @@ impl Tab {
         })
     }
 }
+fn has_next(page: &Page) -> bool {
+    usize::from(page.offset) + page.entries.len() < usize::from(page.total)
+}
 fn credit_page(next: bool) -> oteryn_client_ui::combat_occurrences::Page {
     use oteryn_client_ui::combat_occurrences::Page;
     if next { Page::Next } else { Page::Previous }
@@ -188,7 +214,9 @@ impl Group {
             | Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
                 Self::Battle
             }
-            Tab::Familiars | Tab::Character(CharacterTab::Appearances) => Self::Appearances,
+            Tab::Mounts | Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
+                Self::Appearances
+            }
             Tab::Items
             | Tab::Titles
             | Tab::Character(

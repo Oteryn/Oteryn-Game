@@ -34,6 +34,7 @@ pub enum Tab {
     Character(CharacterTab),
     Items,
     KillCredits,
+    Mounts,
     Familiars,
     Badges,
     Titles,
@@ -127,6 +128,8 @@ struct State {
     holdings_input: (String, Option<Location>),
     draft: HoldingsDraft,
     pending_filter: Option<(Control, Entity)>,
+    /// The page after which the next kind of appearance was looked for last.
+    looked: Option<(Tab, u16)>,
     widgets: Option<widgets::Widgets>,
 }
 #[derive(Default)]
@@ -303,6 +306,15 @@ fn project(
     {
         play.link.cyclopedia_visible_tab(state.tab.feedback_tab());
         state.initial_request_pending = !play.link.cyclopedia_project_initial_read(intent);
+        (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
+    }
+    let after = (panel.gallery.page.as_ref()).map(|page| (state.tab, page.offset));
+    if state.displayed_tab == state.tab && state.looked != after && state.tab.looks_further(&panel)
+    {
+        // The server keeps outfits, mounts and familiars in one list, in this order.
+        state.looked = after;
+        play.link
+            .cyclopedia_page_request(Intent::GalleryNext, &panel);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
     }
     if let Some(asked) = state.asked {
@@ -509,6 +521,9 @@ fn perform(
         state.projection_dirty = true;
         return;
     }
+    if matches!(control.kind, Kind::Tab(_) | Kind::Refresh) {
+        state.looked = None;
+    }
     let intent = match control.kind {
         Kind::Tab(tab) => {
             let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
@@ -580,14 +595,7 @@ fn perform(
         {
             Intent::SpellAugments(AugmentIntent::Refresh)
         }
-        Kind::Refresh
-            if matches!(
-                state.tab,
-                Tab::Character(CharacterTab::Appearances) | Tab::Familiars
-            ) =>
-        {
-            Intent::GalleryRefresh
-        }
+        Kind::Refresh if state.tab.looks().is_some() => Intent::GalleryRefresh,
         Kind::Refresh => {
             let Some(intent) = state.tab.intent() else {
                 return;

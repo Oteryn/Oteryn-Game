@@ -1,6 +1,6 @@
 //! The character stats page and what the client knows about its own character.
 use super::{
-    Control, CyclopediaCharacterPanel, Kind,
+    Control, CyclopediaCharacterPanel, Kind, artwork,
     draw::{Draw, grey, value_ink},
     hints,
     live::Live,
@@ -12,7 +12,7 @@ use crate::{
     bevy_shell::game_ui::{
         art::skill_icon,
         cyclopedia_frame::comma,
-        parts::{HoverText, Picture},
+        parts::{HoverText, Picture, picture},
     },
     play::PlayLink,
 };
@@ -35,7 +35,10 @@ pub(super) struct Facts {
     vocation: Option<u8>,
     look: Option<u32>,
     /// The colours of the own outfit.
-    pub dye: Option<super::artwork::Dye>,
+    pub dye: Option<artwork::Dye>,
+    addons: u8,
+    /// The addons that the character may wear with each of its outfits.
+    allowed_addons: Vec<(u32, u8)>,
     skills: Option<SkillDisplay>,
     /// The values of the Skills window: XP rate, boost, hit points, mana, soul, capacity,
     /// speed, food and stamina.
@@ -63,6 +66,8 @@ impl Facts {
                 vocation: panel.vocation_id,
                 look: None,
                 dye: None,
+                addons: 0,
+                allowed_addons: Vec::new(),
                 skills: None,
                 values: [None; 9],
                 stamina_rate: None,
@@ -83,10 +88,20 @@ impl Facts {
                 outfits.iter().find(|row| row.key == chosen.outfit_key)
             })
             .map(|outfit| outfit.look_type)
-            .or(own.map(|(look, _)| look));
+            .or(own.map(|(look, ..)| look));
+        let addons = chosen
+            .map(|chosen| chosen.addons)
+            .or(own.map(|(_, _, addons)| addons))
+            .unwrap_or_default();
+        let allowed_addons = catalogue.map_or_else(Vec::new, |catalogue| {
+            let outfits = catalogue.outfits.iter();
+            outfits
+                .map(|outfit| (outfit.look_type, outfit.permitted_addons))
+                .collect()
+        });
         let dye = chosen
             .map(|chosen| chosen.colours)
-            .or(own.map(|(_, colours)| colours))
+            .or(own.map(|(_, colours, _)| colours))
             .and_then(|colours| {
                 let colour = |part: u16| catalogue?.palette.get(usize::from(part)).copied();
                 let [head, primary, secondary, detail] = colours.map(colour);
@@ -118,6 +133,8 @@ impl Facts {
             vocation: panel.vocation_id.or(link.own_hud_vocation().0),
             look,
             dye,
+            addons,
+            allowed_addons,
             values: link.skill_resource_values(),
             stamina_rate: link.own_stamina_rate(),
             boosts: boosts(link),
@@ -127,9 +144,29 @@ impl Facts {
             worn,
         }
     }
-    pub fn outfit(&self) -> Picture {
-        self.look
-            .map_or(Picture::Art("cyclo-character", ""), Picture::Look)
+    /// The own outfit in its colours and with its addons, `size` pixels wide and high.
+    pub fn outfit(&self, draw: &mut Draw, parent: Entity, size: f32) -> Entity {
+        let Some(look) = self.look else {
+            let unknown = Picture::Art("cyclo-character", "");
+            return picture(draw.commands, draw.skins, parent, &unknown, size);
+        };
+        let portrait = artwork::Portrait {
+            look,
+            dye: self.dye,
+            addons: self.addons,
+            walking: false,
+        };
+        let node = Node {
+            width: px(size),
+            height: px(size),
+            ..default()
+        };
+        let node = sheet::styled("part.picture", node);
+        draw.node(parent, (portrait, Pickable::IGNORE, node))
+    }
+    pub fn allowed_addons(&self, look: u32) -> u8 {
+        let outfit = self.allowed_addons.iter().find(|(own, _)| *own == look);
+        outfit.map_or(0, |(_, addons)| *addons)
     }
     pub fn vocation_title(&self) -> &'static str {
         self.vocation
