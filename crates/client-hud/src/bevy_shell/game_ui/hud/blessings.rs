@@ -69,8 +69,6 @@ fn blessing_labels_load_in_catalogue_order() {
 
 /// The way to the Store as the original draws it in the list of blessings.
 pub const STORE: Art = Art::new("images/button-store-small-up.png", 66, 20);
-/// The width of Tibia's own window.
-const WIDTH: f32 = 615.;
 /// The picture of a blessing, its frame of one pixel around it.
 const SLOT: f32 = 64.;
 /// The blessings from left to right, as the original has them.
@@ -165,13 +163,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             DraggableDialog,
             dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "Blessings window",
-                Node {
-                    width: px(WIDTH),
-                    ..default()
-                },
-            ),
+            sheet::named("Blessings window"),
             ChildOf(root),
         ))
         .id();

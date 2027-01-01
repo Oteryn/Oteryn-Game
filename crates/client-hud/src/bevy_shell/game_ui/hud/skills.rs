@@ -208,7 +208,7 @@ fn content(commands: &mut Commands, skins: &Skins, live: Option<&window_tree::Li
             .entity(built.slot(name).entity)
             .try_insert(Base(index));
     }
-    let red = BackgroundColor(Color::srgb_u8(198, 40, 35));
+    let red = sheet::background("skills.level.fill");
     commands
         .entity(built.slot("level").entity)
         .try_insert(HeadRow(SkillsBar::Level));
@@ -340,15 +340,7 @@ fn fit_columns(
 
 /// SkillWidgetEntry.qml: one 15 px label/value line.
 fn row_line(commands: &mut Commands) -> Entity {
-    commands
-        .spawn(sheet::styled(
-            "skills.row",
-            Node {
-                height: px(ROW_HEIGHT),
-                ..default()
-            },
-        ))
-        .id()
+    commands.spawn(sheet::named("skills.row")).id()
 }
 /// The five-pixel progress line under a row and its fill.
 pub fn progress(commands: &mut Commands) -> (Entity, Entity) {
@@ -370,8 +362,6 @@ pub fn progress(commands: &mut Commands) -> (Entity, Entity) {
     commands.entity(track).add_child(fill);
     (track, fill)
 }
-/// Tibia Global skill row height.
-const ROW_HEIGHT: f32 = 15.;
 // Queries combine the three node roles and three text roles without aliasing mutable access.
 #[allow(clippy::type_complexity)]
 fn project(

@@ -384,7 +384,7 @@ fn check(
     let text = label(c, s, id, caption);
     if !enabled {
         c.entity(text)
-            .try_insert(TextColor(Color::srgb_u8(132, 132, 132)));
+            .try_insert(sheet::text_color("spells.option.disabled"));
     }
 }
 fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {

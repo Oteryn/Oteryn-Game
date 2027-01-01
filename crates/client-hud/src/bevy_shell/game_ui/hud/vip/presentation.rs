@@ -42,7 +42,7 @@ fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str
             sheet::named("vip.group_heading"),
             sheet::border_color("vip.group_heading"),
         ))
-        .try_insert(TextColor(Color::srgb_u8(247, 247, 247)))
+        .try_insert(sheet::text_color("vip.group_heading"))
         .id()
 }
 #[derive(Resource, Default)]

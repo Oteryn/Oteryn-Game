@@ -439,7 +439,7 @@ fn project(
                     label.as_str(),
                     source::font(skins.font.clone(), false),
                 ))
-                .try_insert(TextColor(Color::srgb_u8(192, 192, 192)))
+                .try_insert(sheet::text_color("channels.entry.caption"))
                 .id();
             commands.entity(item).add_child(caption);
             commands.entity(entity).add_child(item);

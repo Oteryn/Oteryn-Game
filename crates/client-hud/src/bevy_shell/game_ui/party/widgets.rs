@@ -210,11 +210,11 @@ pub(super) fn build(
             {
                 commands
                     .entity(name)
-                    .try_insert(TextColor(Color::srgb_u8(128, 128, 128)));
+                    .try_insert(sheet::text_color("party.member.away"));
             } else if member.is_some_and(|member| member.leader) {
                 commands
                     .entity(name)
-                    .try_insert(TextColor(Color::srgb_u8(248, 219, 56)));
+                    .try_insert(sheet::text_color("party.member.leader"));
             }
             commands.entity(members).add_child(button);
         }
@@ -351,17 +351,7 @@ pub(super) fn build(
     }
     // The row stays without an answer, so that an action does not resize the window.
     let answer = commands
-        .spawn((
-            Answer,
-            ChildOf(root),
-            Node {
-                width: percent(100.),
-                min_height: px(14.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
+        .spawn((Answer, ChildOf(root), sheet::named("party.answer")))
         .id();
     if let Some(feedback) = panel.feedback {
         label(commands, skin, answer, feedback);

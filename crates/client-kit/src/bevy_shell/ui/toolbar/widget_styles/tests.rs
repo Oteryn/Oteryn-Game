@@ -290,11 +290,11 @@ fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet
 fn no_new_look_is_written_in_the_code() -> std::io::Result<()> {
     let code = window_code()?;
     for (what, most) in [
-        ("BackgroundColor(Color::srgb", 15),
-        ("BorderColor::all(Color::srgb", 8),
-        ("TextColor(Color::srgb", 17),
-        ("width: px(", 196),
-        ("height: px(", 216),
+        ("BackgroundColor(Color::srgb", 9),
+        ("BorderColor::all(Color::srgb", 4),
+        ("TextColor(Color::srgb", 9),
+        ("width: px(", 193),
+        ("height: px(", 208),
         ("padding: UiRect::", 24),
         ("margin: UiRect::", 33),
     ] {

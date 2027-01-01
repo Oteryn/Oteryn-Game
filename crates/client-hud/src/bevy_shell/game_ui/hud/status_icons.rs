@@ -46,20 +46,12 @@ fn state_hint(icon: &Icon) -> String {
     state_sentence(&icon.key).unwrap_or(&icon.label).to_owned()
 }
 
-/// The width of the sunken box around the icons, as wide as the equipment.
-const BOX: f32 = 108.;
 /// The sunken box with the icons of the active states. The box stays while there is none.
 pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static str) -> Entity {
     commands
         .spawn((
             crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
-            sheet::styled(
-                "States bar",
-                Node {
-                    min_width: px(BOX),
-                    ..default()
-                },
-            ),
+            sheet::named("States bar"),
             children![(
                 Name::new(row),
                 crate::bevy_shell::hints::LensHudTarget::Conditions,
