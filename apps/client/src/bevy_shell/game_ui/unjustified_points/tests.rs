@@ -98,7 +98,8 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     };
     let before = drawn(&mut app)?;
     if let Some(play) = &app.world().non_send::<HostOwner>().play {
-        play.link.party_skull_request(Intent::PvpStatus);
+        play.link
+            .party_skull_request(oteryn_client_ui::party_skull::Intent::PvpStatus);
         assert!(play.link.party_skull_panel().pending);
     }
     app.update();
