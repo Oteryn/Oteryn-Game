@@ -348,7 +348,10 @@ fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestR
         is_final: true,
     });
     app.update();
-    // Only fullscreen is shared with the compact Graphics section.
+    // The compact page shares fullscreen and the two scales.
+    for id in ["interface.scale.help", "graphics.world_zoom.help"] {
+        row(&mut app, id)?;
+    }
     let help = row(&mut app, "graphics.fullscreen.help")?;
     let detail = row(&mut app, "graphics.fullscreen.help.text")?;
     assert_eq!(
