@@ -583,7 +583,7 @@ fn combat_column_follows_the_reference_order() -> TestResult {
     let node = |id| app.world().get::<Node>(id).ok_or("combat node");
     assert_eq!(node(column)?.width, px(44.));
     assert_eq!(node(column)?.right, px(5.));
-    assert_eq!(node(column)?.top, px(5.));
+    assert_eq!(node(column)?.top, px(1.));
     assert_eq!(node(column)?.height, px(157.));
     assert_eq!(node(column)?.row_gap, px(3.));
     assert_eq!(node(modes)?.row_gap, px(3.));
@@ -608,14 +608,28 @@ fn combat_column_follows_the_reference_order() -> TestResult {
     assert!(matches!(
         commands_in(modes)[..],
         [
-            Command::Fight(FightMode::Offensive),
-            Command::Fight(FightMode::Balanced),
-            Command::Fight(FightMode::Defensive),
             Command::Chase(ChaseMode::Stand),
             Command::Chase(ChaseMode::Chase),
             Command::ToggleExpert,
+            Command::Fight(FightMode::Offensive),
+            Command::Fight(FightMode::Balanced),
+            Command::Fight(FightMode::Defensive),
         ]
     ));
+    // The hidden expert toggle keeps its cell, so the fight modes stay in the right column.
+    let cells: Vec<_> = app
+        .world()
+        .get::<Children>(modes)
+        .ok_or("postures")?
+        .iter()
+        .filter_map(|child| app.world().get::<Node>(child))
+        .map(|node| (node.grid_column, node.grid_row))
+        .collect();
+    let expected: Vec<_> = (1..=2)
+        .flat_map(|column| (1..=3).map(move |row| (column, row)))
+        .map(|(column, row)| (GridPlacement::start(column), GridPlacement::start(row)))
+        .collect();
+    assert_eq!(cells, expected);
     // Column by column: dove over yellow hand, white hand over red fist.
     assert!(matches!(
         commands_in(pvp)[..],

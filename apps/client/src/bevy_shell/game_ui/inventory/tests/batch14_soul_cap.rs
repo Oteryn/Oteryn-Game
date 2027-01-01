@@ -63,7 +63,7 @@ fn shown(app: &mut App, caption: &str) -> Option<String> {
         .get::<Children>(entity)?
         .iter()
         .filter_map(|child| world.get::<Text>(child));
-    (texts.next()?.0 == caption).then_some(())?;
+    (texts.next()?.0.strip_suffix(':') == Some(caption)).then_some(())?;
     texts.next().map(|text| text.0.clone())
 }
 

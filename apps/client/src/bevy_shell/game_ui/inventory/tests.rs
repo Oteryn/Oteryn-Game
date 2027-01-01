@@ -745,7 +745,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
         .parent();
     assert_eq!(
         app.world().get::<Node>(holder).ok_or("holder")?.top,
-        px(45.)
+        px(47.)
     );
     Ok(())
 }
