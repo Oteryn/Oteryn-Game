@@ -80,6 +80,9 @@ impl HostOwner {
             self.poll_reconnect(now);
             return;
         }
+        // The character list opens at once, as in the reference client; its button leads to the
+        // other Worlds.
+        self.selection.return_to = self.entry.as_ref().and_then(Reentry::last_topology);
         if matches!(end, PlayEnd::LoggedOut)
             && self.entry.as_mut().is_some_and(|entry| {
                 entry.set_session_options(self.settings.preferences.miscellaneous);

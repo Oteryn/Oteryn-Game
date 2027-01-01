@@ -403,6 +403,10 @@ pub(super) async fn authorize(
                     continue 'authorize;
                 }
                 SelectionAction::Refresh => {}
+                SelectionAction::Worlds => {
+                    pair = topology::choose(&directory, config, None, &cancellation).await?;
+                    previous = Some(pair.clone());
+                }
                 SelectionAction::PreselectedCharacterUnavailable => {
                     return Err(GameplayEntryError::PreselectedCharacterUnavailable);
                 }

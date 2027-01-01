@@ -279,6 +279,12 @@ impl Reentry {
         started
     }
 
+    /// The World and Channel of the last admission.
+    #[cfg(bevy_shell)]
+    pub fn last_topology(&self) -> Option<crate::character_selection::TopologySelection> {
+        self.admitted_target.clone()
+    }
+
     /// Offline, with the character and Channel of an earlier admission to return to.
     #[cfg(bevy_shell)]
     pub fn can_reconnect(&self) -> bool {

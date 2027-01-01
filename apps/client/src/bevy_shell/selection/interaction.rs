@@ -69,8 +69,8 @@ pub(super) fn activate(
             None
         }
         Choice::Channel | Choice::Back => {
-            state.back(&request.rows);
-            None
+            // A fixed list holds one World and Channel: the chooser shows the others.
+            (!state.back(&request.rows) && state.route.fixed).then_some(SelectionAction::Worlds)
         }
         Choice::Row(_) => None,
         Choice::Play | Choice::Train => state

@@ -215,6 +215,45 @@ fn authorize_enters_with_the_typed_character_name() -> TestResult {
     })
 }
 
+#[test]
+fn a_logout_opens_the_character_list_and_its_button_the_worlds() -> TestResult {
+    use crate::character_selection::SelectionAction;
+
+    test_thread(|| {
+        let stack = Stack::start_training()?;
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        owner.finish_play(PlayEnd::LoggedOut);
+        let wait = |owner: &mut HostOwner, world_page: bool| -> TestResult {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                owner.selection.poll();
+                owner.poll([800, 600]);
+                let worlds = owner.selection.topology_pending().is_some();
+                let characters = owner.selection.pending().is_some();
+                if worlds || characters {
+                    assert_eq!((worlds, characters), (world_page, !world_page));
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!("no page opened: {}", owner.status).into());
+                }
+                std::thread::yield_now();
+            }
+        };
+        wait(&mut owner, false)?;
+        assert!(
+            owner.selection.chosen_directory,
+            "the list opens on its characters"
+        );
+        let list = owner.selection.pending().ok_or("character list")?.id;
+        assert!(owner.selection.respond(list, SelectionAction::Worlds));
+        wait(&mut owner, true)?;
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
 /// The preselection belongs to the login: the list after a logout is for any character.
 #[test]
 fn authorize_post_logout_enters_with_a_different_character() -> TestResult {

@@ -535,11 +535,11 @@ pub(super) fn render(
                 choice,
                 Choice::Create | Choice::Account | Choice::Refresh | Choice::Play
             );
-        if refused || fixed && matches!(choice, Choice::Back) {
+        if refused {
             continue;
         }
         // The options row of a short window shows one line, so its way out sits in the footer,
-        // as it does without a way back to the Worlds.
+        // as it does when going back to the Worlds asks the server again.
         let secondary = matches!(choice, Choice::Create | Choice::Account | Choice::Refresh)
             || matches!(choice, Choice::Cancel) && !short && !fixed;
         let way_out = if fixed {

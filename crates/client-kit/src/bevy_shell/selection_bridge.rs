@@ -44,6 +44,8 @@ pub struct TopologyRequest {
 /// Receiver stays on the UI thread. The callback owns no core or mailbox lock.
 pub struct SelectionBridge {
     pub chosen_directory: bool,
+    /// The World and Channel of the session that ended; its chooser is answered with them.
+    pub return_to: Option<TopologySelection>,
     requests: Receiver<SelectionRequest>,
     topology_sender: SyncSender<TopologyRequest>,
     topology_requests: Receiver<TopologyRequest>,
@@ -133,6 +135,7 @@ impl SelectionBridge {
                 timeout,
                 pending: None,
                 chosen_directory: false,
+                return_to: None,
                 preview_reply: None,
                 responses_paused: false,
                 submit_preselection: false,
@@ -304,7 +307,18 @@ impl SelectionBridge {
         }
         while let Ok(request) = self.topology_requests.try_recv() {
             if self.topology_pending.is_none() && self.topology_active(&request) {
-                self.topology_pending = Some(request);
+                let known = self.return_to.take().filter(|last| {
+                    !request.invalid
+                        && request.worlds.iter().any(|world| {
+                            world.id == last.world_id
+                                && world.channels.iter().any(|c| c.id == last.channel_id)
+                        })
+                });
+                if let Some(last) = known {
+                    self.chosen_directory = request.reply.try_send(last).is_ok();
+                } else {
+                    self.topology_pending = Some(request);
+                }
             }
         }
         if self.pending.as_ref().is_some_and(|r| {
@@ -403,6 +417,7 @@ impl SelectionBridge {
     }
     pub fn cancel(&mut self) {
         self.chosen_directory = false;
+        self.return_to = None;
         self.submit_preselection = false;
         if self.epoch.fetch_add(1, Ordering::AcqRel) == u64::MAX {
             self.closed.store(true, Ordering::Release);
@@ -459,6 +474,7 @@ fn allowed(request: &SelectionRequest, action: &SelectionAction) -> bool {
         SelectionAction::PreselectedCharacterUnavailable => false,
         SelectionAction::Cancel
         | SelectionAction::Refresh
+        | SelectionAction::Worlds
         | SelectionAction::Create
         | SelectionAction::AccountServices => true,
         SelectionAction::TrainMany { characters } => {
