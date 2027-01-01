@@ -113,10 +113,13 @@ pub(super) fn filters(
     }
     let space = draw.node(
         bar,
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.holdings.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
     );
     draw.commands.entity(space).try_insert(Pickable::IGNORE);
     let field = draw.node(
@@ -145,12 +148,15 @@ pub(super) fn filters(
     }
     let options = draw.node(
         parent,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.holdings.options",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     sized_button(
         draw.commands,

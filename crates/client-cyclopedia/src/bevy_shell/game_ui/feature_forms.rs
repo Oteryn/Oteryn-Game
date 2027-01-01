@@ -412,14 +412,17 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                 order: 3,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "feature_form.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
         ))
         .id();
@@ -568,11 +571,14 @@ fn build(
         .id();
     commands.entity(summary).try_insert((
         TextLayout::default(),
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "feature_form.summary",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     ));
     commands.entity(content).add_child(summary);
     let caption = |source: &'static str| {
@@ -786,13 +792,13 @@ fn hireling_preview(
             .spawn((
                 preview,
                 ImageNode::new(image),
-                Name::new("hireling.outfit-preview"),
-                Node {
-                    width: px(96.),
-                    height: px(96.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "hireling.outfit-preview",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(preview.panel).add_child(entity);

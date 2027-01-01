@@ -1,6 +1,7 @@
 //! The chat windows outside the console: the own private channel with the invitations, the
 //! public rooms and the party's room.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::chat_public_channels::ChatRoom;
 use oteryn_client_ui::chat_public_channels::room_name;
 
@@ -98,22 +99,28 @@ fn columns(body: &mut Body, page: Entity) -> Entity {
 fn log(body: &mut Body, parent: Entity, height: f32) {
     let place = body.node(
         parent,
-        Node {
-            width: percent(100.),
-            height: px(height),
-            flex_shrink: 0.,
-            overflow: Overflow::clip(),
-            flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::End,
-            ..default()
-        },
+        sheet::styled(
+            "channels.log",
+            Node {
+                width: percent(100.),
+                height: px(height),
+                flex_shrink: 0.,
+                overflow: Overflow::clip(),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+        ),
     );
     let lines = body.live(place, 0);
-    body.commands.entity(lines).try_insert(Node {
-        width: percent(100.),
-        flex_shrink: 0.,
-        ..default()
-    });
+    body.commands.entity(lines).try_insert(sheet::styled(
+        "channels.log.lines",
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
 }
 
 fn build_private(body: &mut Body, page: Entity) {

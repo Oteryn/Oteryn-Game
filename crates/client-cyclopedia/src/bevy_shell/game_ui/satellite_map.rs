@@ -243,14 +243,17 @@ fn project(
             if let Some((left, top)) = state.point(x, y, floor) {
                 let cell = commands
                     .spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: px(left),
-                            top: px(top),
-                            width: px(state.scale as f32),
-                            height: px(state.scale as f32),
-                            ..default()
-                        },
+                        sheet::styled_as(
+                            "satellite_map.cell",
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: px(left),
+                                top: px(top),
+                                width: px(state.scale as f32),
+                                height: px(state.scale as f32),
+                                ..default()
+                            },
+                        ),
                         BackgroundColor(super::shared::palette_color(color)),
                     ))
                     .id();
@@ -275,12 +278,15 @@ fn project(
         let player = commands
             .spawn((
                 source::text("@", source::font(skins.font.clone(), false)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(left),
-                    top: px(top),
-                    ..default()
-                },
+                sheet::styled(
+                    "satellite_map.player",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(left),
+                        top: px(top),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(canvas).add_child(player);
@@ -333,26 +339,32 @@ pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Op
         .spawn((
             ChildOf(parent),
             Pickable::IGNORE,
-            Node {
-                width: px(4. * PIXEL),
-                height: px(4. * PIXEL),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "satellite_map.icon",
+                Node {
+                    width: px(4. * PIXEL),
+                    height: px(4. * PIXEL),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (x, y) in icon.pixels() {
         commands.spawn((
             ChildOf(preview),
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(x as f32 * PIXEL),
-                top: px(y as f32 * PIXEL),
-                width: px(PIXEL),
-                height: px(PIXEL),
-                ..default()
-            },
+            sheet::styled_as(
+                "satellite_map.icon.pixel",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(x as f32 * PIXEL),
+                    top: px(y as f32 * PIXEL),
+                    width: px(PIXEL),
+                    height: px(PIXEL),
+                    ..default()
+                },
+            ),
             BackgroundColor(color),
         ));
     }

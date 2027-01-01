@@ -11,6 +11,7 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal, open_quests, open_spells,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
@@ -158,15 +159,18 @@ pub fn setup(mut commands: Commands) {
         GameModal,
         crate::bevy_shell::ui::window_layout::WindowLayer("journal"),
         GlobalZIndex(155),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            display: Display::None,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "journal.overlay",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                display: Display::None,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     ));
 }
 // Bevy injects independent projection, hierarchy and focus owners.

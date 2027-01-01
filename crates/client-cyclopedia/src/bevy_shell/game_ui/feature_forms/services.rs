@@ -6,6 +6,7 @@ use super::{
     super::parts::{self, Cells, Combo, FillCell, List, ListSpec, Picture, TabsSpec},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::play::PlayLink;
 use bevy::ui_widgets::ValueChange;
 use oteryn_client_ui::localization::tr;
@@ -486,11 +487,14 @@ fn fill(
     }
     if let Some([red, green, blue]) = row.colour {
         commands.spawn((
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "service.colour",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb_u8(red, green, blue)),
             Pickable::IGNORE,
             ChildOf(event.cell),

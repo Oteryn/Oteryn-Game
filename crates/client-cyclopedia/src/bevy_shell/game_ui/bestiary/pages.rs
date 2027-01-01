@@ -113,11 +113,13 @@ fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Pict
         commands,
         skins,
         card,
-        Node {
-            align_self: AlignSelf::Center,
-            margin: UiRect::vertical(px(4.)).with_top(px(3.)),
-            ..column(0.)
-        },
+        sheet::styled(
+            "bestiary.portrait",
+            Node {
+                align_self: AlignSelf::Center,
+                ..column(0.)
+            },
+        ),
     );
     parts::picture(commands, skins, place, picture, 64.);
     place
@@ -128,12 +130,15 @@ fn mastery_mark(commands: &mut Commands, skins: &Skins, portrait: Entity, hint: 
     let mark = node(
         commands,
         portrait,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(0.),
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.mastery",
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                top: px(0.),
+                ..default()
+            },
+        ),
     );
     commands.entity(mark).try_insert((
         Name::new("bestiary.mastery"),

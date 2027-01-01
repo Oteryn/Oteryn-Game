@@ -25,18 +25,18 @@ pub fn page(
     charms: &Charms,
     (view, targets, picked): (&View, usize, Option<usize>),
 ) -> Entity {
-    let top = node(commands, body, row(5.));
+    let top = node(commands, body, sheet::styled("charms.top", row(0.)));
     let info = framed(
         commands,
         skins,
         top,
-        sheet::styled("charms.info", column(5.)),
+        sheet::styled("charms.info", column(0.)),
     );
     let chosen = charms.chosen.as_ref();
     commands.entity(info).try_insert(Name::new("charms.info"));
     let name = chosen.map_or("", |chosen| chosen.name.as_str());
     heading(commands, skins, info, name);
-    let line = node(commands, info, row(5.));
+    let line = node(commands, info, sheet::styled("charms.info.line", row(0.)));
     let text = node(
         commands,
         line,
@@ -82,7 +82,7 @@ pub fn page(
                 flex_grow: 1.,
                 flex_shrink: 1.,
                 min_height: px(0.),
-                ..column(5.)
+                ..column(0.)
             },
         ),
     );
@@ -240,7 +240,7 @@ fn gold() -> &'static str {
 }
 
 fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Charms) {
-    let place = node(commands, line, sheet::styled("charms.unlock", column(4.)));
+    let place = node(commands, line, sheet::styled("charms.unlock", column(0.)));
     let chosen = charms.chosen.as_ref();
     let stage = chosen.map_or(0, |chosen| chosen.stage);
     let caption = match stage {
@@ -287,7 +287,7 @@ fn creatures(
     let place = node(
         commands,
         line,
-        sheet::styled("charms.creatures", column(4.)),
+        sheet::styled("charms.creatures", column(0.)),
     );
     let spec = SearchSpec {
         text: &view.filter,
@@ -348,7 +348,7 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     let place = node(
         commands,
         line,
-        sheet::styled("charms.selection", column(4.)),
+        sheet::styled("charms.selection", column(0.)),
     );
     let ready = chosen.is_some_and(|chosen| {
         chosen.stage > 0 && chosen.assigned.is_none() && chosen.picked.is_some()
@@ -384,13 +384,21 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     } else if let Some(picture) = &chosen.picked {
         parts::picture(commands, skins, frame, picture, 64.);
         // `sprite:setOpacity(0.5)`: only picked, not given the charm yet.
-        let cover = Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            ..default()
-        };
-        parts::mark(commands, frame, cover, Color::srgba_u8(50, 50, 50, 128));
+        let cover = sheet::styled(
+            "charms.selection.cover",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        );
+        commands.spawn((
+            cover,
+            sheet::background("charms.selection.cover"),
+            Pickable::IGNORE,
+            ChildOf(frame),
+        ));
     }
 }
 
@@ -403,7 +411,7 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
             "charms.reset",
             Node {
                 padding: px(6.).all().with_bottom(px(8.)),
-                ..column(5.)
+                ..column(0.)
             },
         ),
     );
@@ -417,10 +425,13 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         let line = node(
             commands,
             place,
-            Node {
-                justify_content: JustifyContent::SpaceBetween,
-                ..row(4.)
-            },
+            sheet::styled(
+                "charms.reset.balance",
+                Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(0.)
+                },
+            ),
         );
         commands
             .entity(line)
@@ -430,7 +441,11 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         } else {
             localized("Points:", "Punkty:")
         };
-        let left = node(commands, line, row(0.));
+        let left = node(
+            commands,
+            line,
+            sheet::styled("charms.reset.currency", row(0.)),
+        );
         parts::icon(commands, skins, left, currency_picture(minor), 12.);
         label(commands, skins, left, name, GREY);
         label(commands, skins, line, thousands(value.into()), GREY);
@@ -440,10 +455,13 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
     node(
         commands,
         place,
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "charms.reset.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
     );
     button(
         commands,
@@ -458,7 +476,7 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
 }
 
 fn kinds(commands: &mut Commands, skins: &Skins, body: Entity, minor: bool) {
-    let line = node(commands, body, row(0.));
+    let line = node(commands, body, sheet::styled("charms.kinds", row(0.)));
     for (kind, caption, file) in [
         (
             false,

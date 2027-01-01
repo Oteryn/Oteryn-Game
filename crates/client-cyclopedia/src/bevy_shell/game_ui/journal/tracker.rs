@@ -264,10 +264,13 @@ fn project(
                 .and_modify(|mut font| font.font_size = bevy::text::FontSize::Px(11.));
             commands.entity(text).try_insert((
                 TextLayout::default(),
-                Node {
-                    max_width: percent(96.),
-                    ..default()
-                },
+                sheet::styled(
+                    "quest_tracker.title",
+                    Node {
+                        max_width: percent(96.),
+                        ..default()
+                    },
+                ),
             ));
             commands.entity(entity).add_child(text);
             commands.entity(body).add_child(entity);
@@ -281,11 +284,14 @@ fn project(
             let text = commands.spawn(source::text(count, small_font())).id();
             commands.entity(text).try_insert((
                 TextLayout::default(),
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "quest_tracker.count",
+                    Node {
+                        max_width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ));
             commands.entity(body).add_child(text);
         }
@@ -333,11 +339,14 @@ fn project(
                         // The text of a mission opens its menu too.
                         Pickable::default(),
                         TextLayout::default(),
-                        Node {
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "quest_tracker.mission",
+                            Node {
+                                width: percent(100.),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ),
                     ));
                     commands.entity(body).add_child(description);
                 }

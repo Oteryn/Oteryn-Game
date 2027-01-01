@@ -102,12 +102,15 @@ pub(super) fn profile(
         for (slot, left, top) in SLOTS {
             let space = draw.node(
                 panel_node,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(left),
-                    top: px(top),
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia.equipment.slot",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(left),
+                        top: px(top),
+                        ..default()
+                    },
+                ),
             );
             let shared = profile
                 .equipment

@@ -107,10 +107,13 @@ pub fn build(
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "journal.description.text",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(description).add_child(detail);
@@ -122,10 +125,13 @@ pub fn build(
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "journal.tracker.text",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(tracker).add_child(text);
@@ -150,13 +156,16 @@ pub fn build(
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                align_self: AlignSelf::Center,
-                ..default()
-            },
+            sheet::styled(
+                "journal.status",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(controls).add_child(status);
@@ -179,10 +188,13 @@ pub fn build(
         action(commands, skin, footer, key, kind, label, 86.);
     }
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "journal.footer.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(footer),
     ));
     action(commands, skin, footer, key, Kind::Close, "Close", 43.);
@@ -355,12 +367,15 @@ pub fn rows(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, row
             ))
             .try_insert((
                 TextLayout::default(),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "journal.entry.text",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(button).add_child(label);

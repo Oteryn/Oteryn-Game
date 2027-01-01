@@ -125,7 +125,7 @@ fn stars(commands: &mut Commands, skins: &Skins, parent: Entity, stage: usize, l
         LocalPicture::whole(file, 9, 10),
         Box::new(Picture::Swatch(color, 7.)),
     );
-    let place = node(commands, parent, row(0.));
+    let place = node(commands, parent, sheet::styled("bosstiary.stars", row(0.)));
     for _ in 0..=stage {
         parts::picture(commands, skins, place, &star, 10.);
     }
@@ -139,7 +139,11 @@ pub(super) fn progress(
     width: f32,
     (kills, goals): (u32, [u32; 3]),
 ) {
-    let place = node(commands, parent, column(3.));
+    let place = node(
+        commands,
+        parent,
+        sheet::styled("bosstiary.kills", column(0.)),
+    );
     kill_bars(
         commands,
         skins,
@@ -148,17 +152,24 @@ pub(super) fn progress(
         (kills, goals),
         Some(&kills.to_string()),
     );
-    let line = node(commands, place, row(2.));
+    let line = node(
+        commands,
+        place,
+        sheet::styled("bosstiary.kills.stars", row(0.)),
+    );
     for (stage, goal) in goals.into_iter().enumerate() {
         let cell = node(
             commands,
             line,
-            Node {
-                width: px(width),
-                justify_content: JustifyContent::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.progress.stage",
+                Node {
+                    width: px(width),
+                    justify_content: JustifyContent::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         stars(commands, skins, cell, stage, kills >= goal);
     }
@@ -191,14 +202,17 @@ pub(super) fn spawn(commands: &mut Commands) -> Entity {
             crate::bevy_shell::ui::window_layout::WindowLayer("bosstiary"),
             GlobalZIndex(150),
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(actions::answered)
         .id()
@@ -225,13 +239,16 @@ pub fn page(
     let content = node(
         commands,
         frame.body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            ..column(0.)
-        },
+        sheet::styled(
+            "bosstiary.window",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                ..column(0.)
+            },
+        ),
     );
     let body = commands
         .spawn((
@@ -255,11 +272,14 @@ pub fn page(
     let line = node(
         commands,
         content,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.notice",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let notice = paragraph(commands, skins, line, "");
     show_notice(commands, notice, String::new());
@@ -305,19 +325,25 @@ pub fn page(
             node(
                 commands,
                 body,
-                Node {
-                    width: percent(100.),
-                    ..column(0.)
-                },
+                sheet::styled(
+                    "bosstiary.gallery",
+                    Node {
+                        width: percent(100.),
+                        ..column(0.)
+                    },
+                ),
             )
         }
         BossTab::Slots => node(
             commands,
             body,
-            Node {
-                width: percent(100.),
-                ..column(5.)
-            },
+            sheet::styled(
+                "bosstiary.slots",
+                Node {
+                    width: percent(100.),
+                    ..column(0.)
+                },
+            ),
         ),
         BossTab::Encounter => {
             encounter::page(commands, skins, body, generation, view, rows, difficulty)
@@ -367,11 +393,14 @@ pub(super) fn legend(commands: &mut Commands, skins: &Skins, parent: Entity) {
         let line = node(
             commands,
             parent,
-            Node {
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                ..row(4.)
-            },
+            sheet::styled(
+                "bosstiary.legend.line",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    ..row(0.)
+                },
+            ),
         );
         let marks = node(
             commands,
@@ -390,10 +419,13 @@ pub(super) fn legend(commands: &mut Commands, skins: &Skins, parent: Entity) {
         node(
             commands,
             line,
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.legend.space",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         );
         letter(commands, skins, line, ("?", ink, hover));
     }

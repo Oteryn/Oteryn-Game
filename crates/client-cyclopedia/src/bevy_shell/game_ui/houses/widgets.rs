@@ -47,13 +47,16 @@ impl Build<'_, '_, '_> {
     pub fn row(&mut self, parent: Entity, gap: f32) -> Entity {
         self.node(
             parent,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(gap),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.houses.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    column_gap: px(gap),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         )
     }
     /// A raised panel; `node` brings its border of 1 px.
@@ -87,14 +90,22 @@ impl Build<'_, '_, '_> {
     pub fn label(&mut self, parent: Entity, value: &str, width: f32) {
         let space = self.node(
             parent,
-            Node {
-                width: px(width),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::FlexEnd,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.houses.label",
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+            ),
         );
-        self.text(space, value, LABEL, Node::default());
+        self.text(
+            space,
+            value,
+            LABEL,
+            sheet::styled("cyclopedia.houses.label.text", Node::default()),
+        );
     }
     pub fn gold(&mut self, parent: Entity) {
         let coin = Picture::Item {
@@ -270,15 +281,18 @@ pub(super) fn build(
         .id();
     let card = build.node(
         left,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            overflow: Overflow::clip(),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.card",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                overflow: Overflow::clip(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     // The first button stands at the right edge, the next ones on its left.
     let acts = build.node(
@@ -310,14 +324,17 @@ pub(super) fn build(
     );
     let houses = build.node(
         right,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.houses",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let empty = build.text(
         houses,

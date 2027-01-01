@@ -153,12 +153,15 @@ pub(super) fn build_communication(
 ) {
     let row = |commands: &mut Commands, parent, gap| {
         let entity = commands
-            .spawn(Node {
-                column_gap: px(gap),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "communication.row",
+                Node {
+                    column_gap: px(gap),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(parent).add_child(entity);
         entity
@@ -198,11 +201,14 @@ pub(super) fn build_communication(
                     action: Some(index),
                 },
                 source::frame(skin.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    margin: UiRect::top(px(top)),
-                    ..source::checkbox_row(true)
-                },
+                sheet::styled(
+                    "communication.check",
+                    Node {
+                        width: percent(100.),
+                        margin: UiRect::top(px(top)),
+                        ..source::checkbox_row(true)
+                    },
+                ),
             ))
             .observe(activate)
             .id();
@@ -304,11 +310,14 @@ pub(super) fn build_communication(
             .spawn((
                 part,
                 source::text("", source::font(skin.font.clone(), false)),
-                Node {
-                    flex_shrink: 0.,
-                    width: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "communication.names",
+                    Node {
+                        flex_shrink: 0.,
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(list).add_child(names);
@@ -382,11 +391,14 @@ pub(super) fn build_communication(
         .spawn((
             CommunicationPart::Blacklist,
             source::text("", source::font(skin.font.clone(), false)),
-            Node {
-                flex_shrink: 0.,
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "communication.blacklist",
+                Node {
+                    flex_shrink: 0.,
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();

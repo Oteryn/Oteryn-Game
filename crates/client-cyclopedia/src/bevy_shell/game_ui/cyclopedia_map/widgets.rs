@@ -90,13 +90,16 @@ impl Build<'_, '_, '_> {
     fn row(&mut self, parent: Entity, gap: f32) -> Entity {
         self.node(
             parent,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(gap),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.map.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    column_gap: px(gap),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         )
     }
     fn text(&mut self, parent: Entity, value: &str) -> Entity {
@@ -112,29 +115,34 @@ impl Build<'_, '_, '_> {
         self.commands
             .spawn((
                 source::text(value, source::font(self.skins.font.clone(), false)),
-                Node {
-                    align_self: AlignSelf::Center,
-                    flex_shrink: 0.,
-                    margin: UiRect::vertical(px(0.))
-                        .with_top(px(above))
-                        .with_bottom(px(below)),
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia.map.heading",
+                    Node {
+                        align_self: AlignSelf::Center,
+                        flex_shrink: 0.,
+                        margin: UiRect::vertical(px(0.))
+                            .with_top(px(above))
+                            .with_bottom(px(below)),
+                        ..default()
+                    },
+                ),
                 ChildOf(parent),
             ))
-            .try_insert(TextColor(Color::srgb_u8(190, 190, 190)));
+            .try_insert(sheet::text_color("cyclopedia.map.heading"));
     }
     /// A text that wraps in its column.
     fn paragraph(&mut self, parent: Entity, name: &'static str) -> Entity {
         let text = self.text(parent, "");
         self.commands.entity(text).try_insert((
-            Name::new(name),
             TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                name,
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ));
         text
     }
@@ -205,9 +213,8 @@ impl Build<'_, '_, '_> {
     fn zone(&mut self, parent: Entity, name: String, node: Node, control: Control) {
         self.commands
             .spawn((
-                Name::new(name),
+                sheet::styled(name, node),
                 bevy::ui_widgets::Button,
-                node,
                 control,
                 ChildOf(parent),
             ))
@@ -300,10 +307,13 @@ impl Build<'_, '_, '_> {
         self.check(area, caption("Map View"), Control::Map);
         self.node(
             area,
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.map.views.space",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         );
         let label = self.text(area, caption("Level separator"));
         let slider = self
@@ -392,18 +402,24 @@ impl Build<'_, '_, '_> {
         let font = &self.skins.font;
         let rose = art::fixed(self.commands, font, "minimap-rose", Vec2::splat(43.));
         self.commands.entity(rose).try_insert(ChildOf(side));
-        let points = self.node(rose, absolute([0., 0., 43., 43.]));
+        let points = self.node(
+            rose,
+            sheet::styled("cyclopedia.map.rose", absolute([0., 0., 43., 43.])),
+        );
         for (name, x, y, place) in ROSE {
             let name = format!("cyclopedia.map.rose.{name}");
             self.zone(points, name, absolute(place), Control::Rose(x, y));
         }
         let zooms = self.node(
             side,
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.map.zooms",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
         );
         for (name, key, step) in [
             ("cyclopedia.map.zoom.out", "minimap-zoom-out", -1),
@@ -514,15 +530,18 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             ScrollPosition::default(),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.map.options",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    height: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(left),
         ))
         .id();
@@ -684,12 +703,14 @@ pub(super) fn build(
     });
     let empty = build.text(map, "");
     build.commands.entity(empty).try_insert((
-        Name::new("cyclopedia.map.empty"),
         Pickable::IGNORE,
-        Node {
-            margin: auto().all(),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.map.empty",
+            Node {
+                margin: auto().all(),
+                ..default()
+            },
+        ),
     ));
     View {
         overlay: shown.overlay,

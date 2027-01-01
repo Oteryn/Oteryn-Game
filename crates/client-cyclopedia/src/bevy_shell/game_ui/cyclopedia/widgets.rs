@@ -256,16 +256,19 @@ pub(super) fn render(
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("cyclopedia", rows_key(tab, panel)),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                padding: UiRect::all(px(if table { 1. } else { 5. })),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(if table { 0. } else { 5. }),
-                overflow: Overflow::scroll(),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.rows",
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_grow: 1.,
+                    padding: UiRect::all(px(if table { 1. } else { 5. })),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(if table { 0. } else { 5. }),
+                    overflow: Overflow::scroll(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(content).add_child(rows);
@@ -580,10 +583,13 @@ fn looks(
         let name = draw.text(card, name, value_ink());
         draw.commands.entity(name).try_insert((
             TextLayout::justify(Justify::Center),
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.card.name",
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
         ));
     }
     !entries.is_empty()
@@ -597,11 +603,14 @@ pub(super) fn text(
     let row = commands
         .spawn((
             source::text(value, source::font(skin.font.clone(), false)),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.text",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::linebreak(
             bevy::text::LineBreak::WordOrCharacter,

@@ -22,7 +22,7 @@ pub fn page(commands: &mut Commands, skins: &Skins, body: Entity, detail: &Detai
                 flex_grow: 1.,
                 flex_shrink: 1.,
                 min_height: px(0.),
-                ..column(4.)
+                ..column(0.)
             },
         ),
     );
@@ -34,7 +34,7 @@ pub fn page(commands: &mut Commands, skins: &Skins, body: Entity, detail: &Detai
             "bestiary.detail.top",
             Node {
                 width: percent(100.),
-                ..row(8.)
+                ..row(0.)
             },
         ),
     );
@@ -43,12 +43,15 @@ pub fn page(commands: &mut Commands, skins: &Skins, body: Entity, detail: &Detai
     let right = node(
         commands,
         top,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            flex_shrink: 1.,
-            ..column(8.)
-        },
+        sheet::styled(
+            "bestiary.detail.right",
+            Node {
+                flex_grow: 1.,
+                min_width: px(0.),
+                flex_shrink: 1.,
+                ..column(0.)
+            },
+        ),
     );
     resistances(commands, skins, right, detail.resistances);
     traits(commands, skins, right, &detail.traits);
@@ -64,7 +67,7 @@ fn creature(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail
             Node {
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::SpaceBetween,
-                ..column(4.)
+                ..column(0.)
             },
         ),
     );
@@ -86,7 +89,7 @@ fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
             "bestiary.detail.kills",
             Node {
                 align_items: AlignItems::Center,
-                ..column(4.)
+                ..column(0.)
             },
         ),
     );
@@ -130,17 +133,20 @@ fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
                 Node {
                     width: percent(100.),
                     justify_content: JustifyContent::SpaceBetween,
-                    ..row(5.)
+                    ..row(0.)
                 },
             ),
         );
         let left = node(
             commands,
             line,
-            Node {
-                align_items: AlignItems::Center,
-                ..row(0.)
-            },
+            sheet::styled(
+                "bestiary.detail.value.name",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..row(0.)
+                },
+            ),
         );
         parts::icon(commands, skins, left, icon, 9.);
         label(commands, skins, left, format!("{name}:"), GREY);
@@ -196,10 +202,13 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
         let place = node(
             commands,
             parent,
-            Node {
-                margin: UiRect::top(px(if line == 0 { 18. } else { 0. })),
-                ..row(5.)
-            },
+            sheet::styled(
+                "bestiary.resistances",
+                Node {
+                    margin: UiRect::top(px(if line == 0 { 18. } else { 0. })),
+                    ..row(0.)
+                },
+            ),
         );
         for index in kinds {
             let (Some((_, en, pl)), Some(kind)) = (RESISTANCES.get(index), KINDS.get(index)) else {
@@ -209,10 +218,13 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
             let bar = node(
                 commands,
                 place,
-                Node {
-                    align_items: AlignItems::Center,
-                    ..row(4.)
-                },
+                sheet::styled(
+                    "bestiary.resistance.line",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..row(0.)
+                    },
+                ),
             );
             commands.entity(bar).try_insert(Pickable::default());
             let square = Box::new(Picture::Swatch(*kind, 9.));
@@ -229,12 +241,20 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
             let value = values.and_then(|values| values.get(index).copied());
             let hover = if let Some(value) = value {
                 let (color, word, width) = resistance(value);
-                let fill = Node {
-                    width: px((width - 2.).max(0.)),
-                    height: percent(100.),
-                    ..default()
-                };
-                parts::mark(commands, track, fill, color);
+                let fill = sheet::styled(
+                    "bestiary.resistance.fill",
+                    Node {
+                        width: px((width - 2.).max(0.)),
+                        height: percent(100.),
+                        ..default()
+                    },
+                );
+                commands.spawn((
+                    fill,
+                    BackgroundColor(color),
+                    Pickable::IGNORE,
+                    ChildOf(track),
+                ));
                 let caption = localized("Sensitive to", "Wrażliwość:");
                 format!("{caption} {name} : {value}% {word}")
             } else {
@@ -257,13 +277,16 @@ fn traits(
         commands,
         skins,
         parent,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_shrink: 1.,
-            min_height: px(0.),
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.traits.area",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let text = node(
         commands,
@@ -275,7 +298,7 @@ fn traits(
                 flex_shrink: 1.,
                 min_width: px(0.),
                 overflow: Overflow::scroll_y(),
-                ..column(2.)
+                ..column(0.)
             },
         ),
     );
@@ -301,13 +324,16 @@ fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) 
         commands,
         skins,
         panel,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_shrink: 1.,
-            min_height: px(0.),
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.loot.area",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let list = node(
         commands,
@@ -319,7 +345,7 @@ fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) 
                 flex_shrink: 1.,
                 min_width: px(0.),
                 overflow: Overflow::scroll_y(),
-                ..column(4.)
+                ..column(0.)
             },
         ),
     );
@@ -337,7 +363,11 @@ fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) 
         localized("Very Rare", "Bardzo rzadkie"),
     ];
     for (index, name) in names.into_iter().enumerate() {
-        let group = node(commands, list, row(4.));
+        let group = node(
+            commands,
+            list,
+            sheet::styled("bestiary.loot.group", row(0.)),
+        );
         let caption = node(
             commands,
             group,

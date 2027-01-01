@@ -72,12 +72,15 @@ fn advice(act: Act) -> &'static str {
     }
 }
 
-fn below(top: f32) -> Node {
-    Node {
-        margin: UiRect::top(px(top)),
-        flex_shrink: 0.,
-        ..default()
-    }
+fn below(top: f32) -> impl Bundle {
+    sheet::styled(
+        "cyclopedia.houses.text",
+        Node {
+            margin: UiRect::top(px(top)),
+            flex_shrink: 0.,
+            ..default()
+        },
+    )
 }
 
 impl Build<'_, '_, '_> {
@@ -262,11 +265,14 @@ pub(super) fn build(
 ) -> Parts {
     let [name, heading] = title(act);
     let mut parts = Parts::default();
-    let top = Node {
-        align_self: AlignSelf::Center,
-        flex_shrink: 0.,
-        ..default()
-    };
+    let top = sheet::styled(
+        "cyclopedia.houses.form.title",
+        Node {
+            align_self: AlignSelf::Center,
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
     build.text(form, caption(name), LABEL, top);
     information(build, form, house);
     if !heading.is_empty() {
