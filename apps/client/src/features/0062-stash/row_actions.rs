@@ -71,7 +71,8 @@ impl Outbox {
             }
             let browse =
                 preflight::browse(panel).ok_or(oteryn_session::SessionError::SessionUnusable)?;
-            (browse, panel.reverse)
+            let reverse = panel.reverse && panel.sort != oteryn_client_ui::stash::Sort::Stock;
+            (browse, reverse)
         };
         let page = browse.intent.page;
         let (mut response, opened, valid) = preflight::reopen(session, &browse, intent.row).await?;
