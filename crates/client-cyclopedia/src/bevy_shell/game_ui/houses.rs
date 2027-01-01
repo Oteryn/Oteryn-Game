@@ -7,6 +7,8 @@ pub mod captions;
 mod drive;
 #[path = "houses/forms.rs"]
 mod forms;
+#[path = "houses/ground.rs"]
+pub mod ground;
 #[path = "houses/rows.rs"]
 pub mod rows;
 #[path = "houses/show.rs"]
@@ -123,6 +125,8 @@ pub struct HouseWindow {
     /// The minute the shown auctions were drawn in.
     minute: i64,
     pub shown: show::Shown,
+    /// Whether the account has Premium time; unknown until the server has told.
+    premium: Option<bool>,
 }
 impl HouseWindow {
     pub(in crate::bevy_shell::game_ui) fn is_open(&self, generation: u64) -> bool {
@@ -209,10 +213,21 @@ fn clock() -> i64 {
 }
 
 pub fn install(app: &mut App) {
-    app.init_resource::<HouseWindow>().add_systems(
-        Update,
-        (keyboard, window, drive::drive, forms::submit, show::show).chain(),
-    );
+    app.init_resource::<HouseWindow>()
+        .init_resource::<ground::Picture>()
+        .init_resource::<crate::bevy_shell::game_ui::cyclopedia_map::terrain::Cache>()
+        .add_systems(
+            Update,
+            (
+                keyboard,
+                window,
+                drive::drive,
+                forms::submit,
+                show::show,
+                ground::draw,
+            )
+                .chain(),
+        );
 }
 
 pub fn keyboard(
@@ -295,6 +310,10 @@ pub fn window(
         state.language = Some(current());
         state.shown = show::Shown::default();
         state.repaint = true;
+        if let Some(play) = &owner.play {
+            // Without Premium time nobody may bid on a house.
+            play.link.premium_overview_refresh();
+        }
         state.view = Some(widgets::build(
             &mut commands,
             &skins,

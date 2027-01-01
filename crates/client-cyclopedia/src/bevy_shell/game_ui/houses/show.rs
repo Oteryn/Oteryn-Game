@@ -97,9 +97,14 @@ pub(super) fn show(mut state: ResMut<HouseWindow>, mut widgets: Widgets) {
     widgets.display(view.houses, state.form.is_none());
     widgets.display(view.form, state.form.is_some());
 
-    let card = state
-        .house()
-        .map(|house| (house.name.clone(), house.card()));
+    let refusal = state.refusal();
+    let card = state.house().map(|house| {
+        let card = Card {
+            refusal,
+            ..house.card()
+        };
+        (house.name.clone(), card)
+    });
     if state.shown.card != card {
         draw_card(&mut widgets, view, card.as_ref());
         state.shown.card = card;
@@ -185,12 +190,24 @@ impl HouseWindow {
             ""
         }
     }
+    /// Why the player cannot bid on the chosen house, as far as the client knows. A guildhall
+    /// needs no Premium time (`house_bid` of the server).
+    fn refusal(&self) -> &'static str {
+        let needs = self
+            .house()
+            .is_some_and(|house| house.auction && !house.guildhall());
+        if needs && self.premium == Some(false) {
+            "You need a premium account."
+        } else {
+            ""
+        }
+    }
     fn enabled(&self, act: Act) -> bool {
         let model = &self.panel.model;
         let catalogue = model.pending.is_none() && !model.collecting;
         let form = self.form;
         let ready = |act: Option<Act>| match act {
-            Some(Act::Bid) => catalogue,
+            Some(Act::Bid) => catalogue && self.refusal().is_empty(),
             Some(Act::Lists) => catalogue && model.selected,
             Some(_) => !self.panel.ownership.model.pending(),
             None => false,
@@ -300,20 +317,24 @@ fn draw_card(widgets: &mut Widgets, view: View, card: Option<&(String, Card)>) {
         build.fact(view.card, fact, 90.);
     }
     for act in &card.acts {
-        build.button(view.acts, *act, act.button());
+        let button = build.button(view.acts, *act, act.button());
+        if *act == Act::Bid && !card.refusal.is_empty() {
+            let hint = HoverText(oteryn_client_ui::localization::tr(card.refusal).into());
+            build.commands.entity(button).try_insert(hint);
+        }
     }
 }
 
-/// The entrances on the floor of the chosen house, north up.
+/// The entrances on the floor of the chosen house; `ground::draw` puts them on their tiles.
 fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
-    widgets.commands.entity(view.map).despawn_children();
+    widgets.commands.entity(view.map.dots).despawn_children();
     let mut build = Build {
         commands: &mut widgets.commands,
         skins: &widgets.skins,
     };
     if houses.is_empty() {
         build.text(
-            view.map,
+            view.map.dots,
             caption("No house selected"),
             TEXT,
             sheet::named("cyclopedia.houses.map.empty"),
@@ -322,13 +343,10 @@ fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
     // The chosen house lies over the others.
     let (chosen, others): (Vec<_>, Vec<_>) = houses.iter().partition(|house| house.selected);
     for house in others.into_iter().chain(chosen) {
-        let place = |pixel: i32, first: i32, span: f32, room: f32| {
-            f32::from(i16::try_from(pixel - first).unwrap_or(0)) / span * room + 8.
-        };
-        let (size, color) = if house.selected {
-            (7., Color::WHITE)
+        let (rule, color) = if house.selected {
+            ("cyclopedia.houses.entrance.chosen", Color::WHITE)
         } else {
-            (5., Color::srgb_u8(146, 146, 146))
+            ("cyclopedia.houses.entrance", Color::srgb_u8(146, 146, 146))
         };
         let name = house
             .label
@@ -336,20 +354,12 @@ fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
             .map_or(house.label.as_str(), |label| label.1);
         build.commands.spawn((
             Name::new(format!("cyclopedia.houses.entrance.{name}")),
-            sheet::styled_as(
-                "cyclopedia.houses.entrance",
-                Node {
-                    left: px(place(house.pixel.0, 20, 400., 165.)),
-                    top: px(place(house.pixel.1, 50, 300., 189.)),
-                    width: px(size),
-                    height: px(size),
-                    ..default()
-                },
-            ),
+            sheet::styled_as(rule, Node::default()),
+            ground::Entrance(house.position),
             BackgroundColor(color),
             bevy::picking::hover::Hovered::default(),
             HoverText(name.to_owned()),
-            ChildOf(view.map),
+            ChildOf(view.map.dots),
         ));
     }
 }

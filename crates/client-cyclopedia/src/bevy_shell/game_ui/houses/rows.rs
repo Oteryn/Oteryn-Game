@@ -130,6 +130,9 @@ impl House {
             .as_ref()
             .is_some_and(|sale| sale.allowed & (1 << action) != 0)
     }
+    pub fn guildhall(&self) -> bool {
+        self.kind == Some(GUILDHALL)
+    }
     pub fn shop(&self) -> bool {
         self.kind == Some(SHOP)
     }
@@ -305,6 +308,8 @@ pub struct Card {
     pub pending_facts: Vec<Fact>,
     /// From the right edge.
     pub acts: Vec<Act>,
+    /// Why the Bid button is grey.
+    pub refusal: &'static str,
     pub icons: [bool; 3],
 }
 
