@@ -2053,5 +2053,8 @@
  "Screenshot saved: {}": "Zapisano zrzut ekranu: {}",
  "Saved {} screenshot(s)": "Zapisane zrzuty ekranu: {}",
  "Capturing screenshot…": "Robienie zrzutu ekranu…",
- "Screenshot failed: write queue is full": "Zrzut ekranu nie powiódł się: kolejka zapisu jest pełna"
+ "Screenshot failed: write queue is full": "Zrzut ekranu nie powiódł się: kolejka zapisu jest pełna",
+ "Crosshair Picture": "Wygląd celownika",
+ "Full Frame": "Pełna ramka",
+ "Animated": "Animowany"
 }

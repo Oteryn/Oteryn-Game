@@ -2053,5 +2053,8 @@
  "Screenshot saved: {}": "Captura guardada: {}",
  "Saved {} screenshot(s)": "Capturas guardadas: {}",
  "Capturing screenshot…": "Haciendo captura…",
- "Screenshot failed: write queue is full": "Error de captura: la cola de escritura está llena"
+ "Screenshot failed: write queue is full": "Error de captura: la cola de escritura está llena",
+ "Crosshair Picture": "Aspecto de la mira",
+ "Full Frame": "Marco completo",
+ "Animated": "Animada"
 }

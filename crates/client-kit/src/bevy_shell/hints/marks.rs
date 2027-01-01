@@ -19,6 +19,8 @@ use bevy::{
 pub struct Crosshair {
     pub(super) corner: Vec2,
     pub(super) side: f32,
+    /// `crosshair_style` of the preferences.
+    pub(super) style: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,8 +38,9 @@ pub struct Middle(Vec2);
 
 #[derive(Component)]
 pub struct TargetHighlight;
+/// The mark of the hovered tile with its pictures, in the order of `PICTURES`.
 #[derive(Component)]
-pub struct TileCrosshair;
+pub struct TileCrosshair([Handle<Image>; PICTURES]);
 
 /// The shape that the highlight shows now.
 #[derive(Default)]
@@ -62,9 +65,21 @@ fn picture([width, height]: [u32; 2], rgba: Vec<u8>) -> Image {
 }
 
 const SIDE: u32 = 32;
+/// The corners at their place, one and two pixels further in, and the full frame.
+const PICTURES: usize = 4;
+const FULL: usize = 3;
 
-/// Four blue corners around two orange arrows.
-fn crosshair_rgba() -> Vec<u8> {
+/// Which picture the style shows at this time. The moving corners go in and out again.
+fn picture_of(style: u8, milliseconds: u128) -> usize {
+    match style {
+        1 => FULL,
+        2 => [0, 1, 2, 1][(milliseconds / 150 % 4) as usize],
+        _ => 0,
+    }
+}
+
+/// Four blue corners, or a closed blue frame, around two orange arrows.
+fn crosshair_rgba(shown: usize) -> Vec<u8> {
     const BLUE: [u8; 4] = [0x00, 0xa2, 0xe8, 0xff];
     const ORANGE: [u8; 4] = [0xff, 0x7f, 0x27, 0xff];
     let corner = |x: u32, y: u32, wide: u32| (y < 2 && x < wide) || (x < 2 && y < 7);
@@ -72,10 +87,17 @@ fn crosshair_rgba() -> Vec<u8> {
         .flat_map(|at| {
             let (x, y) = (at % SIDE, at / SIDE);
             let (right, below) = (SIDE - 1 - x, SIDE - 1 - y);
-            let blue = corner(x, y, 7)
-                || corner(right, y, 7)
-                || corner(x, below, 6)
-                || corner(right, below, 7);
+            let blue = if shown == FULL {
+                x.min(y).min(right).min(below) < 2
+            } else {
+                // A pixel outside the moved corners wraps to a huge distance and stays empty.
+                let inset = shown as u32;
+                let [x, y, right, below] = [x, y, right, below].map(|at| at.wrapping_sub(inset));
+                corner(x, y, 7)
+                    || corner(right, y, 7)
+                    || corner(x, below, 6)
+                    || corner(right, below, 7)
+            };
             let orange = match y {
                 12 | 19 => matches!(x, 13 | 18),
                 13 | 18 => matches!(x, 12 | 13 | 18 | 19),
@@ -108,10 +130,12 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         GlobalZIndex(-2),
         Pickable::IGNORE,
     ));
+    let pictures =
+        std::array::from_fn(|shown| images.add(picture([SIDE; 2], crosshair_rgba(shown))));
     commands.spawn((
-        TileCrosshair,
+        ImageNode::new(pictures[0].clone()),
+        TileCrosshair(pictures),
         Middle::default(),
-        ImageNode::new(images.add(picture([SIDE; 2], crosshair_rgba()))),
         hidden(),
         GlobalZIndex(-1),
         Pickable::IGNORE,
@@ -147,7 +171,17 @@ fn glow(milliseconds: u128) -> f32 {
     0.1 + (milliseconds % 1000).abs_diff(500) as f32 / 1000.
 }
 
-type CrosshairOnly = (With<TileCrosshair>, Without<TargetHighlight>);
+type Crosshairs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Node,
+        &'static mut Middle,
+        &'static mut ImageNode,
+        &'static TileCrosshair,
+    ),
+    Without<TargetHighlight>,
+>;
 
 pub fn present(
     owner: NonSend<HostOwner>,
@@ -155,14 +189,20 @@ pub fn present(
     (time, scale): (Res<Time<Real>>, Res<UiScale>),
     windows: Query<&Window, With<PrimaryWindow>>,
     (mut images, mut shape): (ResMut<Assets<Image>>, Local<Shape>),
-    mut crosshairs: Query<(&mut Node, &mut Middle), CrosshairOnly>,
+    mut crosshairs: Crosshairs,
     mut highlights: Query<(&mut Node, &mut Middle, &mut ImageNode), With<TargetHighlight>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
     let factor = window.scale_factor() * scale.0;
-    if let Ok((mut node, mut middle)) = crosshairs.single_mut() {
+    if let Ok((mut node, mut middle, mut image, TileCrosshair(pictures))) = crosshairs.single_mut()
+    {
+        let style = state.crosshair.map_or(0, |mark| mark.style);
+        let shown = &pictures[picture_of(style, time.elapsed().as_millis())];
+        if image.image != *shown {
+            image.image = shown.clone();
+        }
         let rect = state
             .crosshair
             .map(|mark| (mark.corner, Vec2::splat(mark.side)));

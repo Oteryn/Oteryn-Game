@@ -2053,5 +2053,8 @@
  "Screenshot saved: {}": "Screenshot saved: {}",
  "Saved {} screenshot(s)": "Saved {} screenshot(s)",
  "Capturing screenshot…": "Capturing screenshot…",
- "Screenshot failed: write queue is full": "Screenshot failed: write queue is full"
+ "Screenshot failed: write queue is full": "Screenshot failed: write queue is full",
+ "Crosshair Picture": "Crosshair Picture",
+ "Full Frame": "Full Frame",
+ "Animated": "Animated"
 }

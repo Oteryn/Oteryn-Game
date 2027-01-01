@@ -338,6 +338,9 @@ pub struct ReferencePreferences {
     pub interface_scale: u16,
     #[serde(default = "enabled")]
     pub cursor_crosshair: bool,
+    /// The picture of the crosshair: the corners, the full frame or the moving corners.
+    #[serde(default)]
+    pub crosshair_style: u8,
     #[serde(default = "default_rotation_modifier")]
     pub rotation_modifier: String,
     #[serde(default)]
@@ -523,6 +526,7 @@ impl Default for ReferencePreferences {
             hud_names: default_hud_names(),
             interface_scale: 100,
             cursor_crosshair: true,
+            crosshair_style: 0,
             rotation_modifier: default_rotation_modifier(),
             swap_mouse_buttons: false,
             keyboard_delay_ms: 0,

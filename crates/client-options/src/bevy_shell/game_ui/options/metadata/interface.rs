@@ -1,5 +1,5 @@
 use super::*;
-pub(super) const MAIN: [Row; 15] = [
+pub(super) const MAIN: [Row; 16] = [
     Row {
         id: "interface.animated_cursor",
         label: "Animate Game Cursor",
@@ -88,6 +88,15 @@ pub(super) const MAIN: [Row; 15] = [
         "Show Crosshair Cursor",
         cursor_crosshair
     ),
+    Row {
+        id: "interface.crosshair_style",
+        label: "Crosshair Picture",
+        editor: Editor::Choice {
+            read: |p| usize::from(p.crosshair_style),
+            write: |p, v| p.crosshair_style = v as u8,
+            values: &["Corners", "Full Frame", "Animated"],
+        },
+    },
     check!(
         "action_bars.cooldown_bar",
         "Show Cooldown Bar",

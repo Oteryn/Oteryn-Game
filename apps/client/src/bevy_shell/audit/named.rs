@@ -238,6 +238,7 @@ const IDS: &[&str] = &[
     "hud.status_compact",
     "hud.status_visible",
     "interface.crosshair",
+    "interface.crosshair_style",
     "interface.scale",
     "interface.tooltip_delay",
     "interface.tooltips",

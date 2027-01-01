@@ -2053,5 +2053,8 @@
  "Screenshot saved: {}": "Captura salva: {}",
  "Saved {} screenshot(s)": "Capturas salvas: {}",
  "Capturing screenshot…": "Capturando a tela…",
- "Screenshot failed: write queue is full": "Falha na captura: a fila de gravação está cheia"
+ "Screenshot failed: write queue is full": "Falha na captura: a fila de gravação está cheia",
+ "Crosshair Picture": "Aparência da mira",
+ "Full Frame": "Moldura completa",
+ "Animated": "Animada"
 }

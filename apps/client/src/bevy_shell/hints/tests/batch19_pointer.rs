@@ -135,6 +135,32 @@ fn the_hovered_thing_lights_up_and_its_tile_has_a_crosshair_while_the_options_ar
     })
 }
 
+/// The crosshair list of OTClient's interface options also has a full and an animated picture.
+#[test]
+fn the_player_chooses_the_picture_of_the_crosshair() -> TestResult {
+    fn crosshair(app: &mut App) -> Option<Handle<Image>> {
+        let entity = mark::<marks::TileCrosshair>(app)?;
+        let image = app.world().get::<ImageNode>(entity)?;
+        Some(image.image.clone())
+    }
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |owner, _| two_creatures(owner))?;
+            client.hover_tile(at(EMPTY))?;
+            let corners = crosshair(&mut client.app).ok_or("crosshair")?;
+            client.open_options(&["options.advanced", "options.page.Interface"])?;
+            client.option_click("interface.crosshair_style")?;
+            client.option_click("interface.crosshair_style.1")?;
+            client.close_options()?;
+            client.hover_tile(at(EMPTY))?;
+            client.wait("the full frame", |app| {
+                crosshair(app).is_some_and(|shown| shown != corners)
+            })?;
+        }
+        Ok(())
+    })
+}
+
 fn chat_field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world

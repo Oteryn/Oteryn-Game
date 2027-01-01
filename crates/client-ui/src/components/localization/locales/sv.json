@@ -2053,5 +2053,8 @@
  "Screenshot saved: {}": "Skärmbild sparad: {}",
  "Saved {} screenshot(s)": "Sparade skärmbilder: {}",
  "Capturing screenshot…": "Tar skärmbild…",
- "Screenshot failed: write queue is full": "Skärmbilden misslyckades: skrivkön är full"
+ "Screenshot failed: write queue is full": "Skärmbilden misslyckades: skrivkön är full",
+ "Crosshair Picture": "Hårkorsets utseende",
+ "Full Frame": "Hel ram",
+ "Animated": "Animerat"
 }

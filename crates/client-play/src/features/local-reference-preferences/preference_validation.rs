@@ -153,6 +153,7 @@ impl ReferencePreferences {
             return Err(PreferenceError);
         }
         if self.game_window.loot_style > 2
+            || self.crosshair_style > 2
             || self.game_window.upper_pane_height > 600
             || self.graphics.monitor > 32
             || self.tooltip_delay_ms > 3000
