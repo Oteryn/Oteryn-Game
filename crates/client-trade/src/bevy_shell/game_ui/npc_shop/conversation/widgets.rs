@@ -28,14 +28,8 @@ pub fn build(
             Pickable::default(),
             ContentMenu,
             TextLayout::default(),
-            sheet::styled(
-                "npc.transcript",
-                Node {
-                    // A short talk stands at the bottom of the list.
-                    margin: UiRect::top(auto()),
-                    ..default()
-                },
-            ),
+            // A short talk stands at the bottom of the list.
+            sheet::named("npc.transcript"),
         ))
         .observe(history::click)
         .observe(menu::open)

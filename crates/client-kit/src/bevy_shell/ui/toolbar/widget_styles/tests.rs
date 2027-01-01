@@ -291,12 +291,12 @@ fn no_new_look_is_written_in_the_code() -> std::io::Result<()> {
     let code = window_code()?;
     for (what, most) in [
         ("BackgroundColor(Color::srgb", 8),
-        ("BorderColor::all(Color::srgb", 4),
-        ("TextColor(Color::srgb", 9),
-        ("width: px(", 192),
-        ("height: px(", 206),
-        ("padding: UiRect::", 24),
-        ("margin: UiRect::", 33),
+        ("BorderColor::all(Color::srgb", 1),
+        ("TextColor(Color::srgb", 5),
+        ("width: px(", 190),
+        ("height: px(", 200),
+        ("padding: UiRect::", 23),
+        ("margin: UiRect::", 31),
     ] {
         let found: usize = code.iter().map(|code| code.matches(what).count()).sum();
         assert!(found <= most, "{what} {found} times: put it into ui.json");

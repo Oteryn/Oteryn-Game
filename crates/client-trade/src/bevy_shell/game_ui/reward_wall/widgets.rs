@@ -334,7 +334,7 @@ pub(super) fn build(
         .entity(actions)
         .try_insert((
             Name::new("reward_wall.footer"),
-            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            sheet::border_color("reward_wall.footer"),
         ))
         .entry::<Node>()
         .and_modify(|mut node| {
@@ -644,7 +644,7 @@ fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, g
         sheet::named("reward_wall.caption"),
     ));
     if gold {
-        child.try_insert(TextColor(Color::srgb_u8(242, 205, 127)));
+        child.try_insert(sheet::text_color("reward_wall.gold"));
     }
     let id = child.id();
     commands.entity(parent).add_child(id);

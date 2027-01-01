@@ -743,7 +743,7 @@ pub fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier: u8) {
             ZIndex(3),
             ChildOf(parent),
         ));
-        label.try_insert(TextColor(Color::srgb_u8(255, 215, 120)));
+        label.try_insert(sheet::text_color("forge.tier"));
     }
 }
 

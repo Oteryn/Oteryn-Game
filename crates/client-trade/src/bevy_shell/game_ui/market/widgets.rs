@@ -594,14 +594,7 @@ fn box_of_lines(
     label(commands, skin, head, title);
     let field = commands
         .spawn((
-            sheet::styled(
-                name,
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named(name),
             sheet::background(name),
             BorderColor {
                 top: Color::srgb_u8(22, 22, 22),
