@@ -11,8 +11,6 @@ use oteryn_client_runtime::cyclopedia_character::blessings_dialog::HistoryEntry;
 
 /// The height of the table with its head.
 const HEIGHT: f32 = 300.;
-/// The width of the column of dates.
-const DATE: f32 = 150.;
 
 /// The player looks at the history instead of the blessings.
 #[derive(Default, Resource)]
@@ -57,12 +55,14 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, window: Entity) {
     );
     let body = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.history.body",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             ChildOf(part),
         ))
         .id();
@@ -72,15 +72,16 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, window: Entity) {
             ScrollArea,
             ScrollPosition::default(),
             Pickable::default(),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.history.rows",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             ChildOf(body),
         ))
         .id();
@@ -229,18 +230,22 @@ fn row(commands: &mut Commands, skins: &Skins, parent: Entity, texts: [&str; 2],
         .id();
     for (index, text) in texts.into_iter().enumerate() {
         let node = if index == 0 {
-            Node {
-                width: px(DATE),
-                flex_shrink: 0.,
-                ..default()
-            }
+            sheet::styled(
+                "blessings.history.date",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            )
         } else {
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                ..default()
-            }
+            sheet::styled(
+                "blessings.history.event",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            )
         };
         commands
             .spawn((

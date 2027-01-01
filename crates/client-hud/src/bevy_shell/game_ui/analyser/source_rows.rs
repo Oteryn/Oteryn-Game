@@ -40,12 +40,15 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, generation: u64) {
             nodes: BTreeMap::new(),
             opened: BTreeSet::new(),
         },
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "analyser.sources",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     ));
 }
 
@@ -104,12 +107,15 @@ pub(super) fn project(
 fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool) -> Nodes {
     let font = || source::font(skins.font.clone(), false);
     let root = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "analyser.source.group",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     let button = commands
         .spawn((
@@ -138,12 +144,14 @@ fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool
         .spawn((
             ChildOf(button),
             Pickable::IGNORE,
-            Node {
-                min_width: px(0.),
-                flex_shrink: 1.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "analyser.source.clip",
+                Node {
+                    flex_shrink: 1.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands

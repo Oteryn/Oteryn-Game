@@ -413,11 +413,13 @@ pub fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) 
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "party.text",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);
@@ -475,11 +477,13 @@ pub fn button(
         ));
         commands.entity(caption).try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "party.text",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ));
     }
     commands.entity(entity).add_child(caption);

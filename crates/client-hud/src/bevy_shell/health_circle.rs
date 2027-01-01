@@ -1,5 +1,6 @@
 //! Optional HP/MP circles projected from confirmed session vitals.
 use super::{game_ui::viewport::WorldViewport, owner::HostOwner};
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, window::PrimaryWindow};
 
 const SEGMENTS: usize = 64;
@@ -438,7 +439,7 @@ fn project(
                 .spawn((
                     ArcOverlay,
                     ImageNode::new(layer.image.clone()),
-                    placement,
+                    sheet::styled("health_circle.arc", placement),
                     GlobalZIndex(2),
                     Pickable::IGNORE,
                 ))

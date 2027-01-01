@@ -251,14 +251,16 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
                 .spawn((
                     Pickable::IGNORE,
                     BackgroundColor(ink),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(2. + start as f32),
-                        top: px(2. + y as f32),
-                        width: px((x - start) as f32),
-                        height: px(1.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "analyser.menu.mark",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(2. + start as f32),
+                            top: px(2. + y as f32),
+                            width: px((x - start) as f32),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands.entity(icon).add_child(run);

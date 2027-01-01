@@ -63,21 +63,24 @@ pub fn setup(
     let vitals = commands
         .spawn((
             VitalsGrid,
-            Node {
-                width: percent(100.),
-                display: Display::Grid,
-                flex_shrink: 0.,
-                grid_template_columns: vec![GridTrack::flex(1.)],
-                // 12 px rows centred at y=12 and y=26.
-                height: px(otui::VITAL_H),
-                grid_template_rows: RepeatedGridTrack::px(2, 12.),
-                row_gap: px(otui::VITAL_GAP),
-                padding: UiRect {
-                    top: px(otui::VITAL_TOP),
-                    ..UiRect::horizontal(px(8. - SIDE_INSET))
+            sheet::styled(
+                "vitals.grid",
+                Node {
+                    width: percent(100.),
+                    display: Display::Grid,
+                    flex_shrink: 0.,
+                    grid_template_columns: vec![GridTrack::flex(1.)],
+                    // 12 px rows centred at y=12 and y=26.
+                    height: px(otui::VITAL_H),
+                    grid_template_rows: RepeatedGridTrack::px(2, 12.),
+                    row_gap: px(otui::VITAL_GAP),
+                    padding: UiRect {
+                        top: px(otui::VITAL_TOP),
+                        ..UiRect::horizontal(px(8. - SIDE_INSET))
+                    },
+                    ..default()
                 },
-                ..default()
-            },
+            ),
         ))
         .id();
     // The classic bars have an independent visibility switch. Keep them out
@@ -140,15 +143,15 @@ pub fn setup(
         let fill = commands
             .spawn((
                 VitalFill(mana),
-                Node {
-                    border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    top: px(0.),
-                    bottom: px(0.),
-                    width: percent(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "vitals.bar.fill",
+                    Node {
+                        border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
+                        position_type: PositionType::Absolute,
+                        width: percent(0.),
+                        ..default()
+                    },
+                ),
                 vital_ramp(ramp),
                 Dress::Filled(VITAL_BARS[usize::from(mana)]),
                 Pickable::IGNORE,
@@ -159,16 +162,18 @@ pub fn setup(
             .spawn((
                 VitalLabel(mana),
                 source::text("—", font.clone()),
-                Node {
-                    width: px(STATUS_VALUE),
-                    flex_shrink: 0.,
-
-                    ..default()
-                },
+                sheet::styled(
+                    "vitals.bar.value",
+                    Node {
+                        width: px(STATUS_VALUE),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .try_insert((
                 TextLayout::justify(Justify::Left),
-                TextColor(Color::srgb_u8(192, 192, 192)),
+                sheet::text_color("vitals.bar.value"),
             ))
             .id();
         commands.entity(line).add_children(&[icon, track, label]);
@@ -341,33 +346,38 @@ const POSTURE_WIDTH: f32 = 2. * COMBAT_BUTTON + POSTURE_GAP;
 pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
     commands
         .entity(equipment)
-        .try_insert((InventoryPart::Root, Name::new("equipment.backdrop")))
-        .try_insert(Node {
-            width: percent(100.),
-            min_height: px(INVENTORY_HEIGHT),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            padding: UiRect {
-                left: px(3.),
-                right: px(COMBAT_COLUMN + 7. - SIDE_INSET),
+        .try_insert(InventoryPart::Root)
+        .try_insert(sheet::styled(
+            "equipment.backdrop",
+            Node {
+                width: percent(100.),
+                min_height: px(INVENTORY_HEIGHT),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect {
+                    left: px(3.),
+                    right: px(COMBAT_COLUMN + 7. - SIDE_INSET),
+                    ..default()
+                },
                 ..default()
             },
-            ..default()
-        });
+        ));
     let column = commands
         .spawn((
-            Name::new("Combat controls"),
             InventoryPart::Column,
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(7. - SIDE_INSET),
-                top: px(POSTURE_TOP),
-                height: px(INVENTORY_HEIGHT - POSTURE_TOP),
-                width: px(COMBAT_COLUMN),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(POSTURE_GAP),
-                ..default()
-            },
+            sheet::styled(
+                "Combat controls",
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(7. - SIDE_INSET),
+                    top: px(POSTURE_TOP),
+                    height: px(INVENTORY_HEIGHT - POSTURE_TOP),
+                    width: px(COMBAT_COLUMN),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(POSTURE_GAP),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(equipment).add_child(column);
@@ -385,16 +395,19 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
     commands.entity(equipment).add_child(states);
     let grid = |commands: &mut Commands, rows: u16| {
         commands
-            .spawn(Node {
-                display: Display::Grid,
-                grid_auto_flow: GridAutoFlow::Column,
-                grid_template_rows: RepeatedGridTrack::px(rows, COMBAT_BUTTON),
-                grid_auto_columns: vec![GridTrack::px(COMBAT_BUTTON)],
-                column_gap: px(POSTURE_GAP),
-                row_gap: px(if rows == 2 { 1. } else { POSTURE_GAP }),
-                margin: UiRect::top(px(if rows == 2 { 1. } else { 0. })),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "equipment.combat.grid",
+                Node {
+                    display: Display::Grid,
+                    grid_auto_flow: GridAutoFlow::Column,
+                    grid_template_rows: RepeatedGridTrack::px(rows, COMBAT_BUTTON),
+                    grid_auto_columns: vec![GridTrack::px(COMBAT_BUTTON)],
+                    column_gap: px(POSTURE_GAP),
+                    row_gap: px(if rows == 2 { 1. } else { POSTURE_GAP }),
+                    margin: UiRect::top(px(if rows == 2 { 1. } else { 0. })),
+                    ..default()
+                },
+            ))
             .id()
     };
     // The reference client's order: the chase mode and the expert toggle, beside them the fight

@@ -41,12 +41,15 @@ pub fn spawn(commands: &mut Commands, parent: Entity, generation: u64) {
                 generation,
                 rows: Vec::new(),
             },
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "analyser.drops",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(list);

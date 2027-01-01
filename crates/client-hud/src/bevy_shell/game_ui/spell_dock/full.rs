@@ -400,14 +400,17 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
             super::super::GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("spell_list"),
             GlobalZIndex(159),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "spells.full.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let frame = c
@@ -531,25 +534,28 @@ fn render(
     let detail_panel = container(
         c,
         right,
-        Node {
-            flex_grow: 1.,
-            min_height: px(0.),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.details_panel",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         66,
     );
     let details = container(
         c,
         detail_panel,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            flex_basis: px(0.),
-            min_height: px(0.),
-            overflow: Overflow::scroll_y(),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.details",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
         66,
     );
     c.entity(details).try_insert(ScrollArea);
@@ -636,12 +642,14 @@ fn render(
             c.entity(v).try_insert((
                 TextColor(Color::WHITE),
                 TextLayout::default(),
-                Node {
-                    min_width: px(0.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "spells.full.value",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        ..default()
+                    },
+                ),
             ));
         }
     }
@@ -661,13 +669,15 @@ fn render(
         let column = container(
             c,
             filters,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "spells.full.filter_group",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             66,
         );
         label(c, s, column, title);
@@ -786,12 +796,14 @@ fn render(
     let space = container(
         c,
         footer,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.footer.space",
+            Node {
+                flex_grow: 1.,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
         66,
     );
     label(c, s, space, &snap.entries.len().to_string());

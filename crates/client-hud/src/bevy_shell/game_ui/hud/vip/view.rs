@@ -32,10 +32,13 @@ pub fn setup(
         .spawn((
             Message,
             source::text("", source::font(skins.font.clone(), true)),
-            Node {
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "vip.notice",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();

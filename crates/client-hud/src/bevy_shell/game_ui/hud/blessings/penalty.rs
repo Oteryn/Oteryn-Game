@@ -58,22 +58,27 @@ pub(super) fn spawn_rules(commands: &mut Commands, skins: &Skins, parent: Entity
             .id();
         commands.spawn((
             source::text("\u{2022}", source::font(skins.font.clone(), false)),
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.rules.bullet",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ));
         commands
             .spawn((
                 Rule(index),
                 source::text(rule, source::font(skins.font.clone(), false)),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "blessings.rules.text",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        ..default()
+                    },
+                ),
                 ChildOf(row),
             ))
             .try_insert(TextLayout::default());

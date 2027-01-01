@@ -7,15 +7,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             super::super::super::GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("vip_dialog"),
             GlobalZIndex(100),
-            Name::new("vip.dialog"),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "vip.dialog",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
         ))
         .id();
@@ -29,22 +31,25 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(if add { 359. } else { 285. }),
-                min_height: if add { px(115.) } else { Val::Auto },
-                max_width: percent(95.),
-                max_height: percent(95.),
-                overflow: Overflow::scroll_y(),
-                padding: UiRect {
-                    top: px(28.),
-                    bottom: px(if add { 10. } else { 12. }),
-                    left: px(if add { 16. } else { 12. }),
-                    right: px(if add { 16. } else { 12. }),
+            sheet::styled(
+                "vip.dialog.panel",
+                Node {
+                    width: px(if add { 359. } else { 285. }),
+                    min_height: if add { px(115.) } else { Val::Auto },
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    overflow: Overflow::scroll_y(),
+                    padding: UiRect {
+                        top: px(28.),
+                        bottom: px(if add { 10. } else { 12. }),
+                        left: px(if add { 16. } else { 12. }),
+                        right: px(if add { 16. } else { 12. }),
+                    },
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(if add { 6. } else { 8. }),
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(if add { 6. } else { 8. }),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -82,19 +87,22 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
     let frame = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                display: if draft
-                    .contact
-                    .as_ref()
-                    .is_some_and(|entry| entry.description.is_none())
-                {
-                    Display::None
-                } else {
-                    Display::Flex
+            sheet::styled(
+                "vip.dialog.field",
+                Node {
+                    width: percent(100.),
+                    display: if draft
+                        .contact
+                        .as_ref()
+                        .is_some_and(|entry| entry.description.is_none())
+                    {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    ..default()
                 },
-                ..default()
-            },
+            ),
         ))
         .id();
     let field = commands
@@ -110,19 +118,21 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             TextLayout::default(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Name::new("vip.text"),
-            Node {
-                width: percent(100.),
-                height: px(if draft.contact.is_some() {
-                    50.
-                } else if add {
-                    16.
-                } else {
-                    25.
-                }),
-                padding: UiRect::all(px(if add { 1. } else { 4. })),
-                ..default()
-            },
+            sheet::styled(
+                "vip.text",
+                Node {
+                    width: percent(100.),
+                    height: px(if draft.contact.is_some() {
+                        50.
+                    } else if add {
+                        16.
+                    } else {
+                        25.
+                    }),
+                    padding: UiRect::all(px(if add { 1. } else { 4. })),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(frame).add_child(field);
@@ -146,10 +156,13 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             .spawn((
                 DraftLabel(Label::Icon),
                 source::text("", source::font(skins.font.clone(), false)),
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
+                sheet::styled(
+                    "vip.dialog.icon",
+                    Node {
+                        flex_grow: 1.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(iconrow).add_child(icon);
@@ -215,12 +228,15 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
         ));
     }
     let footer = commands
-        .spawn(Node {
-            width: percent(100.),
-            justify_content: JustifyContent::End,
-            column_gap: px(if add { 10. } else { 4. }),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "vip.dialog.footer",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::End,
+                column_gap: px(if add { 10. } else { 4. }),
+                ..default()
+            },
+        ))
         .id();
     if let Some(contact) = &draft.contact {
         let remove = button(
@@ -305,13 +321,15 @@ fn toggle(
         .spawn((
             DraftLabel(label),
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                min_width: px(0.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                flex_basis: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "vip.dialog.toggle.caption",
+                Node {
+                    flex_grow: 1.,
+                    flex_shrink: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(entity).add_children(&[indicator, caption]);

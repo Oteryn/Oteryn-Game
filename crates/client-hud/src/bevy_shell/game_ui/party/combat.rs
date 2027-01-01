@@ -218,11 +218,14 @@ pub fn row(
                 let fill = commands
                     .spawn((
                         Name::new(format!("{name}.fill")),
-                        Node {
-                            width: percent(f32::from(value.min(100))),
-                            height: percent(100.),
-                            ..default()
-                        },
+                        sheet::styled_as(
+                            "party.bar.fill",
+                            Node {
+                                width: percent(f32::from(value.min(100))),
+                                height: percent(100.),
+                                ..default()
+                            },
+                        ),
                         BackgroundColor(colour),
                         Pickable::IGNORE,
                     ))

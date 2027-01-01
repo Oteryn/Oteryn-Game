@@ -254,21 +254,26 @@ impl Summary {
                 let key = commands
                     .spawn((
                         source::text(format!("{label}:"), source::font(skins.font.clone(), false)),
-                        Node {
-                            min_width: px(0.),
-                            overflow: Overflow::clip(),
-                            ..default()
-                        },
+                        sheet::styled(
+                            "analyser.reading.name",
+                            Node {
+                                overflow: Overflow::clip(),
+                                ..default()
+                            },
+                        ),
                     ))
                     .id();
                 let number = commands
                     .spawn((
                         Reading,
                         source::text(&value, source::font(skins.font.clone(), false)),
-                        Node {
-                            flex_shrink: 0.,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "analyser.reading.value",
+                            Node {
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ),
                     ))
                     .id();
                 commands
@@ -458,13 +463,15 @@ pub(super) fn build(
         ))
         .id();
     let scroll = commands
-        .spawn(Node {
-            width: percent(100.),
-            min_width: px(0.),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "analyser.scroll",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     let nav = navigation::spawn(commands, skins, panel, scroll);
     commands
@@ -486,13 +493,16 @@ pub(super) fn build(
         ))
         .observe(menu::show);
     let viewport = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            overflow: Overflow::clip(),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "analyser.viewport",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
         .add_child(panel)
         .id();
     super::super::hud_panes::scroll::spawn(commands, viewport, None, panel);
@@ -539,12 +549,15 @@ pub(super) fn build(
         commands.entity(header).add_child(button);
     }
     let summary_root = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "analyser.summary",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(scroll).add_child(summary_root);
     if tool == Tool::LootTracker {
@@ -577,12 +590,15 @@ pub(super) fn build(
     let mut list = |shown: bool| {
         shown.then(|| {
             let rows = commands
-                .spawn(Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "analyser.rows",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(scroll).add_child(rows);
             rows
@@ -638,10 +654,13 @@ pub(super) fn build(
                 continue;
             }
             let group = commands
-                .spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "analyser.target.group",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
                 .id();
             let label = commands
                 .spawn((

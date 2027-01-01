@@ -51,10 +51,13 @@ pub(super) fn spawn(
                 source::font(skins.font.clone(), false),
             ),
             // Text alternative of the artwork icon; the ImageNode below is what is drawn.
-            Node {
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled_as(
+                "vip.icon.text",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if add_description {
@@ -90,12 +93,14 @@ pub(super) fn spawn(
                 entry: entry.entry,
             },
             source::text(&entry.name, font),
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                overflow: Overflow::clip_x(),
-                ..default()
-            },
+            sheet::styled(
+                "vip.name",
+                Node {
+                    flex_grow: 1.,
+                    overflow: Overflow::clip_x(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands

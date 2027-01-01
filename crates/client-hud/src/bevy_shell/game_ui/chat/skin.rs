@@ -1,6 +1,7 @@
 //! Optional local sprite sheets. Keep the existing controls and input handling.
 use super::*;
 use crate::bevy_shell::game_ui::art::LocalIcons;
+use crate::bevy_shell::ui::sheet;
 
 #[derive(Component)]
 pub(super) struct ConsoleImage {
@@ -73,14 +74,17 @@ pub(super) fn attach(
                     rect: Some(rect),
                     ..ImageNode::new(handle.clone())
                 },
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-1.),
-                    right: px(-1.),
-                    top: px(-1.),
-                    bottom: px(-1.),
-                    ..default()
-                },
+                sheet::styled(
+                    "chat.console_icon",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(-1.),
+                        right: px(-1.),
+                        top: px(-1.),
+                        bottom: px(-1.),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();

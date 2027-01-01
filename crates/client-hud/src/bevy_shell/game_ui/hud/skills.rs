@@ -152,16 +152,18 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
     let header = commands
         .spawn((
             Header,
-            Name::new("Skills base"),
             // The skills menu opens here; the window's own menu would cover it.
             crate::bevy_shell::ui::window_layout::ContentMenu,
             Hovered::default(),
             Pickable::default(),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "Skills base",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (index, caption) in ["Level", "Experience"].into_iter().enumerate() {
@@ -184,11 +186,14 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             let row = commands
                 .spawn((
                     HeadRow(SkillsBar::Level),
-                    Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "skills.head",
+                        Node {
+                            width: percent(100.),
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    ),
                 ))
                 .add_children(&[line, track])
                 .id();
@@ -222,11 +227,14 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         let container = commands
             .spawn((
                 ResourceRow(index),
-                Node {
-                    display: Display::None,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "skills.resource",
+                    Node {
+                        display: Display::None,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         populate_line(&mut commands, line, label, value);
@@ -263,12 +271,15 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
                 Slot(index),
                 crate::bevy_shell::ui::window_layout::ContentMenu,
                 Hovered::default(),
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    display: Display::None,
-                    ..default()
-                },
+                sheet::styled(
+                    "skills.slot",
+                    Node {
+                        width: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let line = row_line(&mut commands);
@@ -310,21 +321,19 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
 struct SkillColumn;
 
 fn populate_line(commands: &mut Commands, line: Entity, label: Entity, value: Entity) {
-    commands.entity(label).try_insert((
-        SkillColumn,
-        Node {
-            min_width: px(0.),
-            ..default()
-        },
-    ));
+    commands
+        .entity(label)
+        .try_insert((SkillColumn, sheet::styled("skills.label", Node::default())));
     commands.entity(value).try_insert((
         SkillColumn,
-        Node {
-            min_width: px(0.),
-            max_width: percent(65.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "skills.value",
+            Node {
+                max_width: percent(65.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     ));
     commands.entity(line).add_children(&[label, value]);
 }
@@ -393,11 +402,14 @@ pub fn progress(commands: &mut Commands) -> (Entity, Entity) {
         .id();
     let fill = commands
         .spawn((
-            Node {
-                width: percent(0.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "skills.progress.fill",
+                Node {
+                    width: percent(0.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::WHITE),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,

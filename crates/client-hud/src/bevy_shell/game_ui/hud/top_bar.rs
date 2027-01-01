@@ -84,13 +84,15 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         .id();
     let vitals = commands
         .spawn((
-            Name::new("Status bar vitals"),
             BarLine::Vitals,
-            Node {
-                width: percent(100.),
-                height: px(VITAL_HEIGHT),
-                ..default()
-            },
+            sheet::styled(
+                "Status bar vitals",
+                Node {
+                    width: percent(100.),
+                    height: px(VITAL_HEIGHT),
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (mana, color) in [
@@ -118,14 +120,14 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         let fill = commands
             .spawn((
                 BarFill(mana),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    top: px(0.),
-                    bottom: px(0.),
-                    width: percent(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "status_bar.vital.fill",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(0.),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(color),
                 crate::bevy_shell::local_art::skin::Dress::Progress,
                 Pickable::IGNORE,
@@ -223,21 +225,27 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         .entity(experience)
         .add_children(&[level, track, weapon, boost]);
     let conditions = commands
-        .spawn(Node {
-            width: percent(100.),
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "status_bar.conditions",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
         .id();
     let skills = commands
         .spawn((
             SelectedSkills,
-            Node {
-                display: Display::None,
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
+            sheet::styled(
+                "status_bar.skills",
+                Node {
+                    display: Display::None,
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
         ))
         .id();
     for family in SKILL_ORDER {
