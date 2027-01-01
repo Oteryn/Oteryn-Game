@@ -253,6 +253,7 @@ fn project(
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             ScrollArea,
+            super::dialog::RememberScroll("store_inbox", 0),
             sheet::styled(
                 "store_inbox.panel",
                 crate::bevy_shell::ui::window_layout::window(
@@ -321,7 +322,8 @@ fn project(
             .into(),
         );
     } else {
-        if busy {
+        // The list that is already shown stays where it is.
+        if busy && panel.inbox_items.page.is_none() {
             lines.push(caption("Waiting for the server…", "Oczekiwanie na serwer…").into());
         }
         if let Some(feedback) = panel.inbox_items.refusal_message() {

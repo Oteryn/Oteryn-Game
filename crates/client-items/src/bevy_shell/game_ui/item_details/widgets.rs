@@ -607,8 +607,9 @@ pub(super) fn render(
             );
         }
     }
-    // The shown item says itself that the answer has come.
-    let arrived = model.feedback == tr!("Inspection received")
+    // The shown item says itself that the answer has come, and stays while it is asked again.
+    let arrived = (model.feedback == tr!("Inspection received")
+        || crate::bevy_shell::game_ui::shared::says_waiting(&model.feedback))
         && model
             .reply
             .as_ref()
