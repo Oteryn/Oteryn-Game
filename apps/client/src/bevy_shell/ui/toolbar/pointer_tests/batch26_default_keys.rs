@@ -42,7 +42,7 @@ const NO_WINDOW: &[&str] = &[
 ];
 
 /// The window a key names: the title of a form, or the name `opened` gives it.
-fn window_of(id: &str) -> Option<&'static str> {
+pub(super) fn window_of(id: &str) -> Option<&'static str> {
     Some(match id {
         "0008-achievement-notices-open" => "Achievement Notices — Ctrl+Shift+M",
         "0010-analyser-open" => "analyser report",
@@ -124,7 +124,7 @@ fn window_of(id: &str) -> Option<&'static str> {
 }
 
 /// Every window that is open: the toolbar's, the forms and those only a key opens.
-fn opened(app: &mut App) -> BTreeSet<&'static str> {
+pub(super) fn opened(app: &mut App) -> BTreeSet<&'static str> {
     let mut open: BTreeSet<_> = windows(app)
         .into_iter()
         // A form counts once, under its title and not under the name of its button.
@@ -234,7 +234,7 @@ fn press(client: &mut Client, chord: &str) -> TestResult {
 }
 
 /// The registered keys and the chords they have on a fresh profile.
-fn defaults() -> TestResult<Vec<(&'static str, &'static str)>> {
+pub(super) fn defaults() -> TestResult<Vec<(&'static str, &'static str)>> {
     Ok(preference_bindings()
         .map_err(|error| format!("{error:?}"))?
         .into_iter()
