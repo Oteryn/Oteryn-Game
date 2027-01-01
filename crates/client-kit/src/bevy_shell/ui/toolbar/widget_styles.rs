@@ -342,7 +342,7 @@ fn apply(
         }
     } else {
         let mut fresh = widgets.iter_many_mut(&named);
-        while let Some(widget) = fresh.fetch_next() {
+        while let Some(Ok(widget)) = fresh.fetch_next() {
             restyle(&mut commands, &sheet.0, widget);
         }
     }
