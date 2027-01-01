@@ -1956,8 +1956,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     if matches!(reason, swing_skip::Reason::Cooldown) {
                         due.waits();
                     } else {
-                        let empty =
-                            matches!(reason, swing_skip::Reason::Ranged(ShotRefusal::NoAmmunition));
+                        let empty = matches!(
+                            reason,
+                            swing_skip::Reason::Ranged(ShotRefusal::NoAmmunition)
+                        );
                         if due.refused(reason) && empty {
                             self.states.server_messages.send_current(
                                 session,
