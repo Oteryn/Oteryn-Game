@@ -1,4 +1,56 @@
 {
+"sizes": {
+  "chat": {"width": 640, "height": 200, "min": [320, 120]},
+  "cyclopedia": {"width": 700, "height": 538, "min": [700, 538]},
+  "depot": {"width": 640, "min": [450, 300]},
+  "forge": {"width": 500, "min": [500, 300]},
+  "highscores": {"width": 700, "height": 566, "min": [698, 430]},
+  "imbuing": {"width": 740, "min": [530, 300]},
+  "item_details": {"width": 482, "min": [340, 300]},
+  "journal": {"width": 785, "height": 637, "min": [550, 430]},
+  "market": {"width": 1000, "height": 645, "min": [800, 480]},
+  "minimap": {"width": 176, "min": [176, 130]},
+  "module.analytics_selector": {"width": 176, "min": [176, 38]},
+  "module.battle_list": {"width": 176, "min": [176, 38]},
+  "module.container.0": {"width": 176, "min": [176, 56]},
+  "module.container.1": {"width": 176, "min": [176, 56]},
+  "module.container.10": {"width": 176, "min": [176, 56]},
+  "module.container.11": {"width": 176, "min": [176, 56]},
+  "module.container.12": {"width": 176, "min": [176, 56]},
+  "module.container.13": {"width": 176, "min": [176, 56]},
+  "module.container.14": {"width": 176, "min": [176, 56]},
+  "module.container.15": {"width": 176, "min": [176, 56]},
+  "module.container.2": {"width": 176, "min": [176, 56]},
+  "module.container.3": {"width": 176, "min": [176, 56]},
+  "module.container.4": {"width": 176, "min": [176, 56]},
+  "module.container.5": {"width": 176, "min": [176, 56]},
+  "module.container.6": {"width": 176, "min": [176, 56]},
+  "module.container.7": {"width": 176, "min": [176, 56]},
+  "module.container.8": {"width": 176, "min": [176, 56]},
+  "module.container.9": {"width": 176, "min": [176, 56]},
+  "module.container.corpse": {"width": 176, "min": [176, 56]},
+  "module.containers": {"width": 176, "min": [176, 38]},
+  "module.skills": {"width": 176, "min": [176, 38]},
+  "module.vip": {"width": 176, "min": [176, 38]},
+  "npc": {"width": 597, "min": [397, 394]},
+  "options": {"width": 685, "height": 534, "min": [560, 420]},
+  "outfit": {"width": 735, "height": 575, "min": [717, 360]},
+  "prey": {"width": 698, "height": 563, "min": [600, 300]},
+  "proficiency": {"width": 1000, "height": 572, "min": [700, 420]},
+  "quick_loot": {"width": 700, "height": 425, "min": [490, 300]},
+  "reward_wall": {"width": 832, "height": 331, "min": [530, 300]},
+  "satellite_map": {"width": 500, "min": [350, 300]},
+  "selection": {"width": 745, "min": [560, 300]},
+  "stash": {"width": 789, "height": 570, "min": [430, 300]},
+  "store": {"width": 780, "height": 537, "min": [660, 430]},
+  "store_inbox": {"width": 620, "min": [430, 300]},
+  "task_board": {"width": 1000, "height": 632, "min": [460, 300]},
+  "team_finder": {"width": 753, "height": 543, "min": [500, 300]},
+  "unjustified_points": {"width": 192, "min": [192, 21]},
+  "wheel": {"width": 1000, "height": 645, "min": [550, 300]}
+},
+
+"look": {
   "Skills": {"height": 348, "padding": [0, 2, 0, 2]},
   "VIP": {"height": 172, "padding": [0, 2, 0, 2]},
   "Battle List": {"height": 166, "padding": [0, 2, 0, 2]},
@@ -1075,4 +1127,60 @@
   "diagnostics.row": {"row_gap": 4, "column_gap": 4},
   "diagnostics.scroll": {"min_height": 0, "padding": [10, 10, 10, 10]},
   "diagnostics.text": {"padding": [4, 4, 4, 4]}
+},
+
+"windows": {
+  "manage_shortcuts": {
+    "name": "manage_shortcuts.panel", "frame": "window", "flow": "column", "max_width": "98%", "max_height": "94%",
+    "children": [
+      {"name": "manage_shortcuts.lists", "width": "100%", "fixed": true, "children": [
+        {"name": "manage_shortcuts.column", "flow": "column", "children": [
+          {"kind": "label", "text": "Available buttons", "pl": "Dostępne przyciski"},
+          {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "available", "frame": "inset", "flow": "column"}
+        ]},
+        {"name": "manage_shortcuts.arrows", "flow": "column", "justify": "center", "fixed": true, "children": [
+          {"kind": "button", "name": "manage_shortcuts.show", "action": "show", "text": ">>", "width": 34},
+          {"kind": "button", "name": "manage_shortcuts.hide", "action": "hide", "text": "<<", "width": 34}
+        ]},
+        {"name": "manage_shortcuts.column", "flow": "column", "children": [
+          {"kind": "label", "text": "Displayed buttons", "pl": "Wyświetlane przyciski"},
+          {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "displayed", "frame": "inset", "flow": "column"}
+        ]},
+        {"name": "manage_shortcuts.arrows", "flow": "column", "justify": "center", "fixed": true, "children": [
+          {"kind": "button", "name": "manage_shortcuts.up", "action": "up", "text": "Up", "width": 58},
+          {"kind": "button", "name": "manage_shortcuts.down", "action": "down", "text": "Down", "width": 58}
+        ]}
+      ]},
+      {"name": "manage_shortcuts.buttons", "width": "100%", "justify": "end", "fixed": true, "children": [
+        {"kind": "button", "action": "reset", "text": "Restore defaults", "pl": "Przywróć domyślne", "width": 150},
+        {"kind": "button", "action": "close", "text": "Close", "pl": "Zamknij", "width": 58}
+      ]}
+    ]
+  },
+  "satellite_map": {
+    "name": "satellite_map.window", "floating": true, "flow": "column",
+    "children": [
+      {"kind": "label", "slot": "title"},
+      {"children": [
+        {"kind": "button", "action": "close", "width": 90, "children": [{"kind": "label", "text": "Close", "pl": "Zamknij"}]},
+        {"kind": "button", "action": "zoom_in", "width": 90, "children": [{"kind": "label", "text": "+"}]},
+        {"kind": "button", "action": "zoom_out", "width": 90, "children": [{"kind": "label", "text": "-"}]},
+        {"kind": "button", "action": "floor_up", "width": 90, "children": [{"kind": "label", "text": "Floor up", "pl": "Piętro wyżej"}]},
+        {"kind": "button", "action": "floor_down", "width": 90, "children": [{"kind": "label", "text": "Floor down", "pl": "Piętro niżej"}]}
+      ]},
+      {"slot": "map"}
+    ]
+  },
+  "side_panel": {
+    "name": "sidebar.panel", "flow": "column", "width": "100%", "fixed": true,
+    "children": [
+      {"slot": "minimap", "flow": "column", "width": "100%", "fixed": true},
+      {"slot": "vitals", "flow": "column", "width": "100%", "fixed": true},
+      {"slot": "equipment", "flow": "column", "width": "100%", "fixed": true},
+      {"name": "sidebar.toolbar", "slot": "toolbar", "flow": "column", "width": "100%", "fixed": true}
+    ]
+  }
+},
+
+"icons": {}
 }

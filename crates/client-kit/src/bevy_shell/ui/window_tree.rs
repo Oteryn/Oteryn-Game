@@ -1,11 +1,11 @@
-//! The structure of windows: `window_tree/windows.json` lists the parts of a window, their order
+//! The structure of windows: the section `windows` of `ui.json` lists the parts of a window, their order
 //! and how they share the room. The numbers and colours of a named part are in the look sheet.
-//! The file is compiled in; a `live-ui` build also follows its edits.
+//! It is compiled in; a `live-ui` build also follows its edits.
 //!
 //! A file cannot add behaviour. It names an action or a slot of the window's [`Plan`]; the window's
 //! own code gives the button its component and fills the slot. A file with an unknown name, or
 //! without a part that the window needs, is refused as a whole.
-use super::{Skins, sheet};
+use super::{Skins, one_file::Section, sheet};
 use crate::bevy_shell::game_ui::{art, dialog};
 use bevy::{prelude::*, ui_widgets::ScrollArea};
 use oteryn_client_ui::localization::{self, Language};
@@ -18,7 +18,6 @@ use std::{
 #[cfg(test)]
 mod tests;
 
-const FILE: &str = include_str!("window_tree/windows.json");
 /// The most parts of one window.
 const MAX_PARTS: usize = 512;
 
@@ -321,7 +320,7 @@ impl Plan {
     }
 }
 
-fn read(raw: &str) -> Result<Trees, String> {
+pub(super) fn read(raw: &str) -> Result<Trees, String> {
     let trees: Trees = serde_json::from_str(raw).map_err(|error| error.to_string())?;
     if let Some(id) = trees
         .keys()
@@ -340,7 +339,8 @@ fn read(raw: &str) -> Result<Trees, String> {
 }
 
 /// The checked-in trees. A test proves that they are valid.
-static COMPILED: LazyLock<Trees> = LazyLock::new(|| read(FILE).unwrap_or_default());
+static COMPILED: LazyLock<Trees> =
+    LazyLock::new(|| read(Section::Windows.compiled()).unwrap_or_default());
 
 /// The edited trees of a `live-ui` build, each with the number of its edit. Other builds have none.
 #[derive(Resource, Default)]
@@ -365,14 +365,14 @@ impl Live {
 #[cfg(feature = "live-ui")]
 pub(super) fn watch(app: &mut App) {
     use super::live_file;
-    let path = live_file::source("window_tree/windows.json", FILE);
+    let source = live_file::source(Section::Windows);
     let mut live = Live::default();
     // The side panel is built before the first poll. The thread reports an invalid file.
-    if let Some(Ok(trees)) = live_file::Reader::new(path.clone(), read).poll() {
+    if let Some(Ok(trees)) = live_file::Reader::new(source.clone(), read).poll() {
         live.accept(trees);
     }
     app.insert_resource(live);
-    live_file::watch(app, "live-window-trees", path, read);
+    live_file::watch(app, "live-window-trees", source, read);
     app.add_systems(
         PreUpdate,
         receive.run_if(resource_exists::<live_file::Inbox<Trees>>),

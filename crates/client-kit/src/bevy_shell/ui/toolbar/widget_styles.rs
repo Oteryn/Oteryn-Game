@@ -1,13 +1,18 @@
-//! The look of named nodes: `widget_defaults.json` maps a node `Name` to sizes, spacing, colours
-//! and a font size. The file is compiled in and active in every build. A `live-ui` build also
+//! The look of named nodes: the section `look` of `ui.json` maps a node `Name` to sizes, spacing,
+//! the arrangement, colours and a font size. It is compiled in and active in every build. A `live-ui` build also
 //! reads edits of it, or the developer sheet next to `OTERYN_LIVE_SIDEBAR`, while the client runs.
 //!
 //! Code that spawns a node takes its look from here with `styled` and the colour functions, so a
-//! value exists in the file only. A field that the running game changes (a tracker's height, an
+//! value exists in that section only. A field that the running game changes (a tracker's height, an
 //! opened panel's `display`) must not get a rule: the sheet would compete with that code.
+#[cfg(feature = "live-ui")]
+use crate::bevy_shell::ui::live_file;
 use crate::bevy_shell::{
     gameplay_dialogs::scale::{self, ScaledFont},
-    ui::window_layout::{self, FontBase},
+    ui::{
+        one_file::Section,
+        window_layout::{self, FontBase},
+    },
 };
 use bevy::{ecs::query::QueryItem, prelude::*, text::FontSize};
 use oteryn_client_ui_bevy::{Frame, FrameFill};
@@ -15,7 +20,6 @@ use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
 #[cfg(test)]
 mod tests;
 
-pub(super) const FILE: &str = include_str!("widget_defaults.json");
 pub(super) const MAX_RULES: usize = 4096;
 const MAX_BYTES: usize = 1 << 20;
 
@@ -147,7 +151,8 @@ pub fn parse(raw: &str) -> Option<Sheet> {
 }
 
 /// The checked-in sheet. A test proves that it is valid.
-static DEFAULTS: LazyLock<Sheet> = LazyLock::new(|| parse(FILE).unwrap_or_default());
+static DEFAULTS: LazyLock<Sheet> =
+    LazyLock::new(|| parse(Section::Look.compiled()).unwrap_or_default());
 
 fn sides<T: Into<f32>>([top, right, bottom, left]: [T; 4]) -> UiRect {
     UiRect {
@@ -277,9 +282,8 @@ pub(super) fn over_defaults(mut sheet: Sheet) -> Sheet {
 }
 
 #[cfg(feature = "live-ui")]
-pub(super) fn install(app: &mut App, path: std::path::PathBuf) {
-    use crate::bevy_shell::ui::live_file;
-    live_file::watch(app, "live-widget-styles", path, read);
+pub(super) fn install(app: &mut App, source: live_file::Source) {
+    live_file::watch(app, "live-widget-styles", source, read);
     app.add_systems(
         PostUpdate,
         receive
@@ -288,7 +292,7 @@ pub(super) fn install(app: &mut App, path: std::path::PathBuf) {
     );
 }
 #[cfg(feature = "live-ui")]
-fn receive(inbox: Res<crate::bevy_shell::ui::live_file::Inbox<Sheet>>, mut style: ResMut<Current>) {
+fn receive(inbox: Res<live_file::Inbox<Sheet>>, mut style: ResMut<Current>) {
     if let Some(next) = inbox.take().map(over_defaults)
         && style.0 != next
     {

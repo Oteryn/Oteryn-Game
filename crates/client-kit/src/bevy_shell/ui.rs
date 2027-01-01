@@ -203,6 +203,7 @@ pub enum Control {
 }
 #[cfg(any(test, feature = "live-ui"))]
 pub mod live_file;
+pub mod one_file;
 pub mod toolbar;
 pub mod window_layout;
 pub mod window_tree;

@@ -6,7 +6,7 @@ use std::io::Read;
 const MAX_LAYOUT_BYTES: u64 = 256 * 1024;
 
 /// What persists per window: size, zoom and position. The size is there only when the player
-/// changed it, so an untouched window follows `window_sizes.json`.
+/// changed it, so an untouched window follows `ui.json`.
 #[derive(Serialize, Deserialize)]
 struct Saved {
     size: Option<[f32; 2]>,
