@@ -69,5 +69,8 @@ fn scenery_is_named_as_the_donor_names_it() {
     // Ids whose own definition carries no name.
     assert_eq!(look_at_scenery(1058), "You see jungle grass.");
     assert_eq!(look_at_scenery(4457), "You see a mountain.");
-    assert!(NAMES.1.len() >= 38_577, "a name of the donor's list is missing");
+    assert!(
+        NAMES.1.len() >= 38_577,
+        "a name of the donor's list is missing"
+    );
 }
