@@ -185,7 +185,11 @@ fn scenario() -> TestResult {
         if let Some(result) = use_item(stale, intent.clone()).await.map_err(|_| "stale collar")? {
             assert_ne!(result.disposition, UseDisposition::Committed);
         }
-        let returned = owner.npc_talk(deps.actor, command(5), talk("noodles")).await;
+        let prompt = owner.npc_talk(deps.actor, command(5), talk("noodles")).await;
+        assert_eq!(prompt.disposition, NpcIntentDisposition::Ok);
+        assert!(!prompt.inventory_changed);
+        assert_eq!(experience().await?, before_xp);
+        let returned = owner.npc_talk(deps.actor, command(6), talk("reward")).await;
         assert_eq!(returned.disposition, NpcIntentDisposition::Ok);
         assert!(returned.inventory_changed);
         let actions: i64 = sqlx::query_scalar("SELECT count(*) FROM game_world_change_escort_actions WHERE world_id=$1")

@@ -83,7 +83,12 @@ fn claim_case(quest: &'static str) -> TestResult {
             .collect::<TestResult<Vec<_>>>()?;
         let world = super::quest_callbacks_fixtures::source_world_positions(chest, &positions, appearance)?;
         let mut start = world.start();
-        start.x += 2;
+        // Crystal Wand lists the eastern chest first, Circle Room the western one.
+        let [first, second] = positions.as_slice() else {
+            return Err("expected two source chests".into());
+        };
+        start.x = u16::midpoint(first.0, second.0);
+        assert!(positions.iter().all(|(x, y, _)| start.x.abs_diff(*x) <= 1 && start.y.abs_diff(*y) <= 1));
         let report = crate::content::world_reward_claims::bind_embedded_reward_claims(
             world.base().as_ref(),
             &|_| true,

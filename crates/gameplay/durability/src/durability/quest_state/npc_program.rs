@@ -621,7 +621,9 @@ impl DurabilityRoot {
             let mut plan=match evaluated {
                 Ok(Some(plan)) if plan.selected_rule_keys.first()==Some(&request.transition_key) && (!plan.track_changes.is_empty() || plan.completes
                     || (generic_items && items::changes_items(&plan)
-                        && request.transition_key == "oteryn:quest-npc/blood_brothers/julius/replace-map"))=>plan,
+                        && matches!(request.transition_key.as_str(),
+                            "oteryn:quest-npc/blood_brothers/julius/replace-map"
+                            | "oteryn:quest-npc/oramond_quest/alaistar/merlay-lost")))=>plan,
                 _=>return Ok(Ok(refused(QuestRefusal::StageMismatch))),
             };
             let olrik_roll = request.transition_key == postman_olrik::ROLL;

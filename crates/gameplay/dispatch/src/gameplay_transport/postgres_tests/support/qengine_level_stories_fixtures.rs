@@ -699,7 +699,14 @@ pub(super) async fn cartography_held(
             .is_some_and(|reply| reply.open.is_some())
     );
     let attempt = talk_outcome(owner, admitted, rotem, command + 1, "map").await?;
-    assert!(attempt.conversation.is_none());
+    assert!(
+        !owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    assert_eq!(attempt.disposition, NpcIntentDisposition::Rejected);
+    assert!(attempt.conversation.is_some());
     assert!(!attempt.inventory_changed);
     assert_eq!(stage(h, track).await?, None);
     assert_eq!(carried(h, 22107).await?, 0);

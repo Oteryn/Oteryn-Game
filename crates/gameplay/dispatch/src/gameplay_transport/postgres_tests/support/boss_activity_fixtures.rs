@@ -81,6 +81,8 @@ impl SqlContention {
 }
 
 pub(super) async fn seed_contention_move(h: &Harness) -> TestResult {
+    // The timed bag move measures SQL contention, so load fragile reward rules before locking.
+    oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
     super::item_look_fixtures::seed_main_backpack(
         h,
         &[("oteryn:item.tibia.i2854", 1), ("oteryn:item.tibia.i3031", 1)],

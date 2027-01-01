@@ -479,13 +479,21 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         say(o, a, emily, 270, &["hi", "letter", "yes", "bye"]).await?;
         assert_eq!(carried(h, 21141).await?, 0);
         carried_recipes(o, a, h).await?;
-        say(o, a, alaistar, 309, &["hi", "lost", "bye"]).await?;
-        say(o, a, azalea, 312, &["hi", "lost"]).await?;
-        talk(o, a, azalea, 314, "lost").await?;
-        talk(o, a, azalea, 315, "bye").await?;
+        let letters = "oteryn:quest-progress/oramond/merlay/letters";
+        assert_eq!(track(h, letters).await?, 6);
+        say(o, a, alaistar, 309, &["hi", "lost", "lost", "bye"]).await?;
         assert_eq!(carried(h, 21154).await?, 1);
+        assert_eq!(track(h, letters).await?, 6);
+        let receipts: Vec<i32> = sqlx::query_scalar(
+            "SELECT cardinality(track_keys) FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind("oteryn:quest-npc/oramond_quest/alaistar/merlay-lost")
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(receipts, [0], "one replacement without mission progress");
+        say(o, a, azalea, 313, &["hi", "lost", "lost", "bye"]).await?;
         assert_eq!(carried(h, 21213).await?, 1);
-        say(o, a, doctor, 316, &["hi", "cool gloothy mixture", "bye"]).await?;
+        say(o, a, doctor, 317, &["hi", "cool gloothy mixture", "bye"]).await?;
         let station = callback("oramond/particle-accelerator")?
             .selector
             .native
@@ -1049,15 +1057,9 @@ async fn sabotage(
     let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
     assert_eq!(track(h, votes).await?, 2);
     assert_eq!(track(h, counter).await?, 0);
-    talk_expecting(
-        o,
-        a,
-        captain,
-        402,
-        "sabotage",
-        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
-    )
-    .await?;
+    // A repeat report with no new progress gets no reply or credit.
+    assert!(talk(o, a, captain, 402, "sabotage").await?.is_empty());
+    assert_eq!(track(h, counter).await?, 0);
     assert_eq!(track(h, votes).await?, 2);
     talk(o, a, captain, 403, "bye").await?;
     supplies(o, a, h, start, captain, votes).await
@@ -1143,15 +1145,9 @@ async fn supplies(
     say(o, a, captain, 420, &["hi", "supplies"]).await?;
     assert_eq!(track(h, votes).await?, 3);
     assert_eq!(track(h, counter).await?, 0);
-    talk_expecting(
-        o,
-        a,
-        captain,
-        422,
-        "supplies",
-        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
-    )
-    .await?;
+    // A repeat report with no new progress gets no reply or credit.
+    assert!(talk(o, a, captain, 422, "supplies").await?.is_empty());
+    assert_eq!(track(h, counter).await?, 0);
     assert_eq!(track(h, votes).await?, 3);
     Ok(())
 }

@@ -824,6 +824,28 @@ impl Registry {
                     })
                     .filter_map(|(actor, _, session)| Some((actor, session?)))
                     .collect();
+                // A phase settlement belongs only to the winning death. Keep the
+                // creature's ordinary native objectives alongside the room credit.
+                if !phase.credits.is_empty() && fight.victory == Some(entry.facts.death) {
+                    let recipients = grizzly_kills::freeze_encounter_credit(
+                        runtime,
+                        states,
+                        &entry.creature,
+                        &phase.credits,
+                        &entry.damage_shares,
+                        None,
+                    );
+                    for recipient in recipients {
+                        if present.contains(&(recipient.actor, recipient.session)) {
+                            let frozen = std::sync::Arc::make_mut(
+                                entry.grizzly.get_or_insert_with(Default::default),
+                            );
+                            if !frozen.native.contains(&recipient) {
+                                frozen.native.push(recipient);
+                            }
+                        }
+                    }
+                }
                 let owed = fight.kill_charges(target, &entry.damage_shares, &present);
                 for charge in owed {
                     self.keep_kill_charge(charge);

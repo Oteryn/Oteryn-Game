@@ -781,6 +781,87 @@
       "note": "CONTENT-REPAIR-1: republished placement regions change only the digests that the death plans cite. Measured against staging e6ec9e1964."
     },
     {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "refreshed": [
+        "2fb6583ccb97fd3391634e43952f3327fea579b5869e78b5959672544cb066fb"
+      ],
+      "published": "ced3a2ccce20e955fcd6115c62b7ea7890868b6358378b89ae11d9a563e92810",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.formogar_mine_hoist",
+      "refreshed": [
+        "f8b30c6db2e1db4c5a9677b4a5c1dde441c194f3f6e86971b82065896681cf10"
+      ],
+      "published": "cfd64a40b006f63357fc960b90272190d7c02ede55a708f1ee5995ea30786aaa",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.giant_smithhammer_quest",
+      "refreshed": [
+        "f8a53ec76164f25362ed2c61dcc1f885d9646d428314000eb97971007c036ad6"
+      ],
+      "published": "2c861deb5537b899920f7a3a24714b28a224d0eefa56c86a2e11e117385d93a9",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.goblin_merchant_quest",
+      "refreshed": [
+        "3aadf777216deecdc6604b6e8ddecb7816cfc477e7806ff3f9ef3c11bb12bf1c"
+      ],
+      "published": "0f5fa1f54f27caf55c9ed0b9505ee035716159e35986a5a18a8756cbecb76607",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "refreshed": [
+        "3ec19e766e33fd27fb1adb11611f461431bf0d501f55785817d9e0d5f42e35cf"
+      ],
+      "published": "c3b5e91266ce1a2d22064cdc642dd956982ca48a2f600a1f1e23efcc9d2e7a2e",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.grimvale_quest",
+      "refreshed": [
+        "3982722b1dabdbdecb93742df5113e903db43e305589b7840fa2bfb474ee8262"
+      ],
+      "published": "8e34009f607e796d5ae10d8546327030421eba37651b30eb44b4b83a9c2b7eec",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.heart_of_destruction_quest",
+      "refreshed": [
+        "10f2c58903743bb711650c5a13d1978bb53c886137146fa3d1a0f491388297e8"
+      ],
+      "published": "cf3f381b0acf47a08d562fb485ca8f133aa4385cad8ac547b69fcc235be07281",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "refreshed": [
+        "d4adc85d898e503c0a12773638e0302517c5c5093b003a2af989fa4be8be28be"
+      ],
+      "published": "88f25427aad89893124eb23d510a3e94c780a55d634dbfa669811752fd193cbc",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.hydra_egg_quest",
+      "refreshed": [
+        "21244404e906670b37f04ed51c6f86ee069e9159076849b4619d65599083e033"
+      ],
+      "published": "d7ceac9eb5f06e9d208d7d8680b678cf72ac3d9f5c2a8eb4cf8b7fff33de6efb",
+      "note": "Questpc7 refresh of the quests-00100-00199.json citation after 5a4f03f10. The objectives and callback rules are unchanged."
+    },
+    {
       "kind": "gameplay",
       "quest": "oteryn:quest.fury_gates_mini_world_change",
       "current": "61f1aca8c9fc202521b7f7aa8b64b4411bdffe50f6628030e06bdf33022477b8",

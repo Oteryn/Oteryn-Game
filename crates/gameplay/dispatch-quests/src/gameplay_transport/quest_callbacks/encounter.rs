@@ -2150,11 +2150,30 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if native_koshei.is_some() && prepared.is_none() {
             return UseDisposition::Rejected;
         }
-        let credits = if matches!(
+        let credits = if let Some(
+            oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::BossRoom(room),
+        ) = &encounter.phase
+        {
+            // Ordinary boss rooms still use their native death objectives. Only capture
+            // an admitted phase counter for a matching boss and quest gate.
+            let mut credits = Vec::new();
+            if let Some(key) = oteryn_gameplay_quests::quest::native_kills::boss_settlement(room) {
+                let Ok(mut roster) =
+                    crate::gameplay_transport::grizzly_kills::capture_encounter_admission(self, runtime, &party)
+                else {
+                    return UseDisposition::Rejected;
+                };
+                for player in &mut roster {
+                    player.counters.retain(|counter| *counter == key);
+                }
+                roster.retain(|player| !player.counters.is_empty());
+                credits = roster;
+            }
+            Some(credits)
+        } else if matches!(
             encounter.phase,
             Some(
-                oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::BossRoom(_)
-                    | oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos
+                oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos
                     | oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::GraveDanger(_)
                     | oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::CracklerVortex(_)
             )

@@ -81,6 +81,18 @@ fn f_w11_native_boss_fights_award_pinned_experience_and_render_live_handoffs() -
     })
 }
 
+// These fights start after the area hunts. Keep the actual NPC access and
+// handoff paths, importing only the historical balances like the SRX3 cases.
+async fn import_area_charges(h: &Harness, boss: &str) -> TestResult {
+    let mut prior = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *prior)
+        .await?;
+    super::srx3_rotten_area_think_fixtures::import_balances(&mut prior, boss).await?;
+    prior.commit().await?;
+    Ok(())
+}
+
 async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
     reset();
     let candidate = captured_boss_levers()
@@ -168,6 +180,9 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
                 .await?;
         }
     }
+    if !malice {
+        import_area_charges(&h, fight.boss).await?;
+    }
     let origin = current(&owner, admitted.game_session_id).await?;
     admitted.item_fence = Some(origin.item_fence());
     owner
@@ -181,6 +196,9 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
     };
     panel.fields[0] = fight.boss.into();
     let entry = activity_reply(&owner, &mut admitted, &mut panel, Intent::Enter).await?;
+    if !malice {
+        super::srx3_rotten_area_think_fixtures::assert_spent(&h, fight.boss).await?;
+    }
     assert_eq!(
         admitted.item_fence.ok_or("instance fence")?.runtime_scope,
         instance

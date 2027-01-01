@@ -199,8 +199,8 @@ fn world(
             ),
         ],
         &[],
-        // One decoration on these tiles has no admitted definition.
-        &[15012],
+        // Provisional scenery on the source tiles has no admitted definition.
+        &[15004, 15012],
     )
 }
 

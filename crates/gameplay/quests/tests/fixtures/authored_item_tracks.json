@@ -68,5 +68,11 @@
       "oteryn:quest-progress/royal-bounacean-advisor/kettle-fingers": null,
       "oteryn:quest-progress/royal-bounacean-advisor/kettle-teeth": null
     }
+  },
+  "oteryn:quest-callback/authored-secret-library": {
+    "quest": "oteryn:quest.the_secret_library_quest",
+    "tracks": {
+      "oteryn:quest-progress/chosen/secret-library/stage": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/liquid_death/movements_bossWay.lua:1-36;https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
+    }
   }
 }

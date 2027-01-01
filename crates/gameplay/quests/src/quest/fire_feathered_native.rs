@@ -99,8 +99,33 @@ pub fn completed(changes: &[QuestTrackChange]) -> bool {
                 == 1
         })
 }
+pub(super) fn completion() -> super::QuestTransition {
+    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    let energies = tracks();
+    QuestTransition {
+        key: COMPLETE.into(),
+        quest: QUEST.into(),
+        effects: energies
+            .into_iter()
+            .map(|track| QuestEffect {
+                track: track.into(),
+                from: QuestComparison::Between(CHARGED, CHARGED),
+                effect: QuestEffectKind::Set(EMPTY),
+            })
+            .chain([QuestEffect {
+                track: PERSONAL_COMPLETION.into(),
+                from: QuestComparison::Between(EMPTY, CHARGED),
+                effect: QuestEffectKind::Set(CHARGED),
+            }])
+            .collect(),
+        completes: true,
+        experience: None,
+        world_change: None,
+    }
+}
+
 pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestStateCatalogue, String> {
-    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrack, QuestTransition};
+    use super::QuestTrack;
     let energies = tracks();
     let mut tracks = catalogue.tracks.clone();
     let mut transitions = catalogue.transitions.clone();
@@ -116,29 +141,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             },
         );
     }
-    transitions.insert(
-        COMPLETE.into(),
-        QuestTransition {
-            key: COMPLETE.into(),
-            quest: QUEST.into(),
-            effects: energies
-                .into_iter()
-                .map(|track| QuestEffect {
-                    track: track.into(),
-                    from: QuestComparison::Between(CHARGED, CHARGED),
-                    effect: QuestEffectKind::Set(EMPTY),
-                })
-                .chain([QuestEffect {
-                    track: PERSONAL_COMPLETION.into(),
-                    from: QuestComparison::Between(EMPTY, CHARGED),
-                    effect: QuestEffectKind::Set(CHARGED),
-                }])
-                .collect(),
-            completes: true,
-            experience: None,
-            world_change: None,
-        },
-    );
+    transitions.insert(COMPLETE.into(), completion());
     super::QuestStateCatalogue::new(
         catalogue.content_revision,
         tracks.into_values().collect(),

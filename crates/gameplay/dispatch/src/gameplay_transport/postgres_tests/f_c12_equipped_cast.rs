@@ -990,11 +990,13 @@ async fn exercise_combat(
         .await
         .ok_or("paid caster vitals")?
         .1;
+    // Each target's contribution rounds up separately for both leech skills.
+    let dealt = u32::try_from(damage)?;
     assert_eq!(
         (i64::from(paid.health), i64::from(paid.mana)),
         (
-            i64::from(before.health) + (3 * damage + 2) / 4,
-            i64::from(before.mana) - 20 + (damage + 1) / 2
+            i64::from(before.health) + i64::from((3 * dealt).div_ceil(4)),
+            i64::from(before.mana) - 20 + i64::from(dealt.div_ceil(2))
         )
     );
 

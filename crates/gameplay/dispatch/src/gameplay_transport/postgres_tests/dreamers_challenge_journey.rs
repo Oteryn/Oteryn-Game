@@ -213,8 +213,6 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(server.as_slice()).bind(client.as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
-    super::full_world_support::publish_pvp_field_policy(h, fence.item_fence().runtime_scope)
-        .await?;
     let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
     h.root
         .initialize_admission_equipment(
@@ -804,7 +802,7 @@ impl Journey<'_, '_, '_> {
                 item: item_key(6499),
                 count: 100,
             },
-            63,
+            65,
             false,
         )
         .await?;

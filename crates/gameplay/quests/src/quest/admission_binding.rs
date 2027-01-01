@@ -148,6 +148,8 @@ fn registry() -> Result<&'static Registry, String> {
             }
             // The Sleeping Dragon's last reply shares the Wrath tracks with its World callbacks.
             add(super::wrath_sleeping_dragon::completion(), false, false)?;
+            // The repeat Guardian report consumes the same energies as the one-time reward.
+            add(super::fire_feathered_native::completion(), false, false)?;
             // The level-gated reconciliation NPC protects the qualification track that the
             // two Makeshift item uses advance.
             for key in [

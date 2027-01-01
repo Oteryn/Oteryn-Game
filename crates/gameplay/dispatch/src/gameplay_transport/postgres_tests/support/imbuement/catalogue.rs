@@ -22,17 +22,17 @@ async fn unlock(h: &Harness, family: u8) -> TestResult {
             "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported".to_owned(),
         )
     } else {
-        let boss = match family {
-            21 => "dragonking",
-            22 => "thorn_knight",
-            23 => "horror",
-            24 => "lloyd",
-            25 => "lady_tenebris",
+        let track = match family {
+            21 => "dragonking_learned",
+            22 => "thorn_knight_learned",
+            23 => "horror_killed",
+            24 => "lloyd_learned",
+            25 => "lady_tenebris_learned",
             _ => return Err("family".into()),
         };
         (
             "oteryn:quest.forgotten_knowledge_quest",
-            format!("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{boss}_killed"),
+            format!("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{track}"),
         )
     };
     let mut tx = h.pool.begin().await?;

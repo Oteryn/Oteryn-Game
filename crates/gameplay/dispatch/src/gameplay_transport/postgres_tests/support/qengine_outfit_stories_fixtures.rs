@@ -1492,7 +1492,7 @@ pub(super) async fn exercise(
                 ("language", None, None, None),
                 ("hat-female", None, None, Some(2)),
             ],
-            144,
+            148, // Female Druid, matching the hat-female reward.
         ),
         "qengine-rewards-l7-assassin-story" => (
             "assassin",
@@ -2731,6 +2731,27 @@ pub(super) async fn exercise(
         }
         let required = requirements(callback)?;
         let other_addon = outfit_requirements.get(&callback.key);
+        if callback.key == "oteryn:quest-reward/l2-battle-mage-report-isle" {
+            use super::quest_collect_owed_fixtures::{gameplay_fence, mint_bundle, reward_request};
+
+            // Dedoras checks the actual Small Islands chest receipt, not just the mission stage.
+            let claim = "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment";
+            assert_eq!(callback.required_claims, [claim]);
+            let before = counts(h).await?;
+            let (result, _, _) =
+                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false)
+                    .await?;
+            assert_eq!(result, NpcIntentDisposition::Rejected);
+            assert_eq!(counts(h).await?, before);
+
+            let fence = gameplay_fence(owner, admitted.game_session_id).await?.item_fence();
+            let mut request = reward_request(owner, fence, 9301, "oteryn:item.tibia.i28650")?;
+            request.claim.production_key = claim.into();
+            request.claim.revision_ref = "reward-claim-r1".into();
+            request.source_placement = "oteryn:world-prop/secret-library/sealed-scroll-chest".into();
+            mint_bundle(owner, fence, request).await?;
+            owner.refresh_quest_session(admitted.game_session_id, false).await;
+        }
         if !checked_stale && required.iter().any(|state| Some(state) != other_addon) {
             owner
                 .refresh_quest_session(admitted.game_session_id, false)
@@ -2932,9 +2953,22 @@ pub(super) async fn exercise(
             }
             let before = counts(h).await?;
             let money = coin_worth(h).await?;
-            let (result, _, _) =
+            let result = if callback.key == "oteryn:quest-reward/l7-assassin-base-start" {
+                // A sober Vescu greeting expires before the paced fifth wire frame.
+                // Exercise the refusal inside that window, as in the full Assassin journey.
+                use super::qengine_rewards_fixtures::talk;
+                let first = admitted.continuity.next_command_id;
+                for (id, word) in (first..).zip(["hi", "sober", "potion", "yes"]) {
+                    assert_eq!(talk(owner, admitted, npc, id, word).await?, NpcIntentDisposition::Ok);
+                }
+                let refused = talk(owner, admitted, npc, first + 4, "yes").await?;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                assert!(owner.states.chat.engaged(admitted.game_session_id).is_none());
+                refused
+            } else {
                 super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false)
-                    .await?;
+                    .await?.0
+            };
             assert_eq!(
                 result,
                 NpcIntentDisposition::Rejected,
@@ -2957,15 +2991,27 @@ pub(super) async fn exercise(
             let current = owner.premium_coordinator.take();
             let before = counts(h).await?;
             let coins = coin_worth(h).await?;
-            let (result, _, _) =
-                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false)
-                    .await?;
+            if callback.key == "oteryn:quest-reward/l7-knight-helmet-start" {
+                // Gregor answers the task request directly when Premium is missing.
+                use super::classic_quests_fixtures::talk;
+                talk(owner, admitted, npc, 8100, "hi").await?;
+                assert_eq!(
+                    talk(owner, admitted, npc, 8101, "task").await?,
+                    ["Sorry, but our tasks are only for premium warriors."]
+                );
+                talk(owner, admitted, npc, 8102, "bye").await?;
+            } else {
+                let (result, _, _) = super::qengine_rewards_fixtures::wire_reward(
+                    owner, admitted, npc, callback, false,
+                )
+                .await?;
+                assert_eq!(
+                    result,
+                    NpcIntentDisposition::Rejected,
+                    "absent premium owner fails closed"
+                );
+            }
             owner.premium_coordinator = current;
-            assert_eq!(
-                result,
-                NpcIntentDisposition::Rejected,
-                "absent premium owner fails closed"
-            );
             assert_eq!(
                 counts(h).await?,
                 before,
@@ -2989,7 +3035,7 @@ pub(super) async fn exercise(
         let (result, catalogues, command) =
             super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, true)
                 .await?;
-        assert_eq!(result, NpcIntentDisposition::Ok);
+        assert_eq!(result, NpcIntentDisposition::Ok, "hand-in {}", callback.key);
         let after = counts(h).await?;
         assert_eq!(
             after.0,

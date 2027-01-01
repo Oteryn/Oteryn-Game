@@ -1763,9 +1763,10 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                     } else if matches!(case, Case::CrystalWand) {
                         (
                             if pos == 0 {
-                                "oteryn:item.tibia.i3068"
+                                // UID 6124 mints a bag containing the rune and letter.
+                                "oteryn:item.tibia.i2853"
                             } else {
-                                "oteryn:item.tibia.i11609"
+                                "oteryn:item.tibia.i3068"
                             },
                             1,
                         )
@@ -1778,6 +1779,24 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 }
                 expected.sort();
                 assert_eq!(rewards, expected);
+                if matches!(case, Case::CrystalWand) && (!reverse || index > 0) {
+                    let contents: Vec<(String, i64)> = sqlx::query_as(
+                        "SELECT i.definition_production_key, i.quantity
+                         FROM game_reward_claim_mint_receipts r
+                         JOIN game_item_nested_entries e ON e.parent_item_instance_id=r.item_instance_id
+                         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+                         ORDER BY i.definition_production_key",
+                    )
+                    .fetch_all(&h.pool)
+                    .await?;
+                    assert_eq!(
+                        contents,
+                        [
+                            ("oteryn:item.tibia.i11609".to_owned(), 1),
+                            ("oteryn:item.tibia.i2835".to_owned(), 1),
+                        ]
+                    );
+                }
             }
             if wine {
                 let fluids: Vec<(i64, i16, bool, bool)> = sqlx::query_as(

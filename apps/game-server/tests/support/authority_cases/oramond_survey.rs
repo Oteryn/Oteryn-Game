@@ -1,11 +1,12 @@
 //! The production world writer retains a survey and consumes its exact placed probe.
-use super::engitem_reward_text::command;
+use super::engitem_reward_text::{Weights, command};
 use crate::bestiary_postgres_harness as f;
 use crate::durability::{
     content_activation::ContentActivationRequest,
     item_loop_move::ITEM_LOOP_DROP_REF_PREFIX,
     quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest, grizzly::NoGrizzlyPremium},
     quest_world_callback::{QuestWorldContext, QuestWorldToolContext, SurveyUse},
+    reward_claim_mint::QuestRewardAdmission,
     spell_owner_commit::SpellLanePermit,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::{
@@ -47,12 +48,14 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     let deployment = probe.effects.survey.as_ref().ok_or("probe")?;
     let mission = probe.storage.iter().find(|storage| storage.track != deployment.target_track)
         .ok_or("mission")?;
-    let (_, pin) = oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
+    let (controller, pin) = oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
         f::scope()?.world_id(), None,
     );
     sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(f::id(f::WORLD).as_slice()).bind(f::id(f::CHANNEL).as_slice())
         .execute(&h.pool).await?;
+    let native = controller.active().and_then(|g| g.native_gameplay()).ok_or("native")?;
+    let weights = Weights(native);
     let digest = pin.identity().server_artifact_digest();
     let placement_context = pin.frame_binding().digest();
     assert!(h.root.record_content_activation(&ContentActivationRequest {
@@ -88,7 +91,7 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,2)")
         .bind(f::id(f::CHARACTER).as_slice()).bind(&mission.track).bind(&probe.quest).bind(mission.minimum)
         .execute(&mut *seed).await?;
-    for (id, key) in [(91, "oteryn:item.tibia.i1988"), (92, &calibration.item), (93, &deployment.item), (94, &deployment.item)] {
+    for (id, key) in [(91, "oteryn:item.tibia.i2854"), (92, &calibration.item), (93, &deployment.item), (94, &deployment.item)] {
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,game_character_uuid_v7())")
             .bind(f::id(id).as_slice()).bind(f::id(f::WORLD).as_slice()).bind(key).execute(&mut *seed).await?;
     }
@@ -115,7 +118,18 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
             QuestWorldToolContext::from(context.clone()).with_survey(SurveyUse {
                 source: f::id(source), position, intent: intent.clone(),
             }),
-            None, None, &NoGrizzlyPremium,
+            Some(native),
+            (key == probe.key).then_some(QuestRewardAdmission {
+                native,
+                weights: &weights,
+                selected_fish: None,
+                actor_conditions: None,
+                carried_use: None,
+                creature_use: None,
+                peer_use: None,
+                fee_payment: None,
+            }),
+            &NoGrizzlyPremium,
         ))
     };
 
@@ -141,7 +155,30 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
             .bind(&context.map_revision).bind(&context.content_revision).bind(&context.placement_context).bind(ordinal)
             .execute(&mut *seed).await?;
     }
+    // Only the second probe was dropped by this character. Bare ground custody is
+    // insufficient proof of deployment, even for the same item on the same tile.
+    let dropped = sqlx::query(
+        "WITH receipt AS (
+            INSERT INTO game_item_loop_move_receipts(transaction_id,event_id,character_id,game_session_id,
+                command_id,connection_generation,lease_generation,world_id,channel_id,scope_generation,
+                content_digest,operation,line_count,intent,intent_sha256)
+            VALUES(game_character_uuid_v7(),game_character_uuid_v7(),encode($1,'hex')::uuid,encode($2,'hex')::uuid,
+                99,1,1,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,$5,4,1,$6,sha256($6))
+            RETURNING transaction_id)
+         UPDATE game_item_instances SET last_transaction_id=receipt.transaction_id FROM receipt
+         WHERE item_instance_id=encode($7,'hex')::uuid",
+    )
+    .bind(f::id(f::CHARACTER).as_slice())
+    .bind(f::id(f::SESSION).as_slice())
+    .bind(f::id(f::WORLD).as_slice())
+    .bind(f::id(f::CHANNEL).as_slice())
+    .bind(digest.as_slice())
+    .bind(spatial.as_slice())
+    .bind(f::id(94).as_slice())
+    .execute(&mut *seed).await?;
+    assert_eq!(dropped.rows_affected(), 1);
     seed.commit().await?;
+    assert!(matches!(apply(4, 8, &probe.key, 93, target)?.await.map_err(f::debug)?, QuestTransitionOutcome::Refused(_)));
     assert!(matches!(apply(4, 4, &probe.key, 94, Position { floor: target.floor - 1, ..target })?.await.map_err(|error| format!("survey write 4: {error:?}"))?, QuestTransitionOutcome::Refused(_)));
     assert!(matches!(apply(4, 5, &probe.key, 94, target)?.await.map_err(|error| format!("survey write 5: {error:?}"))?, QuestTransitionOutcome::Committed(_)));
     assert!(matches!(apply(4, 5, &probe.key, 94, target)?.await.map_err(|error| format!("survey write 6: {error:?}"))?, QuestTransitionOutcome::AlreadyCommitted(_)));

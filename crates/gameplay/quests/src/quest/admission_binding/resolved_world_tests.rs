@@ -197,7 +197,13 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
         .count();
     // Above staging's 441, New Frontier adds 12, Scatterbrained Sorcerer 7,
     // Alawar's Vault and Within the Tides one each.
-    assert_eq!(bindings.world_callbacks().count(), 462 + bound_rows);
+    // The quest train adds 15 authored callbacks and 205 base callbacks.
+    let added_authored = 15;
+    let added_base = 205;
+    assert_eq!(
+        bindings.world_callbacks().count(),
+        462 + added_authored + bound_rows
+    );
     // The composed runtime registry returned by world_callbacks::load_for().
     // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
     // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -210,7 +216,10 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
     // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
-    assert_eq!(callbacks.len(), 3_422 + entry_rows + bound_rows);
+    assert_eq!(
+        callbacks.len(),
+        3_422 + added_base + added_authored + entry_rows + bound_rows
+    );
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

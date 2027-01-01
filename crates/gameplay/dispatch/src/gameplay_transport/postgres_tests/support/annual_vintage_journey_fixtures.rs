@@ -307,11 +307,16 @@ pub(super) async fn exercise(
     let settled_at = stage(h, SETTLED_AT).await?.ok_or("settled vintage clock")?;
     assert!(settled_at <= h.root.read_quest_clock().await?);
     // The settled batch has no answer left; a new one still waits for the next day.
-    for (command, text, expected) in [
-        (502, "vintage", NpcIntentDisposition::Ok),
-        (503, "next vintage", NpcIntentDisposition::Rejected),
-    ] {
-        let lines = talk_expecting(owner, admitted, gruffy, command, text, expected).await?;
+    for (command, text) in [(502, "vintage"), (503, "next vintage")] {
+        let lines = talk_expecting(
+            owner,
+            admitted,
+            gruffy,
+            command,
+            text,
+            NpcIntentDisposition::Rejected,
+        )
+        .await?;
         assert!(lines.is_empty(), "{text}: {lines:?}");
     }
     assert_eq!(stage(h, BATCH).await?, Some(12));
