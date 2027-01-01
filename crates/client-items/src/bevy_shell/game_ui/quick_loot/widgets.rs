@@ -371,12 +371,7 @@ fn legacy_destinations(
             .destinations
             .iter()
             .find(|action| matches!(action,Action::Destination {category:c,..} if *c==category));
-        if let Some(Action::Destination {
-            recipient,
-            fallback,
-            ..
-        }) = confirmed
-        {
+        if let Some(Action::Destination { recipient, .. }) = confirmed {
             let recipient = match recipient {
                 Recipient::MainContainer => "Main backpack",
                 Recipient::Container => "Container",

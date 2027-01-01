@@ -221,16 +221,17 @@ fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf
     }
     false
 }
+type Shared<'w> = (
+    ResMut<'w, InputFocus>,
+    Option<Res<'w, super::art::LocalIcons>>,
+    Option<Res<'w, ButtonInput<MouseButton>>>,
+);
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
-    (mut focus, icons, mouse): (
-        ResMut<InputFocus>,
-        Option<Res<super::art::LocalIcons>>,
-        Option<Res<ButtonInput<MouseButton>>>,
-    ),
+    (mut focus, icons, mouse): Shared,
     parents: Query<&ChildOf>,
     mut search: Query<(Entity, &mut bevy::text::EditableText), With<HoldingsSearch>>,
 ) {
