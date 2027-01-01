@@ -155,25 +155,29 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
             Round,
             crate::bevy_shell::ui::window_layout::ContentMenu,
             RelativeCursorPosition::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: px(round::SIZE as f32),
-                height: px(round::SIZE as f32),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.round",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(round::SIZE as f32),
+                    height: px(round::SIZE as f32),
+                    ..default()
+                },
+            ),
             ChildOf(middle),
         ))
         .observe(clicked)
         .id();
     let over = |commands: &mut Commands| {
-        let node = Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            ..default()
-        };
+        let node = sheet::styled(
+            "wheel.round.layer",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        );
         let layer = group(commands, middle, node);
         commands.entity(layer).try_insert(Pickable::IGNORE);
         layer
@@ -199,12 +203,14 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
     let vessels = group(
         commands,
         right,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(DEDICATION + CONVICTION + 10.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.gains.vessels",
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(DEDICATION + CONVICTION + 10.),
+                ..default()
+            },
+        ),
     );
     View {
         round: picture,
@@ -448,18 +454,18 @@ fn corner_button(commands: &mut Commands, parent: Entity, domain: usize, name: &
             bevy::ui_widgets::Button,
             Control(Kind::Perk(domain)),
             HoverText(name.to_owned()),
-            Node {
-                position_type: PositionType::Absolute,
-                left: edge(left),
-                top: edge(top),
-                width: px(46.),
-                height: px(46.),
-                border: px(2.).all(),
-                border_radius: BorderRadius::all(percent(50.)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.domain",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: edge(left),
+                    top: edge(top),
+                    border_radius: BorderRadius::all(percent(50.)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .observe(activate)
@@ -796,13 +802,16 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
     let holder = group(
         commands,
         column,
-        Node {
-            width: percent(100.),
-            height: px(if book.vessels.is_empty() { 150. } else { 100. }),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.presets.list",
+            Node {
+                width: percent(100.),
+                height: px(if book.vessels.is_empty() { 150. } else { 100. }),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let list = list(
         commands,
@@ -898,11 +907,14 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
             label(commands, skins, area, line, None);
         }
         if index == 1 {
-            let room = Node {
-                height: px(VESSELS),
-                flex_shrink: 0.,
-                ..default()
-            };
+            let room = sheet::styled(
+                "wheel.gains.room",
+                Node {
+                    height: px(VESSELS),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            );
             group(commands, column, room);
         }
         if index == 0 {

@@ -499,11 +499,14 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> E
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "prey.text",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(child);
@@ -611,13 +614,16 @@ pub fn button(
     commands.entity(caption).try_insert((
         source::ButtonCaption,
         TextLayout::justify(Justify::Center),
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            max_width: percent(100.),
-            ..default()
-        },
+        sheet::styled(
+            "prey.button.caption",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                max_width: percent(100.),
+                ..default()
+            },
+        ),
     ));
     commands.entity(parent).add_child(child);
     child

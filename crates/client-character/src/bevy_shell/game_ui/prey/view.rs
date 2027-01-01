@@ -72,14 +72,17 @@ pub(super) fn project(
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("prey"),
             GlobalZIndex(158),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "prey.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let frame = commands
@@ -612,14 +615,17 @@ pub(super) fn project(
                         .spawn((
                             Name::new(format!("prey.grid.{id}")),
                             bevy::ui_widgets::ScrollArea,
-                            Node {
-                                width: percent(100.),
-                                height: percent(100.),
-                                overflow: Overflow::scroll_y(),
-                                flex_wrap: FlexWrap::Wrap,
-                                align_content: AlignContent::FlexStart,
-                                ..default()
-                            },
+                            sheet::styled_as(
+                                "prey.grid",
+                                Node {
+                                    width: percent(100.),
+                                    height: percent(100.),
+                                    overflow: Overflow::scroll_y(),
+                                    flex_wrap: FlexWrap::Wrap,
+                                    align_content: AlignContent::FlexStart,
+                                    ..default()
+                                },
+                            ),
                         ))
                         .id();
                     commands.entity(face).add_child(grid);
@@ -810,10 +816,13 @@ pub(super) fn project(
     }
     commands.entity(root).add_child(details);
     let spacer = commands
-        .spawn(Node {
-            flex_grow: 1.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "prey.footer.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(footer).add_child(spacer);
     button(

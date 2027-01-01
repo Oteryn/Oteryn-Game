@@ -135,14 +135,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 order: 3,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(answered)
         .id();
@@ -443,26 +446,32 @@ fn status(draw: &Draw) -> String {
 pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Color) {
     let holder = commands
         .spawn((
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.star.place",
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),
         ))
         .id();
     let drawn = commands
         .spawn((
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.star",
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             bevy::picking::Pickable::IGNORE,
             ChildOf(holder),
         ))
@@ -471,14 +480,17 @@ pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Co
     let side = size * 0.7;
     for turn in [0., 45.] {
         commands.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px((size - side) / 2.),
-                top: px((size - side) / 2.),
-                width: px(side),
-                height: px(side),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.star.square",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px((size - side) / 2.),
+                    top: px((size - side) / 2.),
+                    width: px(side),
+                    height: px(side),
+                    ..default()
+                },
+            ),
             UiTransform::from_rotation(Rot2::degrees(turn)),
             BackgroundColor(color),
             bevy::picking::Pickable::IGNORE,

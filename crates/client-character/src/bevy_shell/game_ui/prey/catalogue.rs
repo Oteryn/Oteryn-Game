@@ -84,15 +84,18 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
             },
             Name::new(format!("prey.catalogue.list.{slot}")),
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled_as(
+                "prey.catalogue.list",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands
@@ -135,11 +138,14 @@ pub(super) fn project(
                 ))
                 .try_insert((
                     Pickable::default(),
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
+                    sheet::styled_as(
+                        "prey.catalogue.row",
+                        Node {
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ),
                 ))
                 .observe(choose)
                 .id();

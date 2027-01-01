@@ -49,14 +49,16 @@ pub(super) fn selector(
     for i in 0..4 {
         let arrow = commands
             .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(6. + i as f32),
-                    top: px(8. + i as f32),
-                    width: px(7. - 2. * i as f32),
-                    height: px(1.),
-                    ..default()
-                },
+                sheet::styled(
+                    "highscores.selector.arrow",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(6. + i as f32),
+                        top: px(8. + i as f32),
+                        width: px(7. - 2. * i as f32),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(source::TEXT_COLOR),
                 Pickable::IGNORE,
             ))
@@ -80,13 +82,16 @@ pub(super) fn open(
         .spawn((
             // Escape the filter row's stacking context above the ranking overlay (158).
             GlobalZIndex(159),
-            Node {
-                position_type: PositionType::Absolute,
-                top: percent(100.),
-                left: px(0.),
-                width: px(menu_width),
-                ..default()
-            },
+            sheet::styled(
+                "highscores.selector.popup",
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: percent(100.),
+                    left: px(0.),
+                    width: px(menu_width),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(anchor).add_child(popup);
@@ -97,14 +102,17 @@ pub(super) fn open(
                 kind: Kind::Dismiss,
                 ..action
             },
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Vw(-100.),
-                top: Val::Vh(-100.),
-                width: Val::Vw(200.),
-                height: Val::Vh(200.),
-                ..default()
-            },
+            sheet::styled(
+                "highscores.selector.outside",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Vw(-100.),
+                    top: Val::Vh(-100.),
+                    width: Val::Vw(200.),
+                    height: Val::Vh(200.),
+                    ..default()
+                },
+            ),
         ))
         .observe(activate)
         .id();

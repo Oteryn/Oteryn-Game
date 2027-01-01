@@ -221,12 +221,15 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
     let value = label(commands, skins, line, &text);
     commands.entity(value).try_insert((
         Name::new(format!("prey.tracker.value.{}", slot.slot)),
-        Node {
-            min_width: px(0.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            ..default()
-        },
+        sheet::styled_as(
+            "prey.tracker.value",
+            Node {
+                min_width: px(0.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                ..default()
+            },
+        ),
     ));
     parts::icon(commands, skins, line, renewal(slot.option, cards), 6.);
 }

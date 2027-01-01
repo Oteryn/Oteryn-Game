@@ -116,14 +116,17 @@ pub(super) fn build(
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let dialog = commands
@@ -452,21 +455,27 @@ fn footer_part(commands: &mut Commands, footer: Entity) -> Entity {
 
 fn space(commands: &mut Commands, parent: Entity) {
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "team_finder.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(parent),
     ));
 }
 
 fn space_of(commands: &mut Commands, parent: Entity, width: f32) {
     commands.spawn((
-        Node {
-            width: px(width),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "team_finder.gap",
+            Node {
+                width: px(width),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         ChildOf(parent),
     ));
 }
