@@ -152,14 +152,17 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             Root,
             GameModal,
             GlobalZIndex(150),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "item_amount.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.3)),
         ))
         .id();
@@ -289,10 +292,13 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         .spawn((
             Feedback,
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "item_amount.feedback",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();

@@ -4,6 +4,7 @@ use super::view::Projection;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
 use crate::bevy_shell::gameplay_dialogs::popup;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui_bevy as source;
 pub fn button(
     commands: &mut Commands,
@@ -198,12 +199,15 @@ pub fn context(
         .spawn((
             Projection,
             GameModal,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.menu",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             GlobalZIndex(148),
         ))
         .add_children(&[opened.scrim, opened.root]);

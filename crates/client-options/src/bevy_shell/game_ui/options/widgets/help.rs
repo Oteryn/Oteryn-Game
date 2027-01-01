@@ -85,19 +85,20 @@ fn sign(commands: &mut Commands, id: &str) -> Entity {
         ))
         .id();
     for (top, height) in [(1., 1.), (3., 5.)] {
-        crate::bevy_shell::game_ui::parts::mark(
-            commands,
-            sign,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(4.),
-                top: px(top),
-                width: px(2.),
-                height: px(height),
-                ..default()
-            },
-            ink,
-        );
+        commands.spawn((
+            sheet::styled(
+                "options.help.sign.mark",
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(top),
+                    height: px(height),
+                    ..default()
+                },
+            ),
+            BackgroundColor(ink),
+            Pickable::IGNORE,
+            ChildOf(sign),
+        ));
     }
     sign
 }

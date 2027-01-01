@@ -1,6 +1,7 @@
 //! Modal map object selection in the current preference draft.
 use super::super::{GameModal, viewport::WorldViewport};
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
 #[derive(Component)]
 pub(super) struct Overlay;
@@ -35,12 +36,15 @@ pub(super) fn project(
                 Overlay,
                 GameModal,
                 GlobalZIndex(199),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "hotkeys.map_picker",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .observe(pick);
     } else if editor.is_none() && !overlays.is_empty() {

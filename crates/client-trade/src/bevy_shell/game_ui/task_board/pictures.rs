@@ -161,10 +161,13 @@ pub(super) fn creature(
     }
     let place = commands
         .spawn((
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "task_board.picture.known",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(card),
         ))
         .id();

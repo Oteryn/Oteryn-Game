@@ -113,12 +113,14 @@ pub fn build(
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                min_width: px(0.),
-                flex_basis: px(150.),
-                flex_grow: 1.,
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.binding.hint",
+                Node {
+                    flex_basis: px(150.),
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         ));
     let bar = section::bar(commands, parent);
     for (text, action, id) in [

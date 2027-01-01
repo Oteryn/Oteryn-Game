@@ -5,6 +5,7 @@ use crate::bevy_shell::game_ui::{
     inventory::ItemUnder,
     loot_pick::{Picking, Target},
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::{events::PointerClick, hover::HoverMap, pointer::PointerButton};
 use oteryn_session::ItemHandle;
 
@@ -50,7 +51,6 @@ pub(super) fn begin(
     commands.entity(window).try_insert(Visibility::Hidden);
     let overlay = commands
         .spawn((
-            Name::new("quick_loot.crosshair"),
             GameModal,
             GlobalZIndex(199),
             // The slots below keep their hover; the modal fence keeps their clicks from them.
@@ -58,12 +58,15 @@ pub(super) fn begin(
                 should_block_lower: false,
                 is_hoverable: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.crosshair",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .observe(choose)
         .id();

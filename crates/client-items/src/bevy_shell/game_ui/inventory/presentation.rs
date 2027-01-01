@@ -216,11 +216,14 @@ pub(super) fn page_row(
     let (previous, next) = (place(), place());
     let middle = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "inventory.page_caption",
+                Node {
+                    flex_grow: 1.,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

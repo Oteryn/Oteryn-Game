@@ -113,14 +113,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let panel = commands
@@ -348,13 +351,15 @@ pub(super) fn render(
     let status = commands
         .spawn((
             ChildOf(footer),
-            Node {
-                flex_basis: px(0.),
-                flex_grow: 1.,
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.status",
+                Node {
+                    flex_basis: px(0.),
+                    flex_grow: 1.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if !panel.selected {
@@ -648,11 +653,14 @@ fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.text",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);

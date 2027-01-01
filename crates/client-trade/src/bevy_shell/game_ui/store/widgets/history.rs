@@ -192,10 +192,13 @@ pub(super) fn page(
         let text = label(commands, skin, foot, &text);
         commands.entity(text).try_insert((
             TextLayout::justify(Justify::Center),
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
+            sheet::styled(
+                "store.history.page",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         ));
     }
     let next = if ledger {

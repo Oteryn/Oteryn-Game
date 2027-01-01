@@ -19,12 +19,15 @@ struct Step(bool);
 
 pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
     let row = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "npc-shop.amount",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     let steps = [false, true].map(|up| {
         let button = commands

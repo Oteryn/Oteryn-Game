@@ -36,14 +36,17 @@ pub fn build(
                 order: 3,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "stash.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let root = commands
@@ -555,14 +558,16 @@ fn arrow(commands: &mut Commands, button: Entity) {
     for i in 0..4 {
         let line = i as f32;
         commands.entity(button).with_child((
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(6. + line),
-                top: px(8. + line),
-                width: px(7. - 2. * line),
-                height: px(1.),
-                ..default()
-            },
+            sheet::styled(
+                "stash.arrow.line",
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(6. + line),
+                    top: px(8. + line),
+                    width: px(7. - 2. * line),
+                    ..default()
+                },
+            ),
             BackgroundColor(source::TEXT_COLOR),
             Pickable::IGNORE,
         ));

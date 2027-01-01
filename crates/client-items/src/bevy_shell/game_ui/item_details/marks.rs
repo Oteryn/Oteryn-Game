@@ -73,18 +73,20 @@ pub(super) fn imbued(commands: &mut Commands, skin: &Skins, header: Entity, item
         };
         let cell = commands
             .spawn((
-                Name::new("inspect.imbuement"),
                 HoverText(hover),
                 bevy::picking::hover::Hovered::default(),
                 source::frame(skin.inset.clone(), [1.; 4]),
-                Node {
-                    width: px(MARK),
-                    height: px(MARK),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "inspect.imbuement",
+                    Node {
+                        width: px(MARK),
+                        height: px(MARK),
+                        flex_shrink: 0.,
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(header),
             ))
             .id();

@@ -53,20 +53,22 @@ pub(super) fn build(
         .spawn((
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("reward_wall"),
-            Name::new("reward_wall"),
             GlobalZIndex(166),
             TabGroup {
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let window = commands
@@ -135,14 +137,16 @@ pub(super) fn build(
         .id();
     let body = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                // Seven days with their gaps; the streak goes below them in a narrower window.
-                flex_basis: px(CYCLE_DAYS as f32 * (otui::REWARD_CELL + otui::REWARD_GAP)),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.week",
+                Node {
+                    flex_grow: 1.,
+                    // Seven days with their gaps; the streak goes below them in a narrower window.
+                    flex_basis: px(CYCLE_DAYS as f32 * (otui::REWARD_CELL + otui::REWARD_GAP)),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(columns),
         ))
         .id();
@@ -215,11 +219,14 @@ pub(super) fn build(
         {
             let number = index as u8 + 1;
             let column = commands
-                .spawn(Node {
-                    width: px(otui::REWARD_CELL),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "reward_wall.day",
+                    Node {
+                        width: px(otui::REWARD_CELL),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(strip).add_child(column);
             for premium in [false, true] {
@@ -236,16 +243,17 @@ pub(super) fn build(
                             if premium { "premium" } else { "free" },
                             number
                         )),
-                        Node {
-                            width: percent(100.),
-                            height: px(otui::REWARD_TIER),
-                            min_width: px(0.),
-                            flex_direction: FlexDirection::Column,
-                            justify_content: JustifyContent::SpaceEvenly,
-                            align_items: AlignItems::Center,
-                            border: px(1.).all(),
-                            ..default()
-                        },
+                        sheet::styled_as(
+                            "reward_wall.tile",
+                            Node {
+                                width: percent(100.),
+                                height: px(otui::REWARD_TIER),
+                                flex_direction: FlexDirection::Column,
+                                justify_content: JustifyContent::SpaceEvenly,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ),
                         BorderColor::all(if selected == number {
                             Color::srgb_u8(219, 180, 95)
                         } else {
@@ -393,10 +401,13 @@ pub(super) fn build(
         panel.selected,
     );
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "reward_wall.gap",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(actions),
     ));
     button(
@@ -645,13 +656,16 @@ fn controls(commands: &mut Commands, parent: Entity, justify_content: JustifyCon
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
-        .spawn(Node {
-            justify_content: JustifyContent::Center,
-            width: percent(100.),
-            column_gap: px(otui::REWARD_GAP),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "reward_wall.row",
+            Node {
+                justify_content: JustifyContent::Center,
+                width: percent(100.),
+                column_gap: px(otui::REWARD_GAP),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -750,11 +764,14 @@ fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, g
     child.try_insert((
         Pickable::IGNORE,
         TextLayout::justify(Justify::Center),
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "reward_wall.caption",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     ));
     if gold {
         child.try_insert(TextColor(Color::srgb_u8(242, 205, 127)));
@@ -767,11 +784,13 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                min_width: px(0.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.text",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);

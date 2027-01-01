@@ -3,6 +3,7 @@
 //! slot under the pointer. The hints draw the target cursor.
 use super::super::projection::ItemArtwork;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, window::PrimaryWindow};
 
 /// `UIDragIcon`: a 34 px item widget with 1 px padding whose corner is at the pointer.
@@ -58,20 +59,22 @@ pub fn picture(
     if let Some((point, artwork)) = wanted.filter(|_| !shown) {
         commands.spawn((
             DragPicture,
-            Name::new("Dragged item"),
             artwork,
             ImageNode {
                 color: Color::NONE,
                 ..default()
             },
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(point.x),
-                top: px(point.y),
-                width: px(SIZE),
-                height: px(SIZE),
-                ..default()
-            },
+            sheet::styled(
+                "Dragged item",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(point.x),
+                    top: px(point.y),
+                    width: px(SIZE),
+                    height: px(SIZE),
+                    ..default()
+                },
+            ),
             // Directly below the drawn cursor.
             GlobalZIndex(i32::MAX - 1),
             Pickable::IGNORE,

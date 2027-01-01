@@ -291,14 +291,17 @@ fn spawn(
                 if icon.group { "group" } else { "spell" },
                 icon.id
             )),
-            Node {
-                height: px(otui::CD_ICON_HEIGHT),
-                min_width: px(otui::CD_WIDTH),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled_as(
+                "cooldown.cell",
+                Node {
+                    height: px(otui::CD_ICON_HEIGHT),
+                    min_width: px(otui::CD_WIDTH),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb(0.12, 0.12, 0.12)),
             Hovered::default(),
             Hint::default(),
@@ -313,11 +316,14 @@ fn spawn(
                     color: picture_color(icon),
                     ..default()
                 },
-                Node {
-                    width: px(otui::CD_WIDTH),
-                    height: px(otui::CD_ICON_HEIGHT),
-                    ..default()
-                },
+                sheet::styled(
+                    "cooldown.picture",
+                    Node {
+                        width: px(otui::CD_WIDTH),
+                        height: px(otui::CD_ICON_HEIGHT),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();
@@ -342,14 +348,16 @@ fn spawn(
     let fill = commands
         .spawn((
             Remaining,
-            Name::new("Cooldown remaining"),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                display: sweep_display(icon),
-                ..default()
-            },
+            sheet::styled(
+                "Cooldown remaining",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    display: sweep_display(icon),
+                    ..default()
+                },
+            ),
             sweep(icon.overlay_per_mille, SWEEP),
             Pickable::IGNORE,
         ))

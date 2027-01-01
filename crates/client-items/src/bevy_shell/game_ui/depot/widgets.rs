@@ -32,20 +32,22 @@ impl Widgets<'_, '_, '_> {
             .spawn((
                 GameModal,
                 crate::bevy_shell::ui::window_layout::WindowLayer("depot"),
-                Name::new("Depot"),
                 GlobalZIndex(165),
                 TabGroup {
                     order: 3,
                     modal: true,
                 },
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "Depot",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let root = self

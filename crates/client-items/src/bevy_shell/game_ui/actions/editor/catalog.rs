@@ -144,10 +144,13 @@ pub(super) fn spawn_parameter_field(commands: &mut Commands, panel: Entity, skin
         .spawn((
             ParameterControl,
             source::text("Spell parameter", source::font(skins.font.clone(), false)),
-            Node {
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.parameter.label",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let frame = commands
@@ -431,12 +434,15 @@ fn spell_row(
         .id();
     let words = commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.spell.words",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

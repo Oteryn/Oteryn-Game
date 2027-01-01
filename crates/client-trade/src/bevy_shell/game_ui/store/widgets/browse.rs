@@ -137,14 +137,15 @@ pub(super) fn categories(
         if selected || folded {
             let holder = commands
                 .spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(0.),
-                        top: px(0.),
-                        width: percent(100.),
-                        height: percent(100.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "store.category.mark",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            width: percent(100.),
+                            height: percent(100.),
+                            ..default()
+                        },
+                    ),
                     Pickable::IGNORE,
                     ChildOf(entity),
                 ))
@@ -206,14 +207,17 @@ fn art(
     let frame = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: px(edge),
-                height: px(edge),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "store.picture",
+                Node {
+                    width: px(edge),
+                    height: px(edge),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))

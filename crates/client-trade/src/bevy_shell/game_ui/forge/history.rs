@@ -93,12 +93,15 @@ impl View {
                 let line = group(
                     commands,
                     table,
-                    Node {
-                        width: percent(100.),
-                        height: px(height),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "forge.history.line",
+                        Node {
+                            width: percent(100.),
+                            height: px(height),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ),
                 );
                 commands.entity(line).try_insert(BackgroundColor(color));
                 line

@@ -264,10 +264,13 @@ fn offer(commands: &mut Commands, skin: &Skins, state: &mut State, event: &FillC
                 .entity(id)
                 .try_insert(TextLayout::justify(Justify::Right));
         }
-        commands.entity(id).try_insert(Node {
-            padding: CELL,
-            ..self::column(*width, index == 0)
-        });
+        commands.entity(id).try_insert(sheet::styled(
+            "market.cell",
+            Node {
+                padding: CELL,
+                ..self::column(*width, index == 0)
+            },
+        ));
     }
 }
 

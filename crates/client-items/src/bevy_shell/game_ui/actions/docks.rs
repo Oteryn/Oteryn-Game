@@ -75,7 +75,10 @@ pub fn spawn(
             .id();
         let lock = lock(commands, skins, dock);
         let frame = commands
-            .spawn((DockFrame(dock), frame_node(dock)))
+            .spawn((
+                DockFrame(dock),
+                sheet::styled(frame_name(dock), frame_node(dock)),
+            ))
             .add_children(&[holder, lock])
             .id();
         if dock == BarDock::Bottom {
@@ -108,6 +111,14 @@ pub fn spawn(
         }
         holder
     })
+}
+
+const fn frame_name(dock: BarDock) -> &'static str {
+    match dock {
+        BarDock::Bottom => "action_bar.frame.bottom",
+        BarDock::Left => "action_bar.frame.left",
+        BarDock::Right => "action_bar.frame.right",
+    }
 }
 
 fn frame_node(dock: BarDock) -> Node {
@@ -166,7 +177,9 @@ fn lock(commands: &mut Commands, skins: &Skins, dock: BarDock) -> Entity {
             },
         )
     };
-    commands.entity(lock).try_insert((bar_size(size), node));
+    commands
+        .entity(lock)
+        .try_insert((bar_size(size), sheet::styled("action_bar.lock", node)));
     let picture = Vec2::new(BOTTOM_LOCK, SIDE_LOCK) - Vec2::splat(2.);
     let icon = art::icon(
         commands,

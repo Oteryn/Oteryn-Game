@@ -9,11 +9,14 @@ pub fn label(commands: &mut Commands, parent: Entity, skins: &Skins, text: &str)
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "options.label",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);

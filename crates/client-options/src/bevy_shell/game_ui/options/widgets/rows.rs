@@ -43,15 +43,18 @@ fn row(
     columns: Vec<RepeatedGridTrack>,
 ) -> Entity {
     let entity = commands
-        .spawn(Node {
-            display: Display::Grid,
-            width: percent(100.),
-            min_height: px(look.height),
-            flex_shrink: 0.,
-            grid_template_columns: columns,
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.row",
+            Node {
+                display: Display::Grid,
+                width: percent(100.),
+                min_height: px(look.height),
+                flex_shrink: 0.,
+                grid_template_columns: columns,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     let text = commands
         .spawn(source::text(
@@ -136,12 +139,15 @@ pub(super) fn number(
             Name::new(field.id),
             TabIndex(0),
             source::frame(skins.inset.clone(), [1.; 4]),
-            cell(
-                6,
-                Node {
-                    height: px(STEP),
-                    ..default()
-                },
+            sheet::styled_as(
+                "options.row.slider",
+                cell(
+                    6,
+                    Node {
+                        height: px(STEP),
+                        ..default()
+                    },
+                ),
             ),
         ))
         .observe(slide)
@@ -149,13 +155,16 @@ pub(super) fn number(
     let travel = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(STEP),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "options.row.travel",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0.),
+                    right: px(STEP),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let thumb = commands
@@ -163,18 +172,21 @@ pub(super) fn number(
             SliderThumb,
             Thumb(slider),
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(
-                    SliderRange::new(f32::from(min), f32::from(max))
-                        .thumb_position(f32::from(value))
-                        .clamp(0., 1.)
-                        * 100.,
-                ),
-                width: px(STEP),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "options.row.thumb",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(
+                        SliderRange::new(f32::from(min), f32::from(max))
+                            .thumb_position(f32::from(value))
+                            .clamp(0., 1.)
+                            * 100.,
+                    ),
+                    width: px(STEP),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(travel).add_child(thumb);
@@ -287,15 +299,18 @@ pub(super) fn choice(
             ChoicePopup(field.id),
             source::frame(skins.inset.clone(), [1.; 4]),
             BackgroundColor(Color::srgb(0.18, 0.18, 0.18)),
-            Node {
-                // Keep the choices inside the scrollable layout. Absolute popups
-                // were painted behind the next framed row in the classic theme.
-                grid_column: GridPlacement::start(2),
-                grid_row: GridPlacement::start(2),
-                display: Display::None,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "options.row.choices",
+                Node {
+                    // Keep the choices inside the scrollable layout. Absolute popups
+                    // were painted behind the next framed row in the classic theme.
+                    grid_column: GridPlacement::start(2),
+                    grid_row: GridPlacement::start(2),
+                    display: Display::None,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ZIndex(20),
         ))
         .id();

@@ -18,6 +18,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
@@ -68,15 +69,18 @@ pub fn setup(mut commands: Commands) {
         GameModal,
         crate::bevy_shell::ui::window_layout::WindowLayer("market"),
         GlobalZIndex(157),
-        Node {
-            display: Display::None,
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "market.overlay",
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     ));
 }
 // The projection reads the retained owner, hierarchy and text-focus owner together.

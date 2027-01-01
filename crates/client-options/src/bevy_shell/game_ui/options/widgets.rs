@@ -29,17 +29,19 @@ pub fn setup(
             OptionsDialog,
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("options_dialog"),
-            Name::new("options.dialog"),
             GlobalZIndex(100),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                display: Display::None,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "options.dialog",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    display: Display::None,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
         ))
         .id();
@@ -143,12 +145,15 @@ pub fn setup(
         ))
         .id();
     let reset_row = commands
-        .spawn(Node {
-            width: percent(100.),
-            justify_content: JustifyContent::End,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.reset_row",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::End,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     let reset = button(
         &mut commands,
@@ -166,12 +171,15 @@ pub fn setup(
             Feedback,
             source::text("", source::font(skins.font.clone(), true)),
             // `project` opens the line for a text. A minimum height would be its measured height.
-            Node {
-                width: percent(100.),
-                height: px(0.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "options.feedback",
+                Node {
+                    width: percent(100.),
+                    height: px(0.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -374,14 +382,16 @@ fn checkbox(
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                // Fill the row after the indicator instead of using min-content width.
-                min_width: px(0.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                flex_basis: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "options.check.caption",
+                Node {
+                    // Fill the row after the indicator instead of using min-content width.
+                    flex_grow: 1.,
+                    flex_shrink: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(entity).add_children(&[indicator, text]);
@@ -408,12 +418,15 @@ pub fn page(
             .spawn((
                 audio_feedback::Status,
                 source::text("", source::font(skins.font.clone(), true)),
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    display: Display::None,
-                    ..default()
-                },
+                sheet::styled(
+                    "options.sound.status",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
             ))
             .try_insert(TextLayout::default())
             .id();

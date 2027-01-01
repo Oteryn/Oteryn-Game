@@ -65,12 +65,14 @@ pub fn build(
         .id();
     let content = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.content",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -109,12 +111,15 @@ pub fn build(
         ))
         .id();
     let status = label(commands, skin, details, "");
-    commands.entity(status).try_insert(Node {
-        width: percent(100.),
-        flex_shrink: 0.,
-        display: Display::None,
-        ..default()
-    });
+    commands.entity(status).try_insert(sheet::styled(
+        "npc-shop.status",
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            display: Display::None,
+            ..default()
+        },
+    ));
     let conversation = conversation::build(commands, skin, (panel, details, talk), generation);
     // The line between the talk and the trade goes with the trade.
     let trade = commands
@@ -247,7 +252,11 @@ pub fn build(
         HoverText(context_caption("Look", "Obejrzyj").into()),
     ));
     let chosen = commands
-        .spawn((Node::default(), Pickable::IGNORE, ChildOf(look)))
+        .spawn((
+            sheet::styled("npc-shop.look.holder", Node::default()),
+            Pickable::IGNORE,
+            ChildOf(look),
+        ))
         .id();
     let trade_button = action(commands, skin, orders, generation, Kind::Trade, "", 43.);
     let trade_caption = commands
@@ -419,14 +428,17 @@ pub fn rows(
                     "Item appearance unavailable"
                 }),
                 Scaled::square(32.),
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::styled_as(
+                    "npc-shop.offer.picture",
+                    Node {
+                        width: px(32.),
+                        height: px(32.),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();
@@ -434,13 +446,15 @@ pub fn rows(
         commands.entity(button).add_child(icon);
         let caption = commands
             .spawn((
-                Node {
-                    min_width: px(0.),
-                    width: px(0.),
-                    flex_grow: 1.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "npc-shop.offer.text",
+                    Node {
+                        width: px(0.),
+                        flex_grow: 1.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();
@@ -482,10 +496,13 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> E
     let label = commands
         .spawn((
             source::text(text, source::font(skin.font.clone(), false)),
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.label",
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -536,13 +553,15 @@ fn field(
     let frame = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: px(height),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.field",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    height: px(height),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let mut text = EditableText::new(value);
@@ -557,12 +576,15 @@ fn field(
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                height: px(height),
-                padding: UiRect::axes(px(4.), px((height - 14.) / 2.)),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.field.text",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    padding: UiRect::axes(px(4.), px((height - 14.) / 2.)),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(frame).add_child(editor);

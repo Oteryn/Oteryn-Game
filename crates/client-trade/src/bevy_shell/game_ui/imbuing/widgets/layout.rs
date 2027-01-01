@@ -48,10 +48,7 @@ pub(super) fn chosen_item(
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled("imbuing.chosen.label", Node::default()),
         ))
         .id();
     commands.entity(name).add_child(name_text);
@@ -314,15 +311,17 @@ pub(super) fn group(
 ) -> Entity {
     let outer = commands
         .spawn((
-            Name::new(id),
             bevel(),
-            Node {
-                border: px(1.).all(),
-                height: px(h),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                id,
+                Node {
+                    border: px(1.).all(),
+                    height: px(h),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(outer);
@@ -549,14 +548,16 @@ fn glyph(commands: &mut Commands, parent: Entity, pixels: &[&str]) {
             commands.entity(parent).with_child((
                 Pickable::IGNORE,
                 BackgroundColor(Color::srgb_u8(r, g, b)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(47. - size + start as f32 * 2.),
-                    top: px(23. - size + y as f32 * 2.),
-                    width: px((end - start) as f32 * 2.),
-                    height: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "imbuing.glyph.dot",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(47. - size + start as f32 * 2.),
+                        top: px(23. - size + y as f32 * 2.),
+                        width: px((end - start) as f32 * 2.),
+                        ..default()
+                    },
+                ),
             ));
             start = end;
         }
@@ -614,12 +615,13 @@ pub(super) fn picker(
     let drawn = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.tile.glyph",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ChildOf(tile),
         ))
         .id();

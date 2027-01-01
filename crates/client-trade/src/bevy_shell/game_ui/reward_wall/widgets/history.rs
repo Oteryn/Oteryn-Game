@@ -84,14 +84,16 @@ fn line(
 ) {
     let line = commands
         .spawn((
-            Name::new("reward_wall.history.line"),
             BackgroundColor(color),
-            Node {
-                width: percent(100.),
-                min_height: px(height),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.history.line",
+                Node {
+                    width: percent(100.),
+                    min_height: px(height),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(table),
         ))
         .id();

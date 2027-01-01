@@ -84,8 +84,8 @@ pub(super) fn equipment_grid(
     let minimised = snapshot.widget.minimised;
     let size = if minimised { MINIMISED } else { EQUIPMENT };
     let area = commands
-        .spawn((
-            Name::new("Equipment"),
+        .spawn((sheet::styled(
+            "Equipment",
             Node {
                 width: px(size.x),
                 height: px(size.y),
@@ -98,7 +98,7 @@ pub(super) fn equipment_grid(
                 flex_shrink: 0.,
                 ..default()
             },
-        ))
+        ),))
         .id();
     commands.entity(parent).add_child(area);
     let toggle = corner(commands, px(0.), Val::Auto);
@@ -117,10 +117,13 @@ pub(super) fn equipment_grid(
     );
     if minimised {
         let column = commands
-            .spawn(Node {
-                margin: UiRect::left(px(TOGGLE + otui::COMBAT_GAP)),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "equipment.minimised",
+                Node {
+                    margin: UiRect::left(px(TOGGLE + otui::COMBAT_GAP)),
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(area).add_child(column);
         stat_box(
@@ -154,13 +157,13 @@ pub(super) fn equipment_grid(
     // the top corners and end in the Soul and Cap boxes.
     let row = commands
         .spawn((
-            Name::new("equipment.row"),
-            Node {
-                width: px(EQUIPMENT.x),
-                column_gap: px(EQUIPMENT_GAP),
-                align_items: AlignItems::FlexStart,
-                ..default()
-            },
+            sheet::styled(
+                "equipment.row",
+                Node {
+                    align_items: AlignItems::FlexStart,
+                    ..default()
+                },
+            ),
             // The row lies over the minimise button and must not take its clicks.
             Pickable::IGNORE,
         ))
@@ -176,13 +179,14 @@ pub(super) fn equipment_grid(
     for (indices, stat) in columns {
         let column = commands
             .spawn((
-                Name::new("equipment.column"),
-                Node {
-                    width: px(CELL),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(EQUIPMENT_GAP),
-                    ..default()
-                },
+                sheet::styled(
+                    "equipment.column",
+                    Node {
+                        width: px(CELL),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();
@@ -190,11 +194,14 @@ pub(super) fn equipment_grid(
         if stat.is_some() {
             let spacer = commands
                 .spawn((
-                    Node {
-                        height: px(TOGGLE),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "equipment.spacer",
+                        Node {
+                            height: px(TOGGLE),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ),
                     Pickable::IGNORE,
                 ))
                 .id();
@@ -204,12 +211,15 @@ pub(super) fn equipment_grid(
             let Some(slot) = snapshot.slots.get(index) else {
                 let empty = commands
                     .spawn((
-                        Node {
-                            width: px(CELL),
-                            height: px(CELL),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "equipment.empty",
+                            Node {
+                                width: px(CELL),
+                                height: px(CELL),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ),
                         Pickable::IGNORE,
                     ))
                     .id();
@@ -281,13 +291,15 @@ pub(super) fn equipment_grid(
 /// A holder pinned to the top of the equipment area.
 fn corner(commands: &mut Commands, left: Val, right: Val) -> Entity {
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            left,
-            right,
-            top: px(0.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "equipment.corner",
+            Node {
+                position_type: PositionType::Absolute,
+                left,
+                right,
+                ..default()
+            },
+        ))
         .id()
 }
 
@@ -311,15 +323,18 @@ pub fn grid(
     selection: Option<Slot>,
 ) {
     let grid = commands
-        .spawn(Node {
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::px(COLUMNS as u16, CELL),
-            column_gap: px(GAP),
-            row_gap: px(GAP),
-            align_self: AlignSelf::Center,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "inventory.grid",
+            Node {
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::px(COLUMNS as u16, CELL),
+                column_gap: px(GAP),
+                row_gap: px(GAP),
+                align_self: AlignSelf::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(grid);
     for index in 0..capacity {
@@ -396,13 +411,15 @@ pub(super) fn slot_node(
             Button,
             crate::bevy_shell::primary_button::AnyMouseButton,
             slot_frame(&skins.inset),
-            Node {
-                width: px(CELL),
-                height: px(CELL),
-                border: UiRect::all(px(1.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "inventory.slot",
+                Node {
+                    width: px(CELL),
+                    height: px(CELL),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BorderColor::all(if selected { Color::WHITE } else { Color::NONE }),
             bevy::picking::hover::Hovered::default(),
         ))
@@ -473,12 +490,15 @@ fn part_body(commands: &mut Commands, parent: Entity) -> Entity {
     let body = commands
         .spawn((
             Projection,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "inventory.part_body",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(body);

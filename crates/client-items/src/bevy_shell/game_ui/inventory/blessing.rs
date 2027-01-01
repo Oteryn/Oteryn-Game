@@ -1,6 +1,7 @@
 //! The Adventurer's Blessing turns the equipment slots yellow (`blessing.lua`,
 //! `onBlessingsChange`).
 use super::{expiry::EquipmentCell, *};
+use crate::bevy_shell::ui::sheet;
 
 /// The yellow veil over one equipment slot.
 #[derive(Component)]
@@ -30,14 +31,15 @@ pub(super) fn tint(
         }
         commands.spawn((
             Veil,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.slot.blessing",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(YELLOW),
             Pickable::IGNORE,
             ChildOf(cell),
