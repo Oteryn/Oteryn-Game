@@ -8,7 +8,7 @@ use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
 use oteryn_client_ui::daily_reward::{
-    CYCLE_DAYS, cycle_day, daily_reward::details::Tier, details_text, streak_bonus_text,
+    CYCLE_DAYS, cycle_day, daily_reward::details::Tier, streak_bonus_text,
 };
 use oteryn_client_ui_bevy as source;
 fn polish() -> bool {
@@ -25,34 +25,9 @@ fn local(en: &'static str, pl: &'static str) -> &'static str {
     if polish() { pl } else { en }
 }
 
+mod history;
 mod panels;
 use panels::{PANEL, lower_part, state_lines, streak_panel, streak_steps};
-
-fn history_text(panel: &DailyRewardPanel) -> String {
-    let text = details_text(panel);
-    if !polish() {
-        return text;
-    }
-    let mut translated = String::new();
-    if let Some(wall) = panel.wall {
-        let prefix = streak_bonus_text(wall.streak);
-        translated.push_str(&bonus(wall.streak));
-        translated.push_str(text.strip_prefix(&prefix).unwrap_or(&text));
-    } else {
-        translated = text;
-    }
-    translated
-        .replace(
-            "Recent account/World history (latest 30 durable receipts)",
-            "Historia konta na tym świecie (ostatnie 30 odbiorów)",
-        )
-        .replace("No recorded claims", "Brak odebranych nagród")
-        .replace(": day ", ": dzień ")
-        .replace(", streak ", ", seria ")
-        .replace(", jokers spent ", ", zużyte jokery: ")
-        .replace("this character", "ta postać")
-        .replace("another account character", "inna postać na koncie")
-}
 
 fn bonus(streak: u32) -> String {
     if !polish() {
@@ -211,21 +186,7 @@ pub(super) fn build(
     if let Some(kind) = help {
         label(commands, skin, body, &help_text(panel, kind));
     } else if history {
-        let text = history_text(panel);
-        if !text.is_empty() {
-            label(commands, skin, body, &text);
-        }
-        if panel.details.is_none() {
-            label(
-                commands,
-                skin,
-                body,
-                local(
-                    "Refresh to load account/World history.",
-                    "Odśwież, aby wczytać historię konta na tym świecie.",
-                ),
-            );
-        }
+        history::history(commands, skin, body, panel);
     } else if let Some(details) = &panel.details {
         let today = panel.wall.map(|wall| cycle_day(wall.lane_day));
         let selected = preview.or(today).unwrap_or(1);
