@@ -9,6 +9,7 @@ use crate::bevy_shell::game_ui::{
     cyclopedia_frame::comma,
     parts::{Picture, Tile, check_box, tile},
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui::InteractionDisabled};
 use oteryn_client_runtime::cyclopedia_character::items::{Location, Row, filtered};
 use oteryn_client_ui::cyclopedia_character::ItemSummary;
@@ -35,11 +36,13 @@ pub(super) fn editor(commands: &mut Commands, skins: &Skins, search: &str) -> En
             text,
             source::font(skins.font.clone(), false),
             TextColor(source::TEXT_COLOR),
-            Node {
-                width: percent(100.),
-                min_height: px(14.),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.holdings.input",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id()
 }
@@ -55,29 +58,31 @@ pub(super) fn filters(
     let disabled = !panel.holdings_selected || panel.target.is_some();
     let bar = draw.node(
         parent,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            min_height: px(49.),
-            padding: UiRect::axes(px(7.), px(3.)),
-            column_gap: px(10.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.holdings.filters",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     draw.commands
         .entity(bar)
         .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
     let places = draw.node(
         bar,
-        Node {
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::auto(3),
-            grid_template_rows: RepeatedGridTrack::px(2, 20.),
-            align_items: AlignItems::Center,
-            column_gap: px(20.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.holdings.places",
+            Node {
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::auto(3),
+                grid_template_rows: RepeatedGridTrack::px(2, 20.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let labels = [
         localized("Inventory", "Ekwipunek"),
@@ -116,14 +121,14 @@ pub(super) fn filters(
     draw.commands.entity(space).try_insert(Pickable::IGNORE);
     let field = draw.node(
         bar,
-        Node {
-            width: px(120.),
-            height: px(20.),
-            flex_shrink: 0.,
-            padding: UiRect::axes(px(4.), px(2.)),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.holdings.search",
+            Node {
+                flex_shrink: 0.,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     draw.commands
         .entity(field)
@@ -231,14 +236,18 @@ fn picture_of(row: &Row, amount: u64) -> Picture {
 fn grid(draw: &mut Draw, parent: Entity, items: &ItemSummary, rows: &[(&Row, u64)]) {
     let grid = draw.node(
         parent,
-        Node {
-            display: Display::Grid,
-            width: percent(100.),
-            grid_template_columns: vec![RepeatedGridTrack::px(GridTrackRepetition::AutoFill, 34.)],
-            column_gap: px(3.),
-            row_gap: px(3.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.holdings",
+            Node {
+                display: Display::Grid,
+                width: percent(100.),
+                grid_template_columns: vec![RepeatedGridTrack::px(
+                    GridTrackRepetition::AutoFill,
+                    34.,
+                )],
+                ..default()
+            },
+        ),
     );
     draw.commands
         .entity(grid)

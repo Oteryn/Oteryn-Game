@@ -8,6 +8,7 @@ use super::{
     },
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::{
     ScrollArea, Slider, SliderRange, SliderStep, SliderThumb, SliderValue, TrackClick,
 };
@@ -82,7 +83,7 @@ struct Build<'a, 'w, 's> {
     skins: &'a Skins,
 }
 impl Build<'_, '_, '_> {
-    fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
     /// A line of controls with the given space between them.
@@ -144,15 +145,16 @@ impl Build<'_, '_, '_> {
         let group = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    height,
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    border: px(1.).all(),
-                    padding: UiRect::axes(px(7.), px(0.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "map.group",
+                    Node {
+                        width: percent(100.),
+                        height,
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 BorderColor {
                     top: light,
                     left: light,
@@ -164,14 +166,15 @@ impl Build<'_, '_, '_> {
             .id();
         let title = self.text(group, title);
         self.commands.entity(title).try_insert((
-            TextColor(Color::srgb_u8(146, 146, 146)),
-            Node {
-                align_self: AlignSelf::Center,
-                margin: UiRect::top(px(3.)),
-                height: px(16.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::text_color("map.group.title"),
+            sheet::styled(
+                "map.group.title",
+                Node {
+                    align_self: AlignSelf::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ));
         group
     }
@@ -214,28 +217,29 @@ impl Build<'_, '_, '_> {
         let area = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    height: px(110.),
-                    flex_shrink: 0.,
-                    border: px(1.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "map.marks.frame",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 sunken(),
                 ChildOf(parent),
             ))
             .id();
         let grid = self.node(
             area,
-            Node {
-                width: percent(100.),
-                padding: UiRect::new(px(4.), px(0.), px(4.), px(0.)),
-                flex_wrap: FlexWrap::Wrap,
-                align_content: AlignContent::FlexStart,
-                column_gap: px(4.),
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "map.marks",
+                Node {
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    align_content: AlignContent::FlexStart,
+                    ..default()
+                },
+            ),
         );
         for mark in ORDER {
             let button = self
@@ -279,15 +283,15 @@ impl Build<'_, '_, '_> {
         let area = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    height: px(85.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    border: px(1.).all(),
-                    padding: UiRect::axes(px(6.), px(5.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "map.views",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 sunken(),
                 ChildOf(parent),
             ))
@@ -305,7 +309,6 @@ impl Build<'_, '_, '_> {
         let slider = self
             .commands
             .spawn((
-                Name::new("cyclopedia.map.separator"),
                 Slider {
                     track_click: TrackClick::Snap,
                     ..default()
@@ -315,13 +318,14 @@ impl Build<'_, '_, '_> {
                 SliderStep(1.),
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 source::frame(self.skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    height: px(14.),
-                    margin: UiRect::top(px(4.)),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia.map.separator",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 ChildOf(area),
             ))
             .observe(separated)
@@ -331,13 +335,14 @@ impl Build<'_, '_, '_> {
             .commands
             .spawn((
                 Pickable::IGNORE,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    right: px(8.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "map.separator.travel",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
                 ChildOf(slider),
             ))
             .id();
@@ -346,13 +351,15 @@ impl Build<'_, '_, '_> {
             .spawn((
                 SliderThumb,
                 source::frame(self.skins.buttons.up.clone(), [1.; 4]),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(100.),
-                    width: px(8.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "map.separator.thumb",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
                 ChildOf(travel),
             ))
             .id();
@@ -362,24 +369,25 @@ impl Build<'_, '_, '_> {
     fn navigation(&mut self, parent: Entity, floors: Option<Handle<Image>>) -> [Entity; 2] {
         let row = self.node(
             parent,
-            Node {
-                width: percent(100.),
-                height: px(67.),
-                margin: UiRect::top(px(11.)),
-                justify_content: JustifyContent::Center,
-                column_gap: px(22.),
-                ..default()
-            },
+            sheet::styled(
+                "map.navigation",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         );
         let side = self.node(
             row,
-            Node {
-                width: px(43.),
-                height: px(67.),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
+            sheet::styled(
+                "map.rose",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
         );
         let font = &self.skins.font;
         let rose = art::fixed(self.commands, font, "minimap-rose", Vec2::splat(43.));
@@ -415,12 +423,13 @@ impl Build<'_, '_, '_> {
         let strip = self
             .commands
             .spawn((
-                Node {
-                    width: px(14.),
-                    height: px(67.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "map.floors",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 ChildOf(row),
             ))
             .id();
@@ -473,25 +482,29 @@ pub(super) fn build(
     let mut build = Build { commands, skins };
     let body = build.node(
         shown.body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            column_gap: px(7.),
-            ..default()
-        },
+        sheet::styled(
+            "map.columns",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let left = build
         .commands
         .spawn((
-            Node {
-                width: px(LEFT),
-                height: percent(100.),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "map.column",
+                Node {
+                    width: px(LEFT),
+                    height: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             sunken(),
             ChildOf(body),
         ))
@@ -526,14 +539,15 @@ pub(super) fn build(
     let exploration = build.group(column, caption("Exploration"), auto());
     let space = build.node(
         exploration,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            padding: UiRect::vertical(px(5.)),
-            ..default()
-        },
+        sheet::styled(
+            "map.exploration",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let region = combo(
         build.commands,
@@ -598,14 +612,16 @@ pub(super) fn build(
     let field = build
         .commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "map.field",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             sunken(),
             ChildOf(body),
         ))
@@ -613,17 +629,19 @@ pub(super) fn build(
     let map = build
         .commands
         .spawn((
-            Name::new("cyclopedia.map.view"),
             crate::bevy_shell::ui::window_layout::ContentWheel,
             crate::bevy_shell::ui::window_layout::ContentMenu,
             RelativeCursorPosition::default(),
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
+            sheet::styled(
+                "cyclopedia.map.view",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
+            sheet::background("cyclopedia.map.view"),
             ChildOf(field),
         ))
         .observe(grabbed)

@@ -4,6 +4,7 @@ use super::{
     widgets::{localized, sized_button},
 };
 use crate::bevy_shell::ui::Skins;
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui::Checked};
 
 /// The three orders of the reference; the server sends the rows ordered by their keys.
@@ -17,11 +18,13 @@ pub(super) fn sort_controls(
     let row = commands
         .spawn((
             ChildOf(parent),
-            Node {
-                column_gap: px(6.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.achievements.sort",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (sort, label) in [

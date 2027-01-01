@@ -60,7 +60,7 @@ impl Body<'_, '_, '_> {
         self.commands.entity(bar).observe(switched);
     }
 
-    fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
 

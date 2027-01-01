@@ -40,7 +40,7 @@ pub(super) struct Build<'a, 'w, 's> {
     pub skins: &'a Skins,
 }
 impl Build<'_, '_, '_> {
-    pub fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    pub fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
     pub fn row(&mut self, parent: Entity, gap: f32) -> Entity {

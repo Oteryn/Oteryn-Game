@@ -292,14 +292,15 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
                 "bestiary_tracker.window"
             }),
             source::frame(skins.frame.clone(), [3.; 4]),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                padding: px(3.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::layout(
+                "bosstiary_tracker.window",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let header = commands
@@ -523,14 +524,15 @@ fn button(commands: &mut Commands, skins: &Skins, parent: Entity, control: Contr
             .entity(button)
             .try_insert(parts::HoverText(hover.into()));
     }
-    commands.entity(button).try_insert(Node {
-        width: px(18.),
-        min_height: px(18.),
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        flex_shrink: 0.,
-        ..default()
-    });
+    commands.entity(button).try_insert(sheet::styled(
+        "cyclopedia_tracker.button",
+        Node {
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     text(commands, skins, button, label, Color::WHITE, 0.);
     commands.entity(parent).add_child(button);
 }

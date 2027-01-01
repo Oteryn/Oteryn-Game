@@ -6,6 +6,7 @@ use super::{
     widgets::{Scene, localized, sized_button},
 };
 use crate::bevy_shell::game_ui::parts::{HoverText, Picture, Tile, picture, tile};
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::pointer::PointerButton, prelude::*};
 use oteryn_client_runtime::cyclopedia_character::KillStatus;
 use oteryn_client_ui::{cyclopedia_character as model, house::format_ownership_date};
@@ -29,21 +30,25 @@ const SLOTS: [(Option<u8>, f32, f32); 10] = [
 fn fact(draw: &mut Draw, parent: Entity, label: &str, value: &str) {
     let row = draw.node(
         parent,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            column_gap: px(7.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.fact",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let place = draw.node(
         row,
-        Node {
-            width: px(145.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::FlexEnd,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.fact.label",
+            Node {
+                flex_shrink: 0.,
+                justify_content: JustifyContent::FlexEnd,
+                ..default()
+            },
+        ),
     );
     draw.text(place, label, label_ink());
     draw.text(row, value, value_ink());
@@ -64,24 +69,26 @@ pub(super) fn profile(
     };
     let top = draw.node(
         parent,
-        Node {
-            width: percent(100.),
-            height: px(142.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.profile",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let panel_node = draw.node(
         top,
-        Node {
-            width: px(106.),
-            height: px(142.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.outfit",
+            Node {
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     if scene.outfit {
         draw.commands
@@ -158,16 +165,16 @@ pub(super) fn profile(
     draw.text(parent, format!("{heading}: {}", profile.name), grey(247));
     let parent = draw.node(
         parent,
-        Node {
-            width: percent(100.),
-            min_height: px(100.),
-            flex_grow: 1.,
-            flex_shrink: 0.,
-            padding: px(8.).all(),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(9.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.profile.facts",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     draw.commands
         .entity(parent)

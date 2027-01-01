@@ -4,6 +4,7 @@ use super::{
     widgets::{GREY, button, card, column, framed, heading, label, node},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 
 /// `BestiaryCategory` and `BestiaryCreature`.
 const CARD: Vec2 = Vec2::new(127., 120.);
@@ -13,17 +14,17 @@ pub fn grid(commands: &mut Commands, skins: &Skins, body: Entity, grid: &Grid) {
         commands,
         skins,
         body,
-        Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            align_content: AlignContent::Start,
-            flex_grow: 1.,
-            min_height: px(0.),
-            padding: UiRect::new(px(7.), px(0.), px(4.), px(0.)),
-            column_gap: px(5.),
-            row_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.grid",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                align_content: AlignContent::Start,
+                flex_grow: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     commands.entity(area).try_insert(Name::new("bestiary.grid"));
     for cell in &grid.cells {
@@ -89,14 +90,16 @@ fn line(commands: &mut Commands, card: Entity) -> Entity {
     node(
         commands,
         card,
-        Node {
-            width: percent(100.),
-            height: px(13.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.card.line",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     )
 }
 
@@ -157,21 +160,20 @@ pub(super) fn pager(
     node(
         commands,
         parent,
-        Node {
-            width: px(10.),
-            ..default()
-        },
+        sheet::styled("bestiary.pager.gap", Node::default()),
     );
     let turn = |forward| Act::Page { forward };
     button(commands, skins, parent, ("<", 20.), turn(false), page == 0);
     let place = node(
         commands,
         parent,
-        Node {
-            width: px(50.),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.pager.page",
+            Node {
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     let value = format!("{} / {pages}", page + 1);
     label(commands, skins, place, value, GREY);

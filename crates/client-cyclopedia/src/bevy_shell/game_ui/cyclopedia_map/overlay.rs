@@ -4,6 +4,7 @@ use super::{
     terrain::Canvas,
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_local_minimap::input::AtlasFlagIcon;
 use oteryn_client_runtime::cyclopedia_map::raid_warnings::Warning;
 
@@ -214,12 +215,13 @@ pub fn symbol(commands: &mut Commands, parent: Entity, mark: u8) {
     }
     let drawing = commands
         .spawn((
-            Node {
-                width: px(8.),
-                height: px(8.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "map.mark",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -237,15 +239,16 @@ pub fn symbol(commands: &mut Commands, parent: Entity, mark: u8) {
         .collect();
     for (left, top) in dots {
         commands.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(left),
-                top: px(top),
-                width: px(2.),
-                height: px(2.),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(255, 0, 0)),
+            sheet::styled(
+                "map.mark.pixel",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(left),
+                    top: px(top),
+                    ..default()
+                },
+            ),
+            sheet::background("map.mark.pixel"),
             Pickable::IGNORE,
             ChildOf(drawing),
         ));

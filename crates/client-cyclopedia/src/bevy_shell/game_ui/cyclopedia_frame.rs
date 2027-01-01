@@ -11,6 +11,7 @@ use super::{
     feature_dialogs::houses::HouseWindow,
     parts::{HoverText, LocalPicture, Picture, picture},
 };
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     owner::{ActivePlay, BossTab, HostOwner, Phase},
     ui::{
@@ -135,38 +136,40 @@ pub fn panel(
     source::dialog_caption(commands, panel, "Cyclopedia", skins.font.clone());
     let strip = commands
         .spawn((
-            Name::new("cyclopedia.strip"),
-            Node {
-                width: percent(100.),
-                height: px(super::otui::CYCLO_STRIP_H),
-                border: px(1.).all(),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.strip",
+                Node {
+                    width: percent(100.),
+                    height: px(super::otui::CYCLO_STRIP_H),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BorderColor {
                 top: Color::BLACK,
                 left: Color::BLACK,
                 right: Color::srgb_u8(116, 116, 116),
                 bottom: Color::srgb_u8(116, 116, 116),
             },
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
+            sheet::background("cyclopedia.strip"),
             ChildOf(panel),
         ))
         .id();
     tab_icons(commands, skins, strip, generation, from, boss);
     let body = commands
         .spawn((
-            Name::new("cyclopedia.body"),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                margin: UiRect::top(px(5.)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.body",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -187,14 +190,15 @@ fn foot(
     (from, boss): (Subject, Option<BossTab>),
 ) -> Entity {
     commands.spawn((
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            flex_shrink: 0.,
-            margin: px(0.).all().with_top(px(5.)).with_bottom(px(10.)),
-            border: UiRect::vertical(px(1.)),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.groove",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                margin: px(0.).all().with_top(px(5.)).with_bottom(px(10.)),
+                ..default()
+            },
+        ),
         BorderColor {
             top: Color::srgb_u8(27, 27, 27),
             bottom: Color::srgb_u8(116, 116, 116),
@@ -205,15 +209,15 @@ fn foot(
     ));
     let row = commands
         .spawn((
-            Name::new("cyclopedia.footer"),
-            Node {
-                width: percent(100.),
-                height: px(20.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.footer",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -222,13 +226,15 @@ fn foot(
     }
     let left = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                column_gap: px(5.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.footer.left",
+                Node {
+                    flex_grow: 1.,
+                    min_width: px(0.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id();
@@ -281,17 +287,16 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
     };
     let area = commands
         .spawn((
-            Node {
-                display: Display::None,
-                width: px(130.),
-                height: px(20.),
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(4.), px(1.)),
-                column_gap: px(4.),
-                justify_content: JustifyContent::FlexEnd,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.balance",
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::FlexEnd,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             source::frame(skins.inset.clone(), [1.; 4]),
             bevy::picking::hover::Hovered::default(),
             ChildOf(row),

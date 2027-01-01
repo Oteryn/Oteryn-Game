@@ -5,6 +5,7 @@ use super::{
     frame::button,
     *,
 };
+use crate::bevy_shell::ui::sheet;
 
 /// Draws the list and the buttons, and returns the place of the text.
 pub fn page(
@@ -20,20 +21,19 @@ pub fn page(
     let left = node(
         commands,
         line,
-        Node {
-            width: px(222.),
-            ..column(6.)
-        },
+        sheet::styled("bosstiary.encounter.left", column(6.)),
     );
     let place = node(
         commands,
         left,
-        Node {
-            width: percent(100.),
-            height: px(366.),
-            flex_shrink: 0.,
-            ..column(0.)
-        },
+        sheet::styled(
+            "bosstiary.encounter.list",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..column(0.)
+            },
+        ),
     );
     let list = parts::list(
         commands,
@@ -67,20 +67,19 @@ pub fn page(
     let right = node(
         commands,
         line,
-        Node {
-            width: px(436.),
-            ..column(10.)
-        },
+        sheet::styled("bosstiary.encounter.right", column(10.)),
     );
     let buttons = node(
         commands,
         right,
-        Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            row_gap: px(6.),
-            ..row(6.)
-        },
+        sheet::styled(
+            "bosstiary.encounter.buttons",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                ..row(6.)
+            },
+        ),
     );
     for (text, kind) in [
         (

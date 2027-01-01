@@ -4,6 +4,7 @@ use super::{
     widgets::{GREY, RED, button, card, column, framed, heading, label, node, paragraph, row},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ScrollArea;
 use parts::{Cells, FillCell, ListSpec, LocalPicture, SearchSpec};
 
@@ -29,12 +30,7 @@ pub fn page(
         commands,
         skins,
         top,
-        Node {
-            width: px(550.),
-            height: px(120.),
-            padding: UiRect::new(px(7.), px(5.), px(1.), px(6.)),
-            ..column(5.)
-        },
+        sheet::styled("charms.info", column(5.)),
     );
     let chosen = charms.chosen.as_ref();
     commands.entity(info).try_insert(Name::new("charms.info"));
@@ -44,12 +40,13 @@ pub fn page(
     let text = node(
         commands,
         line,
-        Node {
-            width: px(160.),
-            height: px(92.),
-            overflow: Overflow::scroll_y(),
-            ..column(0.)
-        },
+        sheet::styled(
+            "charms.text",
+            Node {
+                overflow: Overflow::scroll_y(),
+                ..column(0.)
+            },
+        ),
     );
     commands
         .entity(text)
@@ -78,14 +75,16 @@ pub fn page(
         commands,
         skins,
         body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_shrink: 1.,
-            min_height: px(0.),
-            padding: px(4.).all(),
-            ..column(5.)
-        },
+        sheet::styled(
+            "charms.lower",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                min_height: px(0.),
+                ..column(5.)
+            },
+        ),
     );
     commands.entity(lower).try_insert(Name::new("charms.lower"));
     kinds(commands, skins, lower, charms.minor);
@@ -163,15 +162,15 @@ fn icon(commands: &mut Commands, skins: &Skins, parent: Entity, name: &str, stag
         commands,
         skins,
         parent,
-        Node {
-            width: px(46.),
-            height: px(46.),
-            border: px(2.).all(),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "charms.icon",
+            Node {
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands.entity(place).try_insert(BorderColor::all(edge));
     let grade = usize::from(stage).checked_sub(1);
@@ -209,14 +208,16 @@ fn price(
         commands,
         skins,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "charms.price",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(place)
@@ -239,14 +240,7 @@ fn gold() -> &'static str {
 }
 
 fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Charms) {
-    let place = node(
-        commands,
-        line,
-        Node {
-            width: px(92.),
-            ..column(4.)
-        },
-    );
+    let place = node(commands, line, sheet::styled("charms.unlock", column(4.)));
     let chosen = charms.chosen.as_ref();
     let stage = chosen.map_or(0, |chosen| chosen.stage);
     let caption = match stage {
@@ -293,11 +287,7 @@ fn creatures(
     let place = node(
         commands,
         line,
-        Node {
-            width: px(140.),
-            height: px(92.),
-            ..column(4.)
-        },
+        sheet::styled("charms.creatures", column(4.)),
     );
     let spec = SearchSpec {
         text: &view.filter,
@@ -313,14 +303,15 @@ fn creatures(
         commands,
         skins,
         place,
-        Node {
-            width: percent(100.),
-            height: px(68.),
-            padding: px(1.).all(),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "charms.creatures.list",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     if let Some((name, _)) = chosen.and_then(|chosen| chosen.assigned.as_ref()) {
         // `creatureWidget:setEnabled(false)`: the creature that has the charm already.
@@ -357,10 +348,7 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     let place = node(
         commands,
         line,
-        Node {
-            width: px(80.),
-            ..column(4.)
-        },
+        sheet::styled("charms.selection", column(4.)),
     );
     let ready = chosen.is_some_and(|chosen| {
         chosen.stage > 0 && chosen.assigned.is_none() && chosen.picked.is_some()
@@ -377,14 +365,16 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         commands,
         skins,
         place,
-        Node {
-            width: percent(100.),
-            height: px(68.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "charms.selection.picture",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let Some(chosen) = chosen else {
         return;
@@ -409,12 +399,13 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         commands,
         skins,
         top,
-        Node {
-            width: px(113.),
-            height: px(120.),
-            padding: px(6.).all().with_bottom(px(8.)),
-            ..column(5.)
-        },
+        sheet::styled(
+            "charms.reset",
+            Node {
+                padding: px(6.).all().with_bottom(px(8.)),
+                ..column(5.)
+            },
+        ),
     );
     commands.entity(place).try_insert(Name::new("charms.reset"));
     if let (used, Some(limit)) = charms.slots {
@@ -504,29 +495,31 @@ fn tiles(commands: &mut Commands, skins: &Skins, body: Entity, charms: &Charms) 
         commands,
         skins,
         body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_shrink: 1.,
-            min_height: px(0.),
-            padding: px(1.).all(),
-            ..default()
-        },
+        sheet::styled(
+            "charms.tiles",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let list = node(
         commands,
         area,
-        Node {
-            flex_grow: 1.,
-            flex_wrap: FlexWrap::Wrap,
-            align_content: AlignContent::Start,
-            min_width: px(0.),
-            overflow: Overflow::scroll_y(),
-            padding: UiRect::new(px(5.), px(0.), px(2.), px(2.)),
-            column_gap: px(12.),
-            row_gap: px(6.),
-            ..default()
-        },
+        sheet::styled(
+            "charms.tiles.list",
+            Node {
+                flex_grow: 1.,
+                flex_wrap: FlexWrap::Wrap,
+                align_content: AlignContent::Start,
+                min_width: px(0.),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ),
     );
     commands.entity(list).try_insert((
         ScrollArea,
@@ -547,28 +540,29 @@ fn charm(commands: &mut Commands, skins: &Skins, list: Entity, tile: &CharmTile,
     let line = node(
         commands,
         card,
-        Node {
-            width: percent(100.),
-            height: px(72.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
-            padding: UiRect::new(px(17.), px(4.), px(0.), px(0.)),
-            ..default()
-        },
+        sheet::styled(
+            "charms.tile",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            },
+        ),
     );
     icon(commands, skins, line, &tile.name, tile.stage);
     let place = framed(
         commands,
         skins,
         line,
-        Node {
-            width: px(66.),
-            height: px(66.),
-            padding: px(1.).all(),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "charms.tile.creature",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     if let Some(picture) = &tile.creature {
         parts::picture(commands, skins, place, picture, 64.);
@@ -576,17 +570,19 @@ fn charm(commands: &mut Commands, skins: &Skins, list: Entity, tile: &CharmTile,
     if selected {
         commands.spawn((
             ShownCharm,
-            Node {
-                position_type: PositionType::Absolute,
-                // Around the card.
-                left: px(-2.),
-                top: px(-2.),
-                right: px(-2.),
-                bottom: px(-2.),
-                border: px(2.).all(),
-                ..default()
-            },
-            BorderColor::all(Color::WHITE),
+            sheet::styled(
+                "charms.tile.chosen",
+                Node {
+                    position_type: PositionType::Absolute,
+                    // Around the card.
+                    left: px(-2.),
+                    top: px(-2.),
+                    right: px(-2.),
+                    bottom: px(-2.),
+                    ..default()
+                },
+            ),
+            sheet::border_color("charms.tile.chosen"),
             Pickable::IGNORE,
             ChildOf(card),
         ));

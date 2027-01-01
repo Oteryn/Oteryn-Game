@@ -51,7 +51,7 @@ struct Build<'a, 'w, 's> {
     skins: &'a Skins,
 }
 impl Build<'_, '_, '_> {
-    fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
     fn row(&mut self, parent: Entity) -> Entity {

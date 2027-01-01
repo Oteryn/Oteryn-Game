@@ -574,7 +574,7 @@ pub(super) fn build(mut body: Body, page: Entity, panel: Entity) {
 }
 
 impl Body<'_, '_, '_> {
-    pub fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    pub fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
 
