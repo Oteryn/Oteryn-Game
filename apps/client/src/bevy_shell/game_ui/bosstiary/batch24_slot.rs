@@ -135,7 +135,7 @@ fn slots(client: &Client, status: u8, now: u64, ready: u64, second: &str) -> Tes
 /// The texts of the slots page stay inside their boxes in the longest language too.
 #[test]
 fn the_slots_page_holds_its_texts_in_polish() -> TestResult {
-    use crate::bevy_shell::click_harness::named;
+    use crate::bevy_shell::click_harness::options_page::named;
     use crate::bevy_shell::game_ui::market::tests::window_sizes::{SCREENS, texts_fit};
     use oteryn_client_ui::localization::{Language, with_language};
     scenario(|| {

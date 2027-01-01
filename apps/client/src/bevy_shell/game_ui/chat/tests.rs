@@ -929,6 +929,7 @@ mod player_modes;
 mod player_rooms;
 mod review;
 mod sent_lines;
+mod tab_drag;
 mod tab_menu;
 mod typed_keys;
 mod walk_keys;

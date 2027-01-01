@@ -24,6 +24,7 @@ mod keys;
 mod layout_tests;
 mod skin;
 pub mod submission;
+mod tab_drag;
 pub mod widgets;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -723,7 +724,8 @@ pub fn project(
                     .entity(button)
                     .try_insert((layout, crate::bevy_shell::local_art::skin::ButtonColor::Tab))
                     .observe(super::hud_panes::context_menu::left_only)
-                    .observe(widgets::messages::tab_menu);
+                    .observe(widgets::messages::tab_menu)
+                    .observe(tab_drag::dropped);
                 if selected(tab) {
                     commands.entity(button).try_insert(bevy::ui::Checked);
                 }

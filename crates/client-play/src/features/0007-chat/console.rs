@@ -35,6 +35,15 @@ impl PlayLink {
             console.select_index(index + console.tab_count() - console.channels.len());
         }
     }
+    /// A channel tab dropped on another tab, or on the fixed one (`None`).
+    #[cfg(bevy_shell)]
+    pub fn chat_move_channel(
+        &self,
+        moved: &oteryn_client_ui::chat::ChannelTab,
+        onto: Option<&oteryn_client_ui::chat::ChannelTab>,
+    ) {
+        lock(&self.mailbox).chat.console.move_channel(moved, onto);
+    }
     /// The rows of the channel list (Ctrl+O) the server currently offers.
     pub fn chat_channel_entries(&self) -> Vec<ChannelEntry> {
         let mailbox = lock(&self.mailbox);

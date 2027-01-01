@@ -128,3 +128,22 @@ fn a_confirmed_room_leaves_the_player_on_the_tab_chosen_meanwhile() {
         assert!(chat.console.focus.is_none());
     }
 }
+
+#[test]
+fn a_moved_tab_takes_the_place_of_another_and_the_keys_follow() {
+    let mut console = ChatPanel::default().console;
+    let [log, loot, guild] = [ChannelTab::ServerLog, ChannelTab::Loot, ChannelTab::Guild];
+    console.channels = vec![log.clone(), loot.clone(), guild.clone()];
+    console.open_channel(loot.clone());
+    console.move_channel(&log, Some(&guild));
+    assert_eq!(console.channels, [loot.clone(), guild.clone(), log.clone()]);
+    assert_eq!(console.current, Some(loot.clone()));
+    console.cycle(true);
+    assert_eq!(console.current, Some(guild.clone()));
+    // Local Chat stays first.
+    console.move_channel(&log, None);
+    assert_eq!(console.channels, [log.clone(), loot, guild]);
+    // A tab that closed during the drag changes nothing.
+    console.move_channel(&ChannelTab::Private(1), Some(&log));
+    assert_eq!(console.channels.len(), 3);
+}

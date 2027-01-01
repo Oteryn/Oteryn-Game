@@ -532,6 +532,15 @@ impl Console {
         (self.npc_serial, &self.npc_lines)
     }
 
+    /// Puts a dragged channel tab in the place of another one. The fixed tab stays first, so a
+    /// drop on it (`onto` is `None`) makes the dragged tab the first channel.
+    pub fn move_channel(&mut self, moved: &ChannelTab, onto: Option<&ChannelTab>) {
+        let at = |wanted: &ChannelTab| self.channels.iter().position(|tab| tab == wanted);
+        if let (Some(from), Some(to)) = (at(moved), onto.map_or(Some(0), at)) {
+            let tab = self.channels.remove(from);
+            self.channels.insert(to, tab);
+        }
+    }
     /// Select the next (or previous) tab, wrapping around.
     pub fn cycle(&mut self, forward: bool) {
         let count = self.tab_count();
