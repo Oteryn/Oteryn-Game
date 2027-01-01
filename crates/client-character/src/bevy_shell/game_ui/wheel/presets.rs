@@ -5,6 +5,7 @@ use super::{
     shell::{SHORT, button, group, label},
     *,
 };
+use crate::bevy_shell::pending_text::editing;
 use bevy::{input_focus::tab_navigation::TabGroup, ui::Checked, ui_widgets::ValueChange};
 use oteryn_client_ui_bevy as source;
 
@@ -46,6 +47,10 @@ pub struct Dialog {
     current: String,
     choices: Vec<(usize, Entity)>,
     field: Option<Entity>,
+    /// The fields of the name and of the code.
+    inputs: [Option<Entity>; 2],
+    /// The player accepted the dialog while typed text was still on its way here.
+    accept: bool,
     /// The lines of the export dialog.
     codes: Vec<String>,
     /// The accepted preset is on its way to the file.
@@ -54,6 +59,37 @@ pub struct Dialog {
     failed: String,
     buttons: Region<bool>,
     hint: Region<String>,
+}
+
+impl Dialog {
+    /// Each field with the text the dialog has of it.
+    fn drafts<'a>(
+        &'a self,
+        fields: &'a Query<&EditableText>,
+    ) -> impl Iterator<Item = (&'a EditableText, &'a str)> {
+        self.inputs
+            .iter()
+            .zip([&self.name, &self.code])
+            .filter_map(move |(field, text)| Some((fields.get((*field)?).ok()?, text.as_str())))
+    }
+    /// Whether a field does not have all that the player typed.
+    fn typing(&self, fields: &Query<&EditableText>) -> bool {
+        self.drafts(fields)
+            .any(|(field, _)| editing(field) || field.is_composing())
+    }
+}
+
+/// Whether the dialog is accepted later, with the text that is still on its way to it.
+pub(super) fn waits_for_text(state: &mut State, fields: &Query<&EditableText>) -> bool {
+    let Some(dialog) = &mut state.dialog else {
+        return false;
+    };
+    let waits = dialog.typing(fields)
+        || dialog
+            .drafts(fields)
+            .any(|(field, text)| field.value().to_string() != text);
+    dialog.accept = waits;
+    waits
 }
 
 fn entered(dialog: &Dialog) -> Accepted {
@@ -261,6 +297,7 @@ fn open(
     source::dialog_caption(commands, frame, title, skins.font.clone());
     let mut choices = Vec::new();
     let mut field = None;
+    let mut code_field = None;
     let name = match (&current, task) {
         (Some(current), Task::Rename) => current.clone(),
         _ => String::new(),
@@ -332,6 +369,7 @@ fn open(
             .entity(entity)
             .try_insert(Name::new("Preset code"))
             .observe(coded);
+        code_field = Some(entity);
     }
     let foot = group(
         commands,
@@ -366,6 +404,8 @@ fn open(
         current: current.unwrap_or_default(),
         choices,
         field,
+        inputs: [field, code_field],
+        accept: false,
         codes,
         saving: None,
         failed: String::new(),
@@ -402,11 +442,20 @@ pub(super) fn project_dialog(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     mut last: Local<Option<Entity>>,
-    checked: Query<Has<Checked>>,
+    (checked, fields): (Query<Has<Checked>>, Query<&EditableText>),
 ) {
     let Some(play) = &owner.play else {
         return;
     };
+    if let Some(dialog) = &mut state.bypass_change_detection().dialog
+        && dialog.accept
+        && !dialog.typing(&fields)
+    {
+        dialog.accept = false;
+        state.touched = true;
+        let accept = Kind::Preset(Action::Accept);
+        perform(&mut commands, &skins, &owner, &mut state, accept);
+    }
     let Some(dialog) = &mut state.bypass_change_detection().dialog else {
         if let Some(field) = last.take()
             && focus.get() == Some(field)
@@ -429,7 +478,8 @@ pub(super) fn project_dialog(
             }
         }
     }
-    let saved = if play.link.wheel_presets_saving() {
+    // Text on its way may make another preset of this one.
+    let saved = if play.link.wheel_presets_saving() || dialog.typing(&fields) {
         None
     } else {
         dialog.saving.take()

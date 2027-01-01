@@ -21,6 +21,7 @@ use bevy::{
     input::{ButtonState, keyboard::KeyboardInput},
     input_focus::{FocusCause, InputFocus},
     prelude::*,
+    text::EditableText,
     ui::RelativeCursorPosition,
     ui_widgets::Activate,
 };
@@ -219,7 +220,9 @@ pub fn install(app: &mut App) {
         .add_message::<KeyboardInput>()
         .add_systems(
             Update,
-            (keyboard, hover, hold, project, presets::project_dialog).chain(),
+            (keyboard, hover, hold, project, presets::project_dialog)
+                .chain()
+                .after(parts::FieldChanges),
         );
 }
 
@@ -497,6 +500,7 @@ fn activate(
     mut state: ResMut<State>,
     skins: Res<Skins>,
     mut clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+    fields: Query<&EditableText>,
     mut commands: Commands,
 ) {
     if !guard.allows(event.entity) {
@@ -506,6 +510,11 @@ fn activate(
         return;
     };
     state.touched = true;
+    if *kind == Kind::Preset(presets::Action::Accept)
+        && presets::waits_for_text(&mut state, &fields)
+    {
+        return;
+    }
     let text = match kind {
         Kind::CopyCode => state.seen.as_ref().map(WheelPanel::build_code),
         Kind::Preset(presets::Action::Copy(line)) => {
@@ -628,6 +637,7 @@ pub fn keyboard(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
+    fields: Query<&EditableText>,
     mut commands: Commands,
 ) {
     let Some(root) = state
@@ -661,6 +671,10 @@ pub fn keyboard(
         (Some(false), false) => Kind::Close,
     };
     state.touched = true;
+    if kind == Kind::Preset(presets::Action::Accept) && presets::waits_for_text(&mut state, &fields)
+    {
+        return;
+    }
     perform(&mut commands, &skins, &owner, &mut state, kind);
 }
 

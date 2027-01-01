@@ -57,6 +57,10 @@ fn chosen(source: Entity, index: usize) -> ValueChange<usize> {
     }
 }
 
+/// Tells the windows what was typed, for a window that reads the text in the same frame.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FieldChanges;
+
 pub fn install(app: &mut App) {
     app.init_resource::<Outcomes>()
         .init_resource::<hover::HoverState>()
@@ -67,7 +71,7 @@ pub fn install(app: &mut App) {
                 amount::project,
                 bars::project,
                 (combo::keys, combo::paint, combo::project).chain(),
-                fields::changes,
+                fields::changes.in_set(FieldChanges),
                 fields::marks,
                 (hover::resolve, hover::present).chain(),
                 (list::project, list::paint).chain(),
