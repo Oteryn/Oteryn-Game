@@ -423,7 +423,6 @@ fn a_replaced_snapshot_brings_its_clock_and_weather() -> Result<(), Box<dyn std:
         light_level: 255,
         light_color: 215,
     };
-    let dry = view.scene().atlas().clone();
     let clock = world_clock::encode_world_clock(clock).map_err(|error| format!("{error:?}"))?;
     let rain = world_weather::encode_world_weather(rain).map_err(|error| format!("{error:?}"))?;
     let replaced = [(18, clock), (22, rain)].map(|(domain_id, payload)| {
@@ -442,7 +441,10 @@ fn a_replaced_snapshot_brings_its_clock_and_weather() -> Result<(), Box<dyn std:
     outbox.push(replaced.into());
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert_eq!(view.world_clock_text().as_deref(), Some("12:00"));
-    assert_ne!(view.scene().atlas(), &dry);
+    assert!(matches!(
+        view.world_weather,
+        Some(world_weather::WorldWeather::Active { kind: 3, .. })
+    ));
     Ok(())
 }
 

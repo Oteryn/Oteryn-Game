@@ -7,6 +7,13 @@ use oteryn_client_ui::cyclopedia_map::{Intent, Panel};
 
 pub(super) const DISCOVERY_NOTICE: &str = "Subarea discovered! All seven points of interest found.";
 
+pub(in crate::play) fn is_discovery(
+    notice: &oteryn_client_runtime::tutorial_notices::TutorialNotice,
+) -> bool {
+    matches!(notice, oteryn_client_runtime::tutorial_notices::TutorialNotice::StatusText(text)
+        if text == DISCOVERY_NOTICE)
+}
+
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn cyclopedia_discovery_events(
         &mut self,
@@ -23,9 +30,7 @@ impl crate::play::mailbox::Mailbox {
                 panel.discovery_notice_sequence = delta.server_sequence;
             }
             if let oteryn_session::SessionEvent::TutorialNotice(delta) = event
-                && matches!(&delta.value,
-                    oteryn_client_runtime::tutorial_notices::TutorialNotice::StatusText(text)
-                    if text == DISCOVERY_NOTICE)
+                && is_discovery(&delta.value)
                 && delta.server_sequence > panel.discovery_notice_sequence
             {
                 panel.discovery_notice_sequence = delta.server_sequence;

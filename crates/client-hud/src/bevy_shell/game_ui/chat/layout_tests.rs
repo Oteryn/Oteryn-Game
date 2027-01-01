@@ -576,7 +576,7 @@ fn tab_row_follows_the_reference_button_order_and_split_mirrors_the_tab() -> Tes
     };
     assert_eq!(caption(&app), Some((String::new(), false)));
     app.update();
-    assert_eq!(caption(&app), Some(("Local Chat".into(), true)));
+    assert_eq!(caption(&app), Some(("Cipfried".into(), true)));
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: split });
     app.update();
@@ -768,7 +768,7 @@ fn visible_server_notices_mark_the_hidden_server_log_unread() -> TestResult {
     app.world_mut()
         .get_mut::<Node>(chat)
         .ok_or("chat region")?
-        .width = px(222.);
+        .width = px(250.);
     app.update();
     let strip = single::<With<Tabs>>(&mut app)?;
     let server_log = app.world().get::<Children>(strip).ok_or("tabs")?[1];

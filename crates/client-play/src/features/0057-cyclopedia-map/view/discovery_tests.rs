@@ -31,7 +31,7 @@ fn discovery_notice_reaches_banner_once_without_an_open_map() -> Result<(), Stri
                 server_sequence: 1,
                 base_revision: 0,
                 new_revision: 1,
-                value: TutorialNotice::StatusText("Another tutorial notice".into()),
+                value: TutorialNotice::Hint(1),
             })]);
             view.tick(&link).map_err(|e| format!("{e:?}"))?;
             assert!(view.notification_text(false).is_empty());

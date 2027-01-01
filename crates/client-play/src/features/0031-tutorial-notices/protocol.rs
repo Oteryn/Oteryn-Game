@@ -22,7 +22,12 @@ impl crate::play::mailbox::Mailbox {
     /// The server sends its status lines and the tutorial's hints in one notice. A status line
     /// (a refusal, an idle warning) goes the way of every other one: the bottom of the game map
     /// and the Server Log. Only a hint is a step of the tutorial.
-    pub(in crate::play) fn status_notices(&mut self, events: &mut [SessionEvent]) {
+    pub(in crate::play) fn status_notices(&mut self, events: &mut Vec<SessionEvent>) {
+        // A discovered subarea has its own banner in the middle of the screen.
+        events.retain(|event| {
+            !matches!(event, SessionEvent::TutorialNotice(delta)
+                if crate::play::feature_0057_cyclopedia_map::protocol::is_discovery(&delta.value))
+        });
         for event in events {
             let SessionEvent::TutorialNotice(delta) = event else {
                 continue;
