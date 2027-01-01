@@ -203,14 +203,14 @@ fn launch(
             TextColor(source::TEXT_COLOR),
             TabIndex(0),
             field_node,
-            BackgroundColor(Color::srgb_u8(46, 46, 46)),
-            BorderColor::all(Color::srgb_u8(23, 23, 23)),
+            sheet::background("analyser.target.field"),
+            sheet::border_color("analyser.target.field"),
             ChildOf(window),
         ))
         .id();
     commands.spawn((
         at(16., h - 48., w - 32., 2.),
-        BackgroundColor(Color::srgb_u8(36, 36, 36)),
+        sheet::background("analyser.target.line"),
         ChildOf(window),
     ));
     for (yes, x, caption) in [

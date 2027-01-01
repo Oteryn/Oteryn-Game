@@ -40,9 +40,6 @@ pub struct SkillFill(pub usize);
 
 /// The skill families in the order of OTClient's stats bar.
 const SKILL_ORDER: [usize; 8] = [0, 4, 2, 5, 1, 6, 3, 7];
-/// The height of a row of skills and of the bar in it.
-const SKILL_ROW: f32 = 20.;
-const SKILL_BAR: f32 = 5.;
 #[derive(Component)]
 pub(super) struct BarBody;
 #[derive(Component)]
@@ -57,7 +54,6 @@ pub(super) struct VitalTrack;
 /// Line heights of the large style (about 27 px for the two lines).
 pub(super) const VITAL_HEIGHT: f32 = 14.;
 const XP_LINE: f32 = 13.;
-const XP_BAR: f32 = 5.;
 const BOOST: Vec2 = Vec2::new(50., 13.);
 /// The tick marks of the XP bar, one every tenth.
 const TICKS: u8 = 9;
@@ -140,13 +136,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         .id();
     let track = commands
         .spawn((
-            sheet::styled(
-                "status_bar.xp",
-                Node {
-                    height: px(XP_BAR),
-                    ..default()
-                },
-            ),
+            sheet::named("status_bar.xp"),
             sheet::border_color("status_bar.xp"),
             sheet::background("status_bar.xp"),
             Pickable::IGNORE,
@@ -220,7 +210,6 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
                 "status_bar.skill",
                 Node {
                     display: Display::None,
-                    height: px(SKILL_ROW),
                     ..default()
                 },
             ),
@@ -228,13 +217,7 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
         .with_children(|cell| {
             cell.spawn((SkillText(family), source::text("", font.clone())));
             cell.spawn((
-                sheet::styled(
-                    "status_bar.skill.bar",
-                    Node {
-                        height: px(SKILL_BAR),
-                        ..default()
-                    },
-                ),
+                sheet::named("status_bar.skill.bar"),
                 sheet::border_color("status_bar.skill.bar"),
                 sheet::background("status_bar.skill.bar"),
                 Pickable::IGNORE,

@@ -41,15 +41,7 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                format!("prey.wildcard.creature.{slot}"),
-                Node {
-                    min_width: px(0.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named(format!("prey.wildcard.creature.{slot}")),
         ))
         .id();
     crate::bevy_shell::game_ui::parts::clear_button(commands, skin, line, field);

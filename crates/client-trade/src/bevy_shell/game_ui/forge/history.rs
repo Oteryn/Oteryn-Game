@@ -9,8 +9,6 @@ use oteryn_client_ui_bevy as source;
 
 const ROWS: usize = 9;
 const HEAD: f32 = 16.;
-/// The table with its frame, above the row of page buttons.
-const TABLE: f32 = 288.;
 const ROW: f32 = 30.;
 /// The line between two captions.
 const SHADE: Color = Color::srgb_u8(112, 112, 112);
@@ -72,13 +70,7 @@ impl View {
             let table = commands
                 .spawn((
                     source::frame(skins.inset.clone(), [1.; 4]),
-                    sheet::styled(
-                        "forge.history",
-                        Node {
-                            height: px(TABLE),
-                            ..default()
-                        },
-                    ),
+                    sheet::named("forge.history"),
                     ChildOf(holder),
                 ))
                 .id();

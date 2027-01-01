@@ -138,7 +138,7 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                         initials(&effect.description),
                         source::font(skins.font.clone(), true),
                     ))
-                    .try_insert(TextColor(Color::srgb_u8(183, 194, 209)))
+                    .try_insert(sheet::text_color("imbuement_tracker.mark"))
                     .id();
                 commands
                     .entity(cell)

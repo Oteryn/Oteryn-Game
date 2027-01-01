@@ -158,14 +158,7 @@ fn project(
     let window = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "ruleViolationWindow",
-                Node {
-                    width: px(super::otui::RULEVIOLATION[0]),
-                    height: px(super::otui::RULEVIOLATION[1]),
-                    ..default()
-                },
-            ),
+            sheet::named("ruleViolationWindow"),
         ))
         .id();
     commands.entity(root).add_child(window);
@@ -239,8 +232,8 @@ fn project(
         let field = commands
             .spawn((
                 input_node(),
-                BackgroundColor(Color::srgba_u8(50, 50, 50, 150)),
-                BorderColor::all(Color::srgb_u8(80, 80, 80)),
+                sheet::background("rule_violation.statement"),
+                sheet::border_color("rule_violation.statement"),
             ))
             .id();
         commands.entity(body).add_child(field);
@@ -423,7 +416,7 @@ pub fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usi
             source::font(skins.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             TextLayout::default(),
-            BackgroundColor(Color::srgb_u8(57, 57, 57)),
+            sheet::background("rule_violation.input"),
             BorderColor {
                 top: Color::srgb_u8(31, 31, 31),
                 left: Color::srgb_u8(31, 31, 31),

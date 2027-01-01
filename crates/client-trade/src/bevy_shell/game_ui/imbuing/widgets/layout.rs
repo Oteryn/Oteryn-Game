@@ -494,7 +494,7 @@ pub(super) fn picker(
         ))
         .try_insert((
             if active {
-                BorderColor::all(Color::srgb_u8(200, 165, 90))
+                sheet::border_color("imbuing.tile.active")
             } else {
                 bevel()
             },

@@ -425,15 +425,7 @@ fn project(
         .spawn((
             Answer,
             ChildOf(panes.footer),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                bottom: percent(100.),
-                margin: UiRect::bottom(px(2.)),
-                min_height: px(14.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::named("task_board.answer"),
             Pickable::IGNORE,
         ))
         .id();

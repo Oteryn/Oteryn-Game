@@ -171,6 +171,19 @@ impl PlayView {
     pub fn satellite_player(&self) -> (i32, i32, i16) {
         (self.own.x, self.own.y, self.floor)
     }
+    /// The player's marks and the player on the shown floor of the minimap, each by the first
+    /// pixel of its icon of 4 pixels on the drawn map.
+    #[cfg(bevy_shell)]
+    pub fn minimap_icons(&self) -> (Vec<(u8, [i32; 2])>, Option<[i32; 2]>) {
+        let map = super::state::lock(&self.minimap);
+        let marks = map
+            .projected_markers()
+            .map(|(marker, at)| (marker.color, at))
+            .collect();
+        let (x, y, floor) = self.satellite_player();
+        let own = (map.floor == floor).then(|| map.icon_pixel(x, y));
+        (marks, own)
+    }
     /// Read local exploration and markers without changing sidebar navigation.
     pub fn satellite_map<R>(
         &self,

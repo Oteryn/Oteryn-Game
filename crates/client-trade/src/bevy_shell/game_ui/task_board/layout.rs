@@ -109,12 +109,8 @@ const CARD: f32 = 229.;
 const WIDE_CARD: f32 = 296.;
 const BOUNTY_HEIGHT: f32 = 251.;
 const OFFER_HEIGHT: f32 = 146.;
-/// One of the two weekly panels, and a task in its three columns.
-const TASKS: [f32; 2] = [465., 347.];
+/// A task in the three columns of a weekly panel.
 const TASK: [f32; 2] = [144., 100.];
-/// The least height of the talisman's panel and the width of one of its four paths.
-const TALISMAN: f32 = 122.;
-const PATH: f32 = 224.;
 
 /// The overlay and the window with its caption, which stay while the content is drawn again.
 pub(super) fn window(commands: &mut Commands, skins: &Skins) -> Entity {
@@ -401,14 +397,7 @@ fn talisman_panel(commands: &mut Commands, skins: &Skins, page: Entity) -> Entit
     commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "task_board.talisman",
-                Node {
-                    min_height: px(TALISMAN),
-                    padding: UiRect::axes(px(GAP), px(4.)),
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.talisman"),
             ChildOf(page),
         ))
         .id()
@@ -424,13 +413,7 @@ fn path_card(
 ) -> Entity {
     let entity = commands
         .spawn((
-            sheet::styled(
-                "task_board.path",
-                Node {
-                    width: px(PATH),
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.path"),
             sheet::border_color("task_board.path"),
             ChildOf(parent),
         ))
@@ -485,15 +468,7 @@ fn task_panel(
     let panel = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "task_board.tasks",
-                Node {
-                    width: px(TASKS[0]),
-                    min_height: px(TASKS[1]),
-                    padding: px(GAP).all(),
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.tasks"),
             ChildOf(line),
         ))
         .id();
@@ -673,7 +648,7 @@ fn framed_card(
             // The separator above the button and the price.
             commands
                 .entity(row)
-                .try_insert(BorderColor::all(Color::srgb_u8(33, 33, 33)))
+                .try_insert(sheet::border_color("task_board.offer.separator"))
                 .entry::<Node>()
                 .and_modify(|mut node| {
                     node.border = px(2.).top();

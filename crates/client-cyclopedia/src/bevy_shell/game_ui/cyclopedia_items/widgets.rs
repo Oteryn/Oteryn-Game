@@ -43,8 +43,6 @@ pub struct View {
     pub loot: Entity,
 }
 
-/// OTClient's left column.
-const LEFT: f32 = 200.;
 const GAP: f32 = 5.;
 
 struct Build<'a, 'w, 's> {
@@ -187,17 +185,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
     );
     let mut build = Build { commands, skins };
     let body = build.node(shown.body, sheet::named("cyclopedia.items.body"));
-    let left = build.node(
-        body,
-        sheet::styled(
-            "cyclopedia.items.left",
-            Node {
-                width: px(LEFT),
-                row_gap: px(GAP),
-                ..default()
-            },
-        ),
-    );
+    let left = build.node(body, sheet::named("cyclopedia.items.left"));
     build.commands.spawn((
         sheet::named("cyclopedia.items.separator"),
         BorderColor {
@@ -341,16 +329,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         .commands
         .entity(details)
         .try_insert(Name::new("cyclopedia.items.details"));
-    let row = build.node(
-        info,
-        sheet::styled(
-            "cyclopedia.items.trade",
-            Node {
-                height: px(100. + 17.),
-                ..default()
-            },
-        ),
-    );
+    let row = build.node(info, sheet::named("cyclopedia.items.trade"));
     let [sell, buy] = ["Sell To", "Buy From"].map(|title| {
         let column = build.node(row, sheet::named("cyclopedia.items.trader"));
         build.text(column, &format!("{}:", caption(title)));

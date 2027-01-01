@@ -7,7 +7,6 @@ use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, window::PrimaryWindow};
 use std::time::Duration;
 
-const SOCKET: f32 = 15.;
 const TRACK: Art = Art::new(
     "images/skin/classic/unjustified-points-bar-background.png",
     71,
@@ -111,14 +110,7 @@ fn line(commands: &mut Commands, skins: &Skins, line: Line, tip: Tip) -> Entity 
 fn socket(commands: &mut Commands, skull: Skull) -> Entity {
     let socket = commands
         .spawn((
-            sheet::styled(
-                "unjustified.socket",
-                Node {
-                    width: px(SOCKET),
-                    height: px(SOCKET),
-                    ..default()
-                },
-            ),
+            sheet::named("unjustified.socket"),
             sheet::background("unjustified.socket"),
             Dress::Back(DENT),
         ))

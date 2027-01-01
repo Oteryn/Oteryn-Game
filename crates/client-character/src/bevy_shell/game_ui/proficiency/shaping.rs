@@ -3,7 +3,7 @@
 use super::{
     art,
     parts::LocalPicture,
-    shell::{RIGHT, boxed, button, group, label, press},
+    shell::{boxed, button, group, label, press},
     wording::perk,
     *,
 };
@@ -79,18 +79,7 @@ pub(super) fn clearing(panel: &WeaponProficiencyPanel) -> Option<Clearing> {
 }
 
 pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> View {
-    let page = boxed(
-        commands,
-        skins,
-        parent,
-        sheet::styled(
-            "proficiency.shaping",
-            Node {
-                width: px(RIGHT),
-                ..default()
-            },
-        ),
-    );
+    let page = boxed(commands, skins, parent, sheet::named("proficiency.shaping"));
     commands
         .entity(page)
         .try_insert(bevy::ui_widgets::ScrollArea);

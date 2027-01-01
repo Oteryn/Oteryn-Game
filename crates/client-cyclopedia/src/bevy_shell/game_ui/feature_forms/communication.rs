@@ -220,7 +220,7 @@ pub(super) fn build_communication(
                 communication_caption(label),
                 source::font(skin.font.clone(), false),
             ))
-            .try_insert(TextColor(Color::srgb_u8(237, 237, 237)))
+            .try_insert(sheet::text_color("communication.check.caption"))
             .id();
         commands.entity(entity).add_children(&[mark, caption]);
         commands.entity(parent).add_child(entity);
@@ -240,7 +240,7 @@ pub(super) fn build_communication(
                     },
                 ),
             ))
-            .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
+            .try_insert(sheet::text_color("communication.heading"))
             .id();
         commands.entity(parent).add_child(text);
     };

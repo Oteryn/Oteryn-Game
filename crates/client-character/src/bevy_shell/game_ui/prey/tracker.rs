@@ -73,15 +73,8 @@ pub(super) fn project(
         let entity = commands
             .spawn((
                 Contents,
-                Name::new("prey.tracker"),
                 tracker_chrome::panel(&skins),
-                Node {
-                    width: percent(100.),
-                    padding: UiRect::new(px(4.), px(4.), px(0.), px(4.)),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::named("prey.tracker"),
             ))
             .id();
         #[cfg(feature = "live-ui")]

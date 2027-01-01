@@ -204,7 +204,7 @@ pub(super) fn marks(
                             source::text("◆", source::font(skins.font.clone(), false)),
                             ChildOf(flag),
                         ))
-                        .try_insert(TextColor(Color::srgb_u8(255, 217, 26)));
+                        .try_insert(sheet::text_color("cyclopedia.map.interest"));
                     caption("Point of interest")
                 }
             };
@@ -257,6 +257,7 @@ pub fn place(
     mut flags: Query<(&Flag, &mut Node)>,
     mut crosses: Query<&mut Node, Without<Flag>>,
     mut colors: Query<&mut BackgroundColor>,
+    mut pictures: Query<(&ChildOf, &mut ImageNode)>,
 ) {
     let (Some(view), Some((x, y, _))) = (state.view, state.player) else {
         return;
@@ -290,6 +291,11 @@ pub fn place(
             && color.0 != ink
         {
             color.0 = ink;
+        }
+    }
+    for (parent, mut picture) in &mut pictures {
+        if parent.parent() == view.cross && picture.color != ink {
+            picture.color = ink;
         }
     }
 }

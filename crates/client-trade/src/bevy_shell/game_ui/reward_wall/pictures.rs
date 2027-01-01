@@ -94,7 +94,7 @@ pub fn day(
         ChildOf(field),
     ));
     if today {
-        text.try_insert(TextColor(Color::srgb_u8(242, 205, 127)));
+        text.try_insert(sheet::text_color("reward_wall.gold"));
     }
     let text = text.id();
     if stage == Some(Stage::Collected) {

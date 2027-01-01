@@ -155,7 +155,7 @@ fn outfit_look(panel: &Panel, key: &str) -> Option<u32> {
 fn mark_selected(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
-        .try_insert(BorderColor::all(Color::srgb_u8(234, 197, 122)))
+        .try_insert(sheet::border_color("outfit.row.chosen"))
         .entry::<Node>()
         .and_modify(|mut node| node.border = UiRect::all(px(1.)));
 }
@@ -179,7 +179,7 @@ fn heading(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
             caption(text),
             source::font(skin.font.clone(), false),
         ))
-        .try_insert(TextColor(Color::srgb_u8(177, 177, 177)))
+        .try_insert(sheet::text_color("outfit.heading.caption"))
         .id();
     commands.entity(bar).add_child(text);
 }

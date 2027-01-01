@@ -424,7 +424,7 @@ pub(super) fn strip_icon(
                 ),
                 sheet::named("cyclopedia.strip.label"),
             ))
-            .try_insert(TextColor(Color::srgb_u8(251, 218, 141)));
+            .try_insert(sheet::text_color("cyclopedia.strip.label"));
     }
     cell
 }

@@ -225,7 +225,7 @@ pub fn setup(
                 sheet::named("hud.status_text"),
                 GlobalZIndex(5),
             ))
-            .try_insert((TextColor(Color::srgb(1., 1., 0.6)), TextLayout::default()))
+            .try_insert((sheet::text_color("hud.status_text"), TextLayout::default()))
             .id();
         commands.entity(regions.world).add_child(status);
     }

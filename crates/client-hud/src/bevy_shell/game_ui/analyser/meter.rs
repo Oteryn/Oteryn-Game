@@ -66,7 +66,7 @@ impl Meter {
                     ColorStop::new(Color::srgb_u8(255, 209, 94), percent(50.)),
                     ColorStop::new(Color::srgb_u8(105, 210, 77), percent(100.)),
                 ])),
-                BorderColor::all(Color::srgb_u8(35, 35, 35)),
+                sheet::border_color("analyser.meter.scale"),
             ))
             .entry::<Node>()
             .and_modify(move |mut n| {
@@ -81,8 +81,8 @@ impl Meter {
         commands
             .entity(graph)
             .try_insert((
-                BackgroundColor(Color::srgba_u8(0, 0, 0, 65)),
-                BorderColor::all(Color::srgb_u8(22, 22, 22)),
+                sheet::background("analyser.meter.graph"),
+                sheet::border_color("analyser.meter.graph"),
             ))
             .entry::<Node>()
             .and_modify(move |mut n| {

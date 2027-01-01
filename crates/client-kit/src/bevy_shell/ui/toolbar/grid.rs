@@ -17,8 +17,6 @@ const LEFT_WIDTH: f32 = otui::STORE_W;
 const RIGHT_WIDTH: f32 = otui::MENU_W;
 /// The Store button with its golden frame.
 const HEADER_HEIGHT: f32 = otui::STORE_H + 2.;
-/// The gap above the Store button, as the Tibia client has it.
-const STORE_TOP: f32 = 1.;
 const BUTTON: f32 = otui::CELL;
 const PITCH: f32 = BUTTON + otui::GAP;
 const COLUMNS: u16 = 5;
@@ -183,7 +181,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
             "control_buttons.header",
             Node {
                 padding: UiRect::horizontal(px(SIDE_INSET)),
-                margin: UiRect::top(px(STORE_TOP)),
                 height: px(HEADER_HEIGHT),
                 ..default()
             },
@@ -271,7 +268,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
                 .with_child((
                     Text::new("!"),
                     oteryn_client_ui_bevy::font(skins.font.clone(), true),
-                    TextColor(Color::srgb(1., 0.8, 0.1)),
+                    sheet::text_color("control_buttons.badge.sign"),
                     bevy::picking::Pickable::IGNORE,
                 ))
                 .id();

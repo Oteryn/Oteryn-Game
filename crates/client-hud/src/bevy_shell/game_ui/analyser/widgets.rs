@@ -373,6 +373,7 @@ pub(super) fn build(
         Tool::Supply => "potion",
         Tool::LootTracker => "drop",
         Tool::Bosses => "boss",
+        Tool::Kills => "kills",
         _ => "chart",
     };
     let glyph = art::styled(

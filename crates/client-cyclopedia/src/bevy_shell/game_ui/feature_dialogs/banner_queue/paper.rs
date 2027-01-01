@@ -10,10 +10,9 @@ use oteryn_client_ui::localization::tr;
 use oteryn_client_ui_bevy as source;
 use std::time::Duration;
 
-// OTClient infobanner.lua: MAX_WIDTH, BANNER_HEIGHT, FRAME_MS, TOTAL_FRAMES, FADE_IN_MS,
+// OTClient infobanner.lua: MAX_WIDTH, FRAME_MS, TOTAL_FRAMES, FADE_IN_MS,
 // DEFAULT_HOLD_MS and FADE_OUT_MS.
 const WIDTH: f32 = 289.;
-const HEIGHT: f32 = 88.;
 const FRAME: Duration = Duration::from_millis(45);
 const STEPS: u8 = 7;
 /// The paper takes one frame more than its steps, both to roll open and to roll up.
@@ -143,7 +142,6 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
                 Node {
                     margin: UiRect::left(px(-WIDTH / 2.)),
                     width: px(WIDTH),
-                    height: px(HEIGHT),
                     display: Display::None,
                     ..default()
                 },
@@ -200,7 +198,7 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
             place(40., 14., 205., 18.),
         ))
         .try_insert((
-            TextColor(Color::srgb_u8(255, 225, 181)),
+            sheet::text_color("banner.title"),
             TextLayout::justify(Justify::Center),
         ))
         .id();
@@ -208,7 +206,7 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
     let words = commands
         .spawn((Words, source::text("", font), place(40., 37., 205., 44.)))
         .try_insert((
-            TextColor(Color::srgb_u8(192, 192, 192)),
+            sheet::text_color("banner.words"),
             TextLayout::justify(Justify::Center),
         ))
         .id();

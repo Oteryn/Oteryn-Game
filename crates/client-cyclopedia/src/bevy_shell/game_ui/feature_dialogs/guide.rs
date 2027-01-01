@@ -204,7 +204,7 @@ pub(super) fn project_index(
 pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
     commands
         .entity(parent)
-        .try_insert(BackgroundColor(Color::srgb_u8(55, 55, 55)))
+        .try_insert(sheet::background("guide.body"))
         .entry::<Node>()
         .and_modify(|mut node| {
             node.row_gap = px(2.);
@@ -217,7 +217,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
         };
         world
             .entity_mut(panel)
-            .insert(BackgroundColor(Color::srgb_u8(65, 65, 65)));
+            .insert(sheet::background("guide.panel"));
         if let Some(mut node) = world.get_mut::<Node>(panel) {
             node.width = px(352.);
             node.padding = UiRect {

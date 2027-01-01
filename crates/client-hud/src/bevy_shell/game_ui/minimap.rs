@@ -2,6 +2,7 @@
 mod mark_menu;
 mod markers;
 pub mod mouse;
+mod pictures;
 pub mod strips;
 use super::{
     super::{
@@ -53,6 +54,7 @@ pub fn install(app: &mut App) {
                 shortcuts,
                 camera_label,
                 strips::update,
+                pictures::project,
                 caption,
                 subarea::project,
                 mark_menu::hints,
@@ -175,16 +177,7 @@ pub fn project(
                 height: Some(SIZE.y as f32),
                 ..default()
             },
-            sheet::styled(
-                "minimap.map",
-                Node {
-                    left: percent(-CROP.x / MAP_INNER.x * 100.),
-                    top: percent(-CROP.y / MAP_INNER.y * 100.),
-                    width: px(SIZE.x as f32),
-                    height: px(SIZE.y as f32),
-                    ..default()
-                },
-            ),
+            sheet::styled("minimap.map", whole_map()),
         ))
         .observe(click)
         .observe(mark_menu::open)
@@ -195,6 +188,7 @@ pub fn project(
         .observe(mouse::scroll)
         .id();
     commands.entity(viewport).add_child(image);
+    pictures::spawn(&mut commands, viewport);
     let clock = commands
         .spawn((
             ClockLabel,
@@ -352,6 +346,16 @@ const CROP: Vec2 = Vec2::new(
     (SIZE.x as f32 - MAP_INNER.x) / 2.,
     (SIZE.y as f32 - MAP_INNER.y) / 2.,
 );
+/// The place of the whole drawn map in the viewport.
+fn whole_map() -> Node {
+    Node {
+        left: percent(-CROP.x / MAP_INNER.x * 100.),
+        top: percent(-CROP.y / MAP_INNER.y * 100.),
+        width: px(SIZE.x as f32),
+        height: px(SIZE.y as f32),
+        ..default()
+    }
+}
 fn navigation_controls(
     commands: &mut Commands,
     skins: &Skins,

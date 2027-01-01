@@ -243,3 +243,25 @@ fn the_drawn_arrow_and_cross_give_way_to_the_pictures() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_mark_of_the_map_is_its_own_cell_of_the_picture() -> TestResult {
+    for present in [true, false] {
+        let folder = tempfile::tempdir()?;
+        if present {
+            write(folder.path(), MAP_MARKS)?;
+        }
+        let mut app = app(folder.path());
+        let parent = app.world_mut().spawn((Node::default(), map_mark(3))).id();
+        let drawing = app
+            .world_mut()
+            .spawn((Node::default(), BuiltIn, ChildOf(parent)))
+            .id();
+        app.update();
+        assert_eq!(hidden(&app, drawing), present);
+        let cells = super::super::tests::cells(&app, parent, MAP_MARKS);
+        let star = Rect::new(33., 0., 44., 11.);
+        assert_eq!(cells, if present { vec![star] } else { vec![] });
+    }
+    Ok(())
+}

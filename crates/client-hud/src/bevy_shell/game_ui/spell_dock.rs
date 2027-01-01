@@ -142,7 +142,7 @@ fn button(
 fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let root = container(c, parent, sheet::named("spells.dock"), 65);
     c.entity(root)
-        .try_insert((Root, BorderColor::all(Color::srgb_u8(30, 30, 30))));
+        .try_insert((Root, sheet::border_color("spells.dock")));
     let bar = container(c, root, sheet::named("spells.dock.title"), 44);
     let badge = super::art::fixed(c, &s.font, "control-spellbook", Vec2::splat(13.));
     c.entity(bar).add_child(badge);
@@ -194,27 +194,13 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
         sheet::text_color("spells.search.hint"),
         sheet::named("spells.search.hint"),
     ));
-    let results = container(
-        c,
-        body,
-        sheet::styled(
-            "spells.dock.results",
-            Node {
-                // Reserve the list, filter, title and nine detail lines during loading.
-                min_height: px(LISTED + 18. + 18. + 9. * 14.),
-                ..default()
-            },
-        ),
-        65,
-    );
+    let results = container(c, body, sheet::named("spells.dock.results"), 65);
     c.entity(results).try_insert(Results);
     let bottom = container(c, body, sheet::named("spells.dock.list"), 65);
     button(c, s, bottom, tr("Show More"), Action::More, 90., 21.);
 }
 #[derive(Component)]
 struct Body;
-/// The height of the list in the dock: four spells.
-const LISTED: f32 = 4. * 36.;
 fn spell_term(value: &'static str) -> &'static str {
     use oteryn_client_ui::localization::{Language, current};
     if current() != Language::Pl {
@@ -271,10 +257,8 @@ fn entry_row(
         if index.is_multiple_of(2) { 47 } else { 54 },
     );
     if selected {
-        c.entity(row).try_insert((
-            bevy::ui::Checked,
-            BackgroundColor(Color::srgb_u8(76, 92, 111)),
-        ));
+        c.entity(row)
+            .try_insert((bevy::ui::Checked, sheet::background("spells.entry.chosen")));
     }
     if let Some(cell) = icon {
         let image = c
@@ -296,7 +280,7 @@ fn entry_row(
     }
     let formula = label(c, s, lines, words);
     c.entity(formula)
-        .try_insert(TextColor(Color::srgb_u8(217, 202, 161)));
+        .try_insert(sheet::text_color("spells.entry.words"));
     row
 }
 pub fn card(entry: &SpellCatalogEntry) -> Card {
@@ -343,18 +327,7 @@ pub fn card(entry: &SpellCatalogEntry) -> Card {
 }
 fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, shown: &Card) {
     c.entity(parent).despawn_children();
-    let list = container(
-        c,
-        parent,
-        sheet::styled(
-            "spells.dock.rows",
-            Node {
-                height: px(LISTED),
-                ..default()
-            },
-        ),
-        36,
-    );
+    let list = container(c, parent, sheet::named("spells.dock.rows"), 36);
     c.entity(list)
         .try_insert((ScrollArea, super::dialog::RememberScroll("spell-dock", 0)));
     if shown.rows.is_empty() {

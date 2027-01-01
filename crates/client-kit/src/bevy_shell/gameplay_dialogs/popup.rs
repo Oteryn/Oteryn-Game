@@ -17,7 +17,6 @@ pub const ENTRY_HEIGHT: f32 = 16.;
 pub const ENTRY_SPACING: f32 = 3.;
 pub(in crate::bevy_shell) const SHORTCUT_GAP: f32 = 40.;
 const PADDING: f32 = 4.;
-const CHECK_SIZE: f32 = 12.;
 /// OTClient's `$disabled` caption is a grey below the white of a usable entry.
 pub(in crate::bevy_shell) const DISABLED: Color = Color::srgb_u8(112, 112, 112);
 
@@ -301,17 +300,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                         look.unchecked.clone()
                     };
                     let check = commands
-                        .spawn((
-                            Pickable::IGNORE,
-                            sheet::styled(
-                                "popup.check",
-                                Node {
-                                    width: px(CHECK_SIZE),
-                                    height: px(CHECK_SIZE),
-                                    ..default()
-                                },
-                            ),
-                        ))
+                        .spawn((Pickable::IGNORE, sheet::named("popup.check")))
                         .id();
                     match image {
                         Some(image) => {

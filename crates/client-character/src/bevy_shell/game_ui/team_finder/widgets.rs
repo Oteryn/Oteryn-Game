@@ -382,20 +382,7 @@ fn space_of(commands: &mut Commands, parent: Entity, width: f32) {
 
 fn page_root(commands: &mut Commands, dialog: Entity, tab: Tab, name: &'static str) -> Entity {
     commands
-        .spawn((
-            tab,
-            sheet::styled(
-                name,
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(dialog),
-        ))
+        .spawn((tab, sheet::named(name), ChildOf(dialog)))
         .id()
 }
 

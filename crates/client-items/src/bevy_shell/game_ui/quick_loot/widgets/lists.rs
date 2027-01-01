@@ -53,9 +53,11 @@ pub(super) fn spawn(
         commands.entity(row).try_insert(HoverText(hint.to_owned()));
         commands
             .spawn((
-                source::button_caption("×", skins.font.clone()),
+                crate::bevy_shell::local_art::controls::REMOVE,
+                sheet::named("quick_loot.remove.mark"),
+                Pickable::IGNORE,
                 ChildOf(row),
             ))
-            .try_insert(sheet::named("quick_loot.remove.mark"));
+            .with_child(source::button_caption("×", skins.font.clone()));
     }
 }

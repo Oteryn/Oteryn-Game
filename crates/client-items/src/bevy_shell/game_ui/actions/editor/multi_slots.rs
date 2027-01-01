@@ -11,7 +11,6 @@ use bevy::picking::{
     pointer::PointerButton,
 };
 
-const PLACE: f32 = 34.;
 const NUMERALS: [&str; 3] = ["I", "II", "III"];
 pub(super) const SCRIM: Color = Color::srgba(0., 0., 0., 0.65);
 
@@ -90,13 +89,7 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 Place(index),
                 Hovered::default(),
                 source::frame(skins.inset.clone(), [1.; 4]),
-                sheet::styled(
-                    "action_editor.place",
-                    Node {
-                        height: px(PLACE),
-                        ..default()
-                    },
-                ),
+                sheet::named("action_editor.place"),
                 ChildOf(row),
             ))
             .observe(hold)

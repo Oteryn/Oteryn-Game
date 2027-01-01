@@ -22,8 +22,6 @@ const COPY: ButtonArt = ButtonArt::new(
 );
 /// Opens and closes the summary of the gains.
 pub(super) const FOLD: [ButtonArt; 2] = [MAXIMISE, MINIMISE];
-/// OTClient's `mainPanel`.
-const MAIN: Vec2 = Vec2::new(968., 522.);
 /// The height of the row of tabs and the width of one of the three.
 const TABS: f32 = 36.;
 const TAB: f32 = 322.;
@@ -125,13 +123,7 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
     let main = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "wheel.page",
-                Node {
-                    height: px(MAIN.y),
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.page"),
             ChildOf(panel),
         ))
         .id();
@@ -265,18 +257,7 @@ impl Window {
         );
         if !fits {
             commands.entity(self.main).despawn_children();
-            let page = group(
-                commands,
-                self.main,
-                sheet::styled(
-                    "wheel.body",
-                    Node {
-                        width: px(MAIN.x),
-                        height: px(MAIN.y),
-                        ..default()
-                    },
-                ),
-            );
+            let page = group(commands, self.main, sheet::named("wheel.body"));
             self.body = Some(match state.tab {
                 GEMS => Body::Gems(Box::new(atelier::build(commands, draw, page))),
                 WORKSHOP => Body::Workshop(Box::new(workshop::build(commands, draw, page))),

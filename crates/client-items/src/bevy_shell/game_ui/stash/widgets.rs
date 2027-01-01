@@ -371,7 +371,7 @@ pub fn build(
             prices::Label,
             source::text("", source::font(skins.font.clone(), false)),
             prices::tooltip_node(None),
-            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
+            sheet::background("stash.tooltip"),
             ZIndex(1),
         ));
         status_parent = content;

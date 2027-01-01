@@ -198,7 +198,7 @@ pub fn setup(
             });
         commands
             .entity(history)
-            .try_insert(BackgroundColor(Color::srgb_u8(67, 67, 66)));
+            .try_insert(sheet::background("chat.log.skinned"));
         if let Some(texture) = assets
             .as_deref()
             .and_then(|assets| super::super::viewport::sidebar_texture(assets, catalog.as_deref()))

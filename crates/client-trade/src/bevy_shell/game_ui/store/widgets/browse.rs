@@ -328,15 +328,7 @@ fn sunken(commands: &mut Commands, skin: &Skins, parent: Entity, name: &'static 
     commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                name,
-                Node {
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named(name),
             ChildOf(parent),
         ))
         .id()

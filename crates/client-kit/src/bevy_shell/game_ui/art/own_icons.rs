@@ -140,6 +140,11 @@ pub const CENTRED: &[(&str, [u32; 2], Art)] = &[
     ),
     ("minimap-float", [20, 20], ADDITIONAL),
     (
+        "report-kills",
+        [12, 12],
+        Art::new("images/skin/classic/icon-killtracker-widget.png", 11, 11),
+    ),
+    (
         "options-basic",
         [13, 13],
         Art::new("images/icon-options.png", 13, 13),

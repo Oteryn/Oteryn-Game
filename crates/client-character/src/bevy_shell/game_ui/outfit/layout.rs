@@ -121,7 +121,7 @@ pub(super) fn checkbox(
     if !enabled {
         commands
             .entity(text)
-            .try_insert(TextColor(Color::srgb_u8(135, 135, 135)));
+            .try_insert(sheet::text_color("outfit.checkbox.disabled"));
     }
     commands.entity(entity).add_children(&[check, text]);
     commands.entity(parent).add_child(entity);
