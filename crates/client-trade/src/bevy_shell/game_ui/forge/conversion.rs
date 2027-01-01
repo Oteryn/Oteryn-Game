@@ -5,6 +5,7 @@ use super::{
     wording::{CORE, DUST, SLIVER, Slot},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 
 /// Dust for `SLIVERS` slivers, and slivers for one core.
 const DUST_COST: u64 = 60;
@@ -125,13 +126,15 @@ pub(super) fn build(commands: &mut Commands, page: Entity) -> View {
     let columns = group(
         commands,
         page,
-        Node {
-            width: percent(100.),
-            height: px(255.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::SpaceBetween,
-            ..default()
-        },
+        sheet::styled(
+            "forge.conversion",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            },
+        ),
     );
     View {
         columns,
@@ -163,15 +166,16 @@ impl View {
                 Region::new(group(
                     commands,
                     inner,
-                    Node {
-                        width: percent(100.),
-                        height: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::top(px(5.)),
-                        row_gap: px(10.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "forge.conversion.offers",
+                        Node {
+                            width: percent(100.),
+                            height: percent(100.),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                 ))
             })
         });
@@ -189,11 +193,13 @@ impl View {
                 let paying = group(
                     commands,
                     holder,
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(2.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "forge.conversion.payment",
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    ),
                 );
                 let slot = place(
                     commands,
@@ -241,12 +247,14 @@ impl View {
                 let text = group(
                     commands,
                     holder,
-                    Node {
-                        margin: UiRect::top(px(-5.)),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "forge.conversion.text",
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                 );
                 for line in offer.result.lines() {
                     result(commands, skins, text, line, given);
@@ -268,11 +276,13 @@ fn result(commands: &mut Commands, skins: &Skins, parent: Entity, line: &str, gi
     let row = group(
         commands,
         parent,
-        Node {
-            column_gap: px(3.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "forge.conversion.result",
+            Node {
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let mut words = String::new();
     for word in line.split_whitespace() {

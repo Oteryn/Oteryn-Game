@@ -5,6 +5,7 @@ use super::{
     *,
 };
 use crate::bevy_shell::local_art::controls::{BuiltIn, Sign};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -76,7 +77,7 @@ pub struct Window {
     result: Option<ResultWindow>,
 }
 
-pub(super) fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+pub(super) fn group(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     commands.spawn((node, ChildOf(parent))).id()
 }
 
@@ -92,20 +93,16 @@ pub fn dialog(
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(width),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(29.),
-                    bottom: px(16.),
+            sheet::styled(
+                "forge.dialog",
+                Node {
+                    width: px(width),
+                    max_width: percent(100.),
+                    max_height: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -139,14 +136,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
         group(
             commands,
             panel,
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                column_gap: px(5.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "forge.row",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         )
     };
     let tabs = row(commands, TABS);
@@ -167,16 +166,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
         .id();
     commands.spawn((
         crate::bevy_shell::local_art::skin::Dress::Groove,
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            flex_shrink: 0.,
-            margin: UiRect::bottom(px(5.)),
-            border: UiRect::bottom(px(1.)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb_u8(112, 112, 112)),
-        BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        sheet::styled(
+            "forge.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::border_color("forge.separator"),
+        sheet::background("forge.separator"),
         ChildOf(panel),
     ));
     let footer = row(commands, 20.);
@@ -186,19 +185,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
     // The server's word lies over the lower end of the page while there is one.
     let status = commands
         .spawn((
-            Name::new("forge.status"),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                left: px(16.),
-                right: px(16.),
-                min_height: px(18.),
-                padding: UiRect::axes(px(7.), px(1.)),
-                column_gap: px(5.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "forge.status",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb_u8(64, 64, 64)),
             ZIndex(1),
             ChildOf(panel),
@@ -207,14 +203,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
     let funds = group(
         commands,
         footer,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            height: percent(100.),
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "forge.funds",
+            Node {
+                flex_grow: 1.,
+                min_width: px(0.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let close = button(
         commands,
@@ -317,14 +315,16 @@ impl Window {
             let page = group(
                 commands,
                 self.main,
-                Node {
-                    width: px(MAIN.x),
-                    height: px(MAIN.y),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "forge.page.body",
+                    Node {
+                        width: px(MAIN.x),
+                        height: px(MAIN.y),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             );
             let body = match state.tab {
                 Tab::Fusion | Tab::Transfer => {
@@ -377,13 +377,15 @@ impl Window {
             let body = group(
                 commands,
                 panel,
-                Node {
-                    width: percent(100.),
-                    height: px(187.),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "forge.result",
+                    Node {
+                        width: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             );
             let pictures = group(
                 commands,
@@ -566,20 +568,20 @@ pub(super) fn amount(
     let field = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                min_width: px(width),
-                height: px(20.),
-                flex_shrink: 0.,
-                padding: px(2.).horizontal(),
-                column_gap: px(2.),
-                justify_content: if hover.is_some() {
-                    JustifyContent::End
-                } else {
-                    JustifyContent::Center
+            sheet::styled(
+                "forge.amount",
+                Node {
+                    min_width: px(width),
+                    flex_shrink: 0.,
+                    justify_content: if hover.is_some() {
+                        JustifyContent::End
+                    } else {
+                        JustifyContent::Center
+                    },
+                    align_items: AlignItems::Center,
+                    ..default()
                 },
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -682,28 +684,32 @@ pub(super) fn boxed(
     let frame = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(size.x),
-                height: px(size.y),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: px(2.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "forge.box",
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     let head = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: px(17.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::styled(
+                "forge.box.title",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("forge.box.title"),
             ChildOf(frame),
         ))
         .id();
@@ -711,15 +717,17 @@ pub(super) fn boxed(
     group(
         commands,
         frame,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            padding: UiRect::new(px(5.), px(5.), px(3.), px(5.)),
-            justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "forge.box.content",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     )
 }
 
@@ -732,15 +740,16 @@ pub(super) fn description(
 ) -> Entity {
     let frame = commands
         .spawn((
-            Name::new("forge.description"),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                padding: px(7.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "forge.description",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -826,12 +835,13 @@ pub fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier: u8) {
     if tier > 0 {
         let mut label = commands.spawn((
             source::text(format!("T{tier}"), source::font(skins.font.clone(), false)),
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(2.),
-                top: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "forge.tier",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ZIndex(3),
             ChildOf(parent),
         ));
