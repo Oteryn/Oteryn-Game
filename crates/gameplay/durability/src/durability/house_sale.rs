@@ -153,40 +153,54 @@ impl DurabilityRoot {
         request: HouseSaleRequest,
         loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
     ) -> Result<Option<HouseSaleSnapshot>> {
-        if request.action == 0 || !request.valid() || command.game_session_id() != fence.game_session_id {
+        if request.action == 0
+            || !request.valid()
+            || command.game_session_id() != fence.game_session_id
+        {
             return Err(HouseSaleError::Rejected);
         }
-        let recovery = authority.record_for(self).map_err(|_| HouseSaleError::Rejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| HouseSaleError::Rejected)?;
         let work = sale_inspection(fence, command, request);
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let inspected = port(&mut tx, &node, work.mode, &work.p).await?;
-            let lost_house = matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
-                && loss_epoch.is_some();
-            if lost_house
-                && let Some(epoch) = loss_epoch
-                && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
-            {
-                return Ok(Err(HouseSaleError::Rejected));
-            }
-            if inspected.get("conflict").is_some() {
-                return Ok(Err(HouseSaleError::Conflict));
-            }
-            let result = if let Some(prior) = inspected.get("prior") {
-                snapshot(prior.clone()).map(Some)
-            } else if lost_house
-                || port(&mut tx, &node, "fence", &work.p).await? == Value::Bool(true)
-            {
-                Ok(None)
-            } else {
-                Err(HouseSaleError::Rejected)
-            };
-            super::db::commit_semantic_read(tx, deadline).await?;
-            Ok(result)
-        })).await?
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let inspected = port(&mut tx, &node, work.mode, &work.p).await?;
+                    let lost_house =
+                        matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+                            && loss_epoch.is_some();
+                    if lost_house
+                        && let Some(epoch) = loss_epoch
+                        && !super::house_hireling::fence::assert_house_loss_fence(
+                            &mut tx, &node, &fence, epoch,
+                        )
+                        .await?
+                    {
+                        return Ok(Err(HouseSaleError::Rejected));
+                    }
+                    if inspected.get("conflict").is_some() {
+                        return Ok(Err(HouseSaleError::Conflict));
+                    }
+                    let result = if let Some(prior) = inspected.get("prior") {
+                        snapshot(prior.clone()).map(Some)
+                    } else if lost_house
+                        || port(&mut tx, &node, "fence", &work.p).await? == Value::Bool(true)
+                    {
+                        Ok(None)
+                    } else {
+                        Err(HouseSaleError::Rejected)
+                    };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
     }
 }
 fn sale_inspection(
@@ -194,15 +208,20 @@ fn sale_inspection(
     command: CommandRef,
     request: HouseSaleRequest,
 ) -> Work {
-    let world_id=fence.runtime_scope.world_id();
-    let channel=match fence.runtime_scope { RuntimeScopeRefV1::Channel{channel_id,..}=>Some(hex(channel_id.as_bytes())),RuntimeScopeRefV1::Instance{..}=>None };
+    let world_id = fence.runtime_scope.world_id();
+    let channel = match fence.runtime_scope {
+        RuntimeScopeRefV1::Channel { channel_id, .. } => Some(hex(channel_id.as_bytes())),
+        RuntimeScopeRefV1::Instance { .. } => None,
+    };
     let mut p = json!({"world":hex(world_id.as_bytes()),"channel":channel,
         "generation":fence.scope_ownership_generation.get().to_string(),"session":hex(fence.game_session_id.as_bytes()),
         "character":hex(fence.character_id.as_bytes()),"command":command.command_id().get().to_string(),
         "connection":fence.connection_generation.get().to_string(),"lease":fence.character_lease_generation.to_string(),
         "action":request.action,"house":request.house,"revision":request.expected_revision.to_string(),
         "due":request.due_at_unix_ms,"recipient":request.recipient,"price":request.price,"after":request.after_house});
-    if let RuntimeScopeRefV1::Instance {instance_id,..}=fence.runtime_scope {p["instance"]=hex(&instance_id).into();}
+    if let RuntimeScopeRefV1::Instance { instance_id, .. } = fence.runtime_scope {
+        p["instance"] = hex(&instance_id).into();
+    }
     Work {
         p,
         mode: "inspect",
@@ -284,18 +303,24 @@ async fn execute(
     lock_admission_relations(tx).await?;
     let value = port(tx, node, work.mode, &work.p).await?;
     if value.is_null() {
-        #[cfg(test)] eprintln!("T135 native sale refused mode={} action={}",work.mode,work.p["action"]);
+        #[cfg(test)]
+        eprintln!(
+            "T135 native sale refused mode={} action={}",
+            work.mode, work.p["action"]
+        );
         return Err(HouseSaleError::Rejected);
     }
     if value.get("conflict").is_some() {
         return Err(HouseSaleError::Conflict);
     }
-    if value.get("prior").is_none() && port(tx,node,"fence",&work.p).await? != Value::Bool(true) {
+    if value.get("prior").is_none() && port(tx, node, "fence", &work.p).await? != Value::Bool(true)
+    {
         return Err(HouseSaleError::Rejected);
     }
     if value.get("new").and_then(Value::as_bool) == Some(true) {
         if let Some(operation) = value.get("disposition").and_then(Value::as_str) {
-            super::house_disposition::write_actor_disposition_audit(tx,node,&work.p,operation).await?;
+            super::house_disposition::write_actor_disposition_audit(tx, node, &work.p, operation)
+                .await?;
         }
         if let Some(event) = value.get("event").and_then(Value::as_str) {
             audit::write(tx, node, &work.p, event).await?;

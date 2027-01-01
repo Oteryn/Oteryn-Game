@@ -106,12 +106,35 @@ pub(in crate::play) fn prepare(
         return oteryn_client_ui::house::read_acl(&mut panel.model, selector)
             .map_err(str::to_owned);
     }
-    let members = || {
-        panel.fields[4]
-            .split_whitespace()
-            .map(uuid)
-            .collect::<Result<Vec<_>, _>>()
-    };
+    let mut members = Vec::new();
+    let mut names = Vec::new();
+    if matches!(selection, 3..=5 | 19) {
+        for line in panel.fields[4]
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+        {
+            // Keep a loaded member's stable identity, even after a later rename.
+            let loaded = panel.model.acl_snapshot.as_ref().and_then(|snapshot| {
+                let index = snapshot.member_names.iter().position(|name| name == line)?;
+                snapshot.members.get(index).copied()
+            });
+            if let Some(id) = loaded {
+                members.push(id);
+            } else if let Ok(ids) = line
+                .split_whitespace()
+                .map(uuid)
+                .collect::<Result<Vec<_>, _>>()
+            {
+                members.extend(ids);
+            } else {
+                names.push(line.to_owned());
+            }
+            if members.len() + names.len() > 200 {
+                return Err("At most 200 members".into());
+            }
+        }
+    }
     let amount = || {
         panel.fields[3]
             .trim()
@@ -121,8 +144,8 @@ pub(in crate::play) fn prepare(
     let action = match selection {
         0 | 1 | 7 | 9 => None,
         2 => Some(Action::Bid(amount()?)),
-        3 => Some(Action::Guests(members()?)),
-        4 => Some(Action::Subowners(members()?)),
+        3 => Some(Action::Guests(members)),
+        4 => Some(Action::Subowners(members)),
         5 | 19 => {
             let coordinates = panel.fields[5].split_whitespace().collect::<Vec<_>>();
             let [x, y, floor] = coordinates.as_slice() else {
@@ -139,7 +162,7 @@ pub(in crate::play) fn prepare(
                     .get(panel.model.index)
                     .ok_or(tr!("Select a house"))?
                     .acl_revision,
-                members: members()?,
+                members,
             })
         }
         6 => Some(Action::Kick(uuid(panel.fields[4].trim())?)),
@@ -156,10 +179,14 @@ pub(in crate::play) fn prepare(
         controller::submit(&mut panel.model, selection, action)
     }
     .map_err(str::to_owned);
-    if result.is_ok() {
-        panel.fields[6].clear();
+    let mut command = result?;
+    if !names.is_empty() {
+        command =
+            oteryn_client_runtime::house::with_acl_names(command, &names).map_err(str::to_owned)?;
+        panel.model.pending = Some(command.clone());
     }
-    result
+    panel.fields[6].clear();
+    Ok(command)
 }
 fn guild_rules(text: &str) -> Result<Vec<&str>, &'static str> {
     let rules: Vec<_> = text

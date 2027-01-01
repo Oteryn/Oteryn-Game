@@ -1,5 +1,4 @@
 //! Inert retained-value reads. No content admission, effects or controller authority.
-use crate::durability::db::commit_semantic_read;
 use super::{
     DurableProficiencyState, ProficiencyCause, ProficiencyLineCandidate, ProficiencyOccurrence,
 };
@@ -11,7 +10,8 @@ use crate::durability::character_authority::{
 };
 use crate::durability::character_proficiency_modification::load_track_modifications;
 use crate::durability::character_progression::{CharacterProgressionError, numeric_u64, uuid_text};
-use crate::durability::db::{begin_semantic_transaction};
+use crate::durability::db::begin_semantic_transaction;
+use crate::durability::db::commit_semantic_read;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use sqlx::Row;
 use std::collections::BTreeMap;

@@ -129,6 +129,7 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                     key: SortKey::Weight,
                     descending: true,
                     recursive: false,
+                    containers_first: false,
                 }
             );
             assert!(client.menu_rows().is_empty());
@@ -145,6 +146,21 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                 .collect();
             assert_eq!(marked, ["Sort Descending by Weight [x]"]);
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_sort_keeps_the_bags_first_when_the_menu_says_so() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        open(&mut client)?;
+        client.choose("Sort Containers First")?;
+        open(&mut client)?;
+        client.drain();
+        client.choose("Sort Ascending by Name")?;
+        let request = sorted(&mut client)?;
+        assert!(request.containers_first && !request.recursive);
         Ok(())
     })
 }

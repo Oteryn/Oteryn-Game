@@ -128,11 +128,17 @@ fn forecast_matches_death_ladders_skull_aol_and_adventurer_precedence()
 }
 
 #[test]
-fn retro_forecast_consumes_regular_blessings_and_applies_higher_loss()
--> Result<(), DurabilityError> {
+fn retro_forecast_consumes_regular_blessings_and_applies_higher_loss() -> Result<(), DurabilityError>
+{
     let f = facts();
-    let open = project(Facts { world: Some(FieldWorldType::RetroOpen), ..f })?;
-    let hardcore = project(Facts { world: Some(FieldWorldType::RetroHardcore), ..f })?;
+    let open = project(Facts {
+        world: Some(FieldWorldType::RetroOpen),
+        ..f
+    })?;
+    let hardcore = project(Facts {
+        world: Some(FieldWorldType::RetroHardcore),
+        ..f
+    })?;
     let open_pvp = open.pvp.ok_or(DurabilityError::InvalidStoredState)?;
     let hardcore_pvp = hardcore.pvp.ok_or(DurabilityError::InvalidStoredState)?;
     assert_eq!(open_pvp.consumption, Consumption::Regular);

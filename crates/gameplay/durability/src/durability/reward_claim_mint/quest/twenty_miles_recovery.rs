@@ -43,7 +43,10 @@ pub(super) async fn missing(
         .ok_or(DurabilityError::InvalidStoredState)?;
     let character = fence.character_id.as_bytes().as_slice();
 
-    let recovery = callback.key.strip_suffix("-after-report").unwrap_or(&callback.key);
+    let recovery = callback
+        .key
+        .strip_suffix("-after-report")
+        .unwrap_or(&callback.key);
     let recovery_keys = [recovery.to_owned(), format!("{recovery}-after-report")];
     // The root lock serializes this Character's reward writers. Lock the exact
     // issued instances too, including those in other players' or Ground custody.

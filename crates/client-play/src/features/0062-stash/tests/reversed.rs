@@ -47,6 +47,7 @@ async fn reversed_withdrawal_preserves_receipt_on_failed_page_probe() -> Result<
             definition_revision: "r1".into(),
             quantity: 12,
             migration_required: false,
+            marketable: None,
             stack_maximum: None,
         }];
     }
@@ -137,6 +138,7 @@ async fn replayed_price_answers_are_shown() -> Result<(), Error> {
         m.stash.selected = true;
         m.stash.open = true;
         m.stash.rows = vec![stash::StashRow {
+            marketable: None,
             handle: [7; 16],
             definition_key: "item.apple".into(),
             definition_revision: "r1".into(),

@@ -1,26 +1,34 @@
 use super::*;
 
 #[test]
-fn service_waits_for_admission_before_holding_portfolio() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn service_waits_for_admission_before_holding_portfolio()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(false, false, false)
 }
 
 #[test]
-fn fresh_admission_waits_for_relations_before_holding_portfolio() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn fresh_admission_waits_for_relations_before_holding_portfolio()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(true, false, false)
 }
 
 #[test]
-fn busy_portfolio_does_not_hold_admission_relations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn busy_portfolio_does_not_hold_admission_relations()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(true, true, false)
 }
 
 #[test]
-fn concurrent_portfolio_insert_does_not_hold_admission_relations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn concurrent_portfolio_insert_does_not_hold_admission_relations()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(false, true, true)
 }
 
-fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, inserting: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn portfolio_lock_order(
+    fresh_admission: bool,
+    portfolio_blocked: bool,
+    inserting: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
             use sqlx::Connection;

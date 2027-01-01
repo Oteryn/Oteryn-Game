@@ -1,9 +1,9 @@
 //! Equipment authority under the actual named House admission fence.
-use crate::durability::db::pass_locks::PassKeys;
-use super::*;
 use super::super::house_hireling::fence::{
     assert_house_custody_fence, assert_house_inventory_fence,
 };
+use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 
 #[derive(Clone, Copy)]
 pub(crate) enum HouseEquipmentAccess {
@@ -21,9 +21,9 @@ pub(crate) async fn read_house_equipment_in_transaction(
     origin_channel: [u8; 16],
     content_digest: [u8; 32],
 ) -> Result<EquipmentSnapshot> {
-    let authority = assert_house_equipment_authority(
-        tx, node, fence, origin_channel, content_digest, None,
-    ).await?;
+    let authority =
+        assert_house_equipment_authority(tx, node, fence, origin_channel, content_digest, None)
+            .await?;
     read_equipment_in_transaction(tx, &authority).await
 }
 
@@ -36,8 +36,15 @@ pub(super) async fn assert_house_equipment_authority(
     command: Option<CommandRef>,
 ) -> Result<EquipmentAuthority> {
     prove_house_equipment_authority(
-        tx, node, fence, origin_channel, content_digest, command, HouseEquipmentAccess::Service,
-    ).await
+        tx,
+        node,
+        fence,
+        origin_channel,
+        content_digest,
+        command,
+        HouseEquipmentAccess::Service,
+    )
+    .await
 }
 
 async fn prove_house_equipment_authority(
@@ -87,8 +94,12 @@ pub(crate) async fn assert_house_equipment_content(
     sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea,'hex')::uuid::text || ':' || encode($2::bytea,'hex')::uuid::text,0))")
         .bind(world.as_slice()).bind(origin_channel.as_slice()).execute(&mut **tx).await?;
     let authorized = match access {
-        HouseEquipmentAccess::Service => assert_house_inventory_fence(tx, node, fence, origin_channel).await?,
-        HouseEquipmentAccess::Clock => assert_house_custody_fence(tx, node, fence, origin_channel).await?.is_some(),
+        HouseEquipmentAccess::Service => {
+            assert_house_inventory_fence(tx, node, fence, origin_channel).await?
+        }
+        HouseEquipmentAccess::Clock => assert_house_custody_fence(tx, node, fence, origin_channel)
+            .await?
+            .is_some(),
     };
     if !authorized {
         return Err(rejected("current named House"));
@@ -110,7 +121,15 @@ impl DurabilityRoot {
         origin_channel: [u8; 16],
         content_digest: [u8; 32],
     ) -> Result<MovementEquipmentSnapshot> {
-        self.read_house_equipment_for(recovery, node, fence, origin_channel, content_digest, HouseEquipmentAccess::Service).await
+        self.read_house_equipment_for(
+            recovery,
+            node,
+            fence,
+            origin_channel,
+            content_digest,
+            HouseEquipmentAccess::Service,
+        )
+        .await
     }
 
     pub async fn read_house_clock_equipment(
@@ -121,7 +140,15 @@ impl DurabilityRoot {
         origin_channel: [u8; 16],
         content_digest: [u8; 32],
     ) -> Result<MovementEquipmentSnapshot> {
-        self.read_house_equipment_for(recovery, node, fence, origin_channel, content_digest, HouseEquipmentAccess::Clock).await
+        self.read_house_equipment_for(
+            recovery,
+            node,
+            fence,
+            origin_channel,
+            content_digest,
+            HouseEquipmentAccess::Clock,
+        )
+        .await
     }
 
     async fn read_house_equipment_for(
@@ -148,11 +175,21 @@ impl DurabilityRoot {
                     super::super::db::lock_admission_relations(&mut tx).await?;
                     let equipment = async {
                         let authority = prove_house_equipment_authority(
-                            &mut tx, &node, &fence, origin_channel, content_digest, None, access,
-                        ).await?;
+                            &mut tx,
+                            &node,
+                            &fence,
+                            origin_channel,
+                            content_digest,
+                            None,
+                            access,
+                        )
+                        .await?;
                         read_equipment_in_transaction(&mut tx, &authority).await
-                    }.await.map_err(|_: EquipmentError| DurabilityError::Unavailable)?;
-                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
+                    }
+                    .await
+                    .map_err(|_: EquipmentError| DurabilityError::Unavailable)?;
+                    let movement =
+                        MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(movement)
                 })

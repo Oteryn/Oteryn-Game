@@ -41,7 +41,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
         kind: wire::COMMAND_TYPE_CHARM_PROGRESSION,
-        payload: wire::encode_charm_progression_request(&action)
+        payload: wire::encode_charm_progression_with_totals(&action)
             .map_err(|_| tr!("Invalid charm request"))?,
     })
 }
@@ -108,7 +108,13 @@ pub(in crate::play) fn apply(
         return;
     };
     let feedback = outcome_text(reply.outcome);
-    panel.feedback = if reply.fee_gold == 0 {
+    panel.feedback = if reply.fee_gold == 0
+        && matches!(
+            reply.outcome,
+            wire::CharmProgressionOutcome::ResetAll(wire::CharmRemoveDisposition::Removed)
+        ) {
+        tr!("All charms reset for free.").into()
+    } else if reply.fee_gold == 0 {
         feedback.into()
     } else {
         lfmt!("{} Paid {} gold.", feedback, reply.fee_gold)

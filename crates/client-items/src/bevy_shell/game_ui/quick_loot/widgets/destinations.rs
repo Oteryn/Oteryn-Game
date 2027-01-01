@@ -200,6 +200,18 @@ pub(super) fn render(
             commands
                 .entity(row)
                 .try_insert(sheet::named("quick_loot.target.buttons"));
+            if recipient == Some(Recipient::Container) {
+                button(
+                    commands,
+                    skins,
+                    row,
+                    key,
+                    Kind::OpenBag(kind, category),
+                    "Open",
+                    36.,
+                    panel,
+                );
+            }
             if recipient == Some(Recipient::MainContainer) {
                 button(
                     commands,

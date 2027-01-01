@@ -98,14 +98,24 @@ pub(super) fn browse(
     resources: wire::Resources,
 ) -> TestResult {
     let (id, request) = preview(live)?;
-    assert_eq!(request.selection, wire::Selection::Browse { after: 0 });
+    assert_eq!(request.selection, wire::Selection::BrowseSlots { after: 0 });
     let page = wire::Page {
         after: 0,
         next: None,
         items,
         resources,
     };
-    answer(live, id, request.nonce, wire::Payload::Page(page))
+    let groups = page
+        .items
+        .iter()
+        .map(|item| if item.container { 0 } else { 5 })
+        .collect();
+    answer(
+        live,
+        id,
+        request.nonce,
+        wire::Payload::SlotPage(page, groups),
+    )
 }
 
 /// The window opened with its keys, with three equal items and enough for a fusion.

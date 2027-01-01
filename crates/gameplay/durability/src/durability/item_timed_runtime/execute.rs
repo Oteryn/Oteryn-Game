@@ -14,8 +14,12 @@ pub(super) async fn apply(
         tx,
         fence,
         request,
-        matches!(request.operation, TimedOperation::Advance(_) | TimedOperation::Use { elapsed_ms: 1.. }),
-    ).await?;
+        matches!(
+            request.operation,
+            TimedOperation::Advance(_) | TimedOperation::Use { elapsed_ms: 1.. }
+        ),
+    )
+    .await?;
     let revision = result.revision;
     if revision != request.expected_revision {
         return Ok(TimedItemResult::refused(TimedDisposition::Stale));
@@ -101,7 +105,6 @@ pub(super) async fn apply(
     Ok(result)
 }
 
-
 pub(super) async fn inspect(
     tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
     fence: &CurrentCharacterGameplayFence,
@@ -128,9 +131,14 @@ async fn read_held(
         held_item_query!(" FOR UPDATE OF i")
     };
     let row = sqlx::query(query)
-        .bind(request.item.as_slice()).bind(fence.character_id.as_bytes().as_slice())
-        .bind(matches!(request.operation, TimedOperation::Use { elapsed_ms: 0 }))
-        .fetch_optional(&mut ***tx).await?;
+        .bind(request.item.as_slice())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(matches!(
+            request.operation,
+            TimedOperation::Use { elapsed_ms: 0 }
+        ))
+        .fetch_optional(&mut ***tx)
+        .await?;
     let Some(row) = row else {
         return Err(TimedWriteError::NotHeld);
     };

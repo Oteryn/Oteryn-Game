@@ -117,13 +117,20 @@ pub(super) async fn load(
     }
     let mut progress = CanonicalProgress::decode(&text)?;
     let materialized_legacy = progress.legacy.discovered
-        && request.subareas.iter().any(|(_, id)| !progress.subareas.contains_key(id));
+        && request
+            .subareas
+            .iter()
+            .any(|(_, id)| !progress.subareas.contains_key(id));
     progress.convert(request);
     // Canonical POIs belong to the stored bundle and subarea. The current
     // candidate pool depends on the player's view and is only for new draws.
     if row.try_get::<Vec<u8>, _>("bundle_digest")? != request.bundle {
         // Crystal geometry revision invalidation keeps completed states.
-        for state in progress.subareas.values_mut().filter(|state| !state.discovered) {
+        for state in progress
+            .subareas
+            .values_mut()
+            .filter(|state| !state.discovered)
+        {
             state.exploration = None;
         }
     }

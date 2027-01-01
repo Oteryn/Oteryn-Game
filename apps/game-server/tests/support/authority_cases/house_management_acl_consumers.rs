@@ -105,7 +105,8 @@ async fn replace(
             CommandId::new(command).map_err(debug)?,
         ),
         action: HouseManagementAction::ReplaceAcl {
-                ordered: false,
+            names: Vec::new(),
+            ordered: false,
             list,
             expected_revision,
             members,

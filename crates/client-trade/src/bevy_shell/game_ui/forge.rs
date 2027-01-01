@@ -141,7 +141,7 @@ pub struct State {
     history_page: usize,
     /// The history tab still has to ask for its rows.
     history_owed: bool,
-    history: Option<Vec<(u64, Receipt)>>,
+    history: Option<Vec<history::Entry>>,
     /// The forgeable items; they stay on the screen while the server lists them anew.
     pub items: Vec<wire::Item>,
     balance: Balance,

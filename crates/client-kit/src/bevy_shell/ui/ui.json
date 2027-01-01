@@ -1405,7 +1405,7 @@
   "inspect.columns": {"min_height": 317, "column_gap": 10, "width": "100%", "shrink": 0},
   "inspect.content": {"min_height": 0, "row_gap": 10, "flow": "column", "width": "100%"},
   "inspect.footer": {"row_gap": 5, "column_gap": 5, "justify": "end", "width": "100%", "wrap": true, "shrink": 0},
-  "inspect.grant": {"column_gap": 8, "shrink": 0, "align": "center"},
+  "inspect.grant": {"column_gap": 8, "row_gap": 4, "width": "100%", "wrap": true, "shrink": 0, "align": "center"},
   "inspect.header": {"column_gap": 5, "shrink": 0, "width": "100%", "align": "end"},
   "inspect.others": {"row_gap": 5, "column_gap": 5, "width": "100%", "wrap": true, "shrink": 0},
   "inspect.portrait": {"width": 96, "height": 96},

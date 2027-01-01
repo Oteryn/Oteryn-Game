@@ -42,6 +42,12 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
+        if result.status == CommandStatus::Rejected
+            && matches!(request.selection, wire::Selection::BrowseSlots { .. })
+        {
+            panel.preview.legacy_browse = true;
+            panel.preview.refresh = true;
+        }
         if pair {
             panel.preview.quote = None;
         }
@@ -74,6 +80,19 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
             panel.resource_dialog.reset();
             panel.resource_dialog.content =
                 Some(crate::item_forge::resource_dialog::Content::Effects(e));
+        }
+        (wire::Selection::BrowseSlots { after }, wire::Payload::SlotPage(page, groups))
+            if page.after == after =>
+        {
+            for (item, group) in page.items.iter().zip(groups) {
+                if !panel.preview.remember(item.clone()) {
+                    panel.preview.feedback = Some("Refresh the bounded item list".into());
+                    return;
+                }
+                panel.preview.slot_groups.insert(item.handle.get(), group);
+            }
+            panel.preview.page = Some(page);
+            panel.preview.feedback = None;
         }
         (wire::Selection::Browse { after }, wire::Payload::Page(page)) if page.after == after => {
             for item in &page.items {

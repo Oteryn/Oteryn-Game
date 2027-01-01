@@ -399,7 +399,13 @@ pub(super) async fn write_checkpoint_with_nested_crusher(
         return Ok(outcome);
     }
     if nested_crusher
-        && !nested_crusher_held(connection, holder, request.item_instance_id, request.transaction_id).await?
+        && !nested_crusher_held(
+            connection,
+            holder,
+            request.item_instance_id,
+            request.transaction_id,
+        )
+        .await?
     {
         return Err(TimedWriteError::NotHeld);
     }
@@ -733,8 +739,15 @@ pub(super) async fn write_expiry_with_nested_crusher(
         return Ok(outcome);
     }
     if nested_crusher
-        && (request.target.is_some() || request.reason != ExpireReason::ChargesExhausted
-            || !nested_crusher_held(connection, holder, request.item_instance_id, request.transaction_id).await?)
+        && (request.target.is_some()
+            || request.reason != ExpireReason::ChargesExhausted
+            || !nested_crusher_held(
+                connection,
+                holder,
+                request.item_instance_id,
+                request.transaction_id,
+            )
+            .await?)
     {
         return Err(TimedWriteError::NotHeld);
     }

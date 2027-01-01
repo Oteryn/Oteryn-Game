@@ -30,6 +30,8 @@ pub struct ContainerPanel {
     pub reveal: bool,
     pub house_capacity_v2: bool,
     pub views: Option<ContainerViews>,
+    inbox_root: Option<ItemHandle>,
+    awaiting_inbox: bool,
     pub pages_selected: bool,
     pages: BTreeMap<u8, pages::PageMetadata>,
     page_request: Option<pages::PageRequest>,
@@ -50,6 +52,58 @@ pub struct ContainerPanel {
 }
 
 impl ContainerPanel {
+    /// The successful 694 open publishes exactly one complete domain-14
+    /// projection. Repeated opens can also return the already visible root.
+    pub fn inbox_opened(&mut self) {
+        self.awaiting_inbox = !self.ended;
+    }
+
+    fn update_inbox(&mut self, next: Option<&ContainerViews>) {
+        let opening = std::mem::take(&mut self.awaiting_inbox);
+        let Some(next) = next else {
+            self.inbox_root = None;
+            return;
+        };
+        if opening && let Some(previous) = &self.views {
+            let mut added = next.views.iter().filter(|view| {
+                !previous.views.iter().any(|old| {
+                    old.view_id == view.view_id || old.container_handle == view.container_handle
+                })
+            });
+            if let Some(view) = added.next()
+                && added.next().is_none()
+                && view.browse.is_none()
+                && view.parent_handle.is_none()
+                && next.views.len() == previous.views.len() + 1
+                && previous.views.iter().all(|old| {
+                    next.views.iter().any(|v| {
+                        v.view_id == old.view_id && v.container_handle == old.container_handle
+                    })
+                })
+            {
+                self.inbox_root = Some(view.container_handle);
+            }
+        }
+        // A parcel can replace its root in the same window. Its server
+        // parent handle keeps the lock alive even then.
+        self.inbox_root = self.inbox_root.filter(|root| {
+            next.views
+                .iter()
+                .any(|view| view.container_handle == *root || view.parent_handle == Some(*root))
+        });
+    }
+
+    pub fn insertion_locked(&self, handle: ItemHandle) -> bool {
+        self.inbox_root.is_some_and(|root| {
+            root == handle
+                || self.views.as_ref().is_some_and(|page| {
+                    page.views.iter().any(|view| {
+                        view.container_handle == handle && view.parent_handle == Some(root)
+                    })
+                })
+        })
+    }
+
     pub fn apply(&mut self, views: Option<ContainerViews>) {
         if self.ended {
             return;
@@ -57,6 +111,7 @@ impl ContainerPanel {
         if views.is_none() {
             self.apply_corpse(OpenContainer::default());
         }
+        self.update_inbox(views.as_ref());
         self.invalidate_changed_pages(views.as_ref());
         self.views = views;
         self.changed.clear();
@@ -163,6 +218,14 @@ impl ContainerPanel {
         self.focus = Some(handle);
         Some(intent)
     }
+    pub fn open_saved_destination(
+        &mut self,
+        obtain: bool,
+        category: u8,
+    ) -> Option<ContainerViewIntent> {
+        self.request(ContainerViewIntent::OpenDestination { obtain, category })
+    }
+
     pub fn open_selected(&mut self) -> Option<ContainerViewIntent> {
         self.open(self.selected_item()?.handle, self.active)
     }

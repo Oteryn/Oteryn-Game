@@ -785,6 +785,14 @@ async fn a_lit_torch_in_the_equipment_shines_until_it_is_put_out() {
         None,
         "an unproven owner keeps nothing"
     );
+    // What a join sends shines at once, proven or not, and never overrules the kept gear.
+    look.join_glow(session(1), [1_987, 2_921].into_iter());
+    assert_eq!(look.glow(session(1)), Some((7, 206)));
+    look.join_glow(session(1), [2_920].into_iter());
+    assert_eq!(look.glow(session(1)), Some((7, 206)));
+    let geared = filled(1);
+    geared.join_glow(session(1), [2_921].into_iter());
+    assert_eq!(geared.glow(session(1)), None);
 
     let copies = filled(1);
     assert_eq!(copies.glow(session(1)), None);

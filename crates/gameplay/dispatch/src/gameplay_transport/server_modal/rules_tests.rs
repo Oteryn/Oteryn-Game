@@ -17,10 +17,10 @@ fn bed(placement_key: u64) -> Result<Selection, String> {
 }
 
 fn bed_for(root: Root, placement_key: u64, target: u64) -> Result<Selection, String> {
+    use crate::durability::bed_sleep::BedUsePart;
     use crate::foundation::{
         ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
     };
-    use crate::durability::bed_sleep::BedUsePart;
     let session = root.0;
     let scope_fixture = self::root()?.0;
     let world = WorldId::decode(scope_fixture.as_bytes()).map_err(|e| format!("{e:?}"))?;
@@ -33,10 +33,19 @@ fn bed_for(root: Root, placement_key: u64, target: u64) -> Result<Selection, Str
         },
         placement: BedUsePlacement {
             bundle_digest: [7; 32],
-            head: BedUsePart { placement_key, revision: 0 },
-            foot: BedUsePart { placement_key: placement_key + (1 << 32), revision: 0 },
+            head: BedUsePart {
+                placement_key,
+                revision: 0,
+            },
+            foot: BedUsePart {
+                placement_key: placement_key + (1 << 32),
+                revision: 0,
+            },
         },
-        access: BedAccessEvidence { acl_revision: 1, guild_revisions: None },
+        access: BedAccessEvidence {
+            acl_revision: 1,
+            guild_revisions: None,
+        },
         actor: ExactActorRef::transport_fixture(world, channel),
         fence: CurrentCharacterItemFence {
             character_id: crate::domain::CharacterId::from_bytes(*session.as_bytes())
@@ -74,7 +83,10 @@ async fn vacant_bed_modal_reserves_pair_for_one_session() -> Result<(), String> 
     let first = root()?;
     let mut guest = *first.0.as_bytes();
     guest[15] = 2;
-    let second = (GameSessionId::decode(&guest).map_err(|err| format!("{err:?}"))?, 1);
+    let second = (
+        GameSessionId::decode(&guest).map_err(|err| format!("{err:?}"))?,
+        1,
+    );
     let head = bed_for(first, 1, 1)?;
     let foot = bed_for(second, 1, 1 + (1 << 32))?;
     let dialog = offered(&hub, first, head.clone())?;

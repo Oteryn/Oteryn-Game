@@ -179,6 +179,7 @@ fn the_history_shows_the_coin_behind_its_amounts() -> ResultTest {
         }
     };
     let page = StoreHistoryPage {
+        total_pages: None,
         entries: vec![entry(2, "TIBIA_COIN"), entry(1, "COSMETIC_TOKEN")],
         next_page_cursor: String::new(),
     };

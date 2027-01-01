@@ -104,7 +104,7 @@ pub(super) fn open(size: [u32; 2]) -> TestResult<Client> {
     client
         .outbox
         .bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
-    assert_eq!(payload(&mut client, 491)?, [3, 0]);
+    assert_eq!(payload(&mut client, 491)?, [4, 0]);
     Ok(client)
 }
 
@@ -112,6 +112,7 @@ pub(super) fn open(size: [u32; 2]) -> TestResult<Client> {
 fn slots(client: &Client, status: u8, now: u64, ready: u64, second: &str) -> TestResult {
     let reply = BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 50,
             bonuses: [0, if second.is_empty() { 0 } else { 50 }],
             boosted: String::new(),
@@ -199,7 +200,7 @@ fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
 
             // The pick stays. The slots are read again first, because their time was not over.
             press(&mut client, "Select", Kind::Select(1))?;
-            assert_eq!(payload(&mut client, 491)?, [3, 0]);
+            assert_eq!(payload(&mut client, 491)?, [4, 0]);
             slots(&client, 0, 2_000, 1_400, "")?;
             assert_eq!(payload(&mut client, 491)?, expected);
             slots(&client, 0, 2_100, 2_590, key)?;

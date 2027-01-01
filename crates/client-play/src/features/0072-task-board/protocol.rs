@@ -23,6 +23,7 @@ impl Outbox {
     pub(in crate::play) fn task_board_initialize(&self, selected: bool) {
         let mut m = lock(&self.0);
         m.task_board.selected = selected;
+        m.task_board.creatures = None;
         m.task_board.fights = Default::default();
     }
     pub(in crate::play) fn task_board_result(
@@ -47,8 +48,19 @@ impl crate::play::Outbox {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        let talisman = oteryn_client_runtime::task_board::task_board::full::decode_request(&command.payload)
-            .is_ok_and(|request| matches!(request.action, 17 | 18));
+        use oteryn_client_runtime::task_board::task_board::full;
+        let request = full::decode_request(&command.payload);
+        if let Ok(query) = &request
+            && query.action == full::catalogue::ACTION
+        {
+            oteryn_client_ui::task_board::apply_creature_page(
+                &mut lock(&self.0).task_board,
+                query,
+                result,
+            );
+            return;
+        }
+        let talisman = request.is_ok_and(|request| matches!(request.action, 17 | 18));
         self.apply_task_board_full_result(result, talisman);
     }
 

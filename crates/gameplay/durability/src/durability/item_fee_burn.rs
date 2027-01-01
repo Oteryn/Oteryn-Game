@@ -88,7 +88,12 @@ pub enum FeeBurnCause {
         occurrence: [u8; 16],
     },
     /// Exact source-bound Quest payment, atomic with the Quest's value grant.
-    QuestRewardPayment { callback: String, occurrence: [u8;16], gold: u64, include_bank: bool },
+    QuestRewardPayment {
+        callback: String,
+        occurrence: [u8; 16],
+        gold: u64,
+        include_bank: bool,
+    },
     /// Crystal E12 cooking and imbuement-package purchases.
     HirelingService {
         service: String,
@@ -350,7 +355,9 @@ pub(crate) async fn burn_quest_reward_fee_in_transaction(
     request: &FeeBurnRequest,
     tuple: super::item_mint_audit::SelectedType2Tuple,
 ) -> Result<FeeBurnOutcome> {
-    if !matches!(request.cause, FeeBurnCause::QuestRewardPayment { .. }) { return Err(FeeBurnError::InvalidInput); }
+    if !matches!(request.cause, FeeBurnCause::QuestRewardPayment { .. }) {
+        return Err(FeeBurnError::InvalidInput);
+    }
     burn_fee(connection, fence, request, tuple.tuple()).await
 }
 
@@ -458,7 +465,10 @@ async fn burn_fee_at_channel(
     };
     request.cause.validate()?;
     if let FeeBurnCause::QuestRewardPayment { gold, .. } = &request.cause
-        && *gold != request.fee_gold_units { return Err(FeeBurnError::InvalidInput); }
+        && *gold != request.fee_gold_units
+    {
+        return Err(FeeBurnError::InvalidInput);
+    }
 
     let change_ids = request.change.item_instance_ids();
     let committed = fence
@@ -612,7 +622,14 @@ async fn burn_fee_at_channel(
         } else {
             tuple
         },
-        fee_payer_is_junior(fence.character_id) || matches!(request.cause, FeeBurnCause::QuestRewardPayment { include_bank: false, .. }),
+        fee_payer_is_junior(fence.character_id)
+            || matches!(
+                request.cause,
+                FeeBurnCause::QuestRewardPayment {
+                    include_bank: false,
+                    ..
+                }
+            ),
     )?;
     // With a bank part every eligible input is burned whole: the plan of their whole worth.
     let coin_part = request.fee_gold_units - bank_debit_gold_units;
@@ -1137,9 +1154,7 @@ fn request_binding<C>(
     match &request.cause {
         FeeBurnCause::GemReveal { proof, .. }
         | FeeBurnCause::GemGradeUp { proof, .. }
-        | FeeBurnCause::GemReshape { proof, .. } => {
-            digest.update(Sha256::digest(proof))
-        }
+        | FeeBurnCause::GemReshape { proof, .. } => digest.update(Sha256::digest(proof)),
         _ => (),
     }
     digest.update(fence.character_id.as_bytes());

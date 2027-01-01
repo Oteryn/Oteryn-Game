@@ -88,7 +88,15 @@ pub(super) async fn store_success(
     };
     insert_operation(tx, op, v, &reply).await?;
     if v.guild_before != v.guild_after {
-        append_guild_entry(tx, op, op.guild, guild, [v.guild_before, v.guild_after], b"guild-entry").await?;
+        append_guild_entry(
+            tx,
+            op,
+            op.guild,
+            guild,
+            [v.guild_before, v.guild_after],
+            b"guild-entry",
+        )
+        .await?;
     }
     if v.bank_before != v.bank_after {
         let entry = derived(op.operation, b"bank-entry");
@@ -117,15 +125,15 @@ pub(super) async fn append_guild_entry(
     [before, after]: [u64; 2],
     tag: &[u8],
 ) -> Result<()> {
-        let entry = derived(op.operation, tag);
-        let ordinal = guild
-            .try_get::<i64, _>("ordinal")?
-            .checked_add(1)
-            .ok_or_else(invalid)?;
-        sqlx::query("INSERT INTO game_guild_bank_entries(entry_id,operation_id,guild_id,ordinal,kind,amount,balance_before,balance_after,previous_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6,$7,$8,$9::text::uuid)")
+    let entry = derived(op.operation, tag);
+    let ordinal = guild
+        .try_get::<i64, _>("ordinal")?
+        .checked_add(1)
+        .ok_or_else(invalid)?;
+    sqlx::query("INSERT INTO game_guild_bank_entries(entry_id,operation_id,guild_id,ordinal,kind,amount,balance_before,balance_after,previous_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6,$7,$8,$9::text::uuid)")
             .bind(entry.as_slice()).bind(op.operation.as_slice()).bind(guild_id.as_slice()).bind(ordinal).bind(op.kind).bind(to_i64(op.amount)?)
             .bind(to_i64(before)?).bind(to_i64(after)?).bind(guild.try_get::<Option<String>,_>("last_entry_id")?).execute(&mut **tx).await?;
-        sqlx::query("UPDATE game_guild_bank_balances SET balance=$2,last_entry_id=encode($3,'hex')::uuid,ordinal=$4 WHERE guild_id=encode($1,'hex')::uuid")
+    sqlx::query("UPDATE game_guild_bank_balances SET balance=$2,last_entry_id=encode($3,'hex')::uuid,ordinal=$4 WHERE guild_id=encode($1,'hex')::uuid")
             .bind(guild_id.as_slice()).bind(to_i64(after)?).bind(entry.as_slice()).bind(ordinal).execute(&mut **tx).await?;
     Ok(())
 }

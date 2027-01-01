@@ -208,6 +208,13 @@ impl InventoryUi {
             .or_insert_with(|| presentation::Window::new(view, choices))
     }
 }
+impl InventoryUi {
+    pub(super) fn containers_first(&self, view: u8, handle: oteryn_session::ItemHandle) -> bool {
+        self.windows
+            .get(&view)
+            .is_some_and(|window| window.handle == handle && window.containers_first)
+    }
+}
 #[derive(Component, Clone, Copy)]
 pub enum Control {
     Open(Slot),

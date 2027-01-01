@@ -192,7 +192,7 @@ fn run_drag(ground: bool) -> TestResult {
             let (invalid, refused, destination) = if ground {
                 (
                     ItemMoveDestination::Ground(WorldTilePosition {
-                        x: tile.x + 10,
+                        x: tile.x + 16,
                         ..tile
                     }),
                     ItemMoveOutcome::TooFar,

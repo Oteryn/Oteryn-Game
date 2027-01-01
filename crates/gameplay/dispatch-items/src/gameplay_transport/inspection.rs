@@ -802,6 +802,20 @@ pub fn details(
     if !augment_text.is_empty() {
         add("Augments", augment_text.join(", "));
     }
+    // Preserve the original HH:MM text for older inspection readers.
+    if let Some(metadata) = metadata {
+        for active in &metadata.imbuements {
+            if attributes.len() >= oteryn_protocol_oteryn::inspection::MAX_ATTRIBUTES {
+                break;
+            }
+            if (1..60_000).contains(&active.remaining_ms) && active.slot < 3 {
+                attributes.push((
+                    format!("Combat seconds {}", active.slot + 1),
+                    active.remaining_ms.div_ceil(1000).to_string(),
+                ));
+            }
+        }
+    }
     Some(InspectedItem {
         slot,
         definition_ref: reference,
@@ -937,6 +951,14 @@ pub async fn permission(
         return Some(Reply::refused(8));
     }
     let target = target?;
+    if action == 8 {
+        // Withdrawing a share must still work when the viewer walks out of sight.
+        permissions.with(admitted.game_session_id, own, |p| {
+            p.wheel_grants.retain(|_, viewer| *viewer != target);
+            Some(())
+        })?;
+        return Some(Reply::refused(8));
+    }
     let (_, session) = player(owner, actor, target).await?;
     match action {
         1 => {
@@ -957,6 +979,7 @@ pub async fn permission(
                     return None;
                 }
                 p.grants.insert(session, target);
+                p.wheel_grants.remove(&session);
                 p.requests.remove(&session);
                 Some(())
             })?;
@@ -965,12 +988,47 @@ pub async fn permission(
         3 => {
             permissions.with(admitted.game_session_id, own, |p| {
                 p.grants.remove(&session);
+                p.wheel_grants.remove(&session);
                 p.requests.remove(&session);
                 Some(())
             })?;
             Some(Reply::refused(8))
         }
+        7 => {
+            permissions.with(admitted.game_session_id, own, |p| {
+                if p.grants.get(&session) != Some(&target) {
+                    return None;
+                }
+                p.wheel_grants.insert(session, target);
+                Some(())
+            })?;
+            Some(Reply::refused(8))
+        }
         _ => None,
+    }
+}
+
+#[test]
+fn shared_wheel_is_read_only_and_uses_one_based_slots() {
+    assert_eq!(wheel_summary(&[0; 36]), "Wheel of Destiny: 0 points");
+    assert_eq!(
+        wheel_summary(&[0, 40, 0, 10]),
+        "Wheel of Destiny (slot: points): 2: 40, 4: 10"
+    );
+    assert!(wheel_summary(&[200; 36]).len() <= oteryn_protocol_oteryn::inspection::MAX_TEXT_BYTES);
+}
+
+fn wheel_summary(points: &[u16]) -> String {
+    let slots = points
+        .iter()
+        .enumerate()
+        .filter(|(_, points)| **points > 0)
+        .map(|(index, points)| format!("{}: {points}", index + 1))
+        .collect::<Vec<_>>();
+    if slots.is_empty() {
+        "Wheel of Destiny: 0 points".to_owned()
+    } else {
+        format!("Wheel of Destiny (slot: points): {}", slots.join(", "))
     }
 }
 
@@ -981,10 +1039,51 @@ pub async fn inspect(
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
+    inspect_once_with_options(owner, admitted, id, request, views, None).await
+}
+
+pub async fn inspect_described_player(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    admitted: AdmittedSession,
+    id: u64,
+    target: EntityRef,
+) -> Option<(Reply, Option<String>)> {
+    let mut description = None;
+    let reply = inspect_once_with_options(
+        owner,
+        admitted,
+        id,
+        Request::Player(target),
+        None,
+        Some(&mut description),
+    )
+    .await?;
+    Some((reply, description))
+}
+
+async fn inspect_once_with_options(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: Request,
+    views: Option<&SessionItemView>,
+    mut description: Option<&mut Option<String>>,
+) -> Option<Reply> {
     inspect_with_retry(
         request,
         || AdmissionRetryBudget::for_command(owner.root),
-        async |retry| inspect_once(owner, admitted, id, request, views, retry).await,
+        async |retry| {
+            inspect_once(
+                owner,
+                admitted,
+                id,
+                request,
+                views,
+                retry,
+                description.as_deref_mut(),
+            )
+            .await
+        },
     )
     .await
 }
@@ -996,6 +1095,7 @@ async fn inspect_once(
     request: Request,
     views: Option<&SessionItemView>,
     retry: &mut InspectionRetry,
+    description: Option<&mut Option<String>>,
 ) -> Option<Reply> {
     let actor = admitted.runtime_actor?;
     {
@@ -1104,7 +1204,7 @@ async fn inspect_once(
                 status: 1,
                 requests: Vec::new(),
                 catalogue: None,
-                items: vec![project(owner, 0, &definition, 1, None).await?],
+                items: vec![catalogue::detail(owner, &definition).await?],
             })
         }
         Request::Trade { counter, index } => {
@@ -1205,6 +1305,39 @@ async fn inspect_once(
                 );
             }
             items.sort_by_key(|item| item.slot);
+            // Reuse public LOOK. Never publish until the original equipment,
+            // viewer, target generation, session and consent are all rechecked.
+            let public_text = if description.is_some() {
+                match crate::gameplay_transport::item_look::look_creature(owner, actor, target)
+                    .await
+                {
+                    oteryn_protocol_oteryn::item_look::ItemLookResult::Text(text) => Some(text),
+                    oteryn_protocol_oteryn::item_look::ItemLookResult::Refused(_) => None,
+                }
+            } else {
+                None
+            };
+            // Project only committed slot points. Never include a character identifier,
+            // revision, entitlement, gem or preset. No extra DB read without a grant.
+            let shared_wheel = if description.is_some()
+                && target_actor != actor
+                && let Some(rules) = &owner.wheel_ruleset
+                && owner.states.inspection_permissions.wheel_allowed(
+                    session,
+                    admitted.game_session_id,
+                    own_entity(owner, actor).await?,
+                    target,
+                )
+                && let Ok(allocation) = owner
+                    .root
+                    .read_character_wheel(owner.character, character, std::sync::Arc::clone(rules))
+                    .await
+                && allocation.current
+            {
+                Some(wheel_summary(allocation.slots.points()))
+            } else {
+                None
+            };
             if item_observation(
                 owner
                     .root
@@ -1233,6 +1366,25 @@ async fn inspect_once(
                 )
             {
                 return Some(Reply::refused(6));
+            }
+            if let Some(output) = description {
+                *output = public_text;
+                if let Some(wheel) = shared_wheel
+                    && owner.states.inspection_permissions.wheel_allowed(
+                        session,
+                        admitted.game_session_id,
+                        own_entity_for(&runtime, actor)?,
+                        target,
+                    )
+                {
+                    let combined = match output.as_deref() {
+                        Some(text) => format!("{text}\r\n{wheel}"),
+                        None => wheel,
+                    };
+                    if combined.len() <= oteryn_protocol_oteryn::inspection::MAX_TEXT_BYTES {
+                        *output = Some(combined);
+                    }
+                }
             }
             Some(Reply {
                 status: 1,

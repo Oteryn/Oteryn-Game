@@ -295,6 +295,7 @@ pub fn grid(
     items: &[ItemEntry],
     capacity: usize,
     destination: Option<ItemMoveDestination>,
+    locked: bool,
     selection: Option<Slot>,
 ) {
     let grid = commands
@@ -323,7 +324,7 @@ pub fn grid(
             }
             destination => destination,
         };
-        slot_node(
+        let cell = slot_node(
             commands,
             skins,
             grid,
@@ -336,6 +337,11 @@ pub fn grid(
             selection,
             None,
         );
+        if locked {
+            commands
+                .entity(cell)
+                .try_insert(BorderColor::all(LOCKED_BORDER));
+        }
     }
     if location == Location::Inventory {
         // The backpack's size is unknown until it is opened: an empty well takes a drop for the
@@ -626,6 +632,7 @@ pub(super) fn container(
         entries.sort_by_key(|item| scene.container_flag(item.appearance_id) != Some(true));
     }
     let body = part_body(commands, content);
+    let locked = snapshot.containers.insertion_locked(view.container_handle);
     grid(
         commands,
         skins,
@@ -637,7 +644,7 @@ pub(super) fn container(
         },
         &entries,
         shown_slots(view, snapshot),
-        (!needs_refresh).then_some(match view.browse {
+        (!needs_refresh && !locked).then_some(match view.browse {
             // The window of a tile is no container: the server takes the item onto the tile.
             Some(field) => ItemMoveDestination::Ground(field.position),
             None => ItemMoveDestination::Container(
@@ -645,6 +652,7 @@ pub(super) fn container(
                 page.map(|page| u32::from(page.offset)),
             ),
         }),
+        locked,
         snapshot.selection,
     );
 }
@@ -686,6 +694,7 @@ pub fn corpse(
         &corpse.entries,
         corpse.entries.len(),
         None,
+        false,
         snapshot.selection,
     );
     let rows = super::rows(corpse.entries.len());

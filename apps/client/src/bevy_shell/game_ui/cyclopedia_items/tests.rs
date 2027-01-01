@@ -144,7 +144,8 @@ fn request(client: &mut Client, what: &str) -> TestResult<Request> {
 }
 fn browse(after: u32, category: u8, search: &str) -> TestResult<Request> {
     Ok(Request::CatalogueQuery(
-        catalogue::items(after, category, search).map_err(|error| format!("{error:?}"))?,
+        catalogue::ordered_items(after, category, search, true)
+            .map_err(|error| format!("{error:?}"))?,
     ))
 }
 fn drops(after: u16) -> Request {

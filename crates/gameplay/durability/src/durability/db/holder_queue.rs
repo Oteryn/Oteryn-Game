@@ -157,7 +157,9 @@ const LAPSED_OFFERS: u8 = 4;
 const MAX_HOLDER_WAITERS: usize = 1024;
 
 pub(super) const HOLDER_QUEUE_ALLOCATION_BYTES: usize = MAX_HOLDER_WAITERS
-    * (std::mem::size_of::<Waiter>() + std::mem::size_of::<Notify>() + 2 * std::mem::size_of::<usize>());
+    * (std::mem::size_of::<Waiter>()
+        + std::mem::size_of::<Notify>()
+        + 2 * std::mem::size_of::<usize>());
 
 pub(super) struct HolderQueue {
     next_ticket: u64,
@@ -182,7 +184,12 @@ impl HolderQueue {
     }
 
     pub(super) fn wake_oldest(&self, now: Instant) {
-        if let Some(waiter) = self.waiters.iter().find(|waiter| waiter.waiting(now)).filter(|waiter| waiter.refused(now)) {
+        if let Some(waiter) = self
+            .waiters
+            .iter()
+            .find(|waiter| waiter.waiting(now))
+            .filter(|waiter| waiter.refused(now))
+        {
             waiter.ready.notify_one();
         }
     }

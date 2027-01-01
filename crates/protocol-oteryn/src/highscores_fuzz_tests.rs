@@ -10,6 +10,7 @@ fn fuzz_decode_highscores_query() {
         "decode_highscores_query",
         |rng| HighscoresQuery {
             world: None,
+            page_count: false,
             details: false,
             category: 1,
             vocation: 0,

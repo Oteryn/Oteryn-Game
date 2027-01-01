@@ -1,11 +1,11 @@
 //! Advisory branch classification reads the same bounded custody as the writer.
-use crate::durability::character_progression::assert_gameplay_fence;
+use super::*;
 use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::character_progression::assert_gameplay_fence;
 use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::{
     begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
 };
-use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 
@@ -149,7 +149,8 @@ impl DurabilityRoot {
                         }
                         carried
                     } else if npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE {
-                        let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
+                        let berry =
+                            oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
                         fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?
                     } else if npc == HANDOFFS.tereban {
                         fathers_burden::inventory(&mut tx, fence).await?

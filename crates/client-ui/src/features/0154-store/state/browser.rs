@@ -128,6 +128,7 @@ pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCat
         .offers
         .into_iter()
         .map(|offer| b::Product {
+            details: None,
             category: BLESSINGS_CATEGORY.into(),
             revision: catalogue.catalog_revision.clone(),
             offer,

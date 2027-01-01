@@ -21,7 +21,6 @@
 //! snapshot never outlives a concurrent owner change. All logins share the
 //! signing trust, so a newer observation of it that says the same is no change.
 
-use crate::durability::db::commit_semantic_read;
 use super::admission_authority_guards::{
     AdmissionGuardStore, GuardPublicationDisposition, RowLock, encode_guard,
 };
@@ -46,6 +45,7 @@ use super::runtime_scope_assignment::{
 use super::{DurabilityError, DurabilityRoot, MAX_ADMISSION_GUARD_BYTES};
 use crate::admission_evidence::{Facts, Request, Response, decode_response};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
     AdmissionAuthorityOwningPublisherV1, AdmissionAuthorityPublicationChangeV1,
@@ -354,7 +354,8 @@ pub(super) async fn rebind_offline_world(
     let character = CharacterId::decode(&uuid_text(character)?)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     let (from, to) = worlds;
-    let from = WorldId::decode(&uuid_text(from)?).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let from =
+        WorldId::decode(&uuid_text(from)?).map_err(|_| DurabilityError::InvalidStoredState)?;
     let to = WorldId::decode(&uuid_text(to)?).map_err(|_| DurabilityError::InvalidStoredState)?;
     let key = AdmissionAuthorityGuardKeyV1::Character(character);
     let store = AdmissionGuardStore::from_root(root.clone());
@@ -363,8 +364,13 @@ pub(super) async fn rebind_offline_world(
         return Ok(());
     };
     let AdmissionAuthorityGuardStateV1::Character {
-        account_id, world_id, eligible, lease_generation, holder: None,
-    } = &old.state else {
+        account_id,
+        world_id,
+        eligible,
+        lease_generation,
+        holder: None,
+    } = &old.state
+    else {
         return Err(DurabilityError::Unavailable);
     };
     if account_id != account || *world_id != from {
@@ -385,14 +391,21 @@ pub(super) async fn rebind_offline_world(
         },
     };
     let prepared = AdmissionAuthorityPublicationV1::prepare(
-        &Resolved(vec![change]), now.max(old.source.source_observed_at),
-    ).map_err(|_| DurabilityError::Unavailable)?;
+        &Resolved(vec![change]),
+        now.max(old.source.source_observed_at),
+    )
+    .map_err(|_| DurabilityError::Unavailable)?;
     let current = [Some(old)];
-    if !store.successor_history_available(tx, prepared.changes(), &current).await? {
+    if !store
+        .successor_history_available(tx, prepared.changes(), &current)
+        .await?
+    {
         return Err(DurabilityError::Unavailable);
     }
     let encoded = encode_guard(&prepared.changes()[0], MAX_ADMISSION_GUARD_BYTES)?;
-    store.persist_locked(tx, prepared.changes(), &current, &[encoded]).await
+    store
+        .persist_locked(tx, prepared.changes(), &current, &[encoded])
+        .await
 }
 
 /// HOUSE-TRANSFER-1: move the existing composition-owned claims after the
@@ -1104,7 +1117,11 @@ impl DurabilityRoot {
         capabilities: CurrentCapabilityCheck,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
         self.commit_composed_fresh_admission_checked(
-            character, holder, composition, request, capabilities.into(),
+            character,
+            holder,
+            composition,
+            request,
+            capabilities.into(),
         )
         .await
     }
@@ -1179,7 +1196,10 @@ impl DurabilityRoot {
                         }
                         let scope = RuntimeScopeRefV1::channel(facts.world_id, facts.channel_id);
                         let generation = facts.scope_ownership_generation;
-                        let Some(policy) = capability_store.current_runtime_policy(tx, scope, generation).await? else {
+                        let Some(policy) = capability_store
+                            .current_runtime_policy(tx, scope, generation)
+                            .await?
+                        else {
                             return Ok(FreshAdmissionDecision::StaleAuthority);
                         };
                         if !super::platform_streams::admits_in_transaction(

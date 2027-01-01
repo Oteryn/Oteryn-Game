@@ -1,6 +1,5 @@
 //! ANIMUS-1 durable, monotonic per-species mastery owner.
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
@@ -13,6 +12,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
+use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 
 pub const MAX_ANIMUS_MASTERIES: usize = 2_000;
@@ -83,15 +83,15 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    if let Err(error) = observe_item_only_fence(tx, &fence, &node).await? {
-                        return Ok(Err(error));
-                    }
-                    let keys = read_in_transaction(tx, fence.character_id).await?;
-                    Ok(Ok(keys))
-                })
+            Box::pin(async move {
+                if let Err(error) = observe_item_only_fence(tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                let keys = read_in_transaction(tx, fence.character_id).await?;
+                Ok(Ok(keys))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Reads the character-owned completion set under the reconciled recovery authority.

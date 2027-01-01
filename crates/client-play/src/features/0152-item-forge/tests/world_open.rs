@@ -288,7 +288,7 @@ async fn forge_world_open_opens_existing_panel_and_refreshes_preview() -> TestRe
     assert!(matches!(
         forge_preview::Request::decode(&peer.previews[0].payload),
         Some(forge_preview::Request {
-            selection: forge_preview::Selection::Browse { after: 0 },
+            selection: forge_preview::Selection::BrowseSlots { after: 0 },
             ..
         })
     ));

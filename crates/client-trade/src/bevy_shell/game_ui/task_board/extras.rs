@@ -1,12 +1,14 @@
 //! Preference and Soulseal controls reuse the retained Task Board and fight owners.
 use super::*;
 use crate::bevy_shell::ui::sheet;
-use model::task_board::soulpit::Fight;
+use model::task_board::{full::catalogue::Page as CreaturePage, soulpit::Fight};
 #[derive(Clone, PartialEq, Eq)]
 pub enum Action {
     Preferred(u8, String),
     Unwanted(u8, String),
     Unlock,
+    /// Spends the daily claim on a token that replaces the oldest of a full set.
+    ReplaceOldestToken,
     /// Takes the reward of the finished bounty.
     Claim,
     /// Begins the week at this difficulty.
@@ -276,7 +278,15 @@ pub(super) fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<E
         None,
     );
     mark(&mut rows, Mark::after(pictures::BOUNTY_POINTS));
-    let choices = model::creature_choices(panel);
+    let page = panel.creatures.as_ref();
+    let choices: Vec<String> = match page {
+        Some(page) => std::iter::once(String::new())
+            .chain(page.races.iter().cloned())
+            .collect(),
+        None => model::creature_choices(panel),
+    };
+    // The server has searched already; only a page of an older search is filtered here.
+    let searched = page.is_some_and(|page| page.search == search);
     // A creature stands in one list only.
     let used = |race: &str| {
         let mut lists = reply.bounty.lists.iter();
@@ -309,10 +319,9 @@ pub(super) fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<E
             continue;
         }
         let clearing = reply.bounty_points >= CLEARING;
-        for race in choices
-            .iter()
-            .filter(|key| key.is_empty() || race_name(key).to_lowercase().contains(&search))
-        {
+        for race in choices.iter().filter(|key| {
+            key.is_empty() || searched || race_name(key).to_lowercase().contains(&search)
+        }) {
             let clear = race.is_empty();
             if !clear && used(race) {
                 continue;
@@ -342,8 +351,8 @@ pub(super) fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<E
             }
         }
         // The board only names the creatures on it; the server takes every other one by name.
-        if let Some(race) =
-            named_creature(&search).filter(|race| !choices.contains(race) && !used(race))
+        if let Some(race) = named_creature(&search)
+            .filter(|race| page.is_none() && !choices.contains(race) && !used(race))
         {
             let label = race_name(&race);
             let preferred = Kind::Extra(Action::Preferred(slot, race.clone()));
@@ -354,7 +363,60 @@ pub(super) fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<E
             creature(&mut rows, text, Some(unwanted), &race);
         }
     }
+    if let Some(page) = page {
+        creature_pages(&mut rows, page, panel.pending);
+    }
     rows
+}
+
+/// Which part of all creatures is shown, and the way to the others.
+fn creature_pages(rows: &mut Vec<Entry>, page: &CreaturePage, pending: bool) {
+    let pages = usize::from(page.total)
+        .div_ceil(model::task_board::full::catalogue::SIZE)
+        .max(1);
+    let (creatures, number) = (
+        context_caption("Creatures", "Stworzenia"),
+        context_caption("page", "strona"),
+    );
+    let text = format!(
+        "{creatures}: {} · {number} {}/{pages}",
+        page.total,
+        usize::from(page.page) + 1
+    );
+    entry(rows, text, None);
+    if let Some(before) = page.page.checked_sub(1) {
+        let text = context_caption("Previous creatures", "Poprzednie stworzenia");
+        choice(rows, text, (!pending).then_some(Kind::Creatures(before)));
+    }
+    if page.has_next() {
+        let text = context_caption("Next creatures", "Następne stworzenia");
+        let next = Kind::Creatures(page.page + 1);
+        choice(rows, text, (!pending).then_some(next));
+    }
+}
+
+/// Asks the server for the creatures of the preferred lists: all of them, or those that the
+/// player's word names. Each word is asked once, so a refusal is not repeated.
+pub(super) fn browse_creatures(
+    link: &crate::play::PlayLink,
+    panel: &TaskBoardPanel,
+    state: &mut State,
+) {
+    if state.tab != Tab::Preferences || panel.pending || panel.weekly.is_none() {
+        return;
+    }
+    let search = state.search.trim().to_ascii_lowercase();
+    if state.creatures_asked.as_ref() == Some(&search) {
+        return;
+    }
+    state.creatures_asked = Some(search.clone());
+    if panel
+        .creatures
+        .as_ref()
+        .is_none_or(|page| page.search != search)
+    {
+        link.task_board_full_request(FullIntent::Creatures(0, search));
+    }
 }
 pub(super) fn summary(panel: &TaskBoardPanel, state: &State, action: &Action) -> String {
     match action {
@@ -396,6 +458,11 @@ pub(super) fn summary(panel: &TaskBoardPanel, state: &State, action: &Action) ->
                     )
                 },
             ),
+        Action::ReplaceOldestToken => context_caption(
+            "Use today's claim to replace the oldest reroll token? You will still have 10 tokens.",
+            "Użyć dzisiejszego żetonu zamiast najstarszego? Nadal będziesz mieć 10 żetonów.",
+        )
+        .into(),
         Action::Claim => tr!("Claim reward for completing the bounty task?").into(),
         Action::Start(difficulty) => format!(
             "{} {}? {}",
@@ -419,6 +486,9 @@ pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, acti
         }
         Action::Unwanted(slot, race) => {
             link.task_board_action_bound(expected, FullIntent::Unwanted(*slot, race.clone()));
+        }
+        Action::ReplaceOldestToken => {
+            link.task_board_action_bound(expected, FullIntent::ReplaceOldestBountyToken);
         }
         Action::Unlock => {
             link.task_board_action_bound(expected, FullIntent::UnlockList);
@@ -558,6 +628,7 @@ pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: T
     state.extra = None;
     state.tab = tab;
     state.search.clear();
+    state.creatures_asked = None;
     state.category = None;
     state.confirm = false;
     state.choices = None;

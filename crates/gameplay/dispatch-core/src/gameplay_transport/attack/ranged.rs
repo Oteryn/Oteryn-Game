@@ -170,6 +170,8 @@ pub struct RangedLoadout {
     pub weapon: EquippedItem,
     pub projectile: Option<EquippedItem>,
     pub range: u8,
+    /// Tiles the selected proficiency perks add to `range`.
+    pub range_bonus: u8,
     pub consumption: Consumption,
     pub projectile_min_level: u16,
     pub ammunition_selection_level: Option<u32>,
@@ -259,9 +261,20 @@ impl RangedLoadout {
             _ => 0,
         }
     }
+    /// PROF_EFFECT0 §4.3: the perk adds to the shoot range, up to the seven tiles of RANGED-0.
+    pub fn shoot_range(&self) -> u8 {
+        self.range
+            .max(self.range.saturating_add(self.range_bonus).min(7))
+    }
+    /// Sets the perk tiles on a held weapon; the shared loadout is copied only on a change.
+    pub fn set_range_bonus(loadout: &mut Arc<Self>, tiles: u8) {
+        if loadout.range_bonus != tiles {
+            Arc::make_mut(loadout).range_bonus = tiles;
+        }
+    }
     pub fn ready(&self, distance: u32, sight: bool, mana: u32) -> Result<(), ShotRefusal> {
         shot_gate(
-            self.range,
+            self.shoot_range(),
             distance,
             sight,
             !matches!(self.damage, RangedDamage::Distance { .. }) || self.projectile.is_some(),
@@ -438,4 +451,54 @@ pub fn analyser_element(element: Element) -> oteryn_protocol_oteryn::damage_elem
         Element::Fire => D::Fire,
         Element::Ice => D::Ice,
     }
+}
+
+#[test]
+fn a_range_perk_lengthens_the_shot_up_to_seven_tiles() {
+    let weapon = EquippedItem {
+        tier: 0,
+        slot: 5,
+        item_instance_id: [1; 16],
+        definition: crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i8092".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        quantity: 1,
+        state_revision: 1,
+        wear: None,
+    };
+    let mut wand = Arc::new(RangedLoadout {
+        equipment: EquipmentSnapshot {
+            character: [2; 16],
+            content_digest: [3; 32],
+            character_revision: 1,
+            revision: 1,
+            combat_mode: None,
+            items: vec![weapon.clone()],
+        },
+        weapon,
+        projectile: None,
+        range: 4,
+        range_bonus: 0,
+        consumption: Consumption::Never,
+        projectile_min_level: 0,
+        ammunition_selection_level: None,
+        damage: RangedDamage::Magic {
+            min: 1,
+            max: 2,
+            element: Element::Energy,
+            mana: 0,
+        },
+    });
+    let held = Arc::clone(&wand);
+    assert_eq!(wand.ready(5, true, 0), Err(ShotRefusal::OutOfRange));
+    RangedLoadout::set_range_bonus(&mut wand, 1);
+    assert_eq!(wand.ready(5, true, 0), Ok(()));
+    assert_eq!(wand.shoot_range(), 5, "the tile the Cyclopedia shows");
+    assert_eq!(wand.ready(6, true, 0), Err(ShotRefusal::OutOfRange));
+    assert_eq!(held.ready(5, true, 0), Err(ShotRefusal::OutOfRange));
+    RangedLoadout::set_range_bonus(&mut wand, 9);
+    assert_eq!(wand.ready(7, true, 0), Ok(()));
+    assert_eq!(wand.ready(8, true, 0), Err(ShotRefusal::OutOfRange));
 }

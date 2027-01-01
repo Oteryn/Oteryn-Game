@@ -138,7 +138,14 @@ impl DurabilityRoot {
         selection_root: Option<[u8; 32]>,
     ) -> Result<CommittedCharacterDeath> {
         self.settle_runtime_player_death_outcome(
-            sequencer, authority, node, fence, request, formula, premium, selection_root,
+            sequencer,
+            authority,
+            node,
+            fence,
+            request,
+            formula,
+            premium,
+            selection_root,
         )
         .await
         .map(receipt)
@@ -390,7 +397,7 @@ impl DurabilityRoot {
 }
 
 fn receipt(outcome: RuntimeDeathOutcome) -> CommittedCharacterDeath {
-    let (RuntimeDeathOutcome::Committed { receipt: death, .. } | RuntimeDeathOutcome::AlreadyCommitted(death)) =
-        outcome;
+    let (RuntimeDeathOutcome::Committed { receipt: death, .. }
+    | RuntimeDeathOutcome::AlreadyCommitted(death)) = outcome;
     death
 }

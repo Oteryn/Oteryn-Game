@@ -17,8 +17,9 @@ impl Panel {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        if command.kind==oteryn_client_runtime::house::house_sale::COMMAND {
-            self.ownership.apply(command,result);return;
+        if command.kind == oteryn_client_runtime::house::house_sale::COMMAND {
+            self.ownership.apply(command, result);
+            return;
         }
         let acl_read = self.model.pending_acl_read && self.model.pending.as_ref() == Some(command);
         let chosen = self.row_house(&self.fields[2]);
@@ -37,7 +38,15 @@ impl Panel {
             self.fields[4] = snapshot
                 .members
                 .iter()
-                .map(|id| {
+                .enumerate()
+                .map(|(index, id)| {
+                    if let Some(name) = snapshot
+                        .member_names
+                        .get(index)
+                        .filter(|name| !name.is_empty())
+                    {
+                        return name.clone();
+                    }
                     let mut text = String::with_capacity(36);
                     for (index, byte) in id.iter().enumerate() {
                         if [4, 6, 8, 10].contains(&index) {
@@ -88,8 +97,11 @@ impl Panel {
     }
     pub(in crate::play) fn invalidate(&mut self) {
         self.activity_revision = self.activity_revision.wrapping_add(1);
-        self.ownership.model.admitted(if self.model.selected {&[49]} else {&[]});
-        self.ownership.navigation=None;self.ownership.fields=Default::default();
+        self.ownership
+            .model
+            .admitted(if self.model.selected { &[49] } else { &[] });
+        self.ownership.navigation = None;
+        self.ownership.fields = Default::default();
         self.model.pending = None;
         self.model.bid_refresh = None;
         self.model.bid_refresh_next = None;
@@ -107,14 +119,16 @@ impl Panel {
     }
     pub(in crate::play) fn initialize(&mut self, selected: bool) {
         let world = std::mem::take(&mut self.fields[0]);
-        let context=self.ownership.context.clone();
+        let context = self.ownership.context.clone();
         *self = Self {
             activity_revision: self.activity_revision.wrapping_add(1),
             ..Self::default()
         };
         self.model.selected = selected;
-        self.ownership.context=context;
-        self.ownership.model.admitted(if selected {&[49]} else {&[]});
+        self.ownership.context = context;
+        self.ownership
+            .model
+            .admitted(if selected { &[49] } else { &[] });
         self.fields[0] = world;
     }
 }

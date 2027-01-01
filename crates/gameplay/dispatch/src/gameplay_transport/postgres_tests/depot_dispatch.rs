@@ -201,7 +201,15 @@ fn channel_rotation_resume_receipt_read_failure_preserves_original_command() -> 
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("channel-rotation-read-failure", || {
-        scenario_with_premium(false, false, false, false, false, None, Mode::RotationReceipts(rotation_receipts::Case::ReadFailure))
+        scenario_with_premium(
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            Mode::RotationReceipts(rotation_receipts::Case::ReadFailure),
+        )
     })
 }
 
@@ -211,7 +219,15 @@ fn channel_rotation_receipt_does_not_alias_same_wire_as_use_intent() -> TestResu
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("channel-rotation-command-type", || {
-        scenario_with_premium(false, false, false, false, false, None, Mode::RotationReceipts(rotation_receipts::Case::Alias))
+        scenario_with_premium(
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            Mode::RotationReceipts(rotation_receipts::Case::Alias),
+        )
     })
 }
 
@@ -236,7 +252,12 @@ fn royal_mailbox_requires_postman_completion_even_when_premium_expires() -> Test
         .stack_size(256 << 20)
         .spawn(|| {
             scenario_with_premium(
-                false, false, false, false, false, Some(EntitlementState::Expired),
+                false,
+                false,
+                false,
+                false,
+                false,
+                Some(EntitlementState::Expired),
                 Mode::RoyalMail,
             )
             .map_err(|error| error.to_string())
@@ -487,7 +508,17 @@ fn stash_receipt_probe_requires_exact_wire_and_original_fence() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "stash-receipt-identity",
         256 << 20,
-        || scenario_with_premium(true, false, false, false, false, None, Mode::StashReceiptIdentity),
+        || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashReceiptIdentity,
+            )
+        },
     )
 }
 
@@ -496,11 +527,25 @@ fn channel_stash_rolled_back_commit_refuses_the_original_on_resume() -> TestResu
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    for rollback in [stash_cases::Rollback::Withdraw, stash_cases::Rollback::LootAdd, stash_cases::Rollback::Retrieve] {
+    for rollback in [
+        stash_cases::Rollback::Withdraw,
+        stash_cases::Rollback::LootAdd,
+        stash_cases::Rollback::Retrieve,
+    ] {
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
             "stash-commit-rollback",
             256 << 20,
-            move || scenario_with_premium(true, false, false, false, false, None, Mode::StashCommitRollback(rollback)),
+            move || {
+                scenario_with_premium(
+                    true,
+                    false,
+                    false,
+                    false,
+                    false,
+                    None,
+                    Mode::StashCommitRollback(rollback),
+                )
+            },
         )?;
     }
     Ok(())
@@ -514,7 +559,17 @@ fn channel_stash_receipt_waits_for_the_in_flight_writer_commit() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "stash-commit-race",
         256 << 20,
-        || scenario_with_premium(true, false, false, false, false, None, Mode::StashCommitRace),
+        || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashCommitRace,
+            )
+        },
     )
 }
 
@@ -532,8 +587,17 @@ fn run_stash_commit_loss(read_fails: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "stash-commit-loss",
         256 << 20,
-        move || scenario_with_premium(true, false, false, false, false, None,
-            Mode::StashCommitLoss { read_fails }),
+        move || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashCommitLoss { read_fails },
+            )
+        },
     )
 }
 
@@ -541,7 +605,17 @@ fn run_stash_failure(case: stash_cases::FailureCase) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "stash-failure",
         256 << 20,
-        move || scenario_with_premium(true, false, false, false, false, None, Mode::StashFailure(case)),
+        move || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashFailure(case),
+            )
+        },
     )
 }
 
@@ -552,7 +626,10 @@ fn targuna_stash_tasks_credit_only_committed_deposit_and_withdrawal() -> TestRes
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario_with_premium(true, false, false, false, false, None, Mode::TargunaTasks).map_err(|error| error.to_string()))?
+        .spawn(|| {
+            scenario_with_premium(true, false, false, false, false, None, Mode::TargunaTasks)
+                .map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "Targuna stash PostgreSQL scenario panicked")?
         .map_err(Into::into)
@@ -635,7 +712,13 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure) | Mode::StashCommitLoss { read_fails: true } | Mode::StashCommitRollback(_)) {
+        let recovery = if matches!(
+            mode,
+            Mode::Mail
+                | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure)
+                | Mode::StashCommitLoss { read_fails: true }
+                | Mode::StashCommitRollback(_)
+        ) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
             super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
             Some(source)
@@ -786,7 +869,11 @@ fn scenario_with_premium(
                 .ok_or("rotation tile")?;
             tile.items.get_mut(1).ok_or("rotation placement")?.palette = palette;
         }
-        let mut start = crate::content::NativeEntryStart { x: 7, y: 0, floor: 7 };
+        let mut start = crate::content::NativeEntryStart {
+            x: 7,
+            y: 0,
+            floor: 7,
+        };
         if mode == Mode::RoyalMail {
             // Translate the fixture so its first mailbox occupies the sourced Orc Fortress tile.
             let x_offset = mail_cases::ROYAL_MAILBOX.x - 8;
@@ -845,12 +932,7 @@ fn scenario_with_premium(
         deps.combat_room = Some(
             activated_pin
                 .qualified_room()
-                .bundle_view(
-                    cells.clone(),
-                    frame,
-                    world.map_revision_digest(),
-                    start,
-                )
+                .bundle_view(cells.clone(), frame, world.map_revision_digest(), start)
                 .ok_or("bundle combat view")?,
         );
         let pin = ChannelContentPin::from_activation(
@@ -1052,7 +1134,7 @@ fn scenario_with_premium(
                 });
             let bag = ordinal == 0
                 || (ground_container && ordinal <= 2)
-                || (contents && ordinal == 2)
+                || ((contents || mode == Mode::StashStackMaximum) && ordinal == 2)
                 || (batch && ordinal == 1)
                 || (mode == Mode::MailPostCapacity && ordinal == 4)
                 || (managed && ordinal == 2);
@@ -1424,7 +1506,8 @@ fn scenario_with_premium(
                         .ok_or("royal mailbox placement key")?,
                     reset_epoch: owner.reset_epoch,
                 };
-                mail_cases::exercise_royal(&owner, admitted, &harness.pool, letter, mailbox).await?;
+                mail_cases::exercise_royal(&owner, admitted, &harness.pool, letter, mailbox)
+                    .await?;
             } else {
                 if mode == Mode::MailPostCapacity {
                     mail_cases::reject_nested_parcel(
@@ -1437,16 +1520,8 @@ fn scenario_with_premium(
                     )
                     .await?;
                 }
-                mail_cases::exercise(
-                    &owner,
-                    admitted,
-                    &harness.pool,
-                    letter,
-                    parcel,
-                    label,
-                    mode,
-                )
-                .await?;
+                mail_cases::exercise(&owner, admitted, &harness.pool, letter, parcel, label, mode)
+                    .await?;
             }
             drop(owner);
             drop(authority);
@@ -1513,7 +1588,14 @@ fn scenario_with_premium(
                 return harness.cleanup().await;
             }
             if let Mode::StashCommitRollback(rollback) = mode {
-                stash_cases::rolled_back_stash_command(&owner, admitted, &harness.pool, handle, rollback).await?;
+                stash_cases::rolled_back_stash_command(
+                    &owner,
+                    admitted,
+                    &harness.pool,
+                    handle,
+                    rollback,
+                )
+                .await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -1528,8 +1610,13 @@ fn scenario_with_premium(
             }
             if mode == Mode::StashReceiptIdentity {
                 stash_cases::receipt_identity(
-                    &owner, admitted, &harness.pool, handle, carried.ok_or("stash receipt source")?,
-                ).await?;
+                    &owner,
+                    admitted,
+                    &harness.pool,
+                    handle,
+                    carried.ok_or("stash receipt source")?,
+                )
+                .await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -1577,7 +1664,8 @@ fn scenario_with_premium(
                     fence.character_id,
                     main_bag.ok_or("stash backpack")?,
                     i64::from(oteryn_gameplay_items::depot::DEPOT_HARD_ENTRIES),
-                ).await?;
+                )
+                .await?;
             }
             let result = stash_cases::exercise(
                 &owner,
@@ -1593,8 +1681,14 @@ fn scenario_with_premium(
             .await;
             if mode == Mode::TargunaTasks {
                 result?;
-                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashDeposit, Some(2)).await?;
-                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashWithdrawal, Some(5)).await?;
+                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashDeposit, Some(2))
+                    .await?;
+                targuna_tasks::assert_task(
+                    &harness.pool,
+                    CommittedAction::StashWithdrawal,
+                    Some(5),
+                )
+                .await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);

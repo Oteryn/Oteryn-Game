@@ -1,11 +1,11 @@
 //! W09: the Cube reuses the item-use TRANSFORM, its fences and Type 2 audit.
 //! Crystal 201189f8 `data/scripts/actions/items/drome_cube.lua:27-39`.
 
-use crate::durability::db::commit_semantic_read;
-use super::super::db::{begin_semantic_transaction};
+use super::super::db::begin_semantic_transaction;
 use super::super::item_loop_move::ItemLoopContent;
 use super::super::item_transfer::read_derived_transfer_capacity_centi_oz;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_items::drome_cube::{DROME_CUBE_KEY, reward, reward_index};
 use oteryn_gameplay_items::stacking::stack_maximum;
@@ -82,7 +82,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     crate::durability::db::lock_session_writers(&mut tx, command.game_session_id())
-                    .await?;
+                        .await?;
                     let row = sqlx::query(
                         "SELECT p.wire_binding, p.reward_index, \
                                 uuid_send(u.character_id) AS character, \
@@ -157,7 +157,7 @@ impl DurabilityRoot {
             super::ItemUseContext::Weighted(content),
             None,
         )
-            .await
+        .await
     }
 }
 

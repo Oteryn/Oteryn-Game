@@ -250,11 +250,13 @@ fn npc_shop_identical_offers_keep_the_later_server_index() -> Result<(), String>
         offers: vec![offer, offer],
         details: vec![
             npc_service::NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "beer".into(),
                 packed: None,
                 maximum_quantity: 1,
             },
             npc_service::NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "wine".into(),
                 packed: None,
                 maximum_quantity: 2,

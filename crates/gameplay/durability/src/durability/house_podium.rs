@@ -4,7 +4,6 @@
 //! through `game_house_podium_load_observed`, which recheck the current named-House session,
 //! scope and node-holder fence; this module adds the node-incarnation proof in the same
 //! transaction and, for an outfit or mount, the Character's ownership of it.
-use crate::durability::db::commit_semantic_read;
 use super::character_appearance::cosmetic_owned_for_sex;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::command_replay::{ReceiptKey, encode_receipt_fence};
@@ -16,6 +15,7 @@ use super::runtime_scope_assignment::{
 };
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, Sex};
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_housing::house_podium::{
     Display, DisplayKind, PodiumContent, PodiumKind, Refusal, admit_kind,
 };
@@ -168,28 +168,35 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<HousePodiumDisplay, DurabilityE
         show_mount: flag("show_mount")?,
     };
     let podium_kind = u8::try_from(row.try_get::<i16, _>("podium_kind")?).map_err(|_| invalid())?;
-    let display_kind = u8::try_from(row.try_get::<i16, _>("display_kind")?).map_err(|_| invalid())?;
-    let renown = variant.get("renown").map(|value| {
-        let appearance = RenownAppearance {
-            outfit_sex: match value.get("outfit_sex") {
-                Some(serde_json::Value::Null) => None,
-                Some(value) if value.as_str() == Some("female") => Some(OutfitSex::Female),
-                Some(value) if value.as_str() == Some("male") => Some(OutfitSex::Male),
-                _ => return Err(invalid()),
-            },
-            addons: value["addons"].as_u64().and_then(|v| u8::try_from(v).ok()).ok_or_else(invalid)?,
-            illuminated: value["illuminated"].as_bool().ok_or_else(invalid)?,
-            mount_key: match value.get("mount_key") {
-                Some(serde_json::Value::Null) => None,
-                Some(value) => Some(value.as_str().ok_or_else(invalid)?.to_owned()),
-                None => return Err(invalid()),
-            },
-        };
-        if podium_kind != PodiumKind::Renown.ordinal() || !appearance.valid_for(display_kind) {
-            return Err(invalid());
-        }
-        Ok(appearance)
-    }).transpose()?;
+    let display_kind =
+        u8::try_from(row.try_get::<i16, _>("display_kind")?).map_err(|_| invalid())?;
+    let renown = variant
+        .get("renown")
+        .map(|value| {
+            let appearance = RenownAppearance {
+                outfit_sex: match value.get("outfit_sex") {
+                    Some(serde_json::Value::Null) => None,
+                    Some(value) if value.as_str() == Some("female") => Some(OutfitSex::Female),
+                    Some(value) if value.as_str() == Some("male") => Some(OutfitSex::Male),
+                    _ => return Err(invalid()),
+                },
+                addons: value["addons"]
+                    .as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(invalid)?,
+                illuminated: value["illuminated"].as_bool().ok_or_else(invalid)?,
+                mount_key: match value.get("mount_key") {
+                    Some(serde_json::Value::Null) => None,
+                    Some(value) => Some(value.as_str().ok_or_else(invalid)?.to_owned()),
+                    None => return Err(invalid()),
+                },
+            };
+            if podium_kind != PodiumKind::Renown.ordinal() || !appearance.valid_for(display_kind) {
+                return Err(invalid());
+            }
+            Ok(appearance)
+        })
+        .transpose()?;
     Ok(HousePodiumDisplay {
         item_instance_id: item.try_into().map_err(|_| invalid())?,
         podium_kind,
@@ -259,8 +266,17 @@ impl DurabilityRoot {
         C: AppearanceContent<String> + PodiumContent + Send + Sync + 'static,
     {
         self.set_house_podium_variant(
-            node, fence, house, request, HousePodiumDisplayOptions { flags, renown: None }, content,
-        ).await
+            node,
+            fence,
+            house,
+            request,
+            HousePodiumDisplayOptions {
+                flags,
+                renown: None,
+            },
+            content,
+        )
+        .await
     }
 
     pub async fn set_house_podium_variant<C>(
@@ -291,9 +307,12 @@ impl DurabilityRoot {
     where
         C: AppearanceContent<String> + PodiumContent + Send + Sync + 'static,
     {
-        if fence.runtime_scope != house.runtime_scope()? || request.direction > 3
-            || receipt.is_some_and(|key| key.command.game_session_id() != fence.game_session_id
-                || key.command_type != oteryn_protocol_oteryn::house_podium::COMMAND_SET)
+        if fence.runtime_scope != house.runtime_scope()?
+            || request.direction > 3
+            || receipt.is_some_and(|key| {
+                key.command.game_session_id() != fence.game_session_id
+                    || key.command_type != oteryn_protocol_oteryn::house_podium::COMMAND_SET
+            })
             || options.renown.as_ref().is_some_and(|appearance| {
                 options.flags.is_none() || !appearance.valid_for(request.display_kind)
             })
@@ -503,14 +522,18 @@ impl DurabilityRoot {
         {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let command = key.command.command_id();
         let wire = key.payload.to_vec();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
-            Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                let revision: Option<String> = sqlx::query_scalar(
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let revision: Option<String> = sqlx::query_scalar(
                     "SELECT game_house_podium_set_receipt(encode($1,'hex')::uuid,$2::text::numeric,
                      encode($3,'hex')::uuid,$4,$5)",
                 )
@@ -521,12 +544,17 @@ impl DurabilityRoot {
                 .bind(wire)
                 .fetch_one(&mut *tx)
                 .await?;
-                commit_semantic_read(tx, deadline).await?;
-                revision
-                    .map(|revision| revision.parse().map_err(|_| DurabilityError::InvalidStoredState))
-                    .transpose()
+                    commit_semantic_read(tx, deadline).await?;
+                    revision
+                        .map(|revision| {
+                            revision
+                                .parse()
+                                .map_err(|_| DurabilityError::InvalidStoredState)
+                        })
+                        .transpose()
+                })
             })
-        }).await
+            .await
     }
 
     pub async fn house_podium_target(

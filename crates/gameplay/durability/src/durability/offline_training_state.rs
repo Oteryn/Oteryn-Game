@@ -72,10 +72,18 @@ async fn state(
     lock: bool,
 ) -> Result<OfflineTrainingState, DurabilityError> {
     let sql = "SELECT stamina_minutes, offline_pool_s, offline_skill FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     sqlx::query(sql)
-        .bind(character.as_slice()).fetch_optional(&mut **tx).await?
-        .map(|row| OfflineTrainingState::decode(&row)).transpose().map(|state| state.unwrap_or_default())
+        .bind(character.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|row| OfflineTrainingState::decode(&row))
+        .transpose()
+        .map(|state| state.unwrap_or_default())
 }
 
 pub(super) fn admits(cause: BuildCause, change: OfflineChange) -> bool {

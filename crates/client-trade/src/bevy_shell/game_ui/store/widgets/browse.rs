@@ -643,6 +643,13 @@ fn details(
             several,
         );
     }
+    // What the server says about the product and who may buy it.
+    if let Some(info) = product.and_then(|product| product.details.as_ref()) {
+        label(commands, skin, root, &info.description);
+        for restriction in &info.restrictions {
+            label(commands, skin, root, restriction);
+        }
+    }
     extras(commands, skin, root, key, panel, fields, offer);
 }
 /// One amount of a product: its Buy button over its price.

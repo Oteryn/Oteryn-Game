@@ -1,11 +1,11 @@
 //! The existing quest receipt earns one durable Grizzly room visit. Native Channel
 //! ownership controls cleanup; an offline player's return remains pending afterward.
 
-use crate::durability::db::commit_semantic_read;
 use super::super::boss_encounter::{BossClockError, assert_channel_owner};
 use super::super::quest_world_callback::QuestWorldContext;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{ChannelId, MovementLocalPosition, ScopeOwnershipGeneration, WorldId};
 use oteryn_gameplay_quests::quest::grizzly_adams::{self as rules, GrizzlyAction};
 

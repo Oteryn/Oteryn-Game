@@ -8,19 +8,29 @@ message CharmProgressionRequestV1 {
   uint32 charm = 2; // 1..=32; absent on query/reset all
   uint32 race = 3; // 1..=1024; present only on assign
   uint32 expected_stage = 4; // 0..=2; only on unlock
+  optional bool totals = 6; // true, last field only, requests the read projection
+  optional bool totals_with_reset = 7; // true, last field, mutually exclusive with field 6
+}
+message CharmProgressionTotalsV1 {
+  uint32 points_earned = 1; // includes additive first-species Echo Warden rewards
+  uint32 bestiary_max = 2; // sum over the active Bestiary only
+  uint32 echoes_earned = 3;
+  uint32 echoes_max = 4; // promotion and every stage of every Major charm
+  bool first_reset_free = 5; // returned only when field 7 is requested
 }
 message CharmProgressionReplyV1 {
   uint32 action = 1; // the request action
   uint32 disposition = 2; // CharmUnlock/CharmAssign result codes; remove: 1 removed,
                           // 2 not assigned, 3 not enough gold, 4 change does not fit,
                           // 5 unknown charm, 6 rejected; query: 1
-  uint64 fee_gold = 3; // non-zero exactly on remove or reset all / removed, <= i64::MAX
+  uint64 fee_gold = 3; // positive on removal and paid reset, omitted on first reset, <= i64::MAX
   bytes bestiary = 4; // BestiaryViewV1, <= 21504 bytes
   bytes charms = 5; // CharmViewV1, <= 554 bytes
+  CharmProgressionTotalsV1 totals = 6;
 }
 
 // WB2/P01 action 5 resets all stages and assignments and refunds earned balances.
-// Price: 100000 through level 100; above it 100000 + level*11000; Expansion pays 75%.
+// First successful reset free per character. Later resets cost 100000 + max(level - 100, 0)*11000. Expansion pays 75%.
 // Crystal src/io/iobestiary.cpp:648-672. Dispositions reuse remove codes; success=1.
 // Reset retains promotion and Expansion. Premium without Expansion has six slots
 // (Crystal src/io/iobestiary.cpp:603-607); Free two; Expansion unlimited.

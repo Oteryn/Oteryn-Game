@@ -1,7 +1,7 @@
 //! Who may find the character with Exiva: everyone, or the chosen groups and players.
-use super::super::known::{hex, known_guilds};
+use super::super::known::known_guilds;
 use super::*;
-use oteryn_client_ui::exiva_settings::ExivaPanel;
+use oteryn_client_ui::exiva_settings::{ExivaPanel, PlayerList};
 
 pub(super) static WINDOW: Window = Window {
     width: 450.,
@@ -16,8 +16,10 @@ const ALLOW_GUILD: usize = 4;
 const REMOVE_GUILD: usize = 5;
 const MODES: usize = 2;
 const GUILD: usize = 3;
+const GUILD_LIST: usize = 4;
 const EVERYONE: usize = 0;
 const GROUPS_ONLY: usize = 5;
+const GUILDS_ALLOWED: usize = 6;
 
 fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
     let panel = &link.exiva_panel();
@@ -51,30 +53,33 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
         .collect();
     choices[EVERYONE].1 = (modes | 1).to_string();
     choices.push((MODES, (modes & !1).to_string()));
-    let guilds: Vec<Row> = known_guilds(link)
-        .into_iter()
-        .map(|(guild, name)| Row {
-            key: hex(&guild),
-            values: vec![(GUILD, hex(&guild))],
-            cells: vec![name],
-            ..default()
-        })
-        .collect();
-    let note = if guilds.is_empty() {
-        tr!("Guilds that invited you or let you into their chat are listed here")
-    } else {
-        tr!("The server does not tell which guilds you have allowed")
+    let allowed = panel.guild_list.as_ref();
+    let guild_mode = held
+        .value(view, GUILD_LIST)
+        .parse()
+        .unwrap_or_else(|_| allowed.map_or(0, |list| list.modes));
+    marks.push(guild_mode == 1);
+    choices.push((GUILD_LIST, (guild_mode ^ 1).to_string()));
+    let guilds = guild_rows(link, allowed);
+    let note = match allowed {
+        Some(list) => format!(
+            "{} ({}/200):",
+            local("Guilds on the list", "Gildie na liście"),
+            list.players.len()
+        ),
+        None => tr!("The server does not tell which guilds you have allowed").into(),
     };
+    let saved = modes == list.modes && allowed.is_none_or(|list| list.modes == guild_mode);
     Model {
         status,
         texts: vec![
             format!(
-                "{} ({}/100):",
+                "{} ({}/200):",
                 local("Characters on the list", "Postacie na liście"),
                 list.players.len()
             ),
-            note.into(),
-            if modes == list.modes {
+            note,
+            if saved {
                 String::new()
             } else {
                 tr!("Press Apply to save the marked permissions").into()
@@ -97,6 +102,32 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
         ],
         ..default()
     }
+}
+
+/// The guilds on the list and after them the others that the player knows.
+fn guild_rows(link: &PlayLink, allowed: Option<&PlayerList>) -> Vec<Row> {
+    let row = |name: String, listed: bool| Row {
+        key: name.clone(),
+        values: vec![(GUILD, name.clone())],
+        cells: vec![
+            name,
+            if listed {
+                local("on the list", "na liście").into()
+            } else {
+                String::new()
+            },
+        ],
+        ..default()
+    };
+    let listed = allowed.map_or(&[][..], |list| &list.players);
+    let others = known_guilds(link)
+        .into_iter()
+        .filter(|(guild, _)| !listed.iter().any(|(id, _)| id == guild));
+    listed
+        .iter()
+        .map(|(_, name)| row(name.clone(), true))
+        .chain(others.map(|(_, name)| row(name, false)))
+        .collect()
 }
 
 /// Which of the names added together the server did not take.
@@ -160,15 +191,24 @@ fn build(body: &mut Body, page: Entity) {
     );
     body.button(edit, Some(1));
     body.button(edit, Some(2));
-    body.label(groups, tr!("Guilds you know"));
+    let guilds = local("Allow guild list", "Zezwól gildiom z listy");
+    body.check_choice(groups, guilds, GUILDS_ALLOWED, GUILDS_ALLOWED, false);
+    body.live(groups, 1);
     let rows = Rows {
         list: 1,
-        columns: &[0.],
+        columns: &[0., 90.],
         icon: 0.,
     };
     body.list(groups, 50., Cells::Rows(16.), rows);
-    body.live(groups, 1);
     let edit = body.row(groups, 5.);
+    let name = body.field(edit, GUILD, px(150.));
+    body.hover(
+        name,
+        local(
+            "Name of a guild; or choose one from the list",
+            "Nazwa gildii; możesz też wybrać ją z listy",
+        ),
+    );
     body.button(edit, Some(ALLOW_GUILD));
     body.button(edit, Some(REMOVE_GUILD));
     body.live(page, 2);

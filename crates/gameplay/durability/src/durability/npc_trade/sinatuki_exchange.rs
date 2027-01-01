@@ -66,11 +66,12 @@ pub(super) fn plan(
                 .collect::<Vec<_>>();
             stacks.sort_by_key(|entry| std::cmp::Reverse(entry.quantity));
             stacks.truncate(MAX_INPUT_STACKS);
-            let available: u32 = stacks
-                .iter()
-                .map(|entry| entry.quantity.min(100))
-                .sum();
-            (available >= EXCHANGES.min_fish).then_some((fish, available.min(EXCHANGES.max_fish), stacks))
+            let available: u32 = stacks.iter().map(|entry| entry.quantity.min(100)).sum();
+            (available >= EXCHANGES.min_fish).then_some((
+                fish,
+                available.min(EXCHANGES.max_fish),
+                stacks,
+            ))
         })
         .ok_or(NpcTradeError::ItemNotFound)?;
     let mut remaining = count;

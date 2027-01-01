@@ -9,29 +9,30 @@ pub(in crate::play) fn refresh(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
 ) {
+    let lists = &mailbox.battle_lists.preferences;
+    let players = lists.iter().any(|list| list.needs_metadata());
+    let summons = lists.iter().any(|list| list.hide_summons);
     if mailbox.battle.shutdown
         || mailbox.world_input_blocked()
         || !mailbox.reads_may_go()
-        || !mailbox
-            .battle_lists
-            .preferences
-            .iter()
-            .any(|list| list.needs_metadata())
+        || !(players || summons)
     {
         return;
     }
-    let visible = mailbox
-        .battle
-        .rows
-        .iter()
-        .filter(|row| row.kind == oteryn_session::EntityKind::Player)
-        .map(|row| row.entity)
-        .collect::<Vec<_>>();
-    if let Some(command) = oteryn_client_ui::battle::metadata_request(
-        &mut mailbox.battle.metadata,
-        &visible,
-        Instant::now(),
-    ) {
+    let mut visible = Vec::new();
+    let mut creatures = Vec::new();
+    for row in &mailbox.battle.rows {
+        match row.kind {
+            oteryn_session::EntityKind::Player if players => visible.push(row.entity),
+            oteryn_session::EntityKind::Creature if summons => {
+                visible.push(row.entity);
+                creatures.push(row.entity);
+            }
+            _ => {}
+        }
+    }
+    let command = (mailbox.battle.metadata).request_actors(&visible, &creatures, Instant::now());
+    if let Some(command) = command {
         mailbox.take_quiet_read();
         if commands
             .send(crate::combat_input::PlayCommand::ServerMechanic(command))
@@ -94,7 +95,11 @@ impl Mailbox {
         )
         .into_iter()
         .filter(|row| {
-            if list.hide_summons && mailbox.party_summons.contains_key(&row.entity) {
+            if list.hide_summons
+                && (mailbox.party_summons.contains_key(&row.entity)
+                    || (row.kind == oteryn_session::EntityKind::Creature
+                        && mailbox.battle.metadata.is_summon(row.entity)))
+            {
                 return false;
             }
             if row.kind != oteryn_session::EntityKind::Player
@@ -123,10 +128,6 @@ impl Outbox {
             .iter()
             .map(|row| row.entity)
             .collect::<Vec<_>>();
-        mailbox
-            .battle
-            .metadata
-            .values
-            .retain(|entity, _| visible.contains(entity));
+        mailbox.battle.metadata.retain_visible(&visible);
     }
 }

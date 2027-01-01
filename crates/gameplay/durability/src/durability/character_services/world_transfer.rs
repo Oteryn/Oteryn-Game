@@ -39,10 +39,10 @@ pub(super) async fn refusal(
 ) -> Result<Option<&'static str>, DurabilityError> {
     // Admission relations, the account portfolio, and the exact Character root
     // are already locked, matching the gameplay writers' ownership fence.
-    let housing: bool = sqlx::query_scalar(
-        sqlx::AssertSqlSafe(format!("SELECT game_character_service_has_house(subject.character_id)
-                   OR {HOUSING_OBLIGATIONS} FROM (VALUES($1::uuid)) AS subject(character_id)")),
-    )
+    let housing: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT game_character_service_has_house(subject.character_id)
+                   OR {HOUSING_OBLIGATIONS} FROM (VALUES($1::uuid)) AS subject(character_id)"
+    )))
     .bind(character)
     .fetch_one(&mut **tx)
     .await?;

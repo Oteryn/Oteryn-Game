@@ -33,6 +33,7 @@ fn store_codecs_round_trip() {
         page
     );
     let h = StoreHistoryPage {
+        total_pages: None,
         entries: vec![StoreHistoryEntry {
             order_id: uuid(1),
             offer_key: "mount:lion".into(),
@@ -47,6 +48,27 @@ fn store_codecs_round_trip() {
         decode_history_page(&encode_history_page(&h).unwrap()).unwrap(),
         h
     );
+    let request = StoreHistoryRequest {
+        page_cursor: "cursor".into(),
+    };
+    assert_eq!(
+        decode_purchase_history_request(&encode_history_request(&request).unwrap()).unwrap(),
+        (request.clone(), false)
+    );
+    let bytes = encode_purchase_history_request(&request).unwrap();
+    assert_eq!(
+        decode_purchase_history_request(&bytes).unwrap(),
+        (request, true)
+    );
+    assert!(decode_coin_history_request(&bytes).is_err());
+    let mut counted = h.clone();
+    counted.total_pages = Some(2);
+    let mut reply = encode_history_page(&counted).unwrap();
+    assert_eq!(decode_history_page(&reply).unwrap(), counted);
+    reply.extend([24, 2]);
+    assert!(decode_history_page(&reply).is_err());
+    counted.total_pages = Some(0);
+    assert!(encode_history_page(&counted).is_err());
     let p = StorePurchaseRequest {
         purchase_request_id: uuid(2),
         offer_key: "mount:lion".into(),

@@ -320,6 +320,12 @@ fn reset_scope<T: Stepper>(
         mailbox.properties.house_transfer.feedback = feedback;
         mailbox.properties.house_transfer.fields[0] = key;
     }
+    mailbox.notices.guide = oteryn_client_ui::tutorial_notices::GuideProgress {
+        selected: session.feature_selected(
+            oteryn_session::cyclopedia_character::guide::CAPABILITY_GUIDE_PROGRESS_V1,
+        ),
+        ..Default::default()
+    };
     mailbox.notices.tutorial_selected = session.feature_selected(31);
     // A legacy House handoff keeps the negotiated selection (house_handoff.rs checks it) and
     // sends no ActivityScope delta, so restore the structured-spell flag from the selection.

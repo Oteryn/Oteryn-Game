@@ -37,6 +37,16 @@
       "note": "First row the character revision-chain integrity check finds in violation (LOGDBG-C): receipt family table or receipt_chain, violation gap|fork|latest_mismatch|missing_typed_state|orphan_state, revision numbers (gap/fork over receipt_chain: receipts counted, root revision); no identities."
     },
     {
+      "event": "container_entries_over_limit",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "limit"
+      ],
+      "codes": [],
+      "note": "A main backpack or container stores more direct entries than the registered limit, so its read was refused as an invalid stored state and nothing was written. Limit only; no item or player identity."
+    },
+    {
       "event": "db_pool",
       "level": "info",
       "span": false,

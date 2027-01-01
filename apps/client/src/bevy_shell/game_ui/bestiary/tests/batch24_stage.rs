@@ -83,12 +83,14 @@ fn answer_page(client: &Client, command: &FeatureCommand, page: &wire::Page) -> 
 
 /// Answers the query of the player's progress: this many frogs were killed.
 fn answer_progress(client: &mut Client, kills: u32) -> TestResult {
-    let query =
-        progression::encode_charm_progression_request(&progression::CharmProgressionAction::Query)
-            .map_err(|error| format!("{error:?}"))?;
+    let query = progression::encode_charm_progression_with_totals(
+        &progression::CharmProgressionAction::Query,
+    )
+    .map_err(|error| format!("{error:?}"))?;
     let query = request(client, &query)?;
     let payload =
         progression::encode_charm_progression_reply(&progression::CharmProgressionReply {
+            totals: None,
             outcome: progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![progression::bestiary::BestiaryRaceProgress {

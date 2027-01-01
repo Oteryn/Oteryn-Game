@@ -12,7 +12,10 @@ pub struct WorldContributionContext {
 }
 
 impl DurabilityRoot {
-    #[allow(clippy::too_many_arguments, reason = "uses the existing item transaction authority inputs")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "uses the existing item transaction authority inputs"
+    )]
     pub async fn consume_world_contribution<C: ItemLoopContent>(
         &self,
         permit: &super::super::spell_owner_commit::SpellLanePermit,
@@ -26,10 +29,19 @@ impl DurabilityRoot {
         probe: bool,
     ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
         self.consume_transform_inner(
-            permit, recovery, node, fence, request, native, content, probe, None,
+            permit,
+            recovery,
+            node,
+            fence,
+            request,
+            native,
+            content,
+            probe,
+            None,
             ActionContext::WorldContribution(context),
             None,
-        ).await
+        )
+        .await
     }
 }
 
@@ -70,7 +82,8 @@ pub(super) async fn prepare(
         return Ok(None);
     }
     let operation: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
-        .fetch_one(&mut ***tx).await?;
+        .fetch_one(&mut ***tx)
+        .await?;
     let id = super::super::item_mint::uuid_text(&operation)?;
     let ContributionWrite::Applied(after) =
         changes::contribute(tx, recovery, world, epoch, id, binding.resource, accepted).await?

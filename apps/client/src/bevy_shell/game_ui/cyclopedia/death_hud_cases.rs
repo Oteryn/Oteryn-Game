@@ -162,7 +162,7 @@ fn default_death_hud_shows_retry_item_and_skill_losses_after_ok() -> TestResult 
         install_views,
         async move |mut stream| {
             admission(&mut stream).await?;
-            let first = read_command(&mut stream, 6331, &[]).await?;
+            let first = read_command(&mut stream, 6331, &[1]).await?;
             send_result(&mut stream, first, CommandStatus::Rejected, &[]).await?;
             let retry = read_command(&mut stream, 6331, &[]).await?;
             request_seen
@@ -201,7 +201,7 @@ fn accepted_report_in_hud(refuse_refresh: bool) -> TestResult {
         install_views,
         async move |mut stream| {
             admission(&mut stream).await?;
-            let request = read_command(&mut stream, 6331, &[]).await?;
+            let request = read_command(&mut stream, 6331, &[1]).await?;
             send_result(&mut stream, request, CommandStatus::Accepted, &report).await?;
             if refuse_refresh {
                 let refresh = read_command(&mut stream, 664, &[]).await?;

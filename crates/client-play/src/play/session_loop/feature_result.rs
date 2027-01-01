@@ -13,6 +13,7 @@ pub(super) fn apply_feature_result(
     result: &GatedCommandResult,
 ) {
     match route {
+        FeatureRoute::Guide => outbox.guide_reply(command, result),
         FeatureRoute::Console => outbox.console_result(result),
         FeatureRoute::Analyser => outbox.analyser_result(command, result),
         FeatureRoute::MarketDetails => outbox.market_details_result(command, result),

@@ -4,22 +4,32 @@ use super::*;
 fn recovered_death_overlay_keeps_latest_occurrence_and_does_not_merge_dropped_prior_receipt()
 -> Result<(), String> {
     // audit row L12-200
-    use oteryn_session::{CommandStatus, GatedCommandResult, death_protection::{DeathProtection, DeathReport, DeathReportReply, DeathType}};
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        death_protection::{DeathProtection, DeathReport, DeathReportReply, DeathType},
+    };
     let (link, mut commands, outbox) = play_channel();
     outbox.death_protection_initialize(true);
     outbox.death_report_extensions(true, true, false);
     let latest = receipt_id(2);
     push_respawn(&outbox, Some(latest));
-    let _report_query = outbox.death_command(&mut commands).map_err(|e| format!("{e:?}"))?;
+    let _report_query = outbox
+        .death_command(&mut commands)
+        .map_err(|e| format!("{e:?}"))?;
     outbox.death_report_result(&GatedCommandResult {
         command_id: 2,
         server_sequence: 2,
         status: CommandStatus::Accepted,
         payload: DeathReportReply(Some(DeathReport {
-            protection: DeathProtection { occurrence: latest, consumed: vec![] },
+            protection: DeathProtection {
+                occurrence: latest,
+                consumed: vec![],
+            },
             experience_lost: 20,
             death_type: DeathType::Pve,
-        })).encode().ok_or("death report")?,
+        }))
+        .encode()
+        .ok_or("death report")?,
     });
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
@@ -79,7 +89,9 @@ fn native_death_replies_reject_the_transient_drome_namespace() {
         assert!(outbox.death_command(&mut commands).is_ok());
         outbox.death_occurrence_result(&reply(blow(response)));
         let mailbox = lock(&link.mailbox);
-        let notice = mailbox.death.current_protection()
+        let notice = mailbox
+            .death
+            .current_protection()
             .map(|value| mailbox.death.receipt_notice(value));
         let player_blow = notice.as_ref().is_some_and(|text| text.contains("Player"));
         if valid {

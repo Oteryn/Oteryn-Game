@@ -48,15 +48,19 @@ async fn season(
     let active = event.season(row.try_get("ey")?, (byte("em")?, byte("ed")?));
     let current = event.season(row.try_get("ny")?, (byte("nm")?, byte("nd")?));
     let epoch = row.try_get("epoch")?;
-    Ok(active.filter(|year| Some(*year) == current).map(|year| Season {
-        year,
-        epoch,
-        now_ms,
-    }))
+    Ok(active
+        .filter(|year| Some(*year) == current)
+        .map(|year| Season {
+            year,
+            epoch,
+            now_ms,
+        }))
 }
 
 fn to_ms(now_seconds: i64) -> Result<i64, DurabilityError> {
-    now_seconds.checked_mul(1000).ok_or(DurabilityError::InvalidStoredState)
+    now_seconds
+        .checked_mul(1000)
+        .ok_or(DurabilityError::InvalidStoredState)
 }
 
 pub(crate) async fn join(
@@ -69,8 +73,12 @@ pub(crate) async fn join(
     now_seconds: i64,
 ) -> Result<bool, DurabilityError> {
     let now_ms = to_ms(now_seconds)?;
-    let Some(season) = season(tx, world, Some(epoch), event, now_ms).await? else { return Ok(false) };
-    let ready = event.ready_at(season.now_ms).ok_or(DurabilityError::InvalidStoredState)?;
+    let Some(season) = season(tx, world, Some(epoch), event, now_ms).await? else {
+        return Ok(false);
+    };
+    let ready = event
+        .ready_at(season.now_ms)
+        .ok_or(DurabilityError::InvalidStoredState)?;
     let world = world.as_bytes().as_slice();
     sqlx::query(
         "INSERT INTO game_world_change_hatches(world_id,event_key,season,reset_epoch,raid_key,ready_at_ms)
@@ -104,7 +112,9 @@ pub(crate) async fn due(
     raid: &str,
     now_ms: i64,
 ) -> Result<Option<i32>, DurabilityError> {
-    let Some(season) = season(tx, world, Some(epoch), event, now_ms).await? else { return Ok(None) };
+    let Some(season) = season(tx, world, Some(epoch), event, now_ms).await? else {
+        return Ok(None);
+    };
     Ok(sqlx::query_scalar(
         "SELECT season FROM game_world_change_hatches h
          WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND season=$3
@@ -113,8 +123,14 @@ pub(crate) async fn due(
                            WHERE p.firing_id=h.firing_id AND p.placed)
          FOR UPDATE OF h",
     )
-    .bind(world.as_bytes().as_slice()).bind(&event.key).bind(season.year).bind(&season.epoch).bind(raid)
-    .bind(season.now_ms).fetch_optional(&mut **tx).await?)
+    .bind(world.as_bytes().as_slice())
+    .bind(&event.key)
+    .bind(season.year)
+    .bind(&season.epoch)
+    .bind(raid)
+    .bind(season.now_ms)
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 pub(crate) async fn fired(
@@ -131,8 +147,14 @@ pub(crate) async fn fired(
          WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND season=$3
            AND reset_epoch=$4::text::numeric AND raid_key=$5",
     )
-    .bind(world.as_bytes().as_slice()).bind(&event.key).bind(season).bind(epoch.to_string()).bind(raid)
-    .bind(firing.as_slice()).execute(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .bind(&event.key)
+    .bind(season)
+    .bind(epoch.to_string())
+    .bind(raid)
+    .bind(firing.as_slice())
+    .execute(&mut **tx)
+    .await?;
     if result.rows_affected() != 1 {
         return Err(DurabilityError::InvalidStoredState);
     }
@@ -147,7 +169,9 @@ pub(crate) async fn claim(
     now_seconds: i64,
 ) -> Result<bool, DurabilityError> {
     let now_ms = to_ms(now_seconds)?;
-    let Some(season) = season(tx, world, None, event, now_ms).await? else { return Ok(false) };
+    let Some(season) = season(tx, world, None, event, now_ms).await? else {
+        return Ok(false);
+    };
     // Reservation, Quest receipt and MINT commit together. A full backpack
     // rolls all three back. The Character/season key also covers World transfer.
     let result = sqlx::query(
@@ -162,7 +186,11 @@ pub(crate) async fn claim(
              AND j.world_id=encode($4,'hex')::uuid AND p.placed
          ) ON CONFLICT DO NOTHING",
     )
-    .bind(character.as_bytes().as_slice()).bind(&event.key).bind(season.year)
-    .bind(world.as_bytes().as_slice()).execute(&mut **tx).await?;
+    .bind(character.as_bytes().as_slice())
+    .bind(&event.key)
+    .bind(season.year)
+    .bind(world.as_bytes().as_slice())
+    .execute(&mut **tx)
+    .await?;
     Ok(result.rows_affected() == 1)
 }

@@ -5,6 +5,7 @@ fn cross_world_query_and_position_metadata_are_opt_in_bounded_and_strict() -> Wi
         .map_err(|_| HighscoresWireError::Malformed)?;
     let query = HighscoresQuery {
         world: Some(world),
+        page_count: false,
         details: true,
         category: 1,
         vocation: 1,
@@ -18,6 +19,7 @@ fn cross_world_query_and_position_metadata_are_opt_in_bounded_and_strict() -> Wi
     assert!(decode_highscores_query(&[0x08, 1, 0x18, 1, 0x2a, 0]).is_err());
     let legacy = HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         page: 1,
         snapshot_id: 0,
@@ -29,6 +31,7 @@ fn cross_world_query_and_position_metadata_are_opt_in_bounded_and_strict() -> Wi
     );
     let mut result = HighscoresResult {
         world: Some(world),
+        total_pages: None,
         own_page: Some(2),
         category: 1,
         snapshot_id: 4,

@@ -311,7 +311,7 @@ pub(super) fn rashid_window(
     actor: EntityRef,
 ) -> TestResult<npc::NpcTradeWindow> {
     let window = qualification_npc_trade_window(payload, selected)
-    .map_err(|error| format!("Rashid trade window: {error:?}"))?;
+        .map_err(|error| format!("Rashid trade window: {error:?}"))?;
     if window.open.map(|open| open.0) != Some(actor) {
         return Err("Rashid trade window did not open for the observed NPC".into());
     }
@@ -330,9 +330,9 @@ fn check_rashid_offers(
     // name to the Global Cyclopedia capture and hashed as sorted big-endian
     // (item ID, gold per unit) u32 pairs.
     const GLOBAL_PRICES: [u8; 32] = [
-        0xe6, 0x4d, 0x36, 0xf8, 0x7e, 0xab, 0x37, 0x6f, 0x74, 0xdc, 0x44, 0xd7,
-        0xa1, 0x94, 0xc3, 0xe4, 0x63, 0x4b, 0xf6, 0x11, 0xf7, 0x07, 0xb0, 0xf1,
-        0xd4, 0x1e, 0x4d, 0xcb, 0x36, 0xe9, 0xb5, 0x16,
+        0xe6, 0x4d, 0x36, 0xf8, 0x7e, 0xab, 0x37, 0x6f, 0x74, 0xdc, 0x44, 0xd7, 0xa1, 0x94, 0xc3,
+        0xe4, 0x63, 0x4b, 0xf6, 0x11, 0xf7, 0x07, 0xb0, 0xf1, 0xd4, 0x1e, 0x4d, 0xcb, 0x36, 0xe9,
+        0xb5, 0x16,
     ];
     let mut prices = BTreeMap::new();
     for offer in offers {
@@ -651,6 +651,7 @@ mod tests {
                     .definition_at(reference)
                     .ok_or("Rashid item identity")?;
                 Ok(NpcQuoteDetails {
+                    nested_sell_units: 0,
                     name: name.into(),
                     maximum_quantity: 1,
                     packed: None,
@@ -673,8 +674,6 @@ mod tests {
         assert_eq!(rashid_window(&[], &legacy, actor)?.offers, window.offers);
         Ok(())
     }
-
-
 
     #[test]
     fn review_rashid_refusal_covers_the_whole_wander_area() {

@@ -39,6 +39,7 @@ impl Choices {
                 SortKey::Weight,
                 SortKey::Expiry,
                 SortKey::StackSize,
+                SortKey::Charges,
             ]
             .into_iter()
             .find(|sort| *sort as u8 == key)

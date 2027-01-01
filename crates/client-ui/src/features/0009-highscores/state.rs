@@ -91,6 +91,8 @@ impl HighscoresPanel {
         }
         if self.own_page() == Some(query.page) {
             Some(Action::ShowMe)
+        } else if reply.total_pages == Some(query.page) && query.page > reply.page {
+            Some(Action::Last)
         } else if query.page == reply.page.saturating_add(1) {
             Some(Action::Next)
         } else if query.page == reply.page.saturating_sub(1) {
@@ -102,7 +104,7 @@ impl HighscoresPanel {
         }
     }
 
-    fn page_limit(&self) -> u32 {
+    pub(super) fn page_limit(&self) -> u32 {
         if super::loyalty_v2::is_active(self) {
             6
         } else {
@@ -129,6 +131,7 @@ pub enum Action {
     Refresh,
     World(Option<oteryn_client_runtime::highscores::wire::WorldId>),
     ShowMe,
+    Last,
     Next,
     Previous,
     First,

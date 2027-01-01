@@ -57,9 +57,14 @@ pub(in crate::durability) async fn persist_at_successor(
     write: QuestWrite<'_>,
 ) -> StoredResult<u64> {
     let id = write.character.as_bytes().as_slice();
-    let committed_revision = write.root_revision.checked_add(1)
+    let committed_revision = write
+        .root_revision
+        .checked_add(1)
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let (original, committed) = (write.root_revision.to_string(), committed_revision.to_string());
+    let (original, committed) = (
+        write.root_revision.to_string(),
+        committed_revision.to_string(),
+    );
     let (cause_id, ordinal) = write.request.cause.key();
     let track_keys: Vec<&str> = write
         .changes

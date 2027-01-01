@@ -74,11 +74,25 @@ pub fn encode_request(r: MarketRequest) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
+/// Only reads opt into the additional row fields. Mutations keep their exact receipt bytes.
+pub fn encode_presented_request(r: MarketRequest) -> Result<Vec<u8>, Error> {
+    let mut bytes = encode_request(r)?;
+    if matches!(r.action, 2..=4) {
+        push_varint_field(&mut bytes, 9, 1);
+    }
+    Ok(bytes)
+}
+
 pub fn decode_request(bytes: &[u8]) -> Result<MarketRequest, Error> {
+    decode_presented_request(bytes).map(|(request, _)| request)
+}
+
+pub fn decode_presented_request(bytes: &[u8]) -> Result<(MarketRequest, bool), Error> {
     if bytes.len() > 96 {
         return Err(Error::LimitExceeded);
     }
     let mut fields = [None; 7];
+    let mut presentation = None;
     let mut offer = None;
     let mut at = 0;
     while at < bytes.len() {
@@ -89,6 +103,8 @@ pub fn decode_request(bytes: &[u8]) -> Result<MarketRequest, Error> {
                 .try_into()
                 .map_err(|_| Error::Malformed)?;
             set_once(&mut offer, value)?;
+        } else if field == 9 && tag & 7 == 0 {
+            set_once(&mut presentation, read_varint(bytes, &mut at)?)?;
         } else if (1..=7).contains(&field) && field != 3 && tag & 7 == 0 {
             set_once(
                 &mut fields[field as usize - 1],
@@ -112,7 +128,11 @@ pub fn decode_request(bytes: &[u8]) -> Result<MarketRequest, Error> {
         page: u32::try_from(fields[6].unwrap_or(0)).map_err(|_| Error::Malformed)?,
     };
     encode_request(r)?;
-    Ok(r)
+    match presentation {
+        None => Ok((r, false)),
+        Some(1) if matches!(r.action, 2..=4) => Ok((r, true)),
+        _ => Err(Error::Malformed),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -125,6 +145,28 @@ pub struct MarketRow {
     pub price: u64,
     pub state: u8,
     pub anonymous: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at_us: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurred_at_us: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder_name: Option<String>,
+}
+
+impl MarketRow {
+    pub(crate) fn valid_presentation(&self, action: u8) -> bool {
+        self.expires_at_us
+            .is_none_or(|us| matches!(action, 2 | 3) && us > 0)
+            && self.occurred_at_us.is_none_or(|us| action == 4 && us > 0)
+            && self.holder_name.as_ref().is_none_or(|name| {
+                matches!(action, 2 | 3)
+                    && !self.anonymous
+                    && (2..=29).contains(&name.len())
+                    && name.split(' ').all(|word| {
+                        !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphabetic())
+                    })
+            })
+    }
 }
 
 /// Codes: 1 OK, 2 funds, 3 items, 4 Inbox full, 5 offer limit, 6 gone,
@@ -159,6 +201,21 @@ pub fn encode_reply(r: &MarketReply) -> Result<Vec<u8>, Error> {
             (7, u64::from(row.anonymous)),
         ] {
             push_varint_field(&mut bytes, field, n);
+        }
+        if !row.valid_presentation(r.action) {
+            return Err(Error::Malformed);
+        }
+        for (field, date) in [(8, row.expires_at_us), (9, row.occurred_at_us)] {
+            if let Some(us) = date {
+                push_varint_field(
+                    &mut bytes,
+                    field,
+                    u64::try_from(us).map_err(|_| Error::Malformed)?,
+                );
+            }
+        }
+        if let Some(name) = &row.holder_name {
+            push_message_field(&mut bytes, 10, name.as_bytes());
         }
         push_message_field(&mut out, 3, &bytes);
     }
@@ -205,7 +262,8 @@ pub fn decode_reply(bytes: &[u8]) -> Result<MarketReply, Error> {
 }
 
 fn decode_row(bytes: &[u8]) -> Result<MarketRow, Error> {
-    let mut values = [None; 6];
+    let mut values = [None; 8];
+    let mut holder_name = None;
     let mut offer = None;
     let mut at = 0;
     while at < bytes.len() {
@@ -218,7 +276,11 @@ fn decode_row(bytes: &[u8]) -> Result<MarketRow, Error> {
                     .try_into()
                     .map_err(|_| Error::Malformed)?,
             )?;
-        } else if (2..=7).contains(&field) && tag & 7 == 0 {
+        } else if field == 10 && tag & 7 == 2 {
+            let name =
+                std::str::from_utf8(read_bytes(bytes, &mut at)?).map_err(|_| Error::Malformed)?;
+            set_once(&mut holder_name, name.to_owned())?;
+        } else if (2..=9).contains(&field) && tag & 7 == 0 {
             set_once(
                 &mut values[field as usize - 2],
                 read_varint(bytes, &mut at)?,
@@ -240,6 +302,15 @@ fn decode_row(bytes: &[u8]) -> Result<MarketRow, Error> {
         price: values[3].unwrap_or(0),
         state: u8::try_from(values[4].unwrap_or(0)).map_err(|_| Error::Malformed)?,
         anonymous: boolean,
+        expires_at_us: values[6]
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| Error::Malformed)?,
+        occurred_at_us: values[7]
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| Error::Malformed)?,
+        holder_name,
     })
 }
 #[cfg(test)]
@@ -259,8 +330,28 @@ mod tests {
                 price: 99,
                 state: 2,
                 anonymous: true,
+                expires_at_us: None,
+                occurred_at_us: None,
+                holder_name: None,
             }],
         };
+        assert_eq!(decode_reply(&encode_reply(&reply)?)?, reply);
+        let mut reply = reply;
+        reply.rows[0].holder_name = Some("Evo Knight".to_owned());
+        assert!(encode_reply(&reply).is_err());
+        reply.rows[0].anonymous = false;
+        reply.rows[0].state = 1;
+        reply.rows[0].expires_at_us = Some(1_800_000_000_000_123);
+        assert_eq!(decode_reply(&encode_reply(&reply)?)?, reply);
+        reply.action = 4;
+        assert!(encode_reply(&reply).is_err());
+        reply.rows[0].holder_name = None;
+        reply.rows[0].expires_at_us = None;
+        reply.rows[0].occurred_at_us = Some(1_799_000_000_000_000);
+        reply.rows[0].state = 2;
+        let mut second = reply.rows[0].clone();
+        second.occurred_at_us = Some(1_798_000_000_000_000);
+        reply.rows.push(second);
         assert_eq!(decode_reply(&encode_reply(&reply)?)?, reply);
         Ok(())
     }
@@ -275,7 +366,14 @@ mod tests {
             anonymous: false,
             page: 62,
         };
-        assert_eq!(decode_request(&encode_request(request)?)?, request);
+        assert_eq!(
+            decode_presented_request(&encode_request(request)?)?,
+            (request, false)
+        );
+        let mut bytes = encode_presented_request(request)?;
+        assert_eq!(decode_presented_request(&bytes)?, (request, true));
+        bytes.extend([72, 1]);
+        assert!(decode_request(&bytes).is_err());
         assert!(
             encode_request(MarketRequest {
                 page: 63,

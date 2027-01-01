@@ -8,9 +8,9 @@ use oteryn_client_runtime::{cui3::item_forge::Operation, forge_preview as wire};
 use tokio::sync::mpsc::UnboundedSender;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(
-        dead_code,
-        reason = "The Windows Forge form constructs its native actions"
-    )]
+    dead_code,
+    reason = "The Windows Forge form constructs its native actions"
+)]
 pub(in crate::play) enum Action {
     CurrentDust,
     Effects,
@@ -238,11 +238,11 @@ pub(super) fn preview_command(
             panel.preview.invalidate();
             panel.preview.items.clear();
             panel.preview.page = None;
-            wire::Selection::Browse { after: 0 }
+            panel.preview.browse(0)
         }
         Action::Next => {
             let after = panel.preview.page.as_ref().and_then(|page| page.next)?;
-            wire::Selection::Browse { after }
+            panel.preview.browse(after)
         }
         Action::Quote => {
             let Some(selection) = panel

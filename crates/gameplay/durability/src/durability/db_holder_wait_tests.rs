@@ -14,7 +14,9 @@ fn site() -> Site {
 }
 
 fn current_thread() -> Result<tokio::runtime::Runtime, std::io::Error> {
-    tokio::runtime::Builder::new_current_thread().enable_all().build()
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
 }
 
 #[test]
@@ -208,7 +210,8 @@ fn slow_and_stuck_lines_name_the_caller_and_held_time() {
 }
 
 #[test]
-fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<(), std::io::Error> {
+fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<(), std::io::Error>
+{
     let runtime = current_thread()?;
     let waiter = site();
     let lines = oteryn_error_codes::capture(|| {
@@ -229,7 +232,9 @@ fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<
         }));
     });
     let wait = lines.iter().find(|line| line.contains("event=holder_wait"));
-    let dropped = lines.iter().find(|line| line.contains("event=pass_dropped"));
+    let dropped = lines
+        .iter()
+        .find(|line| line.contains("event=pass_dropped"));
     for line in [wait, dropped] {
         assert!(
             line.is_some_and(|line| line.contains(&format!("trace={TRACE_TEXT}"))),
@@ -246,14 +251,19 @@ fn a_root_task_inherits_the_holder_context_of_the_task_that_spawned_it()
     runtime.block_on(async {
         // Lazy: the fixture establishes no connection.
         let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
-        let context = with_holder_trace(TRACE, with_holder_session(async {
-            set_holder_session_generations(7, Some(11));
-            root.spawn_task(async { (holder_trace(), holder_generations()) }).await
-        }))
+        let context = with_holder_trace(
+            TRACE,
+            with_holder_session(async {
+                set_holder_session_generations(7, Some(11));
+                root.spawn_task(async { (holder_trace(), holder_generations()) })
+                    .await
+            }),
+        )
         .await?;
         assert_eq!(context, (Some(TRACE), (Some(7), Some(11))));
         assert_eq!(
-            root.spawn_task(async { (holder_trace(), holder_generations()) }).await?,
+            root.spawn_task(async { (holder_trace(), holder_generations()) })
+                .await?,
             (None, (None, None))
         );
         Ok(())

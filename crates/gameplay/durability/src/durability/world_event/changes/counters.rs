@@ -13,7 +13,9 @@ use super::*;
 use crate::durability::character_progression::assert_runtime_scope_fence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{CharacterId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
-pub use oteryn_gameplay_world_change::counter::{Bindings, COUNTER_COUNT, CounterKind, CounterState, Credit};
+pub use oteryn_gameplay_world_change::counter::{
+    Bindings, COUNTER_COUNT, CounterKind, CounterState, Credit,
+};
 use oteryn_gameplay_world_change::counter::{
     MAGESLAYER, MAGESLAYER_GOAL, PERSONAL_PHASE_GATES, PersonalPhaseGate,
 };
@@ -126,7 +128,8 @@ async fn states(
     } else {
         "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT $2"
     };
-    let limit = i64::try_from(COUNTER_COUNT + 1).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let limit =
+        i64::try_from(COUNTER_COUNT + 1).map_err(|_| DurabilityError::InvalidStoredState)?;
     let rows = sqlx::query(statement)
         .bind(world.as_bytes().as_slice())
         .bind(limit)
@@ -203,7 +206,10 @@ pub(super) async fn at_reset(
     Ok(())
 }
 
-pub(super) async fn new_thornfire_stage(tx: &mut Transaction<'_, Postgres>, world: WorldId) -> Result<u8, DurabilityError> {
+pub(super) async fn new_thornfire_stage(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<u8, DurabilityError> {
     Ok(states(tx, world, false).await?[CounterKind::Thornfire.index()].stage)
 }
 
@@ -279,8 +285,12 @@ pub async fn credit(
                 | (4, Credit::MissionComplete)
         )
     });
-    if !source_matches || event.character.is_none()
-        || (event.credits.iter().any(|(kind, _)| *kind == CounterKind::Thornfire)
+    if !source_matches
+        || event.character.is_none()
+        || (event
+            .credits
+            .iter()
+            .any(|(kind, _)| *kind == CounterKind::Thornfire)
             && !matches!(authority.scope, RuntimeScopeRefV1::Channel { .. }))
     {
         return Ok(CreditOutcome::Refused);
@@ -597,13 +607,25 @@ impl DurabilityRoot {
                         return Ok(false);
                     };
                     if day.noodles_anchor.is_some() {
-                        day.noodles_state = Some(super::escort::state(
-                            &mut tx, scope.world_id(), epoch,
-                            oteryn_gameplay_world_change::escort::NOODLES_CHANGE,
-                        ).await?);
+                        day.noodles_state = Some(
+                            super::escort::state(
+                                &mut tx,
+                                scope.world_id(),
+                                epoch,
+                                oteryn_gameplay_world_change::escort::NOODLES_CHANGE,
+                            )
+                            .await?,
+                        );
                     }
-                    let (phase, reward_until) = super::super::timed_objects::status(&mut tx, scope.world_id(), oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
-                    day.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+                    let (phase, reward_until) = super::super::timed_objects::status(
+                        &mut tx,
+                        scope.world_id(),
+                        oteryn_gameplay_quests::quest::lightbearer::EVENT,
+                        None,
+                    )
+                    .await?;
+                    day.lightbearer_active =
+                        phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
                     day.lightbearer_reward_until_ms = reward_until;
                     let mut qualified = SpectatorQualification::new();
                     for gate in PERSONAL_PHASE_GATES {
@@ -673,8 +695,11 @@ pub(crate) async fn record_extinction(
 ) -> Result<(), DurabilityError> {
     let kind = CounterKind::Thornfire;
     let before = states(tx, world, true).await?[kind.index()];
-    if before.epoch != epoch { return Err(DurabilityError::InvalidStoredState); }
-    let after = before.credit(kind, Credit::Extinguished, &bindings()?.parameters, 0)
+    if before.epoch != epoch {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    let after = before
+        .credit(kind, Credit::Extinguished, &bindings()?.parameters, 0)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     store(tx, world, kind, after).await
 }

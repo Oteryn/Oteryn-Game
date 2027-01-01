@@ -1,9 +1,9 @@
 //! Final reset composition; one commit owns epoch, calendar and Channel issuance.
 use super::*;
+use crate::domain::cyclopedia::BasicArea;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::item_decay_retire::DecayRetireError;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
-use crate::domain::cyclopedia::BasicArea;
 use oteryn_gameplay_content::content::QualifiedNativeEntryRoom;
 
 pub(super) struct ResetContent<'a> {

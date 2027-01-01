@@ -12,17 +12,23 @@ const HEAD: f32 = 16.;
 const ROW: f32 = 30.;
 /// The line between two captions.
 const SHADE: Color = Color::srgb_u8(112, 112, 112);
-/// The server sends no date, so OTClient's first column is left out.
-const COLUMNS: [(&str, f32); 3] = [("Action", 110.), ("Result", 70.), ("Details", 286.)];
+const COLUMNS: [(&str, f32); 4] = [
+    ("Date", 112.),
+    ("Action", 110.),
+    ("Result", 66.),
+    ("Details", 178.),
+];
+/// The number of the attempt, what happened, and when; an old server sends no date.
+pub(super) type Entry = (u64, Receipt, Option<String>);
 
-pub(super) fn last_page(rows: &[(u64, Receipt)]) -> usize {
+pub(super) fn last_page(rows: &[Entry]) -> usize {
     rows.len().saturating_sub(1) / ROWS
 }
 
 #[derive(PartialEq)]
 struct Table {
     /// `None` until the server has answered.
-    rows: Option<Vec<Receipt>>,
+    rows: Option<Vec<(Receipt, Option<String>)>>,
     page: usize,
     last: usize,
 }
@@ -59,7 +65,7 @@ impl View {
                 rows.iter()
                     .skip(page * ROWS)
                     .take(ROWS)
-                    .map(|(_, receipt)| receipt.clone())
+                    .map(|(_, receipt, date)| (receipt.clone(), date.clone()))
                     .collect()
             }),
             page,
@@ -121,7 +127,7 @@ impl View {
                     );
                 }
                 Some(rows) => {
-                    for (index, receipt) in rows.iter().enumerate() {
+                    for (index, (receipt, date)) in rows.iter().enumerate() {
                         let color = if index % 2 == 0 {
                             Color::srgb_u8(72, 72, 72)
                         } else {
@@ -135,6 +141,11 @@ impl View {
                             (tr!("Failed"), SHORT)
                         };
                         for ((_, width), (text, color)) in COLUMNS.into_iter().zip([
+                            // Without the seconds, which the column has no room for.
+                            (
+                                date.iter().flat_map(|date| date.chars().take(16)).collect(),
+                                None,
+                            ),
                             (action(receipt.operation).to_owned(), None),
                             (word.to_owned(), Some(color)),
                             (details(receipt), None),

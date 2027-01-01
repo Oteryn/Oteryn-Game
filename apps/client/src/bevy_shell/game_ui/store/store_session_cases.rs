@@ -10,6 +10,7 @@ fn store_history_page() -> ResultTest {
         status: CommandStatus::Accepted,
         payload: oteryn_client_runtime::discovery::store::encode_history_page(
             &oteryn_client_runtime::discovery::store::StoreHistoryPage {
+                total_pages: None,
                 entries: vec![oteryn_client_runtime::discovery::store::StoreHistoryEntry {
                     order_id: [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1],
                     offer_key: "store:test".into(),

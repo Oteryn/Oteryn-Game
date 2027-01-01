@@ -1,5 +1,5 @@
 //! Administrative storage races before a production handoff writer is enabled.
-//! The enclosing scenario keeps a real admitted connection and checks it afterward.
+//! The enclosing scenario checks the restored session over a real connection afterward.
 use super::*;
 
 pub(super) async fn prepare_group(h: &Harness, source: &[u8; 16], tag: u8) -> TestResult<[u8; 16]> {

@@ -55,7 +55,7 @@ pub(super) fn sort_container(
     play: &super::super::owner::ActivePlay,
     view: u8,
     (key, descending): (oteryn_client_runtime::container_sort::SortKey, bool),
-    recursive: bool,
+    (recursive, containers_first): (bool, bool),
 ) {
     // Another bag is about to be in this view, and the server would sort that one.
     if play.link.container_view_changes(view) {
@@ -66,6 +66,7 @@ pub(super) fn sort_container(
         key,
         descending,
         recursive,
+        containers_first,
     };
     let Some(bytes) = request.encode() else {
         return;
@@ -298,7 +299,10 @@ fn tool_activate(
                 state.seen = None;
                 return;
             }
-            sort_container(play, view, (key, descending), recursive);
+            let first = inventory
+                .as_ref()
+                .is_some_and(|inventory| inventory.containers_first(view, handle));
+            sort_container(play, view, (key, descending), (recursive, first));
             if let Some(mut inventory) = inventory {
                 inventory.choose(&owner, |choices| choices.order = Some((key, descending)));
             }

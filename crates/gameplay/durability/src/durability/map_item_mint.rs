@@ -93,7 +93,9 @@ use super::spell_owner_commit::SpellLanePermit;
 use super::{CheckoutOutcome, CheckoutResult, DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
-use crate::foundation::{ChannelId, CommandRef, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId};
+use crate::foundation::{
+    ChannelId, CommandRef, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
+};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
@@ -566,7 +568,10 @@ impl DurabilityRoot {
     }
 
     /// The retained seal's inscription travels with the materialized item.
-    #[allow(clippy::too_many_arguments, reason = "the text is part of the exact map MINT source")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the text is part of the exact map MINT source"
+    )]
     pub async fn commit_map_item_mint_with_seal_text(
         &self,
         permit: &SpellLanePermit,
@@ -714,7 +719,8 @@ impl DurabilityRoot {
     ) -> CheckoutResult<Option<CommittedMapItemMint>, MapItemMintError> {
         let prepared = (|| {
             validate_request(request)?;
-            let (world, channel) = scope_of(fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
+            let (world, channel) =
+                scope_of(fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
             let binding = intent_binding(request, fence.character_id, world, channel)?;
             let recovery = authority
                 .record_for(self)
@@ -781,7 +787,8 @@ impl DurabilityRoot {
             max_entries,
             false,
         )
-        .await.map(|(v,_)| v)
+        .await
+        .map(|(v, _)| v)
     }
 
     pub async fn read_map_item_mint_projection(
@@ -865,9 +872,9 @@ impl DurabilityRoot {
         )
         .await;
         CheckoutResult::from_outcome(match placements {
-            Ok((placements,_)) => CheckoutOutcome::Acquired(
-                placements.into_iter().map(|(key, _)| key).collect(),
-            ),
+            Ok((placements, _)) => {
+                CheckoutOutcome::Acquired(placements.into_iter().map(|(key, _)| key).collect())
+            }
             Err(error) => CheckoutOutcome::Failed(error),
         })
     }
@@ -883,7 +890,11 @@ impl DurabilityRoot {
         epoch: u64,
         observed: bool,
     ) -> Result<Option<[u8; 16]>> {
-        let RuntimeScopeRefV1::Channel { world_id, channel_id } = scope else {
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = scope
+        else {
             return Err(MapItemMintError::AuthorityRejected);
         };
         let node = node.clone();
@@ -1042,10 +1053,19 @@ pub(super) async fn commit_reserved_map_item_mint(
     candidate: &MapItemMintCandidate,
 ) -> Result<CommittedMapItemMint> {
     assert_recovery_fence(tx, recovery).await?;
-    match commit_frozen_in_transaction(tx, permit, recovery, node, fence, &FrozenMint::of(candidate))
-        .await??
+    match commit_frozen_in_transaction(
+        tx,
+        permit,
+        recovery,
+        node,
+        fence,
+        &FrozenMint::of(candidate),
+    )
+    .await??
     {
-        MapItemMintOutcome::Committed(mint) | MapItemMintOutcome::AlreadyCommitted(mint) => Ok(mint),
+        MapItemMintOutcome::Committed(mint) | MapItemMintOutcome::AlreadyCommitted(mint) => {
+            Ok(mint)
+        }
     }
 }
 

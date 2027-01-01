@@ -37,6 +37,7 @@ impl Stepper for Feed {
             permanent_prey_slots: 0,
             prey_wildcards: 0,
             hirelings: 0,
+            purchased_furniture: None,
         })
         .encode()
         .map_err(|_| SessionError::SessionUnusable)?;
@@ -591,6 +592,7 @@ fn check_blessings_store_button(fresh: bool, refused: bool) -> TestResult {
         page.products = offers
             .iter()
             .map(|offer| browse::Product {
+                details: None,
                 category: CATEGORY.into(),
                 revision: catalogue.catalog_revision.clone(),
                 offer: offer.clone(),

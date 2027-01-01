@@ -10,6 +10,8 @@ pub struct PreviewState {
     pub pending: Option<wire::Request>,
     pub page: Option<wire::Page>,
     pub items: Vec<wire::Item>,
+    pub(crate) slot_groups: std::collections::BTreeMap<u64, u8>,
+    pub(crate) legacy_browse: bool,
     pub live: Vec<ItemEntry>,
     pub quote: Option<wire::Quote>,
     pub refresh: bool,
@@ -17,6 +19,16 @@ pub struct PreviewState {
     pub feedback: Option<String>,
 }
 impl PreviewState {
+    pub fn browse(&mut self, after: u64) -> wire::Selection {
+        if after == 0 {
+            self.slot_groups.clear();
+        }
+        if self.legacy_browse {
+            wire::Selection::Browse { after }
+        } else {
+            wire::Selection::BrowseSlots { after }
+        }
+    }
     pub fn item(&self, handle: u64) -> Option<&wire::Item> {
         self.items.iter().find(|item| item.handle.get() == handle)
     }
@@ -31,6 +43,14 @@ impl PreviewState {
             false
         }
     }
+    /// Whether the two items are worn in the same place; unknown places count as the same.
+    #[must_use]
+    pub fn same_place(&self, one: u64, other: u64) -> bool {
+        self.slot_groups
+            .get(&one)
+            .zip(self.slot_groups.get(&other))
+            .is_none_or(|(one, other)| one == other)
+    }
     pub fn invalidate(&mut self) {
         self.nonce = self.nonce.saturating_add(1);
         self.pending = None;
@@ -38,7 +58,24 @@ impl PreviewState {
     }
 }
 impl ItemForgePanel {
+    pub fn slot_compatible(&self, first: bool, handle: u64) -> bool {
+        if !matches!(
+            self.operation,
+            Operation::Transfer | Operation::ConvergenceFusion
+        ) {
+            return true;
+        }
+        let other = if first {
+            self.second_item
+        } else {
+            self.first_item
+        };
+        self.preview.same_place(handle, other)
+    }
     pub fn selection(&self) -> Option<wire::Selection> {
+        if !self.slot_compatible(true, self.first_item) {
+            return None;
+        }
         Some(wire::Selection::Pair {
             operation: self.operation,
             first: oteryn_client_runtime::depot::ItemHandle::new(self.first_item)?,
@@ -55,6 +92,9 @@ impl ItemForgePanel {
             return false;
         }
         self.operation = operation;
+        if !self.slot_compatible(true, self.first_item) {
+            self.second_item = 0;
+        }
         self.query_current_dust = false;
         if operation != Operation::Fusion {
             self.boost = false;
@@ -65,6 +105,7 @@ impl ItemForgePanel {
     }
     pub fn choose_item(&mut self, first: bool, handle: u64) -> bool {
         if !self.editing()
+            || !self.slot_compatible(first, handle)
             || if self.preview.selected {
                 self.preview.item(handle).is_none_or(|item| item.container)
             } else {
@@ -149,6 +190,8 @@ impl ItemForgePanel {
         self.preview.invalidate();
         self.preview.items.clear();
         self.preview.live.clear();
+        self.preview.slot_groups.clear();
+        self.preview.legacy_browse = false;
         self.preview.page = None;
         self.preview.navigation = None;
         self.preview.refresh = false;
@@ -180,6 +223,12 @@ impl ItemForgePanel {
             self.second_item = 0;
         }
         self.tier_effects.clear();
+        self.preview.slot_groups.retain(|handle, _| {
+            self.preview
+                .items
+                .iter()
+                .any(|item| item.handle.get() == *handle)
+        });
         self.preview.live = live;
         self.preview.invalidate();
         self.preview.page = None;

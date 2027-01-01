@@ -5,6 +5,12 @@ pub fn panel_text(panel: &Panel) -> String {
     }
     let mut text = lfmt!("Inspection\r\n{}", panel.feedback);
     if let Some(reply) = &panel.reply {
+        if reply.status == 1
+            && let Some(description) = &panel.player_description
+        {
+            text.push_str("\r\n");
+            text.push_str(description);
+        }
         for item in &reply.items {
             text.push_str(&lfmt!(
                 "\r\nSlot {}: {} ×{} (tier {})",
@@ -45,7 +51,7 @@ pub fn catalogue_text(panel: &Panel) -> String {
     );
     let search = panel.search.to_lowercase();
     let mut matched = 0;
-    for item in panel.catalogue.values().filter(|item| {
+    for item in panel.ordered_items().filter(|item| {
         item.name.to_lowercase().contains(&search)
             && (panel.category.is_empty()
                 || super::state::item_categories(item)

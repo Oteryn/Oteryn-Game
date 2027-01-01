@@ -417,7 +417,8 @@ pub async fn save_editor_in_transaction(
         house: HouseId::new(world, &house).ok_or(SpellItemError::Rejected("House key"))?,
         command: authority.command(),
         action: HouseManagementAction::ReplaceAcl {
-                ordered: false,
+            names: Vec::new(),
+            ordered: false,
             list: managed,
             expected_revision: revision,
             members: resolve_list(tx, authority, text).await?,

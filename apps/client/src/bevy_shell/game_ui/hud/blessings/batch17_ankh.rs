@@ -50,6 +50,7 @@ pub(super) fn blessing_server(
         permanent_prey_slots: 0,
         prey_wildcards: 0,
         hirelings: 0,
+        purchased_furniture: None,
     })
     .encode()
     .map(Answer::accept)

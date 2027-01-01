@@ -18,6 +18,7 @@ pub struct Timer {
     pub slot: String,
     pub description: String,
     pub minutes: u32,
+    pub final_seconds: Option<u8>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GearRecord {
@@ -116,7 +117,7 @@ impl EquipmentTracker {
                 empty.push(label.clone());
                 continue;
             }
-            let Some(timer) = parse_timer(label, value) else {
+            let Some(timer) = parse_timer(label, value, &item.attributes) else {
                 self.feedback = Some("Invalid imbuement time in equipment inspection");
                 return;
             };
@@ -145,7 +146,7 @@ impl EquipmentTracker {
         self.feedback = None;
     }
 }
-fn parse_timer(slot: &str, value: &str) -> Option<Timer> {
+fn parse_timer(slot: &str, value: &str, attributes: &[(String, String)]) -> Option<Timer> {
     let index = slot.strip_prefix("Imbuement Slot ")?.parse::<u8>().ok()?;
     if !(1..=3).contains(&index) {
         return None;
@@ -162,11 +163,21 @@ fn parse_timer(slot: &str, value: &str) -> Option<Timer> {
         slot: slot.into(),
         description: description.into(),
         minutes: total,
+        final_seconds: if total == 0 {
+            let key = format!("Combat seconds {index}");
+            attributes
+                .iter()
+                .find(|(label, _)| label == &key)
+                .and_then(|(_, value)| value.parse::<u8>().ok())
+                .filter(|seconds| (1..=60).contains(seconds))
+        } else {
+            None
+        },
     })
 }
 pub fn text(tracker: &EquipmentTracker, maximum_ms: u32, hidden: &[bool; 4]) -> String {
     let mut out = format!(
-        "Equipped imbuements — {} / {} items inspected\r\nTimes are server-reported whole minutes while fighting.\r\n",
+        "Equipped imbuements — {} / {} items inspected\r\nTimes are server-reported combat durations.\r\n",
         tracker.records.len(),
         tracker.scope.len()
     );
@@ -195,7 +206,9 @@ pub fn text(tracker: &EquipmentTracker, maximum_ms: u32, hidden: &[bool; 4]) -> 
                 record.name,
                 timer.slot,
                 timer.description,
-                if timer.minutes == 0 {
+                if let Some(seconds) = timer.final_seconds {
+                    format!("{seconds} s")
+                } else if timer.minutes == 0 {
                     "less than 1 minute".into()
                 } else {
                     format!("{} minutes", timer.minutes)
@@ -232,4 +245,34 @@ pub fn text(tracker: &EquipmentTracker, maximum_ms: u32, hidden: &[bool; 4]) -> 
         out.push_str(message);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn final_seconds_are_optional_bounded_and_specific_to_the_active_slot()
+    -> Result<(), &'static str> {
+        let read = |fields: &[(String, String)]| {
+            parse_timer(
+                "Imbuement Slot 1",
+                "Strike, lasts 00:00h while fighting.",
+                fields,
+            )
+            .ok_or("time")
+        };
+        assert_eq!(read(&[])?.final_seconds, None);
+        for invalid in ["0", "61", "invalid"] {
+            assert_eq!(
+                read(&[("Combat seconds 1".into(), invalid.into())])?.final_seconds,
+                None
+            );
+        }
+        let fields = [
+            ("Combat seconds 2".into(), "51".into()),
+            ("Combat seconds 1".into(), "17".into()),
+        ];
+        assert_eq!(read(&fields)?.final_seconds, Some(17));
+        Ok(())
+    }
 }

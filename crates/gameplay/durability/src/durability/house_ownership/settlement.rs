@@ -28,13 +28,15 @@ impl DurabilityRoot {
         world: WorldId,
         after: Option<[u8; 16]>,
     ) -> Result<Vec<HouseSettlementRequest>> {
-        self.run_unfenced_look(move |tx| Box::pin(async move {
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
                 crate::durability::db::bound_periodic_lock_wait(tx).await?;
                 let page = scan_due(tx, world, after).await?;
                 Ok(page)
-            }))
-            .await
-            .map_err(Into::into)
+            })
+        })
+        .await
+        .map_err(Into::into)
     }
 }
 
@@ -65,7 +67,9 @@ async fn scan_due(
             Ok(HouseSettlementRequest {
                 world,
                 house_key: row.try_get("house_key")?,
-                auction: auction.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+                auction: auction
+                    .try_into()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
                 step: u32::try_from(row.try_get::<i32, _>("step")?)
                     .map_err(|_| DurabilityError::InvalidStoredState)?,
             })

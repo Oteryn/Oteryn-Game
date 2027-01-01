@@ -96,6 +96,7 @@ fn page_reply(offer_key: &str, next: &str) -> Result<ServerMechanicResponse, Str
             title: "Home".into(),
         }],
         products: vec![b::Product {
+            details: None,
             category: "featured".into(),
             revision: "r1".into(),
             offer: store::StoreOffer {

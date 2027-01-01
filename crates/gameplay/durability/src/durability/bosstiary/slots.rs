@@ -1,9 +1,9 @@
 //! WB2/P02: current-session, root-serialized boss slots and atomic native gold fees.
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::domain::bosstiary::{loot_bonus_percent, remove_fee, slot_unlocked};
 use crate::durability::charm_state::CharmRemoveFee;
 use crate::durability::db::begin_type2_transaction;
+use crate::durability::db::commit_semantic_read;
 use crate::durability::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, burn_fee_in_transaction,
 };
@@ -168,7 +168,7 @@ impl DurabilityRoot {
                     .bind(character.as_slice()).bind(scope.world_id().as_bytes().as_slice()).bind(died_at_ms.to_string()).bind(&boss.key).fetch_optional(&mut **tx).await?;
                 let assigned=!boosted && state.as_ref().is_some_and(|s|s["bosses"].as_array().is_some_and(|a|a.iter().any(|v|v.as_str()==Some(boss.key.as_str()))));
                 // Crystal config.lua.dist:243: boosted boss has +250% equipment loot.
-                let bonus=if boosted {250} else if assigned {
+                let bonus=if boosted {crate::domain::bosstiary::BOOSTED_EQUIPMENT_BONUS} else if assigned {
                     let (points,kills):(i64,i64)=sqlx::query_as("SELECT COALESCE(sum(boss_points),0)::bigint,COALESCE(max(kill_count) FILTER(WHERE boss_key=$2),0)::bigint FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid")
                         .bind(character.as_slice()).bind(&boss.key).fetch_one(&mut **tx).await?;
                     let mastered=progress(&boss.category,u64::try_from(kills).map_err(|_|DurabilityError::InvalidStoredState)?).is_some_and(|p|p.stage==3);

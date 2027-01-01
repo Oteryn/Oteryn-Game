@@ -2,7 +2,13 @@ use crate::play::{PlayLink, mailbox::lock};
 impl PlayLink {
     /// Changes presentation visibility without changing the retained server notices.
     pub fn notices_set_open(&self, open: bool) {
-        lock(&self.mailbox).notices.open = open;
+        let mut m = lock(&self.mailbox);
+        let query = open && !m.notices.open;
+        m.notices.open = open;
+        drop(m);
+        if query {
+            self.guide_request(0);
+        }
     }
 
     #[must_use]

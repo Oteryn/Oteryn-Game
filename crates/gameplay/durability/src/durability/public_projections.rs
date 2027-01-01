@@ -267,24 +267,24 @@ impl DurabilityRoot {
         let hold = i64::try_from(NAME_HANDOFF_HOLD.as_millis()).unwrap_or(i64::MAX);
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let rows = sqlx::query(PROFILE)
-                        .bind(held)
-                        .bind(hold)
-                        .bind(limit)
-                        .fetch_all(&mut **tx)
-                        .await?;
-                    let mut snapshots = Vec::with_capacity(rows.len());
-                    for row in &rows {
-                        match profile_snapshot(row)? {
-                            Ok(snapshot) => snapshots.push(snapshot),
-                            Err(error) => return Ok(Err(error)),
-                        }
+            Box::pin(async move {
+                let rows = sqlx::query(PROFILE)
+                    .bind(held)
+                    .bind(hold)
+                    .bind(limit)
+                    .fetch_all(&mut **tx)
+                    .await?;
+                let mut snapshots = Vec::with_capacity(rows.len());
+                for row in &rows {
+                    match profile_snapshot(row)? {
+                        Ok(snapshot) => snapshots.push(snapshot),
+                        Err(error) => return Ok(Err(error)),
                     }
-                    Ok(Ok(snapshots))
-                })
+                }
+                Ok(Ok(snapshots))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Clear the outbox rows at or below each acknowledged
@@ -327,26 +327,26 @@ impl DurabilityRoot {
     ) -> Result<OutboxFacts> {
         let recovery = authority.record_for(self)?;
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let row = sqlx::query(FACTS).fetch_one(&mut **tx).await?;
-                    let projection_epoch = match positive(row.try_get("projection_epoch")?) {
-                        Ok(v) => v,
-                        Err(e) => return Ok(Err(e)),
-                    };
-                    let source: bool = row.try_get("highscores_source")?;
-                    Ok(Ok(OutboxFacts {
-                        projection_epoch,
-                        profile_oldest_ms: row.try_get("profile_oldest")?,
-                        highscores: if source {
-                            Some(row.try_get("highscores_oldest")?)
-                        } else {
-                            None
-                        },
-                        now_ms: row.try_get("now_ms")?,
-                    }))
-                })
+            Box::pin(async move {
+                let row = sqlx::query(FACTS).fetch_one(&mut **tx).await?;
+                let projection_epoch = match positive(row.try_get("projection_epoch")?) {
+                    Ok(v) => v,
+                    Err(e) => return Ok(Err(e)),
+                };
+                let source: bool = row.try_get("highscores_source")?;
+                Ok(Ok(OutboxFacts {
+                    projection_epoch,
+                    profile_oldest_ms: row.try_get("profile_oldest")?,
+                    highscores: if source {
+                        Some(row.try_get("highscores_oldest")?)
+                    } else {
+                        None
+                    },
+                    now_ms: row.try_get("now_ms")?,
+                }))
             })
-            .await?
+        })
+        .await?
     }
 
     /// The current HIGHSCORES-0 snapshot of the (World, category) with the
@@ -362,28 +362,28 @@ impl DurabilityRoot {
         let held = held.to_vec();
         let limit = i64::try_from(FILTERS * MAX_HIGHSCORE_ROWS + 1).unwrap_or(i64::MAX);
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let source: bool = sqlx::query_scalar(SOURCE).fetch_one(&mut **tx).await?;
-                    let rows = if source {
-                        sqlx::query(HIGHSCORES)
-                            .bind(held)
-                            .bind(limit)
-                            .fetch_all(&mut **tx)
-                            .await?
-                    } else {
-                        Vec::new()
-                    };
-                    let Some(head) = rows.first() else {
-                        return Ok(Ok(None));
-                    };
-                    #[cfg(test)]
-                    tests::pause_after_highscore_read().await?;
-                    let world_id: String = head.try_get("world_id")?;
-                    let category: i16 = head.try_get("category")?;
-                    highscores_batch(world_id, category, head, &rows)
-                })
+            Box::pin(async move {
+                let source: bool = sqlx::query_scalar(SOURCE).fetch_one(&mut **tx).await?;
+                let rows = if source {
+                    sqlx::query(HIGHSCORES)
+                        .bind(held)
+                        .bind(limit)
+                        .fetch_all(&mut **tx)
+                        .await?
+                } else {
+                    Vec::new()
+                };
+                let Some(head) = rows.first() else {
+                    return Ok(Ok(None));
+                };
+                #[cfg(test)]
+                tests::pause_after_highscore_read().await?;
+                let world_id: String = head.try_get("world_id")?;
+                let category: i16 = head.try_get("category")?;
+                highscores_batch(world_id, category, head, &rows)
             })
-            .await?
+        })
+        .await?
     }
 
     pub async fn clear_public_highscores(
@@ -428,16 +428,16 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let limit = i64::try_from(MAX_ONLINE + 1).unwrap_or(i64::MAX);
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let rows = sqlx::query(ONLINE)
-                        .bind(limit)
-                        .bind(known_vocations())
-                        .fetch_all(&mut **tx)
-                        .await?;
-                    online_cut(&rows)
-                })
+            Box::pin(async move {
+                let rows = sqlx::query(ONLINE)
+                    .bind(limit)
+                    .bind(known_vocations())
+                    .fetch_all(&mut **tx)
+                    .await?;
+                online_cut(&rows)
             })
-            .await?
+        })
+        .await?
     }
 
     pub async fn persist_public_online(
@@ -551,12 +551,14 @@ fn profile_snapshot(row: &sqlx::postgres::PgRow) -> Decoded<ProfileSnapshot> {
                         row.try_get::<Option<String>, _>("public_guild_id")?,
                         row.try_get::<Option<i16>, _>("public_guild_rank")?,
                     ) {
-                        (Some(guild_id), Some(rank)) if (1..=20).contains(&rank) => {
-                            Some(crate::native_admission_source::public_projections::ProfileGuild {
+                        (Some(guild_id), Some(rank)) if (1..=20).contains(&rank) => Some(
+                            crate::native_admission_source::public_projections::ProfileGuild {
                                 guild_id,
-                                rank_level: u8::try_from(rank).map_err(|_| sqlx::Error::Protocol("invalid public guild rank".into()))?,
-                            })
-                        }
+                                rank_level: u8::try_from(rank).map_err(|_| {
+                                    sqlx::Error::Protocol("invalid public guild rank".into())
+                                })?,
+                            },
+                        ),
                         _ => None,
                     },
                 })
@@ -742,21 +744,56 @@ pub struct PublicProjectionsStore<'r, 'a, 'f, 's> {
 }
 
 impl PublicStore for PublicProjectionsStore<'_, '_, '_, '_> {
-    async fn prepare_v2(&self, family:crate::native_admission_source::public_projections::v2::Family) -> std::result::Result<(),()> {
-        if family == crate::native_admission_source::public_projections::v2::Family::CharacterAchievements {
-            while !self.root.sync_public_achievement_catalogue_page(self.authority).await.map_err(|_|())? { tokio::task::yield_now().await; }
+    async fn prepare_v2(
+        &self,
+        family: crate::native_admission_source::public_projections::v2::Family,
+    ) -> std::result::Result<(), ()> {
+        if family
+            == crate::native_admission_source::public_projections::v2::Family::CharacterAchievements
+        {
+            while !self
+                .root
+                .sync_public_achievement_catalogue_page(self.authority)
+                .await
+                .map_err(|_| ())?
+            {
+                tokio::task::yield_now().await;
+            }
         }
         Ok(())
     }
 
-    async fn next_v2(&self, family:crate::native_admission_source::public_projections::v2::Family, held:&[String]) -> std::result::Result<Option<crate::native_admission_source::public_projections::v2::Snapshot>,()> {
-        self.root.next_public_v2(self.authority,family,held).await.map_err(|_|())
+    async fn next_v2(
+        &self,
+        family: crate::native_admission_source::public_projections::v2::Family,
+        held: &[String],
+    ) -> std::result::Result<
+        Option<crate::native_admission_source::public_projections::v2::Snapshot>,
+        (),
+    > {
+        self.root
+            .next_public_v2(self.authority, family, held)
+            .await
+            .map_err(|_| ())
     }
-    async fn ack_v2(&self, snapshot:&crate::native_admission_source::public_projections::v2::Snapshot) -> std::result::Result<(),()> {
-        self.root.ack_public_v2(self.authority,snapshot).await.map_err(|_|())
+    async fn ack_v2(
+        &self,
+        snapshot: &crate::native_admission_source::public_projections::v2::Snapshot,
+    ) -> std::result::Result<(), ()> {
+        self.root
+            .ack_public_v2(self.authority, snapshot)
+            .await
+            .map_err(|_| ())
     }
-    async fn v2_facts(&self,family:crate::native_admission_source::public_projections::v2::Family) -> std::result::Result<crate::native_admission_source::public_projections::v2::Facts,()> {
-        self.root.public_v2_facts(self.authority,family).await.map_err(|_|())
+    async fn v2_facts(
+        &self,
+        family: crate::native_admission_source::public_projections::v2::Family,
+    ) -> std::result::Result<crate::native_admission_source::public_projections::v2::Facts, ()>
+    {
+        self.root
+            .public_v2_facts(self.authority, family)
+            .await
+            .map_err(|_| ())
     }
 
     async fn sample_totals(&self, after: &str) -> std::result::Result<Option<String>, ()> {

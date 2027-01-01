@@ -1,5 +1,5 @@
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_native_admission_source::world_event_outcomes::{Publication, Watermark};
 
 impl DurabilityRoot {

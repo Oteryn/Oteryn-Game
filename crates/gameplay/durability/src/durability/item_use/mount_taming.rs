@@ -1,7 +1,5 @@
 //! MOUNTTAME: the existing one-unit use, earned appearance fact and achievement owners,
 //! composed in one fenced transaction. Non-consuming failures still retain their draw.
-use crate::durability::account_achievement::EARNED_AWARDS;
-use crate::durability::db::pass_locks::PassKeys;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::content::native_gameplay::mount_taming::{PROVENANCE, rules};
@@ -9,9 +7,11 @@ use crate::domain::appearance::{
     AccountUnlocks, AppearanceContent, EarnedCosmetic, EarnedCosmetics, UnlockFact,
 };
 use crate::durability::CheckoutOutcome;
+use crate::durability::account_achievement::EARNED_AWARDS;
 use crate::durability::account_achievement::{
     AchievementGrantRequest, FencedGrantingCharacter, record_achievement_grant,
 };
+use crate::durability::db::pass_locks::PassKeys;
 use crate::foundation::CommandRef;
 
 pub const TAMING_CAUSE: u32 = 328;
@@ -217,8 +217,11 @@ async fn attempt(
     }
     if let Some(generation) = request.station_escape_generation
         && !crate::durability::world_event::creature_cycle::escape_generation_active(
-            tx, fence.runtime_scope.world_id(), generation,
-        ).await?
+            tx,
+            fence.runtime_scope.world_id(),
+            generation,
+        )
+        .await?
     {
         return Err(ItemUseError::StaleState);
     }

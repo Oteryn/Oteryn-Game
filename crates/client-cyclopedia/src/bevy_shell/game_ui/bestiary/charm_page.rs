@@ -382,9 +382,16 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
             place,
             sheet::styled("charms.reset.balance", Node { ..row(0.) }),
         );
+        let mut hover = currency(minor).to_owned();
+        if let Some(earned) = charms.earned {
+            let (got, most) = earned[usize::from(minor)];
+            let word = localized("Earned:", "Zdobyte:");
+            let (got, most) = (thousands(got.into()), thousands(most.into()));
+            hover = format!("{hover}\n{word} {got} / {most}");
+        }
         commands
             .entity(line)
-            .try_insert((HoverText(currency(minor).into()), Pickable::default()));
+            .try_insert((HoverText(hover), Pickable::default()));
         let name = if minor {
             localized("Echoes:", "Echa:")
         } else {

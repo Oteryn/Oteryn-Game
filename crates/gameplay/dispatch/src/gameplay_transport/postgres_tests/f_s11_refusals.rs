@@ -84,6 +84,7 @@ fn highscores_refuse_invalid_requests_and_unavailable_world_reads_without_rows()
         ];
         let query = HighscoresQuery {
             world: None,
+            page_count: false,
             details: true,
             category: 1,
             vocation: 0,

@@ -1,6 +1,6 @@
 //! Command 133 through the real admitted connection, fenced PostgreSQL read and wire result.
-use tokio::io::AsyncWriteExt;
 use super::boss_encounter_fixtures::{exchange_kind, maintain_ready};
+use tokio::io::AsyncWriteExt;
 
 use super::fixture::{self, Harness, debug, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
@@ -58,6 +58,12 @@ async fn qualify_fence_changes(
     let activity = prepare_unadmitted_activity(h).await?;
     let before = *admitted;
     let fence = before.item_fence.ok_or("missing cooldown fence")?;
+    // The reconnect probe commits a temporary generation change. A live visibility
+    // refresh can correctly disconnect that generation before the fixture restores it.
+    // Finish the probe first, then verify the restored session over the real wire.
+    if matches!(history_probe, HistoryProbe::None) {
+        activity_handoff::qualify_activity_provenance(h, before, activity).await?;
+    }
     let (mut server, mut client) = tokio::io::duplex(4096);
     let serving = async {
         let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
@@ -92,7 +98,6 @@ async fn qualify_fence_changes(
             command_id += 1;
         }
         if matches!(history_probe, HistoryProbe::None) {
-            activity_handoff::qualify_activity_provenance(h, before, activity).await?;
             let (status, payload) = query(&mut client, generation, command_id).await?;
             assert_eq!(status, CommandStatus::Accepted);
             let (_, entries, next) = page(&payload)?;
@@ -174,7 +179,9 @@ async fn qualify_fence_changes(
                 if label == "Character eligibility" && expected == CommandStatus::Rejected {
                     owner.root.request_ready();
                     assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-                    let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
+                    let holder =
+                        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+                            .map_err(debug)?;
                     holder.close().await?;
                     owner.root.request_ready();
                     assert!(!owner.root.is_ready());
@@ -233,7 +240,9 @@ async fn qualify_fence_changes(
             // without first provoking a failed checkout to request readiness.
             // The join polls the reader before returning the borrowed holder.
             maintain_ready(owner).await?;
-            let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
+            let mut holder =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+                    .map_err(debug)?;
             assert!(!owner.root.is_ready());
             let reading = async {
                 maintain_ready(owner).await?;
@@ -635,10 +644,10 @@ async fn query(
         let frame = read_frame(client).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::LivenessProbe {
-            let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload())
-                .map_err(debug)?;
-            let ack = oteryn_protocol_oteryn::encode_liveness_ack(generation, probe, 0)
-                .map_err(debug)?;
+            let probe =
+                oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload()).map_err(debug)?;
+            let ack =
+                oteryn_protocol_oteryn::encode_liveness_ack(generation, probe, 0).map_err(debug)?;
             write_frame(client, &ack).await?;
             continue;
         }
@@ -887,7 +896,8 @@ fn scenario(history_probe: HistoryProbe, client: bool) -> TestResult {
                 .await?
                 .0;
         admitted.item_fence = item_fence_of(current);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         let unselected = admitted;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -989,13 +999,19 @@ fn scenario(history_probe: HistoryProbe, client: bool) -> TestResult {
         sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'cooldown-list-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM') FROM generate_series(0,2) AS epoch")
             .bind(world.as_bytes().as_slice()).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,2)")
-            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+            .bind(world.as_bytes().as_slice())
+            .execute(&h.pool)
+            .await?;
         sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key) VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.outburst'),(encode($1,'hex')::uuid,2,'fixture:creature','oteryn:creature.arbaziloth')")
             .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled) VALUES('oteryn:boss.outburst','content-1','oteryn:creature.outburst',1,1,1,1,1,'[]','fixture:room','fixture:reward',true)")
             .execute(&h.pool).await?;
         for i in 0..66 {
-            let boss = if i == 65 { "oteryn:boss.outburst".into() } else { format!("oteryn:boss.{i:03}") };
+            let boss = if i == 65 {
+                "oteryn:boss.outburst".into()
+            } else {
+                format!("oteryn:boss.{i:03}")
+            };
             sqlx::query("INSERT INTO game_character_boss_cooldowns(character_id,boss_key,available_at,admission,reset_epoch) VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,0)")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(boss)
                 .bind(if i >= 64 { i64::MAX } else { i64::from(i) }).bind(fence.game_session_id.as_bytes().as_slice())

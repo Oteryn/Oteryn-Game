@@ -4,6 +4,10 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn guide_app() -> Result<App> {
     let (link, _, _) = play_channel();
+    guide_of(link)
+}
+
+fn guide_of(link: crate::play::PlayLink) -> Result<App> {
     link.notices_set_open(true);
     let mut host = HostOwner::new(None)?;
     host.play = Some(crate::bevy_shell::owner::ActivePlay {
@@ -201,5 +205,31 @@ fn another_article_starts_at_its_top_and_another_session_at_the_first_article() 
     state.session(generation + 1);
     assert_eq!(state.category, 0);
     assert_eq!(state.article, Some(0));
+    Ok(())
+}
+
+#[test]
+fn an_unread_article_is_marked_new_until_the_server_kept_it_as_read() -> Result {
+    use crate::combat_input::PlayCommand;
+    let (link, mut commands, outbox) = play_channel();
+    // The server opened the article about movement and the one about fighting.
+    outbox.bevy_guide_progress(0b11, 0);
+    let mut app = guide_of(link)?;
+    while commands.try_recv().is_ok() {}
+    let mut asked = || match commands.try_recv() {
+        Ok(PlayCommand::Feature(command)) => Ok(command.payload),
+        _ => Err("no reading request"),
+    };
+    // A category opens on its first article.
+    press(&mut app, "Player Guide")?;
+    button(&mut app, "New · Movement")?;
+    button(&mut app, "Vocations")?;
+    assert_eq!(asked()?, [137, 0, 0b01]);
+    outbox.bevy_guide_progress(0b11, 0b01);
+    app.update();
+    button(&mut app, "Movement")?;
+    button(&mut app, "New · Combat")?;
+    press(&mut app, "Fighting")?;
+    assert_eq!(asked()?, [137, 0, 0b10]);
     Ok(())
 }

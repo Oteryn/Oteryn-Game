@@ -1,7 +1,13 @@
 //! Character Authority's offline staff correction. The caller retains this
 //! transaction until the ADM effect ledger and durable reply are written.
-use super::{DurabilityError, DurabilityRoot, ReconciledCharacterAuthority, RenameRule, Tx, check_rename, in_session, trusted_now};
-use crate::{character_recovery_fence::CharacterRecoveryFenceV1, durability::db::try_lock_admission_relations};
+use super::{
+    DurabilityError, DurabilityRoot, ReconciledCharacterAuthority, RenameRule, Tx, check_rename,
+    in_session, trusted_now,
+};
+use crate::{
+    character_recovery_fence::CharacterRecoveryFenceV1,
+    durability::db::try_lock_admission_relations,
+};
 use sqlx::Row;
 
 pub enum StaffRenameRefusal {
@@ -35,7 +41,10 @@ pub struct StaffRenameProjection {
 pub struct StaffRenameRecovery(CharacterRecoveryFenceV1);
 
 impl StaffRenameRecovery {
-    pub fn capture(root: &DurabilityRoot, authority: &ReconciledCharacterAuthority<'_, '_>) -> Option<Self> {
+    pub fn capture(
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+    ) -> Option<Self> {
         authority.record_for(root).ok().map(Self)
     }
 
@@ -54,8 +63,12 @@ pub async fn plan_staff_rename<'a>(
     use StaffRenameRefusal as Refusal;
     // The caller holds the complete admission relation fence. Follow the
     // portfolio-before-root order used by admission and Character Services.
-    sqlx::query("SELECT 1 FROM game_character_account_guards WHERE account_id=$1::uuid FOR UPDATE NOWAIT")
-        .bind(target.account).fetch_optional(&mut **tx).await?;
+    sqlx::query(
+        "SELECT 1 FROM game_character_account_guards WHERE account_id=$1::uuid FOR UPDATE NOWAIT",
+    )
+    .bind(target.account)
+    .fetch_optional(&mut **tx)
+    .await?;
     let root = sqlx::query(
         "SELECT account_id::text,world_id::text,name,name_key,lifecycle,character_revision::text
          FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE",
@@ -100,7 +113,9 @@ pub async fn plan_staff_rename<'a>(
             _ => return Err(DurabilityError::InvalidStoredState),
         }));
     }
-    let revision = revision.parse::<u64>().map_err(|_| DurabilityError::InvalidStoredState)?;
+    let revision = revision
+        .parse::<u64>()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
     let Some(next_revision) = revision.checked_add(1) else {
         return Ok(Err(Refusal::StalePrecondition));
     };

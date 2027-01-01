@@ -29,6 +29,24 @@ fn answer(client: &Client, modes: u8) -> TestResult {
     Ok(())
 }
 
+/// The server's list of allowed guilds, which has the players' layout after its own number.
+fn guilds(client: &Client, allowed: u8, guilds: &[([u8; 16], &str)]) -> TestResult {
+    let players = guilds.iter().map(|(id, name)| (*id, (*name).into()));
+    let list = PlayerList {
+        modes: allowed,
+        players: players.collect(),
+    };
+    let mut payload = list.encode().ok_or("guild list")?;
+    payload[0] = 3;
+    client.outbox.bevy_exiva_result(&GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload,
+    });
+    Ok(())
+}
+
 fn sent(client: &mut Client) -> TestResult<Vec<u8>> {
     client.command("exiva", |command| match command {
         PlayCommand::Exiva(payload) => Some(payload),
@@ -47,7 +65,7 @@ fn a_player_is_picked_from_the_list_and_removed() -> TestResult {
             let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
             client.link()?.bevy_feature_form_open(form);
             answer(&client, 2)?;
-            reads(&mut client, "(2/100)")?;
+            reads(&mut client, "(2/200)")?;
             fits(&mut client, 450.)?;
             client.drain();
             pick(&mut client, "Berta")?;
@@ -88,7 +106,7 @@ fn several_names_are_added_at_once_and_a_refused_one_is_told() -> TestResult {
         let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
         client.link()?.bevy_feature_form_open(form);
         answer(&client, 2)?;
-        reads(&mut client, "(2/100)")?;
+        reads(&mut client, "(2/200)")?;
         client.drain();
         fill(&mut client, 0, "Cedric, Dora")?;
         press(&mut client, "Add name")?;
@@ -116,7 +134,7 @@ fn apply_sends_the_marks_and_the_pasted_names_together() -> TestResult {
         let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
         client.link()?.bevy_feature_form_open(form);
         answer(&client, 2)?;
-        reads(&mut client, "(2/100)")?;
+        reads(&mut client, "(2/200)")?;
         client.drain();
         press_own(&mut client, "Allow own guild")?;
         fill(&mut client, 0, "Cedric, Dora")?;
@@ -158,14 +176,14 @@ fn apply_does_not_add_a_removed_player_again() -> TestResult {
             Live::play(app).is_some_and(|play| play.link.exiva_panel().selected)
         })?;
         client.press_own_key("0147-exiva-settings-open")?;
-        reads(client, "(0/100)")?;
+        reads(client, "(0/200)")?;
         fill(client, 0, "Cedric, Dora, cedric")?;
         press(client, "Add name")?;
         reads(client, "The server refused: Dora")?;
-        reads(client, "(1/100)")?;
+        reads(client, "(1/200)")?;
         pick(client, "Cedric")?;
         press(client, "Remove selected")?;
-        reads(client, "(0/100)")?;
+        reads(client, "(0/200)")?;
         press_own(client, "Allow own party")?;
         press(client, "Apply")?;
         client.wait("the answers to Apply", |app| {
@@ -178,7 +196,7 @@ fn apply_does_not_add_a_removed_player_again() -> TestResult {
         names.retain(|payload| payload.first() == Some(&6));
         // The refused name is asked for again; the removed one is not.
         assert_eq!(names, [&b"\x06Cedric"[..], b"\x06Dora", b"\x06Dora"]);
-        reads(&mut played.client, "(0/100)")
+        reads(&mut played.client, "(0/200)")
     })
 }
 
@@ -199,8 +217,13 @@ fn a_guild_is_allowed_only_after_it_is_picked() -> TestResult {
         reads(&mut client, "Choose a guild from the list first")?;
         pick(&mut client, "Black Thorn")?;
         press(&mut client, "Allow guild")?;
-        assert_eq!(sent(&mut client)?, [&[3][..], &GUILD].concat());
-        answer(&client, 2)?;
+        assert_eq!(sent(&mut client)?, b"\x08Black Thorn");
+        guilds(&client, 0, &[(GUILD, "Black Thorn")])?;
+        reads(&mut client, "(1/200)")?;
+        press_own(&mut client, "Allow guild list")?;
+        press(&mut client, "Apply")?;
+        assert_eq!(sent(&mut client)?, [9, 1]);
+        guilds(&client, 1, &[(GUILD, "Black Thorn")])?;
         press(&mut client, "Remove guild")?;
         assert_eq!(sent(&mut client)?, [&[4][..], &GUILD].concat());
         Ok(())
@@ -220,7 +243,7 @@ fn the_button_beside_the_ignore_list_of_the_chat_opens_the_window() -> TestResul
             // The window asks the server for the lists on its own.
             assert_eq!(sent(&mut client)?, vec![5]);
             answer(&client, 2)?;
-            reads(&mut client, "(2/100)")?;
+            reads(&mut client, "(2/200)")?;
         }
         Ok(())
     })

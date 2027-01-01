@@ -145,10 +145,12 @@ message ActorVitalsV1 {
 
 // Capability 605 ACTOR_LIVE_STATE_V1, command 6372 MANA_SHIELD_REMAINING.
 // Empty request; accepted reply is exactly one little-endian uint32 giving
-// the own actor's live, damage-depletable mana shield capacity.
+// the own actor's remaining damage-depletable mana shield capacity.
+// A single request byte 0x01 opts into two little-endian uint32 values,
+// remaining followed by original maximum from the same active condition.
 // Zero means no active finite shield, including expiry or an equipment-only
 // mana shield. The amount is independent of the actor's current mana pool.
-// Unavailable owner state, unselected capability and nonempty requests are
+// Unavailable owner state, unselected capability and other requests are
 // rejected with no payload. No target can be supplied. ActorVitalsV1 and its
 // snapshot and delta encodings are unchanged. Crystal peer: protocolgame.cpp
 // AddPlayerStats, lines 9375–9376 at 201189f8.

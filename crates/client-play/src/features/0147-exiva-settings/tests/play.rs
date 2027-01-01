@@ -35,12 +35,12 @@ impl Stepper for Peer {
             [5] if self.silent_refresh => {
                 return Err(SessionError::LogoutInterrupted { sent: true });
             }
-            [5] => {}
+            [5] | [7] => {}
             _ => return Err(SessionError::SessionUnusable),
         }
         Ok(GatedCommandResult {
             command_id: 1,
-            status: if self.refuse_refresh && payload == [5] {
+            status: if payload == [7] || self.refuse_refresh && payload == [5] {
                 oteryn_session::CommandStatus::Rejected
             } else {
                 oteryn_session::CommandStatus::Accepted
@@ -125,7 +125,14 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
                 ready(&link, Some(0)).await?;
                 assert_eq!(
                     *commands.lock().unwrap_or_else(PoisonError::into_inner),
-                    vec![vec![5], vec![6, b'A', b'l'], vec![5], remove, vec![5]]
+                    vec![
+                        vec![5],
+                        vec![7],
+                        vec![6, b'A', b'l'],
+                        vec![5],
+                        remove,
+                        vec![5]
+                    ]
                 );
                 drop(link);
                 task.await?;
@@ -158,12 +165,15 @@ fn exiva_form_rejects_overlong_name_without_sending_prefix() {
 fn exiva_edit_acknowledged_when_list_refresh_is_refused() -> Result<(), Error> {
     let runtime = oteryn_client_runtime::ClientRuntime::new()?;
     runtime.block_on(async {
-        let original = PlayerList { modes: 2, players: vec![] };
+        let original = PlayerList {
+            modes: 2,
+            players: vec![],
+        };
         let mut peer = Peer {
             list: original.clone(),
             commands: Arc::default(),
             refuse_refresh: false,
-                    silent_refresh: false,
+            silent_refresh: false,
         };
         let (link, _incoming, outbox) = play_channel();
         outbox.exiva_initialize(true);
@@ -177,7 +187,7 @@ fn exiva_edit_acknowledged_when_list_refresh_is_refused() -> Result<(), Error> {
         assert!(panel.list.is_none());
         assert_eq!(panel.error, Some("Exiva settings saved; refresh the list"));
         Ok(())
-     })?
+    })?
 }
 
 #[test]
@@ -225,4 +235,49 @@ fn an_unanswered_name_leaves_the_names_behind_it_waiting() {
     lost(b"Bo");
     let panel = link.exiva_panel();
     assert!(!panel.pending && panel.adding.is_empty());
+}
+
+#[test]
+fn a_guild_goes_on_the_list_by_name_and_comes_off_by_its_row() -> Result<(), Error> {
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.exiva_initialize(true);
+    let list = |players| PlayerList { modes: 0, players };
+    crate::play::mailbox::lock(&link.mailbox).exiva.list = Some(list(vec![]));
+    let mut guilds = list(vec![([7; 16], "Black Thorn".into())])
+        .encode()
+        .ok_or("no reply")?;
+    guilds[0] = 3;
+    let form = crate::play::feature_0147_exiva_settings::view::form(&link);
+    let mut press = |action, values: [&str; 5]| {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.exiva.pending = false;
+        (form.submit)(
+            &mut mailbox,
+            &link.commands,
+            action,
+            values.map(str::to_owned).to_vec(),
+        );
+        match incoming.try_recv() {
+            Ok(crate::combat_input::PlayCommand::Exiva(payload)) => Some(payload),
+            _ => None,
+        }
+    };
+    assert_eq!(
+        press(4, ["", "", "", "Black Thorn", ""]),
+        Some([&[8][..], b"Black Thorn"].concat())
+    );
+    assert_eq!(press(5, ["", "", "", "Black Thorn", ""]), None);
+    assert!(
+        crate::play::mailbox::lock(&link.mailbox)
+            .exiva
+            .apply(&guilds)
+    );
+    assert_eq!(
+        press(5, ["", "", "", "black thorn", ""]),
+        Some([&[4][..], &[7; 16]].concat())
+    );
+    assert_eq!(press(3, ["", "", "", "", "1"]), Some(vec![9, 1]));
+    let panel = link.exiva_panel();
+    assert!(panel.list.is_some_and(|list| list.players.is_empty()));
+    Ok(())
 }

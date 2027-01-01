@@ -198,6 +198,10 @@ async fn candidate_tiers(
     Ok(tiers)
 }
 
+/// The copies of one definition, and tier if given, in the character's loot pouch. The pouch
+/// is unlimited, so the bound counts only copies that the hotkey can take.
+const POUCH_COPIES: &str = "SELECT n.placement_ordinal::text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND p.definition_production_key=$3 AND i.lifecycle=1 AND i.definition_family=$4 AND i.definition_production_key=$5 AND i.definition_revision_ref=$6 AND ($7::smallint IS NULL OR COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)=$7) ORDER BY n.placement_ordinal DESC LIMIT 500 FOR UPDATE OF i";
+
 pub(super) async fn resolve(
     tx: &mut Transaction<'_, Postgres>,
     authority: &EquipmentAuthority,
@@ -240,8 +244,16 @@ pub(super) async fn resolve(
     {
         Vec::new()
     } else {
-        sqlx::query("SELECT n.placement_ordinal::text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND p.definition_production_key=$3 AND i.lifecycle=1 ORDER BY n.placement_ordinal DESC LIMIT 500 FOR UPDATE OF i")
-        .bind(snapshot.character.as_slice()).bind(authority.world.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_all(&mut **tx).await?
+        sqlx::query(POUCH_COPIES)
+            .bind(snapshot.character.as_slice())
+            .bind(authority.world.as_slice())
+            .bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch)
+            .bind(&definition.family)
+            .bind(&definition.production_key)
+            .bind(&definition.revision_ref)
+            .bind(upgrade_tier.map(i16::from))
+            .fetch_all(&mut **tx)
+            .await?
     };
     let pouch_entries: Vec<_> = pouch_rows
         .into_iter()
@@ -500,11 +512,12 @@ pub(super) async fn main_room(
     let tree = usize::try_from(row.try_get::<i64, _>("tree")?)
         .map_err(|_| rejected("equipment backpack capacity"))?;
     let (tree_added, tree_capacity) = if let Some(item) = subtree {
-        let (height, size): (i32, i64) =
-            sqlx::query_as("SELECT height, size FROM game_item_loop_subtree(encode($1,'hex')::uuid)")
-                .bind(item.as_slice())
-                .fetch_one(&mut **tx)
-                .await?;
+        let (height, size): (i32, i64) = sqlx::query_as(
+            "SELECT height, size FROM game_item_loop_subtree(encode($1,'hex')::uuid)",
+        )
+        .bind(item.as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
         if height >= ITEM_LOOP_DEPTH_MAX {
             return Err(rejected("equipment backpack capacity"));
         }
@@ -694,6 +707,19 @@ mod tests {
             Some([2; 16])
         );
     }
+    #[test]
+    fn the_pouch_bound_counts_only_copies_the_hotkey_can_take() {
+        let limit = POUCH_COPIES.find("LIMIT 500").unwrap_or(0);
+        for filter in [
+            "i.definition_family=$4",
+            "i.definition_production_key=$5",
+            "i.definition_revision_ref=$6",
+            "game_item_tiers",
+        ] {
+            assert!(POUCH_COPIES.find(filter).is_some_and(|at| at < limit));
+        }
+    }
+
     #[test]
     fn started_copy_precedes_unused_and_first_started_wins() {
         let entries = [entry(1, 3), entry(2, 2), entry(3, 1)];

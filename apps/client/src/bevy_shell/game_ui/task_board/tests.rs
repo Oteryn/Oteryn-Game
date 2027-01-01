@@ -362,6 +362,55 @@ fn extra_click(
 }
 
 mod elite;
+mod replacement;
+
+#[test]
+fn catalogue_button_requests_only_the_first_page() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut app, mut commands, _) = extra_fixture(panel())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Creatures(0)))?;
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("catalogue command".into());
+    };
+    let request = decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!((request.action, request.selection), (catalogue::ACTION, 0));
+    assert!(request.race.is_empty());
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn taskboard_browses_species_outside_current_offers() -> Result<(), &'static str> {
+    let mut p = panel();
+    p.weekly.as_mut().ok_or("board")?.bounty.lists = vec![ListSlot {
+        unlocked: true,
+        preferred: String::new(),
+        unwanted: String::new(),
+    }];
+    let race = "oteryn:creature.cave_rat";
+    assert!(!model::creature_choices(&p).iter().any(|key| key == race));
+    let query = model::full_request(&mut p, FullIntent::Creatures(1, "rat".into()))
+        .ok_or("catalogue command")?;
+    let request = decode_request(&query.payload).map_err(|_| "decode")?;
+    assert_eq!(request.action, catalogue::ACTION);
+    assert_eq!(request.selection, 1);
+    p.pending = false;
+    p.creatures = Some(catalogue::Page {
+        page: 1,
+        total: 13,
+        search: "rat".into(),
+        races: vec![race.into()],
+    });
+    let rows = extras::filtered(&p, Tab::Preferences, "rat", None);
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row.action, Some(Kind::Creatures(0))))
+    );
+    assert!(rows.iter().any(|row| matches!(
+        &row.action, Some(Kind::Extra(extras::Action::Preferred(0, key))) if key == race
+    )));
+    Ok(())
+}
 
 #[test]
 fn taskboard_preference_panels_send_both_assignments_through_owner()

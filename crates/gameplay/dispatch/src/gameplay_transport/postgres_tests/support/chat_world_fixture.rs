@@ -13,8 +13,8 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::guild_chat_fixture::{historical_character, uuid};
 
 use crate::durability::runtime_scope_assignment::{
-    AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, NodeIncarnationProof,
-    OperationKey, RuntimeScopeAssignmentWriter,
+    AssignmentCommand, AssignmentOutcome, AssignmentReceipt, AssignmentRequest, ControlActor,
+    NodeIncarnationProof, OperationKey, RuntimeScopeAssignmentWriter,
 };
 
 use crate::foundation::admission_authority_publication::{
@@ -60,29 +60,77 @@ pub(super) async fn admit_second_node_on_world(
     h: &Harness,
     world_id: [u8; 16],
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    admit_second_node_inner(h, false, id(RECIPIENT_ACCOUNT), world_id).await
+    admit_second_node_inner(h, None, false, id(RECIPIENT_ACCOUNT), world_id).await
 }
 
 pub(super) async fn admit_existing_second_node(
     h: &Harness,
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    admit_second_node_inner(h, true, id(RECIPIENT_ACCOUNT), id(42)).await
+    admit_second_node_inner(h, None, true, id(RECIPIENT_ACCOUNT), id(42)).await
 }
 
 pub(super) async fn admit_second_node_for_account(
     h: &Harness,
     account: [u8; 16],
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    admit_second_node_inner(h, false, account, id(42)).await
+    admit_second_node_inner(h, None, false, account, id(42)).await
+}
+
+/// The second Channel on the harness node itself. Its ownership generation is 2, so a fence of
+/// one Channel never fits the other by accident.
+pub(super) async fn admit_second_channel(h: &Harness) -> TestResult<Dependencies> {
+    admit_second_node_inner(h, Some(&h.node), false, id(RECIPIENT_ACCOUNT), id(42))
+        .await
+        .map(|(_, dependencies)| dependencies)
+}
+
+/// The next ownership generation of `scope` for `target`, through the assignment writer.
+pub(super) async fn replace_owner(
+    h: &Harness,
+    scope: RuntimeScopeRefV1,
+    target: &NodeIncarnationProof,
+    operation_key: u8,
+) -> TestResult<AssignmentReceipt> {
+    let channel = scope.channel_id().ok_or("Channel scope")?;
+    sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,2) ON CONFLICT DO NOTHING")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(scope)
+        .await
+        .map_err(debug)?
+        .ok_or("assignment predecessor")?;
+    let outcome = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([operation_key; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Replace {
+                scope,
+                predecessor,
+                target: target.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    match outcome {
+        AssignmentOutcome::Committed(receipt) => Ok(receipt),
+        other => Err(format!("Channel owner replacement: {other:?}").into()),
+    }
 }
 
 async fn admit_second_node_inner(
     h: &Harness,
+    holder: Option<&NodeIncarnationProof>,
     existing_character: bool,
     account_id: [u8; 16],
     world_id: [u8; 16],
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    let node = super::fixture::registered_node(&h.root, 2).await?;
+    let node = match holder {
+        Some(holder) => holder.clone(),
+        None => super::fixture::registered_node(&h.root, 2).await?,
+    };
     let world = crate::foundation::WorldId::decode(&world_id).map_err(debug)?;
     let channel = ChannelId::decode(&id(RECIPIENT_CHANNEL)).map_err(debug)?;
     let scope = RuntimeScopeRefV1::channel(world, channel);
@@ -105,6 +153,11 @@ async fn admit_second_node_inner(
     let AssignmentOutcome::Committed(receipt) = outcome else {
         return Err(format!("second Channel assignment: {outcome:?}").into());
     };
+    let receipt = if holder.is_some() {
+        replace_owner(h, scope, &node, 83).await?
+    } else {
+        receipt
+    };
     if existing_character {
         let (account, world, name): (Vec<u8>, Vec<u8>, String) = sqlx::query_as(
             "SELECT uuid_send(account_id),uuid_send(world_id),name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -114,13 +167,13 @@ async fn admit_second_node_inner(
         assert_eq!(name, RECIPIENT_NAME);
     } else {
         historical_character(
-        &h.pool,
-        501,
-        crate::domain::CharacterId::from_bytes(id(RECIPIENT)).map_err(debug)?,
-        account_id,
-        world_id,
-        RECIPIENT_NAME,
-    )
+            &h.pool,
+            501,
+            crate::domain::CharacterId::from_bytes(id(RECIPIENT)).map_err(debug)?,
+            account_id,
+            world_id,
+            RECIPIENT_NAME,
+        )
         .await?;
     }
     let now = clock(h).await?;
@@ -134,6 +187,16 @@ async fn admit_second_node_inner(
     runtime_source
         .rows
         .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+    // The source always writes generation 1; readiness must name the current assignment.
+    for row in &mut runtime_source.rows {
+        if let AdmissionAuthorityGuardStateV1::Runtime {
+            ownership_generation,
+            ..
+        } = &mut row.state
+        {
+            *ownership_generation = receipt.assignment.ownership_generation;
+        }
+    }
     let runtime_publication =
         AdmissionAuthorityPublicationV1::prepare(&runtime_source, now).map_err(debug)?;
     h.root
@@ -273,7 +336,8 @@ async fn admit_second_node_inner(
         .map_err(debug)?;
     dependencies.runtime = Mutex::new(runtime);
     dependencies.actor = actor;
-    dependencies.admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+    dependencies.admitted.first_entry =
+        crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     dependencies.admitted.game_session_id = session;
     dependencies.admitted.world_id = world;
     dependencies.admitted.channel_id = channel;
@@ -288,6 +352,12 @@ async fn admit_second_node_inner(
     fence.game_session_id = session;
     fence.character_lease_generation = 2;
     fence.runtime_scope = scope;
+    if holder.is_some() {
+        fence.scope_ownership_generation = crate::foundation::ScopeOwnershipGeneration::new(
+            receipt.assignment.ownership_generation,
+        )
+        .map_err(debug)?;
+    }
     dependencies.admitted.item_fence = Some(fence);
     Ok((node, dependencies))
 }

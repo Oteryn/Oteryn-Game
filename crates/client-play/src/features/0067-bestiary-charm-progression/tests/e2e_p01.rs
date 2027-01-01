@@ -93,6 +93,7 @@ fn view(kills: u32, points: u32) -> Result<wire::CharmProgressionReply, Error> {
     use wire::charm::{CharmState, CharmView};
     let nz = |value: u32| NonZeroU32::new(value).ok_or("zero");
     Ok(wire::CharmProgressionReply {
+        totals: None,
         outcome: wire::CharmProgressionOutcome::Query,
         fee_gold: 0,
         bestiary: vec![BestiaryRaceProgress {
@@ -124,7 +125,7 @@ fn synthetic_replies() -> Result<Replies, Error> {
      -> Result<CapturedReply, Error> {
         sequence += 1;
         Ok(CapturedReply {
-            request: wire::encode_charm_progression_request(&action)
+            request: wire::encode_charm_progression_with_totals(&action)
                 .map_err(|error| format!("{error:?}"))?,
             result: GatedCommandResult {
                 command_id: sequence,
@@ -148,7 +149,10 @@ fn synthetic_replies() -> Result<Replies, Error> {
         refusal_readback: None,
         initial: None,
         before: reply(wire::CharmProgressionAction::Query, view(4, 7)?)?,
-        refused: reply(wire::CharmProgressionAction::Assign { charm, race }, refused)?,
+        refused: reply(
+            wire::CharmProgressionAction::Assign { charm, race },
+            refused,
+        )?,
         after: reply(wire::CharmProgressionAction::Query, view(5, 7)?)?,
         durable: None,
         race: 3,

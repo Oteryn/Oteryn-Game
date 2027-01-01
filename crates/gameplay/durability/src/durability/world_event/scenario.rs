@@ -18,11 +18,13 @@ pub(crate) fn binding(transition: &str) -> Result<Option<Binding>, DurabilityErr
         .get_or_init(Catalogue::embedded)
         .as_ref()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    Ok(catalogue.scenario_action(transition).map(|(definition, scenario, action)| Binding {
-        definition,
-        scenario,
-        action,
-    }))
+    Ok(catalogue
+        .scenario_action(transition)
+        .map(|(definition, scenario, action)| Binding {
+            definition,
+            scenario,
+            action,
+        }))
 }
 
 pub(crate) struct Progress {
@@ -34,7 +36,8 @@ pub(crate) struct Progress {
 
 impl Binding {
     pub fn matches(&self, quest: &str, completes: bool, change: Option<&str>) -> bool {
-        self.scenario.quest == quest && completes == (self.action == Action::Reward)
+        self.scenario.quest == quest
+            && completes == (self.action == Action::Reward)
             && change.is_none_or(|key| key == self.definition.key)
     }
 
@@ -50,8 +53,11 @@ impl Binding {
         let row: Option<(i64, Vec<u8>)> = sqlx::query_as("SELECT counter,definition FROM game_world_change_states WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND change_key=$3 AND active AND kill_goal IS NULL AND definition IS NOT NULL FOR UPDATE")
             .bind(world.as_bytes().as_slice()).bind(&epoch).bind(&self.definition.key)
             .fetch_optional(&mut **tx).await?;
-        let Some((before, stored)) = row else { return Ok(None) };
-        let expected = serde_json::to_vec(self.definition).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let Some((before, stored)) = row else {
+            return Ok(None);
+        };
+        let expected =
+            serde_json::to_vec(self.definition).map_err(|_| DurabilityError::InvalidStoredState)?;
         if stored != expected {
             return Ok(None);
         }
@@ -59,17 +65,24 @@ impl Binding {
             .bind(world.as_bytes().as_slice()).bind(&epoch).bind(character)
             .bind(&self.scenario.quest).bind(&self.scenario.enrollment)
             .fetch_one(&mut **tx).await?;
-        Ok(self.scenario.advance(before, self.action, enrolled).map(|after| Progress {
-            epoch,
-            key: &self.definition.key,
-            before,
-            after,
-        }))
+        Ok(self
+            .scenario
+            .advance(before, self.action, enrolled)
+            .map(|after| Progress {
+                epoch,
+                key: &self.definition.key,
+                before,
+                after,
+            }))
     }
 }
 
 impl Progress {
-    pub async fn write(&self, tx: &mut Transaction<'_, Postgres>, world: WorldId) -> Result<(), DurabilityError> {
+    pub async fn write(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        world: WorldId,
+    ) -> Result<(), DurabilityError> {
         if self.before != self.after {
             let changed = sqlx::query("UPDATE game_world_change_states SET counter=$4 WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND change_key=$3 AND counter=$5")
                 .bind(world.as_bytes().as_slice()).bind(&self.epoch).bind(self.key).bind(self.after).bind(self.before)

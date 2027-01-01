@@ -159,7 +159,12 @@ impl Outbox {
         let publish_events = [refresh.as_ref().err(), balances.as_ref().err()]
             .into_iter()
             .flatten()
-            .all(|error| matches!(error, oteryn_session::SessionError::LogoutInterrupted { .. }));
+            .all(|error| {
+                matches!(
+                    error,
+                    oteryn_session::SessionError::LogoutInterrupted { .. }
+                )
+            });
         if publish_events {
             events.extend(session.drain());
         }
@@ -331,6 +336,24 @@ impl Outbox {
             stale_quote,
             sell_all,
             |panel, refusal| {
+                if sell_all
+                    && let Some(result) = response.result.as_ref()
+                    && result.disposition == NpcIntentDisposition::Ok
+                    && panel.live.matches_offer(
+                        intent.npc_actor,
+                        intent.catalogue_revision,
+                        intent.offer_index,
+                        intent.side,
+                        intent.expected_unit_price,
+                    )
+                    && let Some(row) = panel
+                        .live
+                        .window
+                        .details
+                        .get_mut(intent.offer_index as usize)
+                {
+                    row.nested_sell_units = row.nested_sell_units.saturating_sub(result.sold_units);
+                }
                 npc_shop_result(panel, &response, refusal);
             },
         )
@@ -383,7 +406,11 @@ impl Outbox {
                 )
                 .await;
             // The advice stands; the other receipts are still asked for.
-            if reply.as_ref().err().is_some_and(|error| self.receipt_unanswered(error)) {
+            if reply
+                .as_ref()
+                .err()
+                .is_some_and(|error| self.receipt_unanswered(error))
+            {
                 continue;
             }
             let reply = reply?;
@@ -453,7 +480,8 @@ fn refresh_refused(shop: &mut LiveShop, refusal: NpcIntentDisposition) {
     if !shop.feedback.is_empty() {
         shop.feedback.push('\n');
     }
-    shop.feedback.push_str(oteryn_client_ui::npc_dialogue::intent_feedback(refusal));
+    shop.feedback
+        .push_str(oteryn_client_ui::npc_dialogue::intent_feedback(refusal));
 }
 
 fn require_shop_options(session: &impl Stepper) -> Result<(), oteryn_session::SessionError> {

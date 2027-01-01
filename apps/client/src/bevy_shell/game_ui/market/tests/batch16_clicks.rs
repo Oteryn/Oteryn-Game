@@ -83,6 +83,9 @@ fn offer(number: u8, definition: u32, side: u8, amount: u32, price: u64, state: 
         amount,
         price,
         state,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     }
 }
@@ -311,7 +314,8 @@ pub(super) fn asks(live: &mut Live, action: u8, page: u32, offer: [u8; 16]) -> T
         anonymous: false,
         page,
     };
-    let payload = market::encode_request(request).map_err(|error| format!("{error:?}"))?;
+    let payload =
+        market::encode_presented_request(request).map_err(|error| format!("{error:?}"))?;
     live.asks_for(&format!("{request:?}"), COMMAND_TYPE_MARKET, &payload)
 }
 

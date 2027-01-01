@@ -19,13 +19,13 @@
 #[path = "item_forge_live.rs"]
 pub(crate) mod live;
 
-pub(crate) use live::audit::OneItemForgeV1;
-pub use live::{ForgeRecovery, ForgeReply};
 #[cfg(feature = "test-support")]
 pub use live::ForgeCommitPhase;
+pub(crate) use live::audit::OneItemForgeV1;
 pub use live::preview::{
     ForgePreviewItem, ForgePreviewQuote, ForgePreviewSelection, ForgePreviewSnapshot,
 };
+pub use live::{ForgeRecovery, ForgeReply};
 
 /// Server-resolved operands from the existing session ItemHandle owner. The wire intent
 /// retains handles; these native identities are frozen privately with the occurrence.
@@ -35,7 +35,6 @@ pub struct ForgeResolvedItems {
     pub second: [u8; 16],
 }
 
-use crate::durability::db::commit_semantic_read;
 use super::DurabilityError;
 use super::character_progression::{
     CurrentCharacterGameplayFence, observe_item_only_fence, uuid_text,
@@ -43,6 +42,7 @@ use super::character_progression::{
 use super::item_mint_audit::check_uuid_v7;
 use crate::domain::CharacterId;
 use crate::domain::forge_dust::{DustLimit, ForgeDustBalance, ForgeDustError};
+use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 use sqlx::postgres::{PgConnection, PgRow};
 

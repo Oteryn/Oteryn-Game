@@ -62,7 +62,6 @@
 //! CommandRef's GameSession is the fenced one and the fenced scope owns the
 //! source Ground. `CharacterRevision` is never read as a fence nor written.
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -89,6 +88,7 @@ use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{
     ChannelId, CommandRef, ConnectionGeneration, GameSessionId, RuntimeScopeRefV1,
     ScopeOwnershipGeneration, WorldId,
@@ -781,7 +781,9 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         corpse_item_instance_id: [u8; 16],
     ) -> Result<Option<Vec<BackpackEntry>>> {
-        use super::item_mint::{CORPSE_CONTAINER_ENTRIES_MAX, player_death::PLAYER_CORPSE_ITEMS_MAX};
+        use super::item_mint::{
+            CORPSE_CONTAINER_ENTRIES_MAX, player_death::PLAYER_CORPSE_ITEMS_MAX,
+        };
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
@@ -1233,7 +1235,10 @@ async fn admit(
     {
         return Ok(Err(ItemTransferError::Refused(refusal)));
     }
-    if matches!(plan, TransferPlan::NewEntry { .. } | TransferPlan::TopUp { .. }) {
+    if matches!(
+        plan,
+        TransferPlan::NewEntry { .. } | TransferPlan::TopUp { .. }
+    ) {
         let occupied: i64 =
             sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
                 .bind(fence.character_id.as_bytes().as_slice())
@@ -1312,16 +1317,7 @@ pub(super) async fn check_incoming_capacity(
     source: &InventoryItem,
     weights: &dyn ItemWeightLookup,
 ) -> std::result::Result<std::result::Result<(), ItemTransferRefusal>, DurabilityError> {
-    check_incoming_capacity_core(
-        tx,
-        character,
-        world,
-        item,
-        source,
-        weights,
-        None,
-    )
-    .await
+    check_incoming_capacity_core(tx, character, world, item, source, weights, None).await
 }
 
 // Reward claims retain singleton admission, including not-yet-minted sources.
@@ -1349,7 +1345,10 @@ async fn check_incoming_capacity_core(
     // UNION ALL with an explicit path reports corrupt cycles instead of hiding them.
     // Every location is retained for duplicate/world validation; every actual instance
     // is locked, including non-container equipment and all backpack descendants.
-    let incoming_items = tree.map_or_else(|| std::slice::from_ref(source), |tree| tree.items.as_slice());
+    let incoming_items = tree.map_or_else(
+        || std::slice::from_ref(source),
+        |tree| tree.items.as_slice(),
+    );
     let rows = if let Some(tree) = tree {
         let rows = container_slot_tree::carried_rows(tx, character, tree.union_limit).await?;
         if rows.len() + incoming_items.len() > tree.union_limit {
@@ -1512,7 +1511,9 @@ impl TransferCapacity {
             .transpose()
             .map_err(|_: std::num::TryFromIntError| DurabilityError::InvalidStoredState)?;
         oteryn_gameplay_items::item_capacity::capacity_with_featherweight(
-            self.base, self.wheel, featherweight,
+            self.base,
+            self.wheel,
+            featherweight,
         )
         .map_err(|_| DurabilityError::InvalidStoredState)
     }
@@ -1528,21 +1529,29 @@ async fn load_transfer_capacity(
     // taking progression/build locks, retaining the native per-Character serialization order.
     let sql = "SELECT uuid_send(account_id) FROM game_character_roots \
          WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let account: Option<Vec<u8>> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let account: [u8; 16] = account
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or(DurabilityError::InvalidStoredState)?;
     let sql = "SELECT level FROM game_character_progression_state \
          WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let level: Option<i64> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     // Bootstrap-only roots are permitted by 0009 but have no admitted capacity level. Missing
     // progression must not become level one merely to make a pickup pass.
     let level = level
@@ -1551,11 +1560,15 @@ async fn load_transfer_capacity(
         .ok_or(DurabilityError::InvalidStoredState)?;
     let sql = "SELECT vocation FROM game_character_build_state \
          WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let vocation: Option<String> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     // Native DurableBuildState::default is exactly `none`; this is not a capacity default.
     let vocation = vocation
         .as_deref()
@@ -1921,9 +1934,7 @@ pub async fn load_entries(
     .bind(i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX) + 1)
     .fetch_all(&mut **tx)
     .await?;
-    if rows.len() > GAMEITEM01_CONTAINER_ENTRIES_MAX as usize {
-        return Err(DurabilityError::InvalidStoredState);
-    }
+    check_entry_count(rows.len())?;
     rows.iter()
         .map(|row| {
             Ok(BackpackEntry {
@@ -1939,6 +1950,23 @@ pub async fn load_entries(
             })
         })
         .collect()
+}
+
+/// More stored entries than a container may hold refuse the read, and the refusal names itself:
+/// the caller sees only an invalid stored state.
+fn check_entry_count(entries: usize) -> std::result::Result<(), DurabilityError> {
+    if entries <= GAMEITEM01_CONTAINER_ENTRIES_MAX as usize {
+        return Ok(());
+    }
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(Level::Warn, "durability", "container_entries_over_limit").field(
+            "limit",
+            FieldValue::U64(u64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX)),
+        ),
+    );
+    Err(DurabilityError::InvalidStoredState)
 }
 
 fn decode_definition(
@@ -2590,6 +2618,20 @@ mod tests {
             container_capacity: None,
             container_slot_equip_pattern: false,
         }
+    }
+
+    #[test]
+    fn a_container_over_its_limit_names_itself_in_the_operator_log() {
+        let full = GAMEITEM01_CONTAINER_ENTRIES_MAX as usize;
+        let lines = oteryn_error_codes::capture(|| {
+            assert!(check_entry_count(full).is_ok());
+            assert!(matches!(
+                check_entry_count(full + 1),
+                Err(DurabilityError::InvalidStoredState)
+            ));
+        });
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("event=container_entries_over_limit"));
     }
 
     fn backpack_facts(capacity: u32) -> ItemDefinitionFacts {

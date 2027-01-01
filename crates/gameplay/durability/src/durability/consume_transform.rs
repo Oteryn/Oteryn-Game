@@ -27,25 +27,27 @@ pub mod carried_demand;
 pub use cake::CakeBakerContext;
 mod dispenser;
 pub(in crate::durability) use dispenser::FLASKS;
+mod encounter_item;
 #[path = "consume_transform_ground.rs"]
 mod ground;
-#[path = "consume_transform_planting.rs"]
-mod planting;
-mod encounter_item;
 mod mimar;
 mod personal;
+#[path = "consume_transform_planting.rs"]
+mod planting;
 mod talisman;
 mod watering;
 mod world_contribution;
-pub use world_contribution::WorldContributionContext;
 pub use encounter_item::RECIPE as ENCOUNTER_ITEM_RECIPE;
 pub use ground::{DispenserActionContext, GroundActionContext, GroundActionSource};
+pub use world_contribution::WorldContributionContext;
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
-pub(in crate::durability) use house::{completion_kit, transform_allowed};
 pub(super) use house::native_rotation_key;
-pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable};
+pub use house::{
+    HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable,
+};
+pub(in crate::durability) use house::{completion_kit, transform_allowed};
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/consume-recipes.json"),
     unpacked_crystal: Key,
@@ -190,7 +192,10 @@ enum ActionContext<'a> {
     /// The Item definition that a running encounter accepted for its target.
     EncounterItem(&'a str),
     CakeBaker(&'a CakeBakerContext),
-    CarriedDemand(&'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem, carried_demand::DemandAction),
+    CarriedDemand(
+        &'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem,
+        carried_demand::DemandAction,
+    ),
     WorldContribution(&'a WorldContributionContext),
     Ground(&'a GroundActionContext),
     Dispenser(&'a DispenserActionContext),
@@ -662,23 +667,41 @@ async fn write<C: ItemLoopContent>(
     // Seed use keeps its exact operand in the already proven extra-input slot, so
     // main and nested leaves share the same custody proof without widening rust.
     let npc_plan = match ground {
-        ActionContext::CakeBaker(context) => cake::prepare(
-            tx,
-            fence,
-            request,
-            &definition,
-            source.try_get("quantity")?,
-            context,
-            source.try_get::<i32, _>("custody")? == 2,
-        )
-        .await?,
-        ActionContext::WorldContribution(context) => world_contribution::prepare(
-            tx, fence, request, &definition, &source, context, ground_fences.recovery,
-        ).await?,
+        ActionContext::CakeBaker(context) => {
+            cake::prepare(
+                tx,
+                fence,
+                request,
+                &definition,
+                source.try_get("quantity")?,
+                context,
+                source.try_get::<i32, _>("custody")? == 2,
+            )
+            .await?
+        }
+        ActionContext::WorldContribution(context) => {
+            world_contribution::prepare(
+                tx,
+                fence,
+                request,
+                &definition,
+                &source,
+                context,
+                ground_fences.recovery,
+            )
+            .await?
+        }
         _ => None,
     };
-    if npc_plan.is_none() && matches!(ground, ActionContext::CakeBaker(_) | ActionContext::WorldContribution(_)) {
-        return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
+    if npc_plan.is_none()
+        && matches!(
+            ground,
+            ActionContext::CakeBaker(_) | ActionContext::WorldContribution(_)
+        )
+    {
+        return Ok(ConsumeTransformResult::refused(
+            UseDisposition::NothingToUse,
+        ));
     }
     let targeted_plan = if let ActionContext::MimarCannon(cannon) = ground {
         let Some(plan) = mimar::prepare(tx, request, &definition, cannon).await? else {
@@ -728,7 +751,10 @@ async fn write<C: ItemLoopContent>(
             extra_inputs: Vec::new(),
         })
     } else if let ActionContext::CarriedDemand(profile, action) = ground {
-        let Some(plan) = carried_demand::prepare(tx, fence, request, &definition, native, profile, action).await? else {
+        let Some(plan) =
+            carried_demand::prepare(tx, fence, request, &definition, native, profile, action)
+                .await?
+        else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         Some(plan)
@@ -983,7 +1009,10 @@ async fn write<C: ItemLoopContent>(
     let before: Value = source.try_get("before_item")?;
     let source_location: Value = source.try_get("source_location")?;
     let parent: Option<Vec<u8>> = source.try_get("parent")?;
-    if matches!(conversion.recipe.as_str(), cake::RECIPE | world_contribution::RECIPE) {
+    if matches!(
+        conversion.recipe.as_str(),
+        cake::RECIPE | world_contribution::RECIPE
+    ) {
         let capacity = if let Some(parent) = &parent {
             let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
                 .bind(parent).fetch_one(&mut ***tx).await?;
@@ -1132,11 +1161,14 @@ async fn write<C: ItemLoopContent>(
     // Crystal cask_and_kegs.lua:47-53 (Player:addItem map fallback): a dispenser
     // that cannot place its potions in the carried tree drops them at the player.
     let refusal = 'carried: {
-        if tree_count + tree_slots_needed > 500 || occupied + slots_needed > i64::from(parent_capacity) {
+        if tree_count + tree_slots_needed > 500
+            || occupied + slots_needed > i64::from(parent_capacity)
+        {
             break 'carried Some(UseDisposition::NoRoom);
         }
         // Whole carried weight and capacity use the same locked projection as the item loop.
-        let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await {
+        let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await
+        {
             Ok(w) => w,
             Err(_) => return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible)),
         };
@@ -1212,7 +1244,8 @@ async fn write<C: ItemLoopContent>(
                 .checked_add(u64::from(weight) * u64::from(input.count))
                 .ok_or(DurabilityError::InvalidStoredState)?;
         }
-        let capacity = read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
+        let capacity =
+            read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
         if carried
             .checked_sub(u64::from(used_weight) * u64::from(conversion.source_count))
             .and_then(|w| w.checked_sub(secondary_weight))
@@ -1237,7 +1270,8 @@ async fn write<C: ItemLoopContent>(
             ActionContext::DispenserHouseTarget(_)
                 if dispenser::portable_output(native, &conversion)? =>
             {
-                house_ordinal = dispenser::house_overflow_ordinal(tx, fence, &mut conversion).await?;
+                house_ordinal =
+                    dispenser::house_overflow_ordinal(tx, fence, &mut conversion).await?;
                 if house_ordinal.is_none() {
                     return Ok(ConsumeTransformResult::refused(UseDisposition::NoRoom));
                 }
@@ -1332,7 +1366,9 @@ async fn write<C: ItemLoopContent>(
         parent_capacity,
         &outputs,
         &source_location,
-        overflow.as_ref().map(|placement| (ground_fences, placement)),
+        overflow
+            .as_ref()
+            .map(|placement| (ground_fences, placement)),
     )
     .await
 }
@@ -1404,7 +1440,10 @@ async fn persist_action(
         return Err(DurabilityError::InvalidStoredState);
     }
     let world = fence.runtime_scope.world_id();
-    let operation = plan.effects.get("operation").and_then(Value::as_str)
+    let operation = plan
+        .effects
+        .get("operation")
+        .and_then(Value::as_str)
         .filter(|_| plan.recipe == world_contribution::RECIPE);
     let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT coalesce($1::uuid,game_character_uuid_v7())::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").bind(operation).fetch_one(&mut ***tx).await?;
     let tuple = tx.tuple();

@@ -24,6 +24,7 @@ fn page(payload: &[u8]) -> Result<Vec<u8>, String> {
             let mut handle = [0; 16];
             handle[..4].copy_from_slice(&(index + 1).to_le_bytes());
             StashRow {
+                marketable: None,
                 handle,
                 definition_key: format!("oteryn:item.test.{index}"),
                 definition_revision: "r1".into(),

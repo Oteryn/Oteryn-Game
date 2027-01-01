@@ -7,7 +7,6 @@
 //! and terminal stamps (migration 0596). The 24-hour cooldown stays on the wall clock
 //! (`concoctions.lua:181`).
 
-use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence,
     apply_build_in_transaction, load_build_for_update,
@@ -19,6 +18,7 @@ use super::*;
 use crate::domain::CharacterId;
 use crate::durability::command_replay::encode_receipt_fence;
 use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 use oteryn_gameplay_characters::stamina::MAX_STAMINA_MINUTES;
 use oteryn_gameplay_items::concoctions::Concoction;
 
@@ -31,7 +31,9 @@ pub const STAMINA_EXTENSION_KEY: &str = Concoction::StaminaExtension.production_
 const STAMINA_EXTENSION_MINUTES: u16 = 60;
 
 pub fn stamina_extension_after(before: u16) -> u16 {
-    before.saturating_add(STAMINA_EXTENSION_MINUTES).min(MAX_STAMINA_MINUTES as u16)
+    before
+        .saturating_add(STAMINA_EXTENSION_MINUTES)
+        .min(MAX_STAMINA_MINUTES as u16)
 }
 /// The online hour of one activation (Crystal `config.lua.dist:311`,
 /// `tibiadromeConcoctionDuration = 60 * 60`).
@@ -59,7 +61,8 @@ impl DurabilityRoot {
                 }
                 Ok(replay(connection, &fence, &request).await?.is_some())
             })
-        }).await
+        })
+        .await
     }
 
     /// Remaining wall-clock activation cooldown for one concoction kind.
@@ -78,23 +81,24 @@ impl DurabilityRoot {
             _ => return Ok(0),
         };
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let remaining: i64 = sqlx::query_scalar(
-                        "SELECT COALESCE((SELECT greatest(0, ceil(extract(epoch FROM \
+            Box::pin(async move {
+                let remaining: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE((SELECT greatest(0, ceil(extract(epoch FROM \
                          (started_at + interval '24 hours' - public.game_daily_effect_now())) \
                          * 1000)::bigint) FROM game_character_concoction_effects WHERE \
                          character_id=encode($1,'hex')::uuid AND concoction=$2 \
                          ORDER BY started_at DESC LIMIT 1), 0)",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .bind(name)
-                    .fetch_one(&mut **tx)
-                    .await?;
-                    Ok(Ok(u64::try_from(remaining)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?))
-                })
+                )
+                .bind(character_id.as_bytes().as_slice())
+                .bind(name)
+                .fetch_one(&mut **tx)
+                .await?;
+                Ok(Ok(
+                    u64::try_from(remaining).map_err(|_| DurabilityError::InvalidStoredState)?
+                ))
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -106,7 +110,11 @@ pub(super) async fn admit(
     request: &ItemUseRequest,
 ) -> Result<()> {
     let kind = match request.kind {
-        ItemUseKind::Concoction if request.source_definition.production_key == WEALTH_DUPLEX_KEY => "wealth_duplex",
+        ItemUseKind::Concoction
+            if request.source_definition.production_key == WEALTH_DUPLEX_KEY =>
+        {
+            "wealth_duplex"
+        }
         ItemUseKind::StaminaExtension { .. } => "stamina_extension",
         _ => return Err(ItemUseError::InvalidInput),
     };
@@ -185,7 +193,11 @@ pub(super) async fn extend_stamina(
     revision: u64,
     wire: &[u8],
 ) -> Result<()> {
-    let ItemUseKind::StaminaExtension { wire_binding, minutes_before } = request.kind else {
+    let ItemUseKind::StaminaExtension {
+        wire_binding,
+        minutes_before,
+    } = request.kind
+    else {
         return Err(ItemUseError::InvalidInput);
     };
     let character = item.character_id.as_bytes();
@@ -217,8 +229,13 @@ pub(super) async fn extend_stamina(
             pruned_stance: None,
         };
         let outcome = apply_build_in_transaction(
-            tx, node, &fence, change, Sha256::digest(b"stamina-extension-v1").into(),
-            request.content_revision.clone(), request.binding().to_vec(),
+            tx,
+            node,
+            &fence,
+            change,
+            Sha256::digest(b"stamina-extension-v1").into(),
+            request.content_revision.clone(),
+            request.binding().to_vec(),
             Some(OfflineChange {
                 before,
                 after: offline_training_state::OfflineTrainingState {
@@ -226,10 +243,13 @@ pub(super) async fn extend_stamina(
                     ..before
                 },
             }),
-        ).await?;
+        )
+        .await?;
         match outcome {
             Ok(BuildCommitOutcome::Committed(_)) => {}
-            Ok(BuildCommitOutcome::AlreadyCommitted(_)) => return Err(ItemUseError::ConflictingCommand),
+            Ok(BuildCommitOutcome::AlreadyCommitted(_)) => {
+                return Err(ItemUseError::ConflictingCommand);
+            }
             Err(CharacterProgressionError::Unavailable(error)) => return Err(error.into()),
             Err(_) => return Err(ItemUseError::StaleState),
         }
@@ -261,38 +281,47 @@ impl DurabilityRoot {
         command_id: u64,
         wire_binding: [u8; 32],
     ) -> Result<bool> {
-        let recovery = authority.record_for(self).map_err(|_| ItemUseError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let stored: Option<Vec<u8>> = sqlx::query_scalar(
-                "SELECT e.wire_binding FROM game_character_concoction_effects e \
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let stored: Option<Vec<u8>> = sqlx::query_scalar(
+                        "SELECT e.wire_binding FROM game_character_concoction_effects e \
                  JOIN game_item_use_records u USING(transaction_id) \
                  WHERE u.game_session_id=encode($1,'hex')::uuid AND u.command_id=$2::text::numeric \
                    AND e.character_id=encode($3,'hex')::uuid AND e.concoction='stamina_extension'",
-            )
-            .bind(fence.game_session_id.as_bytes().as_slice())
-            .bind(command_id.to_string())
-            .bind(fence.character_id.as_bytes().as_slice())
-            .fetch_optional(&mut *tx)
-            .await?;
-            if let Some(stored) = stored {
-                match assert_session_fence(&mut tx, &fence, &node).await? {
-                    Ok(_) => {}
-                    Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
-                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
-                }
-                if stored != wire_binding {
-                    return Ok(Err(ItemUseError::ConflictingCommand));
-                }
-                commit_semantic_read(tx, deadline).await?;
-                return Ok(Ok(true));
-            }
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(false))
-        })).await?
+                    )
+                    .bind(fence.game_session_id.as_bytes().as_slice())
+                    .bind(command_id.to_string())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    if let Some(stored) = stored {
+                        match assert_session_fence(&mut tx, &fence, &node).await? {
+                            Ok(_) => {}
+                            Err(CharacterProgressionError::Unavailable(error)) => {
+                                return Err(error);
+                            }
+                            Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                        }
+                        if stored != wire_binding {
+                            return Ok(Err(ItemUseError::ConflictingCommand));
+                        }
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(true));
+                    }
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(false))
+                })
+            })
+            .await?
     }
 
     /// Whether `character_id` has a live Wealth Duplex now: its latest activation has spent less
@@ -307,12 +336,12 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let active = wealth_duplex_active_in(tx, character_id).await?;
-                    Ok(Ok(active))
-                })
+            Box::pin(async move {
+                let active = wealth_duplex_active_in(tx, character_id).await?;
+                Ok(Ok(active))
             })
-            .await?
+        })
+        .await?
     }
 }
 

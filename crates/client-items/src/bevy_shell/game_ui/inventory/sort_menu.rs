@@ -258,7 +258,8 @@ fn choose(
                 }
                 return;
             }
-            sort_container(play, entry.view, (key, descending), recursive);
+            let first = ui.containers_first(entry.view, entry.handle);
+            sort_container(play, entry.view, (key, descending), (recursive, first));
             ui.choose(&owner, |choices| choices.order = Some((key, descending)));
         }
         Kind::Nested if !mode.active() => {

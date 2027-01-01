@@ -326,6 +326,15 @@ fn ranged_range_los_ammunition_and_mana_gates() {
         shot_gate(6, 4, true, true, 0, 1),
         Err(ShotRefusal::NotEnoughMana)
     );
+    // No minimum range is authored. A close target must not produce a
+    // misleading refusal or hide a real ammunition failure.
+    for distance in [0, 1] {
+        assert_eq!(shot_gate(6, distance, true, true, 1, 1), Ok(()));
+        assert_eq!(
+            shot_gate(6, distance, true, false, 1, 1),
+            Err(ShotRefusal::NoAmmunition)
+        );
+    }
     assert_eq!(shot_gate(6, 4, true, true, 1, 1), Ok(()));
 }
 #[test]

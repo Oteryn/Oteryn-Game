@@ -170,6 +170,9 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             amount: 3,
             price: 99,
             state: 1,
+            expires_at_us: None,
+            occurred_at_us: None,
+            holder_name: None,
             anonymous: false,
         }],
         statistics: market::Statistics {
@@ -576,6 +579,9 @@ fn taskboard_delivery_shortcut_cancellation_preserves_market() -> TestResult {
         amount: 3,
         price: 99,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     let result = |reply| -> TestResult<GatedCommandResult> {

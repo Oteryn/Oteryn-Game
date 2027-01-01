@@ -182,6 +182,9 @@ fn market_page_statistics_keep_items_and_sides_separate() {
             amount,
             price,
             state: 1,
+            expires_at_us: None,
+            occurred_at_us: None,
+            holder_name: None,
             anonymous: false,
         });
     }
@@ -225,6 +228,9 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
         amount: 1,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     let other = market::MarketRow {
@@ -249,6 +255,30 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
 }
 
 #[test]
+fn row_presents_utc_dates_and_only_public_holders() {
+    let mut row = market::MarketRow {
+        offer: [1; 16],
+        definition: 42,
+        side: 2,
+        amount: 1,
+        price: 100,
+        state: 1,
+        expires_at_us: Some(1_704_067_200_000_000),
+        occurred_at_us: None,
+        holder_name: Some("Evo Knight".to_owned()),
+        anonymous: false,
+    };
+    assert!(row_text(&row).contains("2024-01-01 00:00:00 UTC"));
+    assert!(row_text(&row).contains("Evo Knight"));
+    row.anonymous = true;
+    row.expires_at_us = None;
+    row.occurred_at_us = Some(1_704_067_201_000_000);
+    row.state = 2;
+    assert!(!row_text(&row).contains("Evo Knight"));
+    assert!(row_text(&row).contains("2024-01-01 00:00:01 UTC"));
+}
+
+#[test]
 fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<(), &'static str> {
     let mut panel = MarketPanel {
         selected: true,
@@ -262,6 +292,9 @@ fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<()
         amount: 1,
         price: 100,
         state: 2,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     assert!(apply_result(
@@ -423,6 +456,9 @@ fn a_later_page_corrects_the_amount_of_a_shown_offer() -> Result<(), String> {
     offer[6] = 0x70;
     offer[8] = 0x80;
     let row = |amount| market::MarketRow {
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         offer,
         definition: 42,
         side: 2,

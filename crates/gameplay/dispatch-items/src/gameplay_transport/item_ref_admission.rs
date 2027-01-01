@@ -10,6 +10,7 @@
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::item_loop_move::LoopMoveRefusal;
 use crate::durability::item_transfer::{
     ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
     ItemWeightLookup,
@@ -388,6 +389,38 @@ pub async fn take_corpse_entry(
     corpse: ItemKey,
     entry: ItemKey,
 ) -> Result<ItemTransferOutcome, CorpsePickupError> {
+    match pickup_from_corpse(admission, actor, command, corpse, entry, false).await? {
+        CorpseMove::Whole(outcome) => Ok(outcome),
+        CorpseMove::Split(_) => Err(CorpsePickupError::SourceMismatch),
+    }
+}
+
+enum CorpseMove {
+    Whole(ItemTransferOutcome),
+    Split(Result<(), LoopMoveRefusal>),
+}
+
+pub async fn split_corpse_entry(
+    admission: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    corpse: ItemKey,
+    entry: ItemKey,
+) -> Result<Result<(), LoopMoveRefusal>, CorpsePickupError> {
+    match pickup_from_corpse(admission, actor, command, corpse, entry, true).await? {
+        CorpseMove::Split(outcome) => Ok(outcome),
+        CorpseMove::Whole(_) => Err(CorpsePickupError::SourceMismatch),
+    }
+}
+
+async fn pickup_from_corpse(
+    admission: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    corpse: ItemKey,
+    entry: ItemKey,
+    split: bool,
+) -> Result<CorpseMove, CorpsePickupError> {
     use crate::interaction_chest_use::entry_chest;
     let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
     if !admission
@@ -518,6 +551,40 @@ pub async fn take_corpse_entry(
         capture(&runtime, &states)?
     };
     let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
+    if split {
+        let permit = checkout_permit().await?;
+        {
+            let (runtime, states) = admission.runtime_with_spell_states().await;
+            if capture(&runtime, &states)? != expected
+                || !admission.states.player_trades.physical(session, None)
+            {
+                return Err(rejected());
+            }
+        }
+        let at = expected.1;
+        let cell: [u8; 10] =
+            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::ground_cell(
+                at.x, at.y, at.floor,
+            )
+            .try_into()
+            .map_err(|_| rejected())?;
+        let result = admission
+            .root
+            .commit_corpse_stack_split(
+                &permit,
+                admission.character,
+                admission.holder,
+                &fence,
+                crate::foundation::CommandRef::new(session, command_id),
+                &weights,
+                entry_id,
+                corpse_id,
+                cell,
+            )
+            .await
+            .map_err(ItemTransferError::Unavailable)?;
+        return Ok(CorpseMove::Split(result.map(|_| ())));
+    }
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,
@@ -548,17 +615,19 @@ pub async fn take_corpse_entry(
             return Err(rejected());
         }
     }
-    Ok(admission
-        .root
-        .commit_item_transfer(
-            &permit,
-            admission.character,
-            admission.holder,
-            fence,
-            &mut candidate,
-            &weights,
-        )
-        .await?)
+    Ok(CorpseMove::Whole(
+        admission
+            .root
+            .commit_item_transfer(
+                &permit,
+                admission.character,
+                admission.holder,
+                fence,
+                &mut candidate,
+                &weights,
+            )
+            .await?,
+    ))
 }
 
 #[cfg(any(test, feature = "test-support"))]

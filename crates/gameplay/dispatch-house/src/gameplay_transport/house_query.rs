@@ -183,6 +183,7 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                     include_kind,
                     include_guild_selectors,
                     query.acl_rules,
+                    query.details,
                 )
                 .await;
         }

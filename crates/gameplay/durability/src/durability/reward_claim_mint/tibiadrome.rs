@@ -140,7 +140,9 @@ async fn finish(
         cooldown: state.progress.cooldown_until.saturating_sub(now),
         rank,
         potions,
-        rotation_ends: rotation.saturating_add(1).saturating_mul(arena::ROTATION_SECONDS),
+        rotation_ends: rotation
+            .saturating_add(1)
+            .saturating_mul(arena::ROTATION_SECONDS),
     }
     .encode();
     arena::save(tx, fence, request.command, payload, state, &bytes).await?;

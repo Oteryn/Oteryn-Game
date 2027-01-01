@@ -161,7 +161,7 @@ pub trait FreshAdmissionAuthority {
     fn mana_shield_remaining(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<u32>> {
+    ) -> impl Future<Output = Option<(u32, u32)>> {
         async { None }
     }
 
@@ -1634,6 +1634,17 @@ pub trait FreshAdmissionAuthority {
         _command: UseCommand,
     ) -> impl Future<Output = Result<Option<CommittedItemTransfer>, ItemTransferError>> {
         async { Ok(None) }
+    }
+
+    /// A partial corpse pickup never falls back to the whole-stack transfer.
+    fn split_corpse_entry(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _corpse: ItemKey,
+        _entry: ItemKey,
+    ) -> impl Future<Output = Result<Result<(), LoopMoveRefusal>, CorpsePickupError>> {
+        async { Ok(Err(LoopMoveRefusal::NotSupported)) }
     }
 
     /// ITEM-MOVE-1: the corpse-entry TRANSFER of `entry` out of the open `corpse` into the

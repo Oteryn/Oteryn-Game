@@ -68,7 +68,9 @@ fn only_a_confirmed_success_ends_the_prompt_reset_retry() {
     ];
     let durability_errors = [
         DurabilityError::AdmissionGameSessionLedgerExhausted,
-        DurabilityError::SessionUseAuthorization(GameSessionUseAuthorizationErrorV1::StaleAuthority),
+        DurabilityError::SessionUseAuthorization(
+            GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        ),
         DurabilityError::Unavailable,
         DurabilityError::Database(SqlxFailureClass::RetryableStatement),
         DurabilityError::Database(SqlxFailureClass::Transport),
@@ -83,14 +85,19 @@ fn only_a_confirmed_success_ends_the_prompt_reset_retry() {
         DurabilityError::InvalidStoredState,
     ];
 
-    for error in errors
-        .into_iter()
-        .chain(durability_errors.into_iter().map(SnapshotError::Unavailable))
-    {
+    for error in errors.into_iter().chain(
+        durability_errors
+            .into_iter()
+            .map(SnapshotError::Unavailable),
+    ) {
         let ordinary_retry = contended(&error);
         let outcome = Err(error);
         assert!(retry_soon_after_pass(&outcome, true), "{outcome:?}");
-        assert_eq!(retry_soon_after_pass(&outcome, false), ordinary_retry, "{outcome:?}");
+        assert_eq!(
+            retry_soon_after_pass(&outcome, false),
+            ordinary_retry,
+            "{outcome:?}"
+        );
     }
 }
 
@@ -138,7 +145,10 @@ fn snapshot_checkout_does_not_spin_when_its_owner_may_not_wait() -> std::io::Res
         )
         .await
     });
-    assert!(matches!(result, Err(DurabilityError::RootNotReady)), "{result:?}");
+    assert!(
+        matches!(result, Err(DurabilityError::RootNotReady)),
+        "{result:?}"
+    );
     assert_eq!(issued.get(), 1);
     Ok(())
 }

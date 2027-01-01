@@ -24,7 +24,7 @@ impl Stepper for Replay {
         let (expected_request, status, reply) =
             self.0.pop_front().ok_or(SessionError::SessionUnusable)?;
         assert_eq!(request, expected_request);
-        let sequence = 4 - self.0.len() as u64;
+        let sequence = 6 - self.0.len() as u64;
         Ok(GatedCommandResult {
             command_id: sequence,
             status,
@@ -74,12 +74,14 @@ fn exiva_guild_permission_edit_stays_saved_when_refresh_is_refused() -> TestResu
         .stack_size(64 << 20)
         .spawn(|| {
             oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
-                // Command 170 reply payloads: list, committed edit, refused list, retried list.
+                // Command 170 reply payloads: list, no guild list, committed edit, refused list, retried list.
                 let peer = Replay(VecDeque::from([
                     (&[5][..], CommandStatus::Accepted, &[2, 26, 0][..]),
+                    (&[7][..], CommandStatus::Rejected, &[0][..]),
                     (&[0, 30][..], CommandStatus::Accepted, &[1][..]),
                     (&[5][..], CommandStatus::Rejected, &[0][..]),
                     (&[5][..], CommandStatus::Accepted, &[2, 30, 0][..]),
+                    (&[7][..], CommandStatus::Rejected, &[0][..]),
                 ]));
                 let (link, commands, outbox) = play_channel();
                 let task = tokio::spawn(run_session(peer, commands, outbox));

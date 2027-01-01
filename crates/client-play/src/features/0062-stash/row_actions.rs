@@ -13,10 +13,11 @@ impl PlayLink {
             || !expected.selected
             || !expected.actions_selected
             || expected.pending
-            || !expected
-                .rows
-                .iter()
-                .any(|row| row.handle == intent.row && !row.migration_required)
+            || !expected.rows.iter().any(|row| {
+                row.handle == intent.row
+                    && !row.migration_required
+                    && (intent.action != stash::StashRowAction::Market || row.can_open_market())
+            })
             || (intent.action == stash::StashRowAction::Market && !mailbox.market.selected)
             || (intent.action == stash::StashRowAction::Inspect
                 && !mailbox.discovery.inspection.selected)
@@ -86,9 +87,10 @@ impl Outbox {
             if panel.row_action != Some(intent) {
                 return Ok(false);
             }
-            let browse =
-                preflight::browse(panel, intent.row).ok_or(oteryn_session::SessionError::SessionUnusable)?;
-            (browse, panel.reverse)
+            let browse = preflight::browse(panel, intent.row)
+                .ok_or(oteryn_session::SessionError::SessionUnusable)?;
+            let reverse = panel.reverse && panel.sort != oteryn_client_ui::stash::Sort::Stock;
+            (browse, reverse)
         };
         let page = browse.intent.page;
         let (mut response, opened, valid) = preflight::reopen(session, &browse, intent.row).await?;

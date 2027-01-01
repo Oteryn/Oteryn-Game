@@ -16,7 +16,8 @@ use super::admission_authority_guards::{
     AdmissionGuardStore, GuardPublicationDisposition, Writer, decode_guard, encode_guard, write_key,
 };
 use super::db::{
-    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::{DurabilityError, DurabilityRoot, MAX_ADMISSION_GUARD_BYTES};
 use crate::foundation::admission_authority_publication::{
@@ -775,7 +776,8 @@ impl DurabilityRoot {
             .map_err(|error| match error {
                 // The pass has already handled the holder. This read has no
                 // durable outcome to reconcile, so callers can retry it.
-                DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout => {
+                DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::CommitTransactionTimeout => {
                     AssignmentError::Unavailable(DurabilityError::RootNotReady)
                 }
                 error => error.into(),
@@ -888,75 +890,75 @@ impl DurabilityRoot {
             }
             super::CheckoutOutcome::Failed(error) => return Err(error.into()),
         }
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Some(sequence) = expected_sequence {
-                        let Some(channel) = scope.channel_id() else {
-                            return Ok(Err(AssignmentError::InvalidInput));
-                        };
-                        let current = lock_current_activation(
-                            &mut tx, scope.world_id(), channel, sequence,
-                        ).await?;
-                        if !current {
-                            commit_semantic_read(tx, deadline).await?;
-                            return Ok(Ok(None));
-                        }
-                    }
-                    let attested: bool = sqlx::query_scalar(
-                        "SELECT game_runtime_attest_readiness($1, encode($2, 'hex')::uuid, \
-                                $3::text::numeric(20,0), $4)",
-                    )
-                    .bind(key.as_slice())
-                    .bind(proof.fact.node_id.as_bytes().as_slice())
-                    .bind(proof.fact.registration_revision.to_string())
-                    .bind(proof.secret.0.as_slice())
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    if !attested {
-                        return Ok(Err(AssignmentError::NotCurrentHolder));
-                    }
-                    let changes = publication.changes();
-                    let current = [store.load_locked(&mut tx, &changes[0].key).await?];
-                    let disposition = match publication.validate_locked(&current) {
-                        Err(AdmissionAuthorityPublicationErrorV1::Stale) => {
-                            GuardPublicationDisposition::Stale
-                        }
-                        Err(_) => GuardPublicationDisposition::Conflict,
-                        Ok(()) if current[0].as_ref() == Some(&changes[0]) => {
-                            GuardPublicationDisposition::Existing
-                        }
-                        Ok(())
-                            if !store
-                                .successor_history_available(&mut tx, changes, &current)
-                                .await? =>
-                        {
-                            GuardPublicationDisposition::Conflict
-                        }
-                        Ok(()) => {
-                            store
-                                .persist_locked(
-                                    &mut tx,
-                                    changes,
-                                    &current,
-                                    std::slice::from_ref(&encoded),
-                                )
-                                .await?;
-                            GuardPublicationDisposition::Applied
-                        }
+        .run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                lock_admission_relations(&mut tx).await?;
+                if let Some(sequence) = expected_sequence {
+                    let Some(channel) = scope.channel_id() else {
+                        return Ok(Err(AssignmentError::InvalidInput));
                     };
-                    sqlx::query(
-                        "DELETE FROM game_runtime_readiness_attestations \
+                    let current =
+                        lock_current_activation(&mut tx, scope.world_id(), channel, sequence)
+                            .await?;
+                    if !current {
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(None));
+                    }
+                }
+                let attested: bool = sqlx::query_scalar(
+                    "SELECT game_runtime_attest_readiness($1, encode($2, 'hex')::uuid, \
+                                $3::text::numeric(20,0), $4)",
+                )
+                .bind(key.as_slice())
+                .bind(proof.fact.node_id.as_bytes().as_slice())
+                .bind(proof.fact.registration_revision.to_string())
+                .bind(proof.secret.0.as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+                if !attested {
+                    return Ok(Err(AssignmentError::NotCurrentHolder));
+                }
+                let changes = publication.changes();
+                let current = [store.load_locked(&mut tx, &changes[0].key).await?];
+                let disposition = match publication.validate_locked(&current) {
+                    Err(AdmissionAuthorityPublicationErrorV1::Stale) => {
+                        GuardPublicationDisposition::Stale
+                    }
+                    Err(_) => GuardPublicationDisposition::Conflict,
+                    Ok(()) if current[0].as_ref() == Some(&changes[0]) => {
+                        GuardPublicationDisposition::Existing
+                    }
+                    Ok(())
+                        if !store
+                            .successor_history_available(&mut tx, changes, &current)
+                            .await? =>
+                    {
+                        GuardPublicationDisposition::Conflict
+                    }
+                    Ok(()) => {
+                        store
+                            .persist_locked(
+                                &mut tx,
+                                changes,
+                                &current,
+                                std::slice::from_ref(&encoded),
+                            )
+                            .await?;
+                        GuardPublicationDisposition::Applied
+                    }
+                };
+                sqlx::query(
+                    "DELETE FROM game_runtime_readiness_attestations \
                          WHERE attested_xact = pg_current_xact_id()",
-                    )
-                    .execute(&mut *tx)
-                    .await?;
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(Some(disposition)))
-                })
+                )
+                .execute(&mut *tx)
+                .await?;
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(Ok(Some(disposition)))
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -1072,7 +1074,8 @@ async fn commit_writer_slot_open(
         SLOT_OPEN_COMMIT_FAULT.with(|fault| fault.set(None));
         if matches!(
             fault,
-            SlotOpenCommitFault::CommittedReplyStalled | SlotOpenCommitFault::RolledBackReplyStalled
+            SlotOpenCommitFault::CommittedReplyStalled
+                | SlotOpenCommitFault::RolledBackReplyStalled
         ) {
             // Hold the settled result at the COMMIT boundary until the outer
             // pass timer cancels this future.
@@ -1162,9 +1165,8 @@ impl RuntimeScopeAssignmentWriter {
             // reports an unknown outcome. The same slot read resolves both.
             if !matches!(
                 slot,
-                Err(
-                    DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded
-                )
+                Err(DurabilityError::CommitOutcomeUnknown
+                    | DurabilityError::RootPassDeadlineExceeded)
             ) {
                 break;
             }
@@ -1346,9 +1348,7 @@ impl RuntimeScopeAssignmentWriter {
         let permit = match acquired {
             Ok(Ok(permit)) => permit,
             Ok(Err(_)) => {
-                return Err(AssignmentError::Unavailable(
-                    DurabilityError::RootNotReady,
-                ));
+                return Err(AssignmentError::Unavailable(DurabilityError::RootNotReady));
             }
             Err(_) => return Err(AssignmentError::QueueTimeout),
         };

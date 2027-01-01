@@ -304,7 +304,10 @@ pub(in crate::play) fn submit(
         return;
     }
     if action == 4 || action == 5 {
-        let keys: Vec<_> = panel.catalogue.keys().copied().collect();
+        let keys: Vec<_> = panel
+            .ordered_items()
+            .map(|item| item.definition_ref)
+            .collect();
         if keys.is_empty() {
             return;
         }
@@ -364,7 +367,17 @@ pub(in crate::play) fn submit(
             } else {
                 0
             };
-            let Ok(query) = catalogue::items(after, category, panel.search.trim()) else {
+            let alphabetical = after == 0
+                || matches!(
+                    panel.catalogue_items_query,
+                    Some(catalogue::Query::Items {
+                        alphabetical: true,
+                        ..
+                    })
+                );
+            let Ok(query) =
+                catalogue::ordered_items(after, category, panel.search.trim(), alphabetical)
+            else {
                 panel.feedback = "Use a shorter item name for the search".into();
                 return;
             };

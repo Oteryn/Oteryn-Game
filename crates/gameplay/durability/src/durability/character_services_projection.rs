@@ -84,7 +84,11 @@ impl Store for CharacterServicesStore<'_, '_, '_, '_> {
 impl CharacterServicesStore<'_, '_, '_, '_> {
     async fn disposition(&self, snapshot: &Snapshot, quarantine: bool) -> Result<(), ()> {
         let recovery = self.authority.record_for(self.root).map_err(|_| ())?;
-        let operation = if quarantine { "quarantine" } else { "acknowledge" };
+        let operation = if quarantine {
+            "quarantine"
+        } else {
+            "acknowledge"
+        };
         let proof = self.proof.clone();
         let snapshot = snapshot.clone();
         self.root.issue_publisher_pass().await.map_err(|error|failed(operation,&error))?.run(move |holder,deadline|Box::pin(async move {

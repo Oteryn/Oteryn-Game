@@ -57,6 +57,8 @@ pub enum Kind {
     Cancel,
     Deliver(u8),
     ConfirmDeliver,
+    /// Another page of the creatures that the searched word names.
+    Creatures(u16),
     Store,
     Open(Choices),
     Category(Option<u8>),
@@ -212,6 +214,8 @@ pub struct State {
     pub fights_end: bool,
     /// The fight that is entered as soon as the server has given a new permit for it.
     pub enter: Option<u16>,
+    /// The word that the creatures were last asked for.
+    pub creatures_asked: Option<String>,
     pub fight_cursor: u16,
     pub restart_fights: bool,
     pub shop_selection: Option<u16>,
@@ -389,6 +393,7 @@ fn project(
     }
     if !generation_changed && let (Some(panel), Some(play)) = (&panel, &owner.play) {
         extras::follow_fights(&play.link, panel, &mut state);
+        extras::browse_creatures(&play.link, panel, &mut state);
     }
     let before = state.drawn.as_ref().filter(|_| !generation_changed);
     let drawn = panel.as_ref().map(|panel| displayed(panel, before));
@@ -593,6 +598,13 @@ pub fn activate(
         }
         Kind::Store => {
             play.link.task_board_store(&panel);
+        }
+        Kind::Creatures(page) if state.tab == Tab::Preferences && !panel.pending => {
+            if let Some(shown) = &panel.creatures {
+                let search = shown.search.clone();
+                play.link
+                    .task_board_full_request(FullIntent::Creatures(page, search));
+            }
         }
         Kind::Open(choices) => {
             state.choices = (state.choices != Some(choices)).then_some(choices);

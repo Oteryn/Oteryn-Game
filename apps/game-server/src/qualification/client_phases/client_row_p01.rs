@@ -80,7 +80,7 @@ pub(super) async fn charm_command(
 )> {
     use oteryn_dev_client::native_session::GatedCommandResult;
     let encode = |action: &CharmProgressionAction| {
-        wire::encode_charm_progression_request(action)
+        wire::encode_charm_progression_with_totals(action)
             .map_err(|error| format!("encode {action:?}: {error:?}"))
     };
     let decode = |reply: &GatedCommandResult| -> TestResult<CharmProgressionReply> {

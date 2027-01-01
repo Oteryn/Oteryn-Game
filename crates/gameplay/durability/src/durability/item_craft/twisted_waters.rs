@@ -1,6 +1,8 @@
 //! Dirty-water catch admission joins the existing fenced craft transaction and mint owner.
 use super::*;
-use oteryn_gameplay_world_change::contribution::{LakeState, PERSONAL_CATCH_INTERVAL_MS, can_catch_shimmer};
+use oteryn_gameplay_world_change::contribution::{
+    LakeState, PERSONAL_CATCH_INTERVAL_MS, can_catch_shimmer,
+};
 
 pub(super) struct Catch {
     pub yield_item: Option<u16>,
@@ -156,16 +158,24 @@ pub(super) async fn deposit(
         "SELECT EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules
          WHERE item_instance_id=encode($1,'hex')::uuid AND source_ordinal=0 AND source_stage=4
            AND expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint)",
-    ).bind(gathering.mutation.tool.as_slice()).fetch_one(&mut ***tx).await?;
+    )
+    .bind(gathering.mutation.tool.as_slice())
+    .fetch_one(&mut ***tx)
+    .await?;
     if expired {
         return Ok(false);
     }
 
     Ok(matches!(
         changes::contribute_fenced(
-            tx, world, epoch, super::super::item_mint::uuid_text(transaction)?,
-            ContributionKind::Corpses, 1,
-        ).await?,
+            tx,
+            world,
+            epoch,
+            super::super::item_mint::uuid_text(transaction)?,
+            ContributionKind::Corpses,
+            1,
+        )
+        .await?,
         ContributionWrite::Applied(_)
     ))
 }

@@ -311,7 +311,7 @@ fn bestiary_opening() -> Result<Vec<Exchange>, Error> {
     Ok(vec![
         (
             84,
-            wire::charm_progression::encode_charm_progression_request(
+            wire::charm_progression::encode_charm_progression_with_totals(
                 &wire::charm_progression::CharmProgressionAction::Query,
             )
             .map_err(|e| format!("{e:?}"))?,

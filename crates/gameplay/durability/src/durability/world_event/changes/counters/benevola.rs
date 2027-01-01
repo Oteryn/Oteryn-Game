@@ -1,5 +1,4 @@
 //! Native Benevola handover joins the existing Quest receipt, carried custody and World owner.
-use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use super::*;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -7,6 +6,7 @@ use crate::durability::character_progression::{
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTransition};
 use serde::{Deserialize, Serialize};
@@ -118,7 +118,10 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            Some((permit, crate::durability::world_event::Handover::Benevola(handover))),
+            Some((
+                permit,
+                crate::durability::world_event::Handover::Benevola(handover),
+            )),
             None,
             None,
             None,

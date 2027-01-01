@@ -13,12 +13,45 @@ use bevy::{
 };
 use oteryn_client_ui::{
     localization::{Language, current},
-    tutorial_notices::NoticePanel,
+    tutorial_notices::{GuideProgress, NoticePanel},
 };
 use oteryn_client_ui_bevy as source;
 
 mod articles;
 use articles::{Block, CATEGORIES, NEWS, articles, words};
+
+/// The articles whose reading the server keeps for the character, in the order of its marks.
+const SAVED: [&str; 12] = [
+    "Movement",
+    "Combat",
+    "Inventory",
+    "Quests and help",
+    "Daily rewards",
+    "Outfit editor",
+    "Event calendar",
+    "Support tickets",
+    "Weapon Proficiency",
+    "Battle List",
+    "The Store",
+    "Bug Reporting",
+];
+
+/// The server's mark of an article, 0 for one it does not know.
+fn mark(index: usize) -> u16 {
+    articles(Language::En)
+        .get(index)
+        .and_then(|article| SAVED.iter().position(|saved| *saved == article.title))
+        .map_or(0, |bit| 1 << bit)
+}
+
+/// The marks of the articles the character may read and has not read yet.
+fn unread(progress: &GuideProgress) -> u16 {
+    if progress.selected {
+        progress.unlocked & !progress.read
+    } else {
+        0
+    }
+}
 
 const QUESTION: LocalPicture = LocalPicture::whole("images/icon-questionmark.png", 8, 21);
 
@@ -40,8 +73,8 @@ pub struct State {
     article: Option<usize>,
     /// The groups whose articles the list shows, each by its first article.
     open: Vec<usize>,
-    /// The category and language of the list on the screen.
-    list: Option<(usize, Language)>,
+    /// The category, the language and the unread articles of the list on the screen.
+    list: Option<(usize, Language, u16)>,
     /// The article on the screen.
     shown: Option<(usize, Option<usize>)>,
     page: Vec<Part>,
@@ -218,16 +251,25 @@ pub(super) fn project(
     let (Ok(list), Ok((target, mut scroll))) = (lists.single(), pages.single_mut()) else {
         return;
     };
-    let wanted = (state.category, current());
+    let unread = unread(&notices.guide);
+    let wanted = (state.category, current(), unread);
     if state.list != Some(wanted) {
         state.list = Some(wanted);
         commands.entity(list).despawn_related::<Children>();
-        draw_list(&mut commands, &skins, list, &state);
+        draw_list(&mut commands, &skins, list, &state, unread);
     }
     let shown = Some((state.category, state.article));
     if state.shown != shown {
         state.shown = shown;
         *scroll = ScrollPosition::default();
+    }
+    // The server keeps the article the player has open as read.
+    let read = state.article.map_or(0, mark) & unread;
+    if read != 0
+        && !notices.guide.failed
+        && let Some(play) = &owner.play
+    {
+        play.link.guide_request(read);
     }
     let page = page(&state, &owner, &notices);
     if state.page != page {
@@ -282,7 +324,7 @@ pub(super) fn project_tree(
     }
 }
 
-fn draw_list(commands: &mut Commands, skins: &Skins, list: Entity, state: &State) {
+fn draw_list(commands: &mut Commands, skins: &Skins, list: Entity, state: &State, unread: u16) {
     let mut group: Option<(&str, usize)> = None;
     for (index, article) in articles(current()).iter().enumerate() {
         if article.category != state.category {
@@ -292,7 +334,7 @@ fn draw_list(commands: &mut Commands, skins: &Skins, list: Entity, state: &State
             group = None;
         } else if group.is_none_or(|(name, _)| name != article.group) {
             group = Some((article.group, index));
-            let heading = row(commands, skins, list, "guide.group", article.group);
+            let heading = row(commands, skins, list, "guide.group", words(article.group));
             commands.entity(heading).try_insert(Browse::Group(index));
             for open in [true, false] {
                 let holder = commands
@@ -306,7 +348,13 @@ fn draw_list(commands: &mut Commands, skins: &Skins, list: Entity, state: &State
                 parts::arrow(commands, holder, !open);
             }
         }
-        let entry = row(commands, skins, list, "guide.row", article.title);
+        let title = words(article.title);
+        let caption = if mark(index) & unread != 0 {
+            format!("{} · {title}", localized("New", "Nowe"))
+        } else {
+            title.to_owned()
+        };
+        let entry = row(commands, skins, list, "guide.row", &caption);
         commands.entity(entry).try_insert(Browse::Article(index));
         if let Some((_, first)) = group {
             commands
@@ -321,7 +369,7 @@ fn row(
     skins: &Skins,
     list: Entity,
     look: &'static str,
-    caption: &'static str,
+    caption: &str,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -336,7 +384,7 @@ fn row(
         .id();
     commands
         .spawn((
-            source::text(words(caption), source::font(skins.font.clone(), false)),
+            source::text(caption, source::font(skins.font.clone(), false)),
             sheet::named("guide.row.caption"),
             ChildOf(row),
         ))

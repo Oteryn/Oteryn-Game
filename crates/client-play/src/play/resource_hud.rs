@@ -395,9 +395,13 @@ impl PlayView {
                 .0
                 .and_then(oteryn_client_ui::cyclopedia_character::vocation_title);
             self.resource_hud.monk = matches!(title, Some("Monk" | "Exalted Monk"));
-            let left = link.actor_live_state().shield_capacity().unwrap_or(0);
-            let [_, size] = self.resource_hud.mana_shield;
-            self.resource_hud.mana_shield = [left, if left == 0 { 0 } else { size.max(left) }];
+            let held = link.actor_live_state().shield_capacity();
+            let left = held.map_or(0, |shield| shield.remaining);
+            let [_, seen] = self.resource_hud.mana_shield;
+            let size = held
+                .and_then(|shield| shield.maximum)
+                .unwrap_or_else(|| seen.max(left));
+            self.resource_hud.mana_shield = [left, if left == 0 { 0 } else { size }];
         }
         if !self.resource_hud.active {
             return;

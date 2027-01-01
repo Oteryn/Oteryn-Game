@@ -67,7 +67,13 @@ pub async fn prove_pending_spell_reconnect(
     {
         return Err(DurabilityError::Unavailable);
     }
-    pending_spell_reconnect_transition(tx, original.connection_generation, fresh, authority.command()).await
+    pending_spell_reconnect_transition(
+        tx,
+        original.connection_generation,
+        fresh,
+        authority.command(),
+    )
+    .await
 }
 
 /// The caller already checked current authority and the provenance of the retained command.
@@ -85,8 +91,7 @@ pub(in crate::durability) async fn pending_spell_reconnect_transition(
         .await?
         .ok_or(DurabilityError::Unavailable)?;
     if session.try_get::<i16, _>("session_state")? != ACTIVE
-        || session.try_get::<String, _>("predecessor_generation")?
-            != predecessor.get().to_string()
+        || session.try_get::<String, _>("predecessor_generation")? != predecessor.get().to_string()
         || session.try_get::<String, _>("current_generation")?
             != fresh.connection_generation.get().to_string()
         || session.try_get::<Vec<u8>, _>("character_id")?.as_slice()

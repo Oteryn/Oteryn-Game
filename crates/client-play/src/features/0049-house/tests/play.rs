@@ -172,6 +172,7 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 server_sequence: 1,
                 status: CommandStatus::Accepted,
                 payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                    member_names: vec!["Sir Aldric".into()],
                     revision,
                     members: vec![member],
                     guild_selectors: None,
@@ -179,7 +180,9 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 .map_err(|e| format!("{e:?}"))?,
             },
         );
-        assert_eq!(link.house_panel().fields[4], member_text);
+        assert!(query.details);
+        assert_eq!(link.house_panel().fields[4], "Sir Aldric");
+        link.house_edit(4, "Sir Aldric\r\nLady Of Thais".into());
         assert_eq!(link.house_panel().model.page.rows[0].acl_revision, revision);
         link.house_edit(6, "CONFIRM".into());
         link.house_request(save_button);
@@ -191,16 +194,19 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
             wire::HouseAction::Acl {
                 revision: actual,
                 members,
+                names,
                 ..
             }
             | wire::HouseAction::Door {
                 ordered: false,
                 revision: actual,
                 members,
+                names,
                 ..
             } => {
                 assert_eq!(actual, revision);
                 assert_eq!(members, vec![member]);
+                assert_eq!(names, vec!["Lady Of Thais"]);
             }
             _ => return Err("wrong ACL action".into()),
         }
@@ -263,6 +269,7 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
             server_sequence: 1,
             status: CommandStatus::Accepted,
             payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                member_names: Vec::new(),
                 revision: 77,
                 members: vec![world],
                 guild_selectors: None,
@@ -284,12 +291,10 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
     use oteryn_session::property_services::house as wire;
     let (link, mut receiver, outbox) = play_channel();
     let world_text = "01010101-0101-7101-8101-010101010101";
-    let old_member = crate::play::feature_0115_mail::protocol::uuid(
-        "02020202-0202-7202-8202-020202020202",
-    )?;
-    let new_owner = crate::play::feature_0115_mail::protocol::uuid(
-        "03030303-0303-7303-8303-030303030303",
-    )?;
+    let old_member =
+        crate::play::feature_0115_mail::protocol::uuid("02020202-0202-7202-8202-020202020202")?;
+    let new_owner =
+        crate::play::feature_0115_mail::protocol::uuid("03030303-0303-7303-8303-030303030303")?;
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
         let panel = &mut mailbox.properties.house;
@@ -312,13 +317,20 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
     let Some(stale_edit) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("stale ACL edit missing".into());
     };
-    assert!(matches!(wire::decode_house_intent(&stale_edit.payload).map_err(|e| format!("{e:?}"))?.action,
-        wire::HouseAction::Acl { revision: 7, members, .. } if members == vec![old_member]));
+    assert!(
+        matches!(wire::decode_house_intent(&stale_edit.payload).map_err(|e| format!("{e:?}"))?.action,
+        wire::HouseAction::Acl { revision: 7, members, .. } if members == vec![old_member])
+    );
     crate::play::mailbox::lock(&link.mailbox).cancel_activity_requests();
-    outbox.properties_result(&stale_edit, &GatedCommandResult {
-        command_id: 1, server_sequence: 8, status: CommandStatus::Accepted,
-        payload: wire::encode_house_result(wire::HouseDisposition::Conflict, 8),
-    });
+    outbox.properties_result(
+        &stale_edit,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 8,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_house_result(wire::HouseDisposition::Conflict, 8),
+        },
+    );
     assert!(link.house_panel().model.pending.is_none());
     // Reconnect readback is an encoded ACL snapshot owned by the new activity generation.
     {
@@ -341,15 +353,34 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
     let Some(readback) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("ACL readback missing".into());
     };
-    outbox.properties_result(&readback, &GatedCommandResult {
-        command_id: 2, server_sequence: 9, status: CommandStatus::Accepted,
-        payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
-            revision: 8, members: vec![new_owner], guild_selectors: None,
-        }).map_err(|e| format!("{e:?}"))?,
-    });
+    outbox.properties_result(
+        &readback,
+        &GatedCommandResult {
+            command_id: 2,
+            server_sequence: 9,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                member_names: Vec::new(),
+                revision: 8,
+                members: vec![new_owner],
+                guild_selectors: None,
+            })
+            .map_err(|e| format!("{e:?}"))?,
+        },
+    );
     let panel = link.house_panel();
-    assert_eq!(panel.model.acl_snapshot.as_ref().map(|s| s.revision), Some(8));
-    assert_eq!(panel.model.acl_snapshot.as_ref().map(|s| s.members.as_slice()), Some([new_owner].as_slice()));
+    assert_eq!(
+        panel.model.acl_snapshot.as_ref().map(|s| s.revision),
+        Some(8)
+    );
+    assert_eq!(
+        panel
+            .model
+            .acl_snapshot
+            .as_ref()
+            .map(|s| s.members.as_slice()),
+        Some([new_owner].as_slice())
+    );
     assert_eq!(panel.model.page.rows[0].acl_revision, 8);
     Ok(())
 }
@@ -367,16 +398,27 @@ fn house_catalogue_details_reach_production_panel() -> Result<(), Box<dyn std::e
     let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("missing house query".into());
     };
-    assert!(command.payload.ends_with(&[32, 1]), "request map details explicitly");
+    assert!(
+        command.payload.ends_with(&[32, 1]),
+        "request map details explicitly"
+    );
     let mut row = vec![10, 1, b'h', 16, 3, 24, 50, 32, 1, 40, 0, 56, 100, 80, 1];
     row.extend([64, 200, 1, 72, 150, 1]);
     // Detail metadata: name, area, beds and entrance x/y/floor from the server.
-    row.extend([98, 4, b'H', b'o', b'm', b'e', 104, 25, 112, 2, 120, 100, 128, 1, 110, 136, 1, 14]);
+    row.extend([
+        98, 4, b'H', b'o', b'm', b'e', 104, 25, 112, 2, 120, 100, 128, 1, 110, 136, 1, 14,
+    ]);
     let mut payload = vec![8, 1, 26, u8::try_from(row.len())?];
     payload.extend(row);
-    outbox.properties_result(&command, &GatedCommandResult {
-        command_id: 1, server_sequence: 1, status: CommandStatus::Accepted, payload,
-    });
+    outbox.properties_result(
+        &command,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
     let panel = link.house_panel();
     assert!(panel.model.feedback.contains("updated"));
     let text = oteryn_client_ui::house::panel_text(&panel.model);
@@ -449,12 +491,13 @@ fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
     assert_eq!(
         intent.action,
         wire::HouseAction::Door {
-                ordered: false,
+            ordered: false,
             x: 6,
             y: 0,
             floor: 7,
             revision: 8,
             members: Vec::new(),
+            names: Vec::new(),
             guild_selectors: Some(vec!["Officer@Explorers".into()]),
         }
     );
@@ -490,12 +533,13 @@ fn door_editor_saves_guild_and_rank_selectors() -> Result<(), Box<dyn std::error
     let intent = wire::decode_house_intent_selected(&command.payload, true)
         .map_err(|error| format!("{error:?}"))?;
     let wire::HouseAction::Door {
-                ordered: false,
+        ordered: false,
         x,
         y,
         floor,
         revision,
         members,
+        names: _,
         guild_selectors,
     } = intent.action
     else {

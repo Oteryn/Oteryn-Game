@@ -25,7 +25,10 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
     match panel.last_request {
         Some(Request::CatalogueQuery(
             query @ Query::Items {
-                after, category, ..
+                after,
+                category,
+                alphabetical,
+                ..
             },
         )) => {
             let next: Option<u32> = value(reply.items.first(), "Catalogue next")?
@@ -44,11 +47,33 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             {
                 return Err("Invalid catalogue categories");
             }
-            if reply.items.iter().any(|item| item.definition_ref <= after)
-                || reply
-                    .items
-                    .windows(2)
-                    .any(|w| w[0].definition_ref >= w[1].definition_ref)
+            let key = |item: &InspectedItem| (item.name.to_lowercase(), item.definition_ref);
+            let invalid = if alphabetical {
+                let mut previous = if after == 0 {
+                    None
+                } else {
+                    Some(key(panel
+                        .catalogue
+                        .get(&after)
+                        .ok_or("Unknown catalogue cursor")?))
+                };
+                let mut seen = std::collections::BTreeSet::new();
+                reply.items.iter().any(|item| {
+                    let current = key(item);
+                    let invalid = item.definition_ref == after
+                        || !seen.insert(item.definition_ref)
+                        || previous.as_ref().is_some_and(|prev| prev >= &current);
+                    previous = Some(current);
+                    invalid
+                })
+            } else {
+                reply.items.iter().any(|item| item.definition_ref <= after)
+                    || reply
+                        .items
+                        .windows(2)
+                        .any(|w| w[0].definition_ref >= w[1].definition_ref)
+            };
+            if invalid
                 || next.is_some_and(|n| {
                     reply
                         .items

@@ -1,8 +1,8 @@
 //! Read normal-death facts and observe the session fence in one advisory snapshot.
 use super::{adventurer, promotion};
 use crate::domain::death::{
-    AMULET_OF_LOSS_BLESSINGS_EXCLUSIVE, CONTAINER_LOSS_PER_MILLE, EQUIPMENT_LOSS_PER_MILLE,
-    DeathExperienceRule, ITEM_LOSS_EXEMPT_MAX_LEVEL, death_experience_loss,
+    AMULET_OF_LOSS_BLESSINGS_EXCLUSIVE, CONTAINER_LOSS_PER_MILLE, DeathExperienceRule,
+    EQUIPMENT_LOSS_PER_MILLE, ITEM_LOSS_EXEMPT_MAX_LEVEL, death_experience_loss,
     death_experience_loss_with_world_rule,
 };
 use crate::durability::{
@@ -41,15 +41,22 @@ fn project(f: Facts) -> Result<Forecast, DurabilityError> {
     );
     let scenario = |pvp: bool| -> Result<Scenario, DurabilityError> {
         let rule = if pvp {
-            f.world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule)
+            f.world.map_or(
+                DeathExperienceRule::Standard,
+                FieldWorldType::death_experience_rule,
+            )
         } else {
             DeathExperienceRule::Standard
         };
         let raw = death_experience_loss_with_world_rule(
             f.level, experience, f.regular, f.promoted, 0, rule,
-        ).map_err(|_| DurabilityError::InvalidStoredState)?;
+        )
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
         let loss = raw.min(u128::from(f.experience)) as u64;
-        let retro = f.world.map(FieldWorldType::combat_type).filter(|world| world.is_retro());
+        let retro = f
+            .world
+            .map(FieldWorldType::combat_type)
+            .filter(|world| world.is_retro());
         let skulled = f.skulled && !(pvp && retro.is_some_and(|world| world.is_hardcore()));
         let protected = pvp && f.adventurer;
         let exempt = f.level <= ITEM_LOSS_EXEMPT_MAX_LEVEL || !f.has_vocation || protected;
@@ -95,7 +102,11 @@ fn project(f: Facts) -> Result<Forecast, DurabilityError> {
         red_or_black: f.skulled,
         adventurer: f.adventurer,
         pve: scenario(false)?,
-        pvp: f.world.filter(|world| *world != FieldWorldType::NoPvp).map(|_| scenario(true)).transpose()?,
+        pvp: f
+            .world
+            .filter(|world| *world != FieldWorldType::NoPvp)
+            .map(|_| scenario(true))
+            .transpose()?,
     })
 }
 impl DurabilityRoot {
@@ -130,12 +141,18 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<Vec<oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::Holding>, CharacterProgressionError> {
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::Holding>,
+        CharacterProgressionError,
+    > {
         use oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue;
         use oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::Holding;
-        let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
+        let catalogue =
+            BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
         self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));

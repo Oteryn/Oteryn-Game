@@ -9,11 +9,14 @@
 //!
 //! Point the agent source at `http://127.0.0.1:9400/metrics` and allowlist
 //! `tick_time_ms`, `players_online`, `pg_pool_wait_ms`, `queue_depth`, and
-//! `error_rate_per_second`. Tick time is the last completed primary Channel
-//! source-owner turn. Players are committed sessions in that Channel runtime,
+//! `error_rate_per_second`. Tick time is the last completed source-owner
+//! turn of the Channel. Players are committed sessions in that Channel runtime,
 //! including reconnect grace. Pool wait is the oldest active checkout wait.
 //! The aggregate queue depth counts the holder and Platform enforcement queues.
 //! Error rate averages over the last ten one-second buckets.
+//!
+//! With several Channels the lines without a label carry the slowest tick and the sum of the
+//! players, and each Channel has its own labelled lines.
 //!
 //! The endpoint also turns on the measurement of the Channel runtime lock and of the gameplay
 //! listener. `runtime_lock_wait_*` and `runtime_lock_hold_*` (by `caller`) and `listener_poll_*`
@@ -33,9 +36,10 @@ use oteryn_error_codes::{
 };
 use serde::Deserialize;
 use std::{
+    fmt::Write as _,
     net::SocketAddr,
     sync::{Arc, Mutex, OnceLock},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 
@@ -44,6 +48,58 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 pub struct MetricsConfig {
     /// HTTP address for the same-host agent, IPv4 or IPv6 loopback only.
     pub address: SocketAddr,
+}
+
+/// The figures of one Channel; `None` while it has none or its runtime is busy.
+struct ChannelFigures {
+    channel_id: String,
+    tick_time: Option<Duration>,
+    players_online: Option<usize>,
+}
+
+fn render_channels(
+    world_id: &str,
+    channels: &[ChannelFigures],
+    pg: Option<metrics_http::PoolSnapshot>,
+    enforcement_queue: usize,
+    registry: &Registry,
+) -> String {
+    let only = match channels {
+        [only] => Some(only),
+        _ => None,
+    };
+    let mut body = Snapshot {
+        world_id,
+        channel_id: only.map_or("", |one| one.channel_id.as_str()),
+        tick_time: channels.iter().filter_map(|one| one.tick_time).max(),
+        players_online: only.and_then(|one| one.players_online),
+        pg,
+        enforcement_queue,
+        error_rate: error_rate(),
+    }
+    .render(registry);
+    if only.is_some() {
+        return body;
+    }
+    // A busy Channel leaves the sum unknown, so there is no line rather than a low one.
+    let players: Option<usize> = channels.iter().map(|one| one.players_online).sum();
+    if let Some(players) = players {
+        let _ = writeln!(body, "players_online {players}");
+    }
+    for one in channels {
+        let labels = format!("world_id=\"{world_id}\",channel_id=\"{}\"", one.channel_id);
+        if let Some(tick) = one.tick_time {
+            let _ = writeln!(
+                body,
+                "tick_time_ms{{{labels}}} {}",
+                tick.as_secs_f64() * 1000.0
+            );
+        }
+        if let Some(players) = one.players_online {
+            let _ = writeln!(body, "players_online{{{labels}}} {players}");
+        }
+    }
+    body
 }
 
 pub(super) struct ExporterTask {
@@ -55,8 +111,8 @@ impl ExporterTask {
     pub(super) fn start(
         listener: TcpListener,
         root: DurabilityRoot,
-        runtime: Arc<tokio::sync::Mutex<ChannelRuntimeV1>>,
-        (world, channel): (WorldId, ChannelId),
+        world: WorldId,
+        channels: Vec<(ChannelId, Arc<tokio::sync::Mutex<ChannelRuntimeV1>>)>,
         enforcement_queue: impl Fn() -> usize + Send + 'static,
     ) -> Self {
         crate::gameplay_transport::node_metrics::measure_load();
@@ -66,23 +122,28 @@ impl ExporterTask {
             None,
             async move {
                 let world_id = super::uuid_text(world.as_bytes());
-                let channel_id = super::uuid_text(channel.as_bytes());
                 let render = move || {
-                    let players_online = runtime
-                        .try_lock()
-                        .ok()
-                        .and_then(|runtime| runtime.current_player_session_count().ok());
-                    let mut body = Snapshot {
-                        world_id: &world_id,
-                        channel_id: &channel_id,
-                        tick_time: crate::gameplay_transport::node_metrics::last_channel_tick_time(
-                        ),
-                        players_online,
-                        pg: root.holder_pool_metrics(),
-                        enforcement_queue: enforcement_queue(),
-                        error_rate: error_rate(),
-                    }
-                    .render(Registry::global());
+                    let figures: Vec<_> = channels
+                        .iter()
+                        .map(|(channel, runtime)| ChannelFigures {
+                            channel_id: super::uuid_text(channel.as_bytes()),
+                            tick_time:
+                                crate::gameplay_transport::node_metrics::last_channel_tick_time(
+                                    *channel,
+                                ),
+                            players_online: runtime
+                                .try_lock()
+                                .ok()
+                                .and_then(|runtime| runtime.current_player_session_count().ok()),
+                        })
+                        .collect();
+                    let mut body = render_channels(
+                        &world_id,
+                        &figures,
+                        root.holder_pool_metrics(),
+                        enforcement_queue(),
+                        Registry::global(),
+                    );
                     body.push_str(&crate::gameplay_transport::node_metrics::render_load());
                     body
                 };
@@ -154,4 +215,56 @@ fn error_rate() -> f64 {
         .map(|(_, count)| *count as f64)
         .sum::<f64>()
         / RATE_SECONDS as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn figures(channel: &str, tick: u64, players: Option<usize>) -> ChannelFigures {
+        ChannelFigures {
+            channel_id: channel.into(),
+            tick_time: Some(Duration::from_millis(tick)),
+            players_online: players,
+        }
+    }
+
+    fn lines(channels: &[ChannelFigures]) -> Vec<String> {
+        render_channels("w", channels, None, 0, &Registry::default())
+            .lines()
+            .filter(|line| line.starts_with("tick_time_ms") || line.starts_with("players_online"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn one_channel_keeps_its_lines() {
+        assert_eq!(
+            lines(&[figures("a", 6, Some(4))]),
+            [
+                "tick_time_ms 6",
+                "players_online 4",
+                "players_online{world_id=\"w\",channel_id=\"a\"} 4",
+            ]
+        );
+    }
+
+    #[test]
+    fn two_channels_give_the_slowest_tick_the_sum_and_their_own_lines() {
+        assert_eq!(
+            lines(&[figures("a", 6, Some(4)), figures("b", 9, Some(3))]),
+            [
+                "tick_time_ms 9",
+                "players_online 7",
+                "tick_time_ms{world_id=\"w\",channel_id=\"a\"} 6",
+                "players_online{world_id=\"w\",channel_id=\"a\"} 4",
+                "tick_time_ms{world_id=\"w\",channel_id=\"b\"} 9",
+                "players_online{world_id=\"w\",channel_id=\"b\"} 3",
+            ]
+        );
+        // A busy runtime hides the sum, not the other Channel.
+        let busy = lines(&[figures("a", 6, None), figures("b", 9, Some(3))]);
+        assert!(!busy.iter().any(|line| line.starts_with("players_online ")));
+        assert!(busy.contains(&"players_online{world_id=\"w\",channel_id=\"b\"} 3".to_owned()));
+    }
 }

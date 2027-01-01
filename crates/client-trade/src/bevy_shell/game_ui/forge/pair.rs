@@ -68,19 +68,20 @@ fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
         Role::Fuse => {
             let mut all = stacks(items.filter(|item| class(item) && item.tier < item.maximum_tier));
             if converging {
-                // Any other class 4 item of the tier can be the second one.
-                let count = |tier: u8| {
-                    all.iter()
-                        .filter(|stack| stack.slot.tier == tier)
-                        .map(|stack| stack.handles.len())
-                        .sum::<usize>()
-                };
-                let single: Vec<_> = all
+                // Any other class 4 item of the tier and the same place can be the second one.
+                let worn: Vec<(u8, u64)> = all
                     .iter()
-                    .map(|stack| stack.slot.tier)
-                    .filter(|tier| count(*tier) < 2)
+                    .flat_map(|stack| stack.handles.iter().map(|item| (stack.slot.tier, *item)))
                     .collect();
-                all.retain(|stack| !single.contains(&stack.slot.tier));
+                all.retain(|stack| {
+                    stack.handles.first().is_some_and(|item| {
+                        worn.iter().any(|(tier, other)| {
+                            *tier == stack.slot.tier
+                                && other != item
+                                && panel.preview.same_place(*item, *other)
+                        })
+                    })
+                });
             } else {
                 all.retain(|stack| stack.handles.len() > 1);
             }
@@ -93,6 +94,7 @@ fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
                     item.classification == 4
                         && item.tier == first.tier
                         && item.handle != first.handle
+                        && (panel.preview).same_place(first.handle.get(), item.handle.get())
                 }))
             })
             .unwrap_or_default(),
@@ -108,6 +110,8 @@ fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
                         && item.maximum_tier > 0
                         && item.classification == donor.classification
                         && item.handle != donor.handle
+                        && (converging
+                            || (panel.preview).same_place(donor.handle.get(), item.handle.get()))
                 }))
             })
             .unwrap_or_default(),

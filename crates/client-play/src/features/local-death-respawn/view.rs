@@ -77,6 +77,27 @@ impl PlayView {
             lines.extend(protection);
         }
         if receipt.is_some()
+            && let Some((blessed, reduction)) = self.death.mitigation
+        {
+            let pl = localization::current() == localization::Language::Pl;
+            lines.push(
+                match (pl, blessed) {
+                    (true, true) => "Postać miała błogosławieństwa w chwili śmierci.",
+                    (true, false) => "Brak błogosławieństw w chwili śmierci.",
+                    (false, true) => "Blessings held at death.",
+                    (false, false) => "No blessings held at death.",
+                }
+                .into(),
+            );
+            if let Some(percent) = reduction {
+                lines.push(if pl {
+                    format!("Redukcja strat za nierówną walkę: {percent}%")
+                } else {
+                    format!("Unfair fight reduction: {percent}%")
+                });
+            }
+        }
+        if receipt.is_some()
             && let Some((outcome, items)) = self.death.losses.as_deref()
         {
             lines.push(loss_notice(outcome, items));
@@ -89,7 +110,9 @@ impl PlayView {
             ReplyFailure::Refused => tr!("The server refused the death occurrence query."),
             ReplyFailure::Invalid => tr!("The server sent an invalid death occurrence reply."),
             ReplyFailure::Expired => tr!("The death occurrence reply has expired."),
-            ReplyFailure::Unanswered => tr!("The server did not answer the death occurrence query."),
+            ReplyFailure::Unanswered => {
+                tr!("The server did not answer the death occurrence query.")
+            }
         });
         let report_feedback = self.death.report_failure.map(|failure| match failure {
             ReplyFailure::Refused => tr!("The server refused the death report query."),

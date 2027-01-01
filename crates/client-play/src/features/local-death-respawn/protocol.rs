@@ -103,6 +103,7 @@ pub(crate) struct DeathState {
     pub(super) report_unavailable: bool,
     retained_report_queried: bool,
     outcome_selected: bool,
+    pub(super) mitigation: Option<(bool, Option<u8>)>,
     pub(super) losses: Option<Arc<(DeathOutcome, ItemSummary)>>,
     occurrence_selected: bool,
     occurrence_query: Option<([u8; 16], OccurrenceQuery)>,
@@ -121,6 +122,7 @@ impl DeathState {
         self.protection = None;
         self.report = None;
         self.losses = None;
+        self.mitigation = None;
         self.occurrence = None;
         self.occurrence_query = None;
         self.occurrence_failure = None;
@@ -361,6 +363,7 @@ impl Outbox {
         mailbox.death.report_unavailable = false;
         mailbox.death.outcome_selected = report && outcome;
         mailbox.death.losses = None;
+        mailbox.death.mitigation = None;
         mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
         mailbox.death.occurrence_query = None;
@@ -378,10 +381,22 @@ impl Outbox {
         }
         mailbox.death.report_finished = true;
         let decoded = ReplyFailure::decode(result, |payload| {
+            let (payload, mitigation) = match payload {
+                [2, blessed @ 0..=1, percent @ (0..=80 | 255), rest @ ..]
+                    if mailbox.death.outcome_selected && rest.first() == Some(&1) =>
+                {
+                    (
+                        rest,
+                        Some((*blessed == 1, (*percent != 255).then_some(*percent))),
+                    )
+                }
+                _ => (payload, None),
+            };
             oteryn_client_ui::death_outcome::decode(payload, mailbox.death.outcome_selected)
+                .map(|(reply, outcome)| (reply, outcome, mitigation))
         });
         mailbox.death.report_unavailable = false;
-        let (reply, outcome) = match decoded {
+        let (reply, outcome, mitigation) = match decoded {
             Ok(decoded) => decoded,
             Err(failure) => {
                 mailbox.death.report_failure = Some(failure);
@@ -409,6 +424,7 @@ impl Outbox {
                     Some((mailbox.death.deaths, report.death_type == DeathType::Pvp));
             }
             mailbox.death.report = Some((report.death_type, report.experience_lost));
+            mailbox.death.mitigation = mitigation;
             mailbox.death.losses = outcome.map(|outcome| {
                 let available = &mailbox.cyclopedia_character.items.names;
                 let mut items = ItemSummary::default();
@@ -577,9 +593,11 @@ pub(in crate::play) fn receive_command(
             death.refresh = false;
             death.pending = true;
             death.query_death = death.deaths;
-            return Ok(PlayCommand::Feature(
-                oteryn_client_ui::death_and_blessings::request_death_report(),
-            ));
+            let mut query = oteryn_client_ui::death_and_blessings::request_death_report();
+            if death.outcome_selected && !report_retry_due {
+                query.payload.push(1);
+            }
+            return Ok(PlayCommand::Feature(query));
         }
         // Keep the history lookup and refreshes for a known committed death.
         if death.refresh

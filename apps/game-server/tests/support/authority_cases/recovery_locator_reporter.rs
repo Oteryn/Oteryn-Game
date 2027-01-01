@@ -32,17 +32,23 @@ fn event_traced(event: &str, _: Option<&str>) {
 
 #[test]
 fn recovery_locator_same_epoch_replacement_revises_present() -> TestResult {
-    run("locator_same_epoch_present", async |h| same_epoch(h, true, false).await)
+    run("locator_same_epoch_present", async |h| {
+        same_epoch(h, true, false).await
+    })
 }
 
 #[test]
 fn recovery_locator_same_epoch_replacement_revises_tombstone() -> TestResult {
-    run("locator_same_epoch_absent", async |h| same_epoch(h, false, false).await)
+    run("locator_same_epoch_absent", async |h| {
+        same_epoch(h, false, false).await
+    })
 }
 
 #[test]
 fn recovery_locator_retired_ack_cannot_deliver_replacement_send() -> TestResult {
-    run("locator_stale_ack", async |h| same_epoch(h, true, true).await)
+    run("locator_stale_ack", async |h| {
+        same_epoch(h, true, true).await
+    })
 }
 
 #[test]
@@ -206,39 +212,59 @@ async fn same_epoch(h: &Harness, present: bool, stale_ack: bool) -> TestResult {
     bind_assignment(h).await?;
     super::engnpc2_live_transport::fresh(h).await?;
     if !present {
-        use crate::durability::fresh_admission::{FreshAdmissionStore, ExpiredLossReleaseV1};
-        use crate::foundation::{GameSessionId, AuthenticatedTransportRefV1};
+        use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
+        use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
         let session = GameSessionId::decode(&fixture::id(50)).map_err(debug)?;
         let transport = AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?;
         let account = super::recovery_locator_postgres::uuid(40);
         assert!(matches!(
             FreshAdmissionStore::from_root(h.root.clone())
-                .release_logout_session(session, &account, transport).await?,
+                .release_logout_session(session, &account, transport)
+                .await?,
             ExpiredLossReleaseV1::Released { .. }
         ));
     }
-    let original = h.root.read_runtime_scope_assignment(fixture::scope()?)
-        .await.map_err(debug)?.ok_or("original assignment")?;
+    let original = h
+        .root
+        .read_runtime_scope_assignment(fixture::scope()?)
+        .await
+        .map_err(debug)?
+        .ok_or("original assignment")?;
     let first_peer = Peer::new().await?;
     let first_reporter = reporter::start(
-        &h.root, original, h.node.fact(), EPOCH, SOURCE.into(),
-        first_peer.descriptor()?, CancellationToken::new(),
-    ).ok_or("first reporter")?;
+        &h.root,
+        original,
+        h.node.fact(),
+        EPOCH,
+        SOURCE.into(),
+        first_peer.descriptor()?,
+        CancellationToken::new(),
+    )
+    .ok_or("first reporter")?;
     let (first, mut awaiting_ack) = first_peer.receive().await?;
     assert_eq!(first["present"], present);
     let mut first_reporter = Some(first_reporter);
     if !stale_ack {
         drop(first_reporter.take());
     }
-    h.root.revoke_node_registration(h.node.fact()).await.map_err(debug)?;
+    h.root
+        .revoke_node_registration(h.node.fact())
+        .await
+        .map_err(debug)?;
     let (replacement, node) = replace_owner(h).await?;
     let generation = replacement.ownership_generation;
     let second_peer = Peer::new().await?;
     let second_source = "locator-test-replacement";
     let _second_reporter = reporter::start(
-        &h.root, replacement, node.fact(), EPOCH, second_source.into(),
-        second_peer.descriptor()?, CancellationToken::new(),
-    ).ok_or("replacement reporter")?;
+        &h.root,
+        replacement,
+        node.fact(),
+        EPOCH,
+        second_source.into(),
+        second_peer.descriptor()?,
+        CancellationToken::new(),
+    )
+    .ok_or("replacement reporter")?;
     let (second, mut replacement_ack) = second_peer.receive().await?;
     assert_eq!(second["assignment_epoch"], first["assignment_epoch"]);
     assert_eq!(second["present"], present);
@@ -250,10 +276,17 @@ async fn same_epoch(h: &Harness, present: bool, stale_ack: bool) -> TestResult {
         drop(awaiting_ack);
         let acknowledged = ACKNOWLEDGED.with(std::sync::Arc::clone);
         tokio::time::timeout(Duration::from_secs(2), acknowledged.notified()).await?;
-        assert_eq!(row(h).await?["delivered_revision"], 0, "stale ack delivered a replacement send");
+        assert_eq!(
+            row(h).await?["delivered_revision"],
+            0,
+            "stale ack delivered a replacement send"
+        );
     }
     let revision = first["locator_revision"].as_i64().ok_or("first revision")? + 1;
-    assert_eq!(second["locator_revision"], revision, "rebound payload must advance the revision");
+    assert_eq!(
+        second["locator_revision"], revision,
+        "rebound payload must advance the revision"
+    );
     Peer::respond(&mut replacement_ack, 200).await?;
     drop(replacement_ack);
     assert_delivered(h, revision).await
@@ -441,8 +474,10 @@ impl Peer {
         })
     }
 
-    fn descriptor(&self) -> TestResult<RecoveryLocatorDescriptor> {
-        Ok(RecoveryLocatorDescriptor::new(
+    fn descriptor(
+        &self,
+    ) -> TestResult<std::sync::Arc<tokio::sync::Mutex<RecoveryLocatorDescriptor>>> {
+        let descriptor = RecoveryLocatorDescriptor::new(
             ("127.0.0.1".into(), self.listener.local_addr()?.port()),
             "source.test".into(),
             vec![self.root.clone()],
@@ -453,7 +488,8 @@ impl Peer {
                 include_bytes!("../spell-save-tls-fixture/client-key.der").to_vec(),
             )?,
             &[],
-        )?)
+        )?;
+        Ok(std::sync::Arc::new(tokio::sync::Mutex::new(descriptor)))
     }
 
     async fn exchange(&self, status: u16) -> TestResult<Value> {
@@ -484,11 +520,16 @@ impl Peer {
             let mut request = vec![0; length];
             stream.read_exact(&mut request).await?;
             Ok((serde_json::from_slice(&request)?, stream))
-        }).await?
+        })
+        .await?
     }
 
     async fn respond(stream: &mut PeerStream, status: u16) -> std::io::Result<()> {
-        let body = if status == 200 { r#"{"contract_version":1,"result":"accepted"}"# } else { "" };
+        let body = if status == 200 {
+            r#"{"contract_version":1,"result":"accepted"}"#
+        } else {
+            ""
+        };
         stream.write_all(format!("HTTP/1.1 {status} Result\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await
     }
 }

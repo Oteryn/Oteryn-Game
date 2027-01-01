@@ -14,6 +14,7 @@ pub struct StorePurchaseHistoryEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorePurchaseHistoryRow {
+    pub total_pages: Option<u64>,
     pub purchase_request_id: [u8; 16],
     pub entry: StorePurchaseHistoryEntry,
     pub purchased_at_ms: u64,
@@ -25,6 +26,17 @@ impl DurabilityRoot {
         account_id: [u8; 16],
         after: Option<(u64, [u8; 16])>,
         limit: u16,
+    ) -> Result<Vec<StorePurchaseHistoryRow>, StoreDurabilityError> {
+        self.store_purchase_history_projection(account_id, after, limit, false)
+            .await
+    }
+
+    pub async fn store_purchase_history_projection(
+        &self,
+        account_id: [u8; 16],
+        after: Option<(u64, [u8; 16])>,
+        limit: u16,
+        count_pages: bool,
     ) -> Result<Vec<StorePurchaseHistoryRow>, StoreDurabilityError> {
         if !(1..=33).contains(&limit)
             || after.is_some_and(|(milliseconds, _)| milliseconds > i64::MAX as u64)
@@ -39,7 +51,10 @@ impl DurabilityRoot {
                 let rows = sqlx::query(
                     "SELECT replace(purchase_request_id::text,'-','') AS purchase_request_id, \
                      replace(order_id::text,'-','') AS order_id, offer_key, catalog_revision, \
-                     price, currency, purchased_at_ms FROM game_store_purchase_history \
+                     price, currency, purchased_at_ms, \
+                     CASE WHEN $5 THEN (SELECT count(*) FROM (SELECT 1 FROM game_store_purchase_history \
+                         WHERE account_id=encode($1,'hex')::uuid LIMIT 32769) AS bounded) END AS total_rows \
+                     FROM game_store_purchase_history \
                      WHERE account_id=encode($1,'hex')::uuid AND ($2::bigint IS NULL OR \
                      (purchased_at_ms,purchase_request_id)<($2,encode($3,'hex')::uuid)) \
                      ORDER BY purchased_at_ms DESC,purchase_request_id DESC LIMIT $4",
@@ -48,6 +63,7 @@ impl DurabilityRoot {
                 .bind(after_ms)
                 .bind(after_id.map(|id| id.to_vec()))
                 .bind(i64::from(limit))
+                .bind(count_pages)
                 .fetch_all(&mut **tx)
                 .await?;
                 let mut result = Vec::with_capacity(rows.len());
@@ -61,6 +77,11 @@ impl DurabilityRoot {
                         return Ok(Err(StoreValidationError::InvalidBytes.into()));
                     };
                     result.push(StorePurchaseHistoryRow {
+                        // One sentinel beyond 1024 full pages. Never return an estimate.
+                        total_pages: row.try_get::<Option<i64>, _>("total_rows")?
+                            .and_then(|n| u64::try_from(n).ok())
+                            .filter(|n| *n <= 32768)
+                            .map(|n| n.div_ceil(32)),
                         purchase_request_id,
                         entry: StorePurchaseHistoryEntry {
                             order_id,

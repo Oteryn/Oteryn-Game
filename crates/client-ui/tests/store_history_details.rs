@@ -5,6 +5,7 @@ fn coin_purchase_details_include_order_identity_and_quote_revision() {
     let panel = Panel {
         selected: true,
         page: Some(StoreHistoryPage {
+            total_pages: None,
             entries: vec![StoreHistoryEntry {
                 order_id: [1; 16],
                 offer_key: "mount".into(),

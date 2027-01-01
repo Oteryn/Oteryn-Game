@@ -55,6 +55,36 @@ fn daily_claim(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
         ),
     };
     setup(rows, text, action, false);
+    if panel.can_replace_oldest_bounty_token() {
+        let text = context_caption(
+            "Replace the oldest reroll token with today's",
+            "Zamień najstarszy żeton na dzisiejszy",
+        );
+        let replace = Kind::Extra(extras::Action::ReplaceOldestToken);
+        setup(rows, text, Some(replace), false);
+    }
+}
+
+/// What the player gets for the points, besides its name.
+fn shop_words(offer: &model::task_board::full::ShopOffer) -> Option<String> {
+    let text = model::shop_description(offer)?;
+    Some(match offer.index {
+        23 => context_caption(
+            "Each purchase adds one promotion point to the Wheel of Destiny.",
+            "Każdy zakup daje jeden punkt awansu do Koła Przeznaczenia.",
+        )
+        .into(),
+        6..=9 => context_caption("A permanent mount.", "Wierzchowiec na stałe.").into(),
+        10..=22 => {
+            context_caption("A decoration for your house.", "Ozdoba do Twojego domu.").into()
+        }
+        1 | 2 | 4 | 5 => context_caption(
+            "An addon; you need the outfit itself first.",
+            "Dodatek; najpierw potrzebujesz samego stroju.",
+        )
+        .into(),
+        _ => text,
+    })
 }
 
 /// One creature of the bounty board with what it pays.
@@ -449,6 +479,10 @@ fn shop_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
         } else if !affordable {
             lines.push(lfmt!("{} points short", grouped(price - r.points)).into());
         }
+        if let Some(bought) = offer.promotions_bought() {
+            let caption = context_caption("Bought", "Kupione");
+            lines.push(format!("{caption}: {bought}/50").into());
+        }
         let card = Card {
             title: model::shop_offer_name(offer),
             picture: match offer.kind {
@@ -465,6 +499,9 @@ fn shop_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
         let buy = (!offer.bought && affordable).then_some(Kind::Buy(offer.index));
         let text = model::shop_offer_text(offer, r.points);
         place(rows, Place::Card(card), text, buy);
+        if let Some(words) = shop_words(offer) {
+            hover(rows, words);
+        }
     }
 }
 

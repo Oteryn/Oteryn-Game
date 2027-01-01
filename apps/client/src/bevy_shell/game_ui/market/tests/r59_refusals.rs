@@ -66,6 +66,9 @@ fn open_offer_book(
         amount: 5,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     outbox.bevy_market_reply(&feature(commands)?, &result(&book(vec![row.clone()]))?);
@@ -270,6 +273,7 @@ fn market_stash_book_refusal_survives_first_catalogue() -> TestResult {
                 definition_revision: "r1".into(),
                 quantity: 1,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: None,
             }],
         },
@@ -454,6 +458,9 @@ fn market_stock_lookup_refusal_keeps_the_explicit_statistics_refusal() -> TestRe
                 amount: 5,
                 price: 100,
                 state: 1,
+                expires_at_us: None,
+                occurred_at_us: None,
+                holder_name: None,
                 anonymous: false,
             }],
             statistics: wire::Statistics {

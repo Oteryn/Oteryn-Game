@@ -14,6 +14,7 @@ use oteryn_client_runtime::boss_encounter::{
 fn free_slots(client: &Client) -> TestResult {
     let reply = BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 50,
             bonuses: [0, 0],
             boosted: String::new(),

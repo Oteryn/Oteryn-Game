@@ -34,6 +34,7 @@ fn serve(kind: u32) -> Result<Answer, String> {
         return Ok(Answer::reject(Vec::new()));
     }
     let page = StoreHistoryPage {
+        total_pages: None,
         entries: vec![
             purchase(3, "store:mount:corpsefire-skull", 1_700_864_000_000),
             purchase(2, "store:health-potion-125", 1_700_864_000_000),

@@ -48,7 +48,14 @@ impl Scorecard {
                 true
             }
             _ if !self.joined => false,
-            Action::Score { activity, hits, points, max_awards, cooldown_seconds, currency } => {
+            Action::Score {
+                activity,
+                hits,
+                points,
+                max_awards,
+                cooldown_seconds,
+                currency,
+            } => {
                 let score = self.activities.entry(activity).or_default();
                 if now < score.ready_at || score.awards >= max_awards || score.hits >= hits {
                     return false;
@@ -70,8 +77,15 @@ impl Scorecard {
                 score.ready_at = now.saturating_add(cooldown_seconds);
                 true
             }
-            Action::EnterFeast { cost, duration_seconds } => {
-                if self.feast.as_ref().is_some_and(|feast| feast.expires_at > now) {
+            Action::EnterFeast {
+                cost,
+                duration_seconds,
+            } => {
+                if self
+                    .feast
+                    .as_ref()
+                    .is_some_and(|feast| feast.expires_at > now)
+                {
                     return false;
                 }
                 let Some(balance) = self.entry_points.checked_sub(cost) else {
@@ -87,7 +101,11 @@ impl Scorecard {
                 true
             }
             Action::FeastStep { phase, hits } => {
-                let Some(feast) = self.feast.as_mut().filter(|f| f.allows(channel, now, phase)) else {
+                let Some(feast) = self
+                    .feast
+                    .as_mut()
+                    .filter(|f| f.allows(channel, now, phase))
+                else {
                     return false;
                 };
                 if feast.hits >= hits {
@@ -101,7 +119,11 @@ impl Scorecard {
                 true
             }
             Action::Settle { phase, points } => {
-                if !self.feast.as_ref().is_some_and(|f| f.allows(channel, now, phase)) {
+                if !self
+                    .feast
+                    .as_ref()
+                    .is_some_and(|f| f.allows(channel, now, phase))
+                {
                     return false;
                 }
                 let Some(credited) = self.festive_points.checked_add(points) else {

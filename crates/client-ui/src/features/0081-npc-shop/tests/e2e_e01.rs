@@ -35,6 +35,7 @@ fn e01_real_server_payloads_replay_into_native_panels() -> Result<(), Box<dyn st
         };
         let window = npc_service::NpcTradeWindow {
             details: vec![NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "Backpack".into(),
                 maximum_quantity: 10,
                 packed: None,

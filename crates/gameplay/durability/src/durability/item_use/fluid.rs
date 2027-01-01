@@ -6,9 +6,9 @@
 //! `game_item_fluid_states` row (none = empty) changed only with one
 //! `game_item_fluid_transitions` record per changed container and CommandRef, under the holder's
 //! current item fence and with each container's backpack path locked as an item use locks it.
-use crate::durability::field_removal::GROUND_FIELDS;
 use super::*;
 use crate::durability::command_replay::encode_receipt_fence;
+use crate::durability::field_removal::GROUND_FIELDS;
 
 /// One container's planned change from its current sub-type `fluid_before` (0 = empty) to
 /// `fluid_after`.
@@ -120,11 +120,11 @@ impl DurabilityRoot {
     ) -> Result<bool> {
         request.validate()?;
         read_fenced_use(self, authority, None, fence, move |connection| {
-            Box::pin(async move {
-                Ok(replay(connection, &fence, &request, &wire)
-                    .await?.is_some())
-            })
-        }).await
+            Box::pin(
+                async move { Ok(replay(connection, &fence, &request, &wire).await?.is_some()) },
+            )
+        })
+        .await
     }
 
     /// Poison drinks use the Character's current hometown to select the Dawnport schedule.
@@ -141,11 +141,14 @@ impl DurabilityRoot {
                       WHERE character_id = encode($1, 'hex')::uuid",
                 )
                 .bind(fence.character_id.as_bytes().as_slice())
-                .fetch_optional(connection).await?;
-                town.map(u32::try_from).transpose()
+                .fetch_optional(connection)
+                .await?;
+                town.map(u32::try_from)
+                    .transpose()
                     .map_err(|_| DurabilityError::InvalidStoredState.into())
             })
-        }).await
+        })
+        .await
     }
 
     /// Map/object-view read of the active splash objects for this Channel.
@@ -389,7 +392,8 @@ async fn replay(
     for row in &rows {
         if !row.try_get::<bool, _>("same_command")?
             || uuid_text(&row.try_get::<String, _>("transaction_id")?)? != request.transaction_id
-            || uuid_text(&row.try_get::<String, _>("character_id")?)? != *fence.character_id.as_bytes()
+            || uuid_text(&row.try_get::<String, _>("character_id")?)?
+                != *fence.character_id.as_bytes()
             || row.try_get::<Option<&[u8]>, _>("wire_intent")? != Some(wire)
             || row.try_get::<Option<&[u8]>, _>("original_fence")? != Some(original_fence.as_slice())
         {

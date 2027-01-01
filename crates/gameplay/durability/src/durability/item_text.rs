@@ -10,16 +10,12 @@
 //! under that lane and exclusion (WRITE-0 §5.1).
 //! No player text, writer name or text-derived diagnostic enters value audit.
 
-use super::db::pass_locks::PassKeys;
-use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
 use super::character_authority::{
     ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
 };
-use super::character_progression::{observe_session_fence, numeric_u64};
-use super::db::{
-    begin_semantic_transaction, begin_type2_transaction,
-    lock_admission_relations,
-};
+use super::character_progression::{numeric_u64, observe_session_fence};
+use super::db::pass_locks::PassKeys;
+use super::db::{begin_semantic_transaction, begin_type2_transaction, lock_admission_relations};
 use super::item_loop_move::LoopGround;
 use super::item_mint::TypedDefinitionRef;
 use super::item_mint_audit::check_uuid_v7;
@@ -28,6 +24,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
+use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
 use crate::foundation::{CommandRef, WorldId};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -402,7 +399,17 @@ impl DurabilityRoot {
         open_depot: Option<(u16, u8)>,
         ground: Option<LoopGround>,
     ) -> Result<ItemTextWriteOutcome> {
-        self.commit_text_rewrite(permit, recovery, node, fence, policy, request, (open_depot, ground), None).await
+        self.commit_text_rewrite(
+            permit,
+            recovery,
+            node,
+            fence,
+            policy,
+            request,
+            (open_depot, ground),
+            None,
+        )
+        .await
     }
 
     /// Rewrite a carried item under the current named House custody fence.
@@ -417,7 +424,17 @@ impl DurabilityRoot {
         request: ItemTextWriteRequest,
         origin: crate::foundation::ChannelId,
     ) -> Result<ItemTextWriteOutcome> {
-        self.commit_text_rewrite(permit, recovery, node, fence, policy, request, (None, None), Some(origin)).await
+        self.commit_text_rewrite(
+            permit,
+            recovery,
+            node,
+            fence,
+            policy,
+            request,
+            (None, None),
+            Some(origin),
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -432,8 +449,7 @@ impl DurabilityRoot {
         (open_depot, ground): (Option<(u16, u8)>, Option<LoopGround>),
         house_origin: Option<crate::foundation::ChannelId>,
     ) -> Result<ItemTextWriteOutcome> {
-        let (world, channel) =
-            text_scope(&fence, house_origin)?;
+        let (world, channel) = text_scope(&fence, house_origin)?;
         permit
             .check_channel(world, channel)
             .map_err(|_| ItemTextWriteError::AuthorityRejected)?;
@@ -519,13 +535,24 @@ async fn rewrite(
         .execute(&mut ***tx).await?;
     let current = if let Some(origin) = house_origin {
         super::house_hireling::fence::assert_house_custody_fence(
-            tx, node, fence, *origin.as_bytes(),
-        ).await?.is_some()
+            tx,
+            node,
+            fence,
+            *origin.as_bytes(),
+        )
+        .await?
+        .is_some()
     } else {
         character_item_fence_is_current(
-            tx, node, fence, request.command, fence.character_id,
-            *world.as_bytes(), *channel.as_bytes(),
-        ).await?
+            tx,
+            node,
+            fence,
+            request.command,
+            fence.character_id,
+            *world.as_bytes(),
+            *channel.as_bytes(),
+        )
+        .await?
     };
     if !current {
         return Err(ItemTextWriteError::AuthorityRejected);

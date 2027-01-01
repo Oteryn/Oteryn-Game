@@ -1,6 +1,6 @@
 //! Ordered source NPC storage operations on the existing Character revision and quest receipt owners.
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_quests::quest::npc_rules::{
     NpcInventorySnapshot, NpcRuleCatalog, NpcRuleInput, NpcRulePlan, NpcRuleTrigger,
 };
@@ -212,7 +212,10 @@ pub fn preview_with_appearance(
 
 /// Classify against a real fenced snapshot. Unlike an optimistic route preview,
 /// this never substitutes synthetic counts when the actual branch is absent.
-#[allow(clippy::too_many_arguments, reason = "the actual snapshot shares the existing source preview facts")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the actual snapshot shares the existing source preview facts"
+)]
 pub fn preview_with_inventory(
     request: &NpcProgramRequest,
     tracks: &BTreeMap<String, i64>,
@@ -222,12 +225,24 @@ pub fn preview_with_inventory(
     player_name: Option<&str>,
     appearance: (&BTreeMap<u16, u8>, u8),
     inventory: &NpcInventorySnapshot,
-) -> std::result::Result<Option<NpcRulePlan>, oteryn_gameplay_quests::quest::npc_rules::NpcRuleError> {
+) -> std::result::Result<Option<NpcRulePlan>, oteryn_gameplay_quests::quest::npc_rules::NpcRuleError>
+{
     let Some(source) = NpcRuleCatalog::runtime()?.admitted_for_npc(&request.npc, catalogue)? else {
         return Ok(None);
     };
-    evaluate_source(&source, request, tracks, catalogue, now,
-        NpcEvaluationFacts { eligibility, player_name, appearance }, Some(inventory))
+    evaluate_source(
+        &source,
+        request,
+        tracks,
+        catalogue,
+        now,
+        NpcEvaluationFacts {
+            eligibility,
+            player_name,
+            appearance,
+        },
+        Some(inventory),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -326,16 +341,17 @@ fn evaluate_source(
             &input,
             facts.eligibility.completed_areas.as_ref(),
             |note| {
-            // The command and note index bind the same draw in preview and under lock.
-            oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
-                *request.command.game_session_id().as_bytes(),
-                request.command.command_id().get(),
-                *b"BigfootSoulTones",
-                note,
-                4,
-            )
-            .and_then(|draw| u8::try_from(draw).ok())
-        })
+                // The command and note index bind the same draw in preview and under lock.
+                oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+                    *request.command.game_session_id().as_bytes(),
+                    request.command.command_id().get(),
+                    *b"BigfootSoulTones",
+                    note,
+                    4,
+                )
+                .and_then(|draw| u8::try_from(draw).ok())
+            },
+        )
     }
 }
 

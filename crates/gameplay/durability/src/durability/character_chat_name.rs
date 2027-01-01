@@ -3,12 +3,12 @@
 //! Display names for fresh admission and live entity visibility, read under the existing
 //! Character recovery authority.
 
-use super::{DurabilityError, DurabilityRoot};
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, current_gameplay_fence_in_transaction,
     observe_recovery_fence,
 };
 use super::db::{begin_observation_transaction, commit_semantic_read};
+use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
 use crate::domain::character_name::CharacterName;
 use crate::foundation::GameSessionId;
@@ -131,26 +131,24 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
         self.run_pooled_read(&mut (), move |connection, deadline, ()| {
-                Box::pin(async move {
-                    let mut tx = begin_observation_transaction(connection, deadline).await?;
-                    observe_recovery_fence(&mut tx, &recovery).await?;
-                    let current =
-                        current_gameplay_fence_in_transaction(&store, &mut tx, session, true)
-                            .await;
-                    let name = match current {
-                        Ok(Some(fence)) => {
-                            read_active_character_name(&mut tx, *fence.character_id.as_bytes())
-                                .await?
-                        }
-                        Ok(None) => None,
-                        Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
-                        Err(error) => return Ok(Err(error)),
-                    };
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(name))
-                })
+            Box::pin(async move {
+                let mut tx = begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                let current =
+                    current_gameplay_fence_in_transaction(&store, &mut tx, session, true).await;
+                let name = match current {
+                    Ok(Some(fence)) => {
+                        read_active_character_name(&mut tx, *fence.character_id.as_bytes()).await?
+                    }
+                    Ok(None) => None,
+                    Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
+                    Err(error) => return Ok(Err(error)),
+                };
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(name))
             })
-            .await?
+        })
+        .await?
     }
 }
 

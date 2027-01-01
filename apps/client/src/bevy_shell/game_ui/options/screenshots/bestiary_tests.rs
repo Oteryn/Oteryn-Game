@@ -50,6 +50,7 @@ fn confirmed_bestiary_stage_changes_trigger_only_the_selected_capture()
                     status: oteryn_session::CommandStatus::Accepted,
                     payload: progression::encode_charm_progression_reply(
                         &progression::CharmProgressionReply {
+                            totals: None,
                             outcome: progression::CharmProgressionOutcome::Query,
                             fee_gold: 0,
                             bestiary: if kills == 0 {

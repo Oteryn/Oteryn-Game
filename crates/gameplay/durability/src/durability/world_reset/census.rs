@@ -33,15 +33,19 @@ enum CensusWait {
 impl CensusWait {
     fn report(self, world: WorldId) -> WorldResetDrain {
         let (reason, channel, count) = match self {
-            Self::ChannelNotAssigned(channel) => {
-                ("channel_not_assigned", channel, u64::from(channel.is_some()))
-            }
+            Self::ChannelNotAssigned(channel) => (
+                "channel_not_assigned",
+                channel,
+                u64::from(channel.is_some()),
+            ),
             Self::ResetNotCurrent => ("reset_not_current", None, 0),
             Self::StaleGeneration(channel) => ("stale_generation", Some(channel), 1),
             Self::GuardReady(channel) => ("guard_ready", Some(channel), 1),
-            Self::LiveReconnectSession { count } => {
-                ("live_reconnect_session", None, u64::try_from(count).unwrap_or(0))
-            }
+            Self::LiveReconnectSession { count } => (
+                "live_reconnect_session",
+                None,
+                u64::try_from(count).unwrap_or(0),
+            ),
         };
         let world = format_uuid(world.as_bytes());
         let channel = channel.map(|id| format_uuid(id.as_bytes()));

@@ -199,6 +199,9 @@ fn reciprocal_mail_uses_the_same_root_lock_order() -> TestResult {
     high[15] = 1;
     let low = CharacterId::from_bytes(low)?;
     let high = CharacterId::from_bytes(high)?;
-    assert_eq!(super::mail_root_lock_order(low, high), super::mail_root_lock_order(high, low));
+    assert_eq!(
+        super::mail_root_lock_order(low, high),
+        super::mail_root_lock_order(high, low)
+    );
     Ok(())
 }

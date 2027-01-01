@@ -123,7 +123,8 @@ fn no_target_and_no_shield_leave_the_combat_column_alone() -> TestResult {
                     .as_ref()
                     .map(|play| play.link.actor_live_state());
                 state.is_some_and(|state| {
-                    matches!(state.follow, Some(Ok(None))) && matches!(state.shield, Some(Ok(0)))
+                    matches!(state.follow, Some(Ok(None)))
+                        && matches!(state.shield, Some(Ok(held)) if held.remaining == 0)
                 })
             })?;
             // Three attitudes, stand, chase, the expert switch, the secure mode and Stop.

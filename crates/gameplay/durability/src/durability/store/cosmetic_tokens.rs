@@ -1,5 +1,4 @@
 //! Character-bound Store cosmetics and atomic earned-token spending.
-use crate::durability::db::commit_semantic_read;
 use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
@@ -14,6 +13,7 @@ use super::{
 };
 use crate::content::{native_gameplay::NativeCosmeticsView, store_cosmetics};
 use crate::domain::appearance::EarnedCosmetic;
+use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::store::{self as wire, cosmetic_tokens};
 use sqlx::{Postgres, Transaction};
 
@@ -106,8 +106,13 @@ async fn already_owned(
         _ => return Err(StoreDurabilityError::AuthorityRejected),
     };
     Ok(super::super::character_appearance::cosmetic_owned_for_sex(
-        tx, fence.character_id, content, target, None,
-    ).await?)
+        tx,
+        fence.character_id,
+        content,
+        target,
+        None,
+    )
+    .await?)
 }
 
 /// Clear only legacy reservations with a final, recorded refusal. A Sent
@@ -138,7 +143,12 @@ async fn pending_character_purchase(
          JOIN store_purchase_requests p ON p.purchase_request_id=c.purchase_id
          WHERE c.offer_key=$2 AND c.operation_id IS NULL AND p.account_id=encode($1,'hex')::uuid
            AND c.character_id=encode($3,'hex')::uuid)",
-    ).bind(request.account_id.as_slice()).bind(offer).bind(request.character_id.as_slice()).fetch_one(&mut **tx).await?)
+    )
+    .bind(request.account_id.as_slice())
+    .bind(offer)
+    .bind(request.character_id.as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 pub struct PendingStorePurchase {
@@ -227,7 +237,10 @@ impl DurabilityRoot {
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                if observe_item_only_fence(tx, &fence.item_fence(), &node).await?.is_err() {
+                if observe_item_only_fence(tx, &fence.item_fence(), &node)
+                    .await?
+                    .is_err()
+                {
                     return Ok(Err(StoreDurabilityError::AuthorityRejected));
                 }
                 match funds(tx, &fence, Funds::Observed).await {
@@ -239,7 +252,10 @@ impl DurabilityRoot {
         })
         .await?
     }
-    #[allow(clippy::too_many_arguments, reason = "active cosmetic content independently resolves granted ownership")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "active cosmetic content independently resolves granted ownership"
+    )]
     pub async fn purchase_store_cosmetic_tokens(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -365,7 +381,9 @@ impl DurabilityRoot {
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
-        let recovery = authority.record_for(self).map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -391,43 +409,70 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         intent: PaidStoreCosmeticIntent,
     ) -> Result<bool, StoreDurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| StoreDurabilityError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let original: Option<(sqlx::types::Uuid, sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
-                "SELECT c.purchase_id,c.character_id,c.world_id
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let original: Option<(
+                        sqlx::types::Uuid,
+                        sqlx::types::Uuid,
+                        sqlx::types::Uuid,
+                    )> = sqlx::query_as(
+                        "SELECT c.purchase_id,c.character_id,c.world_id
                  FROM game_store_purchase_history h
                  JOIN game_character_store_cosmetics c ON c.purchase_id=h.purchase_request_id
                  WHERE h.account_id=encode($1,'hex')::uuid AND h.order_id=encode($2,'hex')::uuid
                    AND h.offer_key=$3 AND h.catalog_revision=$4 AND h.currency='TIBIA_COIN'
                    AND c.operation_id IS NULL",
-            ).bind(intent.account.as_slice()).bind(intent.order.as_slice())
-                .bind(&intent.offer).bind(&intent.catalogue).fetch_optional(&mut *tx).await?;
-            let Some((purchase, character, world)) = original else { return Ok(Ok(false)); };
-            let identity = DeliveryIdentity {
-                account_id: intent.account,
-                character_id: *character.as_bytes(),
-                world_id: *world.as_bytes(),
-                fulfilment_unit_id: intent.fulfilment,
-            };
-            if let Err(error) = identity.validate() {
-                return Ok(Err(error.into()));
-            }
-            let outcome = apply_paid_cosmetic(
-                &mut tx, recovery.recovery_generation, intent.operation, identity, *purchase.as_bytes(), &intent.offer,
-            ).await;
-            match outcome {
-                Ok(_) => {
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(true))
-                }
-                Err(error) => Ok(Err(error)),
-            }
-        })).await?
+                    )
+                    .bind(intent.account.as_slice())
+                    .bind(intent.order.as_slice())
+                    .bind(&intent.offer)
+                    .bind(&intent.catalogue)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let Some((purchase, character, world)) = original else {
+                        return Ok(Ok(false));
+                    };
+                    let identity = DeliveryIdentity {
+                        account_id: intent.account,
+                        character_id: *character.as_bytes(),
+                        world_id: *world.as_bytes(),
+                        fulfilment_unit_id: intent.fulfilment,
+                    };
+                    if let Err(error) = identity.validate() {
+                        return Ok(Err(error.into()));
+                    }
+                    let outcome = apply_paid_cosmetic(
+                        &mut tx,
+                        recovery.recovery_generation,
+                        intent.operation,
+                        identity,
+                        *purchase.as_bytes(),
+                        &intent.offer,
+                    )
+                    .await;
+                    match outcome {
+                        Ok(_) => {
+                            commit_semantic_transaction(tx, deadline).await?;
+                            Ok(Ok(true))
+                        }
+                        Err(error) => Ok(Err(error)),
+                    }
+                })
+            })
+            .await?
     }
 
-    #[allow(clippy::too_many_arguments, reason = "exact purchase id distinguishes immutable grants across transfers")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "exact purchase id distinguishes immutable grants across transfers"
+    )]
     pub async fn grant_store_cosmetic(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -443,22 +488,35 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let outcome = async {
-                lock_admission_relations(&mut tx).await?;
-                current(&mut tx, &node, &fence, Some(identity.account_id)).await?;
-                apply_paid_cosmetic(
-                    &mut tx, recovery.recovery_generation, operation, identity, purchase_request_id, &offer,
-                ).await
-            }.await;
-            if outcome.is_ok() { commit_semantic_transaction(tx, deadline).await?; }
-            Ok(outcome)
-        })).await?
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let outcome = async {
+                        lock_admission_relations(&mut tx).await?;
+                        current(&mut tx, &node, &fence, Some(identity.account_id)).await?;
+                        apply_paid_cosmetic(
+                            &mut tx,
+                            recovery.recovery_generation,
+                            operation,
+                            identity,
+                            purchase_request_id,
+                            &offer,
+                        )
+                        .await
+                    }
+                    .await;
+                    if outcome.is_ok() {
+                        commit_semantic_transaction(tx, deadline).await?;
+                    }
+                    Ok(outcome)
+                })
+            })
+            .await?
     }
 }
-
 
 async fn apply_paid_cosmetic(
     tx: &mut Transaction<'_, Postgres>,
@@ -468,11 +526,13 @@ async fn apply_paid_cosmetic(
     purchase_request_id: [u8; 16],
     offer: &str,
 ) -> Result<DeliveryReceipt, StoreDurabilityError> {
-    if store_cosmetics::offer(offer).is_none() { return Err(StoreDurabilityError::AuthorityRejected); }
+    if store_cosmetics::offer(offer).is_none() {
+        return Err(StoreDurabilityError::AuthorityRejected);
+    }
     // Take the buyer root before the reservation row, including offline recovery.
     sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR KEY SHARE")
         .bind(identity.character_id.as_slice()).fetch_one(&mut **tx).await?;
-    let row: Option<(sqlx::types::Uuid,Option<sqlx::types::Uuid>)> = sqlx::query_as(
+    let row: Option<(sqlx::types::Uuid, Option<sqlx::types::Uuid>)> = sqlx::query_as(
         "SELECT c.purchase_id,c.operation_id FROM game_character_store_cosmetics c
          JOIN store_purchase_requests p ON p.purchase_request_id=c.purchase_id
          WHERE c.character_id=encode($1,'hex')::uuid AND c.world_id=encode($2,'hex')::uuid
@@ -481,21 +541,47 @@ async fn apply_paid_cosmetic(
            AND p.state=2
            AND (convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids') ? $6
          FOR UPDATE OF c",
-    ).bind(identity.character_id.as_slice()).bind(identity.world_id.as_slice()).bind(offer)
-        .bind(purchase_request_id.as_slice()).bind(identity.account_id.as_slice())
-        .bind(super::codec::uuid_string(&operation)).fetch_optional(&mut **tx).await?;
-    let Some((purchase, previous)) = row else { return Err(StoreDurabilityError::ConflictingOperation); };
+    )
+    .bind(identity.character_id.as_slice())
+    .bind(identity.world_id.as_slice())
+    .bind(offer)
+    .bind(purchase_request_id.as_slice())
+    .bind(identity.account_id.as_slice())
+    .bind(super::codec::uuid_string(&operation))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((purchase, previous)) = row else {
+        return Err(StoreDurabilityError::ConflictingOperation);
+    };
     if let Some(previous) = previous {
-        if previous.as_bytes() != &operation { return Err(StoreDurabilityError::ConflictingOperation); }
+        if previous.as_bytes() != &operation {
+            return Err(StoreDurabilityError::ConflictingOperation);
+        }
         let bytes: Vec<u8> = sqlx::query_scalar("SELECT receipt FROM store_delivery_receipts WHERE operation_id=encode($1,'hex')::uuid AND fulfilment_unit_id=$2").bind(operation.as_slice()).bind(&identity.fulfilment_unit_id).fetch_one(&mut **tx).await?;
-        return serde_json::from_slice(&bytes).map_err(|_| StoreDurabilityError::ConflictingOperation);
+        return serde_json::from_slice(&bytes)
+            .map_err(|_| StoreDurabilityError::ConflictingOperation);
     }
-    let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint").fetch_one(&mut **tx).await?;
-    let receipt = DeliveryReceipt { operation_id: super::codec::uuid_string(&operation), account_id: super::codec::uuid_string(&identity.account_id), character_id: super::codec::uuid_string(&identity.character_id), world_id: super::codec::uuid_string(&identity.world_id), fulfilment_unit_id: identity.fulfilment_unit_id, result: "COMMITTED".into(), recovery_generation: generation.to_string(), decided_at: now.to_string() };
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    let receipt = DeliveryReceipt {
+        operation_id: super::codec::uuid_string(&operation),
+        account_id: super::codec::uuid_string(&identity.account_id),
+        character_id: super::codec::uuid_string(&identity.character_id),
+        world_id: super::codec::uuid_string(&identity.world_id),
+        fulfilment_unit_id: identity.fulfilment_unit_id,
+        result: "COMMITTED".into(),
+        recovery_generation: generation.to_string(),
+        decided_at: now.to_string(),
+    };
     sqlx::query("UPDATE game_character_store_cosmetics SET operation_id=encode($2,'hex')::uuid WHERE purchase_id=$1").bind(purchase).bind(operation.as_slice()).execute(&mut **tx).await?;
     super::storage::raise_owner_revision(tx, &identity.character_id).await?;
     sqlx::query("INSERT INTO store_delivery_receipts(operation_id,account_id,character_id,world_id,fulfilment_unit_id,result,recovery_generation,decided_at,receipt,item_instance_id,entitlement_key,purchase_request_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,'COMMITTED',$6::text::numeric,$7,$8,NULL,$9,$10)")
         .bind(operation.as_slice()).bind(identity.account_id.as_slice()).bind(identity.character_id.as_slice()).bind(identity.world_id.as_slice()).bind(&receipt.fulfilment_unit_id).bind(generation.to_string()).bind(now).bind(super::codec::encode_receipt(&receipt)?).bind(format!("store-cosmetic:{offer}")).bind(purchase).execute(&mut **tx).await?;
-    sqlx::query("INSERT INTO store_receipt_outbox(operation_id) VALUES(encode($1,'hex')::uuid)").bind(operation.as_slice()).execute(&mut **tx).await?;
-    Ok::<_,StoreDurabilityError>(receipt)
+    sqlx::query("INSERT INTO store_receipt_outbox(operation_id) VALUES(encode($1,'hex')::uuid)")
+        .bind(operation.as_slice())
+        .execute(&mut **tx)
+        .await?;
+    Ok::<_, StoreDurabilityError>(receipt)
 }

@@ -241,8 +241,7 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
     state.filters.project(&mut panel, &play.link);
     let rows: Vec<(u32, String)> = if current.is_some() && !state.want.is_empty() {
         panel
-            .catalogue
-            .values()
+            .ordered_items()
             .map(|item| (item.definition_ref, item.name.clone()))
             .collect()
     } else {

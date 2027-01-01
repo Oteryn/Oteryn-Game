@@ -47,6 +47,7 @@ fn bestiary_browser_filters_confirmed_stages_and_selects_without_index_entry()
     let mut panel = Panel {
         selected: true,
         reply: Some(CharmProgressionReply {
+            totals: None,
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
             charms: CharmView::default(),
@@ -91,6 +92,7 @@ fn charm_selector_uses_confirmed_costs_and_eligible_races() -> Result<(), &'stat
     let mut panel = Panel {
         selected: true,
         reply: Some(CharmProgressionReply {
+            totals: None,
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
             charms: CharmView {
@@ -140,6 +142,7 @@ fn selected_bestiary_card_shows_confirmed_discovery_goal() -> Result<(), &'stati
     let mut panel = Panel {
         selected: true,
         reply: Some(CharmProgressionReply {
+            totals: None,
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
             charms: Default::default(),

@@ -62,6 +62,7 @@ fn progress() -> Result<Vec<u8>, Error> {
         })
         .collect::<Result<_, Error>>()?;
     progression::encode_charm_progression_reply(&progression::CharmProgressionReply {
+        totals: None,
         outcome: progression::CharmProgressionOutcome::Query,
         fee_gold: 0,
         bestiary,

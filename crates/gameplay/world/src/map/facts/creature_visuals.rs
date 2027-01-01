@@ -30,6 +30,8 @@ pub enum CreatureVisualKind {
         applied: std::num::NonZeroU64,
         /// The element of the primary damage, which colours the damage text.
         element: oteryn_protocol_oteryn::damage_element::DamageElement,
+        /// The race of the target, which colours physical damage.
+        race: CreatureRace,
         /// Direct ranged damage that received a Perfect Shot bonus.
         perfect_shot: bool,
     },
@@ -42,6 +44,7 @@ pub enum CreatureVisualKind {
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
         element: oteryn_protocol_oteryn::damage_element::DamageElement,
+        race: CreatureRace,
     },
 }
 
@@ -216,6 +219,7 @@ impl CreatureVisualCue {
                 target,
                 applied,
                 element,
+                race: CreatureRace::of(runtime, target),
                 perfect_shot,
             },
         )
@@ -244,6 +248,7 @@ impl CreatureVisualCue {
                 target,
                 applied,
                 element,
+                race: CreatureRace::of(runtime, target),
             },
         )
     }

@@ -177,7 +177,10 @@ impl<'a> Type2Transaction<'a> {
         }
     }
 
-    pub async fn commit(self, deadline: tokio::time::Instant) -> Result<(), super::DurabilityError> {
+    pub async fn commit(
+        self,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), super::DurabilityError> {
         super::db::commit_semantic_transaction(self.transaction, deadline).await
     }
 
@@ -706,10 +709,15 @@ pub fn check_mint(value: &OneItemMintV1) -> Result<(), AuditError> {
     }
     use super::item_mint::player_death::{PLAYER_DEATH_MINT_CAUSE, PLAYER_DEATH_MINT_FAMILY};
     let player_corpse = source.typed_cause == PLAYER_DEATH_MINT_CAUSE
-        && source.loot_table.as_ref().is_some_and(|definition| definition.family == PLAYER_DEATH_MINT_FAMILY)
-        && death.actor_local_id == 0 && death.actor_local_generation == 1
+        && source
+            .loot_table
+            .as_ref()
+            .is_some_and(|definition| definition.family == PLAYER_DEATH_MINT_FAMILY)
+        && death.actor_local_id == 0
+        && death.actor_local_generation == 1
         && source.loot_purpose_key == super::item_mint::CORPSE_MATERIALIZATION_PURPOSE_KEY
-        && source.draw_ordinal == 0 && after.quantity == 1
+        && source.draw_ordinal == 0
+        && after.quantity == 1
         && value.destination.as_ref().is_some_and(|ground| {
             ground.corpse_ref == ground.native_room_placement_context
                 && check_uuid_v7(&ground.corpse_ref).is_ok()
@@ -2498,7 +2506,9 @@ pub(super) mod tests {
         assert!(activation.contains(&format!("pg_advisory_xact_lock({key})")));
         assert!(
             activation.find("pg_advisory_xact_lock(").unwrap()
-                < activation.find("INSERT INTO game_type2_audit_activation").unwrap()
+                < activation
+                    .find("INSERT INTO game_type2_audit_activation")
+                    .unwrap()
         );
         // §2.1, grandfather coverage: every reservation table with an `envelope` column.
         let mut persisted = Vec::new();

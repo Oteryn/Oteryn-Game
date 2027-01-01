@@ -356,10 +356,31 @@ fn defence(stats: &CombatStats) -> Columns {
             element: Some(at),
         })
     });
+    // These have no picture of their own.
+    let more = [
+        (AbsorbDrown, localized("Drowning", "Utonięcie")),
+        (AbsorbLifeDrain, localized("Life Drain", "Wysysanie życia")),
+        (AbsorbManaDrain, localized("Mana Drain", "Wysysanie many")),
+        (AbsorbHealing, localized("Healing", "Leczenie")),
+    ];
+    let more = more.into_iter().filter_map(|(key, label)| {
+        let raw = stats.get(key)?;
+        Some(Line {
+            label: label.to_owned(),
+            value: format!("{:+.2}%", raw as f64 / 10_000.),
+            part: true,
+            ink: match raw.signum() {
+                1 => GOOD,
+                -1 => BAD,
+                _ => Color::WHITE,
+            },
+            element: None,
+        })
+    });
     section(
         &mut right,
         localized("Resistances", "Odporności"),
-        resistances,
+        resistances.chain(more),
     );
     [left, right]
 }

@@ -24,8 +24,14 @@ impl DurabilityRoot {
         if !matches!(request.kind, ItemUseKind::PickRefine { .. }) {
             return Err(ItemUseError::InvalidInput);
         }
-        self.commit_use(authority, node, fence, request, super::ItemUseContext::Weighted(content))
-            .await
+        self.commit_use(
+            authority,
+            node,
+            fence,
+            request,
+            super::ItemUseContext::Weighted(content),
+        )
+        .await
     }
 
     /// Replay is resolved before any view handle, so a committed conversion survives a
@@ -50,7 +56,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     crate::durability::db::lock_session_writers(&mut tx, command.game_session_id())
-                    .await?;
+                        .await?;
                     let row = sqlx::query(
                         "SELECT p.wire_binding, u.shape, u.character_id::text AS character, \
                         u.world_id::text AS world, u.channel_id::text AS channel \

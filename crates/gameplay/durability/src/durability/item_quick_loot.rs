@@ -1,14 +1,15 @@
 //! Manual loot is a batch of the existing item loop's conserved moves, in one transaction.
-use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::durability::character_quick_loot as settings_owner;
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use oteryn_gameplay_items::quick_loot::{
     Corpse, LootCategory, LootItem, LootSettings, MAX_NEARBY_CORPSES, MAX_TRANSFERS_PER_COMMAND,
-    ManualLootMode, ManualLootPlan, Recipient, TransferCommit, execute_bounded_plan, plan_manual_loot,
+    ManualLootMode, ManualLootPlan, Recipient, TransferCommit, execute_bounded_plan,
+    plan_manual_loot,
 };
 use oteryn_protocol_oteryn::quick_loot::{
-    self as wire, QuickLootAction, QuickLootCategory, QuickLootItemResult, QuickLootRecipient,
-    QuickLootDestination, QuickLootDestinations, QuickLootRequest, QuickLootResult,
+    self as wire, QuickLootAction, QuickLootCategory, QuickLootDestination, QuickLootDestinations,
+    QuickLootItemResult, QuickLootRecipient, QuickLootRequest, QuickLootResult,
 };
 
 #[derive(Clone, Copy)]
@@ -148,7 +149,11 @@ pub(super) async fn recipient<C: ItemLoopContent>(
 pub enum QuickLootInput<'a> {
     Legacy(QuickLootRequest),
     LegacyWire(QuickLootRequest, std::borrow::Cow<'a, [u8]>),
-    Managed { command_type: u32, payload: &'a [u8], request: Option<QuickLootRequest> },
+    Managed {
+        command_type: u32,
+        payload: &'a [u8],
+        request: Option<QuickLootRequest>,
+    },
 }
 
 impl QuickLootInput<'_> {
@@ -173,7 +178,10 @@ impl QuickLootInput<'_> {
         };
         request.is_some_and(|request| {
             requires_premium(request)
-                || matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll)
+                || matches!(
+                    request.action,
+                    QuickLootAction::Click | QuickLootAction::LootAll
+                )
         })
     }
 }
@@ -183,8 +191,10 @@ fn requires_premium(request: QuickLootRequest) -> bool {
         QuickLootAction::Assign | QuickLootAction::AssignLoot | QuickLootAction::UnassignLoot => {
             request.category.is_some()
         }
-        QuickLootAction::AssignAllLoot | QuickLootAction::AssignObtain
-        | QuickLootAction::AssignAllObtain | QuickLootAction::UnassignObtain
+        QuickLootAction::AssignAllLoot
+        | QuickLootAction::AssignObtain
+        | QuickLootAction::AssignAllObtain
+        | QuickLootAction::UnassignObtain
         | QuickLootAction::Distribute => true,
         _ => false,
     }
@@ -217,26 +227,36 @@ pub(in crate::durability) async fn read_quick_loot_receipt(
         command,
         fence.character_id,
     ).await.map_err(super::super::command_replay::receipt_read_error)?;
-    let Some((matches_character, row)) = row else { return Ok(None); };
+    let Some((matches_character, row)) = row else {
+        return Ok(None);
+    };
     let read_error = |_| DurabilityError::Unavailable;
     let original: Option<Vec<u8>> = row.try_get("original_fence").map_err(read_error)?;
     let wire_type: Option<i32> = row.try_get("wire_command_type").map_err(read_error)?;
     let wire_payload: Option<Vec<u8>> = row.try_get("wire_request").map_err(read_error)?;
     let wire_matches = match (wire_type, wire_payload.as_deref()) {
-        (Some(kind), Some(payload)) => u32::try_from(kind).ok() == Some(command_type) && payload == binding,
+        (Some(kind), Some(payload)) => {
+            u32::try_from(kind).ok() == Some(command_type) && payload == binding
+        }
         (None, None) => command_type != wire::COMMAND_TYPE_QUICK_LOOT_V2,
         _ => false,
     };
     Ok(Some(
-        if matches_character && wire_matches
-            && row.try_get::<Option<i64>, _>("command_type").map_err(read_error)? == Some(i64::from(command_type))
+        if matches_character
+            && wire_matches
+            && row
+                .try_get::<Option<i64>, _>("command_type")
+                .map_err(read_error)?
+                == Some(i64::from(command_type))
             && row.try_get::<Vec<u8>, _>("request").map_err(read_error)? == binding
-            && original.is_some_and(|stored| stored == super::super::command_replay::encode_receipt_fence(fence))
+            && original.is_some_and(|stored| {
+                stored == super::super::command_replay::encode_receipt_fence(fence)
+            })
         {
             Ok(row.try_get("result").map_err(read_error)?)
         } else {
             Err(LoopMoveRefusal::Rejected)
-        }
+        },
     ))
 }
 
@@ -257,17 +277,13 @@ impl DurabilityRoot {
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_loop_command(&mut tx, command).await?;
-                    let receipt = read_quick_loot_receipt(
-                        &mut tx,
-                        command,
-                        fence,
-                        &payload,
-                        command_type,
-                    )
-                    .await?;
+                    let receipt =
+                        read_quick_loot_receipt(&mut tx, command, fence, &payload, command_type)
+                            .await?;
                     super::super::command_replay::finish_receipt_read(tx, deadline).await?;
                     Ok(receipt)
                 })
@@ -283,7 +299,11 @@ fn quick_loot_binding(input: &QuickLootInput<'_>) -> Result<(u32, Vec<u8>), Dura
             .map(|payload| (legacy, payload))
             .map_err(|_| DurabilityError::InvalidStoredState),
         QuickLootInput::LegacyWire(_, payload) => Ok((legacy, payload.to_vec())),
-        QuickLootInput::Managed { command_type, payload, .. } => Ok((*command_type, payload.to_vec())),
+        QuickLootInput::Managed {
+            command_type,
+            payload,
+            ..
+        } => Ok((*command_type, payload.to_vec())),
     }
 }
 
@@ -297,7 +317,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         input: QuickLootCommand<'_>,
-    ) -> std::result::Result<std::result::Result<Vec<u8>, wire::QuickLootRefusal>, DurabilityError> {
+    ) -> std::result::Result<std::result::Result<Vec<u8>, wire::QuickLootRefusal>, DurabilityError>
+    {
         let QuickLootCommand {
             command,
             cell,
@@ -331,7 +352,9 @@ impl DurabilityRoot {
             return Ok(Err(wire::QuickLootRefusal::InvalidRequest));
         }
         let request = match input {
-            QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => Some(request),
+            QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => {
+                Some(request)
+            }
             QuickLootInput::Managed { request, .. } => request,
         };
         let has_corpse = request.is_some_and(|request| {
@@ -603,19 +626,43 @@ pub(super) async fn loot_corpses<C: ItemLoopContent>(
     let world = *fence.runtime_scope.world_id().as_bytes();
     let (_, channel, instance) = ground_scope_columns(fence.runtime_scope);
     // A bounded tile query, ordered before LIMIT so distant corpses cannot mask nearby ones.
-    let x=i32::from_be_bytes(run.cell[0..4].try_into().map_err(|_| DurabilityError::InvalidStoredState)?);
-    let y=i32::from_be_bytes(run.cell[4..8].try_into().map_err(|_| DurabilityError::InvalidStoredState)?);
-    let mut cells=Vec::new();
-    let mut loop_cells=Vec::new();
-    let loop_floor=i16::from_be_bytes([run.cell[8],run.cell[9]]).checked_neg();
-    for dx in -1_i32..=1 { for dy in -1_i32..=1 {
-        if let (Some(x),Some(y))=(x.checked_add(dx),y.checked_add(dy)) {
-            cells.push([x.to_be_bytes().as_slice(),y.to_be_bytes().as_slice(),&run.cell[8..10]].concat());
-            if let Some(floor)=loop_floor {
-                loop_cells.push([x.to_be_bytes().as_slice(),y.to_be_bytes().as_slice(),floor.to_be_bytes().as_slice()].concat());
+    let x = i32::from_be_bytes(
+        run.cell[0..4]
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+    );
+    let y = i32::from_be_bytes(
+        run.cell[4..8]
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+    );
+    let mut cells = Vec::new();
+    let mut loop_cells = Vec::new();
+    let loop_floor = i16::from_be_bytes([run.cell[8], run.cell[9]]).checked_neg();
+    for dx in -1_i32..=1 {
+        for dy in -1_i32..=1 {
+            if let (Some(x), Some(y)) = (x.checked_add(dx), y.checked_add(dy)) {
+                cells.push(
+                    [
+                        x.to_be_bytes().as_slice(),
+                        y.to_be_bytes().as_slice(),
+                        &run.cell[8..10],
+                    ]
+                    .concat(),
+                );
+                if let Some(floor) = loop_floor {
+                    loop_cells.push(
+                        [
+                            x.to_be_bytes().as_slice(),
+                            y.to_be_bytes().as_slice(),
+                            floor.to_be_bytes().as_slice(),
+                        ]
+                        .concat(),
+                    );
+                }
             }
         }
-    }}
+    }
     // The activation is locked by the equipment fence. A new Ground insertion
     // gets a unique stack ordinal, so each transfer can recheck this exact placement.
     let corpses=sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,g.stack_ordinal,
@@ -666,37 +713,114 @@ pub(super) async fn loot_corpses<C: ItemLoopContent>(
         .bind(run.action == QuickLootAction::Click)
         .bind(run.shown.map(|ids| ids.iter().map(|id| id.to_vec()).collect::<Vec<_>>()))
         .fetch_all(&mut ***tx).await?;
-    let mut result=QuickLootResult { items: Vec::new(), committed_corpse_count: run.include_committed_corpse_count.then_some(0) };
+    let mut result = QuickLootResult {
+        items: Vec::new(),
+        committed_corpse_count: run.include_committed_corpse_count.then_some(0),
+    };
     for corpse in corpses {
-        let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;
+        let corpse_id = uuid_text(corpse.try_get("item_instance_id")?)?;
         let stack_ordinal: i64 = corpse.try_get("stack_ordinal")?;
-        let corpse_cell: [u8;10]=corpse.try_get::<Vec<u8>,_>("spatial_position")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
+        let corpse_cell: [u8; 10] = corpse
+            .try_get::<Vec<u8>, _>("spatial_position")?
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
         let entries = match run.selected_corpse {
             Some(item) if item != corpse_id => {
                 selected_corpse_entry(tx, world, corpse_id, item).await?
             }
-            _ => corpse_entries(tx, corpse_id, MAX_TRANSFERS_PER_COMMAND - result.items.len()).await?,
+            _ => {
+                corpse_entries(
+                    tx,
+                    corpse_id,
+                    MAX_TRANSFERS_PER_COMMAND - result.items.len(),
+                )
+                .await?
+            }
         };
         let allowed: bool = corpse.try_get("loot_allowed")?;
         let policy = (run.action, run.premium, run.selected_corpse.is_some());
         let plan = corpse_plan(*content, settings, policy, (corpse_id, allowed), &entries);
         let base_ordinal = result.items.len();
-        let source = MoveSource::Corpse { id: corpse_id, cell: corpse_cell, stack_ordinal };
-        let mut move_context = (&mut **tx, *permit, *record, *node, *fence, *command, *content, &entries, settings, source, base_ordinal);
-        let execution = execute_bounded_plan(&plan, &mut move_context, |context, move_| Box::pin(async move {
-            let (tx, permit, record, node, fence, command, content, entries, settings, source, base_ordinal) = context;
-            let (index,(_,definition)) = entries.iter().enumerate().find(|(_, (item,_))| *item == move_.item).ok_or(DurabilityError::InvalidStoredState)?;
-            let context=MoveContext { source: *source, ordinal:i16::try_from(*base_ordinal+index+1).map_err(|_| DurabilityError::InvalidStoredState)? };
-            let accepted=attempt_move(tx, permit, record, node, fence, *command, *content, context, move_.item, definition, move_.recipient, settings.fallback_to_main).await?;
-            Ok::<_,LoopError>(if accepted { TransferCommit::Committed } else { TransferCommit::Refused })
-        })).await?;
-        if !execution.accepted.is_empty() && let Some(count) = &mut result.committed_corpse_count {
+        let source = MoveSource::Corpse {
+            id: corpse_id,
+            cell: corpse_cell,
+            stack_ordinal,
+        };
+        let mut move_context = (
+            &mut **tx,
+            *permit,
+            *record,
+            *node,
+            *fence,
+            *command,
+            *content,
+            &entries,
+            settings,
+            source,
+            base_ordinal,
+        );
+        let execution = execute_bounded_plan(&plan, &mut move_context, |context, move_| {
+            Box::pin(async move {
+                let (
+                    tx,
+                    permit,
+                    record,
+                    node,
+                    fence,
+                    command,
+                    content,
+                    entries,
+                    settings,
+                    source,
+                    base_ordinal,
+                ) = context;
+                let (index, (_, definition)) = entries
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (item, _))| *item == move_.item)
+                    .ok_or(DurabilityError::InvalidStoredState)?;
+                let context = MoveContext {
+                    source: *source,
+                    ordinal: i16::try_from(*base_ordinal + index + 1)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?,
+                };
+                let accepted = attempt_move(
+                    tx,
+                    permit,
+                    record,
+                    node,
+                    fence,
+                    *command,
+                    *content,
+                    context,
+                    move_.item,
+                    definition,
+                    move_.recipient,
+                    settings.fallback_to_main,
+                )
+                .await?;
+                Ok::<_, LoopError>(if accepted {
+                    TransferCommit::Committed
+                } else {
+                    TransferCommit::Refused
+                })
+            })
+        })
+        .await?;
+        if !execution.accepted.is_empty()
+            && let Some(count) = &mut result.committed_corpse_count
+        {
             *count = count.saturating_add(1);
         }
-        for (item,_) in entries {
-            result.items.push(QuickLootItemResult { item, accepted: execution.accepted.iter().any(|m| m.item==item) });
+        for (item, _) in entries {
+            result.items.push(QuickLootItemResult {
+                item,
+                accepted: execution.accepted.iter().any(|m| m.item == item),
+            });
         }
-        if result.items.len()==MAX_TRANSFERS_PER_COMMAND { break; }
+        if result.items.len() == MAX_TRANSFERS_PER_COMMAND {
+            break;
+        }
     }
     if run.item_click && result.items.is_empty() {
         return refuse(LoopMoveRefusal::Stale);
@@ -842,8 +966,12 @@ async fn resolve_inbox_pouch(
            )
          LIMIT 2",
     )
-    .bind(sqlx::types::Uuid::from_bytes(*fence.character_id.as_bytes()))
-    .bind(sqlx::types::Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes()))
+    .bind(sqlx::types::Uuid::from_bytes(
+        *fence.character_id.as_bytes(),
+    ))
+    .bind(sqlx::types::Uuid::from_bytes(
+        *fence.runtime_scope.world_id().as_bytes(),
+    ))
     .bind(supplied.to_string())
     .bind(supplied)
     .fetch_all(&mut **tx)
@@ -864,7 +992,11 @@ fn destination_row(
         Recipient::Container(id) => (QuickLootRecipient::Container, Some(id)),
         Recipient::GoldPouch(id) => (QuickLootRecipient::GoldPouch, Some(id)),
     };
-    QuickLootDestination { category, recipient, recipient_id }
+    QuickLootDestination {
+        category,
+        recipient,
+        recipient_id,
+    }
 }
 
 pub(in super::super) fn preferred_category<C: ItemLoopContent>(
@@ -872,7 +1004,9 @@ pub(in super::super) fn preferred_category<C: ItemLoopContent>(
     definition: &TypedDefinitionRef,
     assigned: impl FnOnce(LootCategory) -> bool,
 ) -> LootCategory {
-    content.managed_item_category(definition).filter(|&category| assigned(category))
+    content
+        .managed_item_category(definition)
+        .filter(|&category| assigned(category))
         .unwrap_or_else(|| content.loot_category(definition))
 }
 
@@ -892,7 +1026,14 @@ async fn distribute<C: ItemLoopContent>(
 ) -> LoopResult<Vec<QuickLootItemResult>> {
     let (tx, permit, record, node, fence, command, content) = context;
     let world = *fence.runtime_scope.world_id().as_bytes();
-    recipient(tx, fence.character_id, world, *content, Recipient::Container(source)).await?;
+    recipient(
+        tx,
+        fence.character_id,
+        world,
+        *content,
+        Recipient::Container(source),
+    )
+    .await?;
     let targets = settings_owner::load_obtain(tx, fence.character_id.as_bytes()).await?;
     let rows = sqlx::query(
         "SELECT i.item_instance_id::text, i.definition_family, i.definition_production_key,
@@ -907,21 +1048,40 @@ async fn distribute<C: ItemLoopContent>(
          WHERE i.lifecycle=1 AND i.world_id=encode($2,'hex')::uuid
          ORDER BY e.placement_ordinal, i.item_instance_id LIMIT $3 FOR UPDATE OF i",
     )
-    .bind(source.as_slice()).bind(world.as_slice()).bind(MAX_TRANSFERS_PER_COMMAND as i64)
-    .fetch_all(&mut ***tx).await?;
+    .bind(source.as_slice())
+    .bind(world.as_slice())
+    .bind(MAX_TRANSFERS_PER_COMMAND as i64)
+    .fetch_all(&mut ***tx)
+    .await?;
     let mut items = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         let item = uuid_text(row.try_get("item_instance_id")?)?;
         let definition = definition_of(row)?;
-        let category = preferred_category(*content, &definition, |category| targets.contains_key(&Some(category)));
+        let category = preferred_category(*content, &definition, |category| {
+            targets.contains_key(&Some(category))
+        });
         let target = targets.get(&Some(category)).or_else(|| targets.get(&None));
         let accepted = if let Some(&target) = target {
             let context = MoveContext {
                 source: MoveSource::Carried(source),
-                ordinal: i16::try_from(index + 1).map_err(|_| DurabilityError::InvalidStoredState)?,
+                ordinal: i16::try_from(index + 1)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
             };
-            attempt_move(tx, permit, record, node, fence, *command, *content, context,
-                item, &definition, target, false).await?
+            attempt_move(
+                tx,
+                permit,
+                record,
+                node,
+                fence,
+                *command,
+                *content,
+                context,
+                item,
+                &definition,
+                target,
+                false,
+            )
+            .await?
         } else {
             false
         };
@@ -968,7 +1128,9 @@ async fn attempt_move<C: ItemLoopContent>(
             if let MoveSource::Carried(source) = context.source {
                 let destination_id = match destination {
                     LoopDestination::Container(id) => Some(id),
-                    LoopDestination::MainBackpack => load_slot(tx, fence.character_id).await?.map(|slot| slot.item_instance_id),
+                    LoopDestination::MainBackpack => load_slot(tx, fence.character_id)
+                        .await?
+                        .map(|slot| slot.item_instance_id),
                     LoopDestination::Ground(_) => None,
                 };
                 if destination_id == Some(source) {

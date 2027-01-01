@@ -16,6 +16,7 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
         guildhalls: bool,
         include_guild_selectors: bool,
         acl_rules: bool,
+        details: bool,
     ) -> Option<Vec<u8>> {
         let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
         let Some(record) = catalogue()?
@@ -92,6 +93,11 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 let snapshot = wire::HouseAclSnapshot {
                     revision: view.revision,
                     members: view.members,
+                    member_names: if details {
+                        view.member_names
+                    } else {
+                        Vec::new()
+                    },
                     guild_selectors: view.guild_selectors,
                 };
                 if let Some(rules) = view.rules {

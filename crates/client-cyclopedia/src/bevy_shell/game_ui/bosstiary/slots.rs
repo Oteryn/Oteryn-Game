@@ -37,7 +37,7 @@ pub fn page(
     );
     for (index, field) in fields.iter_mut().enumerate() {
         if index == 1 {
-            boosted(commands, skins, line, slots.boosted.as_ref());
+            boosted(commands, skins, line, slots.boosted.as_ref(), slots.daily);
         }
         *field = slot(
             commands,
@@ -159,6 +159,7 @@ fn boosted(
     skins: &Skins,
     line: Entity,
     boosted: Option<&(String, Option<Boss>)>,
+    daily: Option<(u32, u32)>,
 ) {
     let place = node(
         commands,
@@ -176,9 +177,14 @@ fn boosted(
     heading(commands, skins, place, &title);
     node(commands, place, sheet::named("bosstiary.boosted.gap"));
     body(commands, skins, place, boss.as_ref());
-    // The server counts a kill of the boosted boss three times (`kill_credit`).
-    let text = caption("Kill bonus: 3x", "Premia do zabójstw: 3x");
-    label(commands, skins, place, text, GREY);
+    // A server that tells nothing counts a kill of the boosted boss three times (`kill_credit`).
+    let (loot, kills) = daily.unwrap_or((0, 3));
+    let text = caption("Kill bonus:", "Premia do zabójstw:");
+    label(commands, skins, place, &format!("{text} {kills}x"), GREY);
+    if loot > 0 {
+        let text = caption("Equipment loot bonus:", "Premia do łupu:");
+        label(commands, skins, place, &format!("{text} +{loot}%"), GREY);
+    }
 }
 
 /// Draws one slot and returns its search field, if it is free.

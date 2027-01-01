@@ -84,7 +84,10 @@ fn npc_shop_actions_reach_the_session_and_render_real_encoded_replies()
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
-                let intent = npc_shop::NpcShopIntent { offer_index: 0, ..offer() };
+                let intent = npc_shop::NpcShopIntent {
+                    offer_index: 0,
+                    ..offer()
+                };
                 outbox.push(vec![lifecycle::catalogue(intent.catalogue_revision)]);
                 let task = tokio::spawn(run_session(Peer, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
@@ -232,7 +235,10 @@ fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
     use oteryn_protocol_oteryn::trade_details::{NpcPackedQuote, NpcQuoteDetails};
     use oteryn_session::{AppliedDelta, npc_service as wire};
     let (link, _, outbox) = play_channel();
-    crate::play::mailbox::lock(&outbox.0).npc_shop.live.options_selected = true;
+    crate::play::mailbox::lock(&outbox.0)
+        .npc_shop
+        .live
+        .options_selected = true;
     let window = wire::NpcTradeWindow {
         open: Some((offer().npc_actor, 7)),
         offers: vec![wire::NpcOffer {
@@ -242,6 +248,7 @@ fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
             unit_price: 3,
         }],
         details: vec![NpcQuoteDetails {
+            nested_sell_units: 0,
             name: "meat".into(),
             maximum_quantity: 2_000,
             packed: Some(NpcPackedQuote {
@@ -268,8 +275,14 @@ fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
         ..Default::default()
     }));
     assert_eq!(shop.maximum_amount(quote), 4_000);
-    assert_eq!(shop.total(quote, 2_000), "2000 items; 6020 gold (bags: 1, fee: 20 gold)");
-    assert_eq!(shop.total(quote, 2_001), "2001 items; 6043 gold (bags: 2, fee: 40 gold)");
+    assert_eq!(
+        shop.total(quote, 2_000),
+        "2000 items; 6020 gold (bags: 1, fee: 20 gold)"
+    );
+    assert_eq!(
+        shop.total(quote, 2_001),
+        "2001 items; 6043 gold (bags: 2, fee: 40 gold)"
+    );
     assert!(!shop.valid_amount(quote, 4_001));
     Ok(())
 }

@@ -13,6 +13,7 @@ fn panel() -> HighscoresPanel {
     panel.selected = true;
     panel.reply = Some(wire::HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: Some(2),
         category: 1,
         snapshot_id: 7,

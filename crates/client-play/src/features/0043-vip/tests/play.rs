@@ -376,6 +376,7 @@ fn vip_failed_refresh_and_empty_stash_refusal_keep_play_usable()
                     definition_revision: "r1".into(),
                     quantity: 12,
                     migration_required: false,
+                    marketable: None,
                     stack_maximum: None,
                 }];
                 let opened = stash::encode_stash_reply(&stash::StashReply {

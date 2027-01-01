@@ -73,6 +73,7 @@ fn crv10_guild_selectors_save_directly_after_a_member_save() -> Result<(), &'sta
     ]);
     let read = super::super::read_acl(&mut panel, house::HouseAclSelector::Guest)?;
     let snapshot = house::encode_house_acl_snapshot(&house::HouseAclSnapshot {
+        member_names: Vec::new(),
         revision: 8,
         members: vec![WORLD],
         guild_selectors: Some(Vec::new()),

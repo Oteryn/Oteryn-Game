@@ -122,8 +122,7 @@ fn a_death_after_a_refused_logout_can_be_acknowledged() -> std::result::Result<(
         fixture.outbox.death_report_result(&report(death)?);
         let mut view =
             PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|error| format!("{error:?}"))?;
-        view.tick(&fixture.link)
-            .map_err(|end| format!("{end:?}"))?;
+        view.tick(&fixture.link).map_err(|end| format!("{end:?}"))?;
         assert!(
             view.acknowledge_death(&fixture.link),
             "the death window stays open"

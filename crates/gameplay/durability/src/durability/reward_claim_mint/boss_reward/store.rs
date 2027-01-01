@@ -47,9 +47,7 @@ pub(super) async fn receipt(
         fence.character_id,
     ).await?;
     row.map(|(matches_character, row)| {
-        if !matches_character
-            || row.try_get::<Vec<u8>, _>("intent")? != request.intent
-        {
+        if !matches_character || row.try_get::<Vec<u8>, _>("intent")? != request.intent {
             return Ok(BossRewardCollection::refused(
                 BossRewardCollectionStatus::Rejected,
             ));

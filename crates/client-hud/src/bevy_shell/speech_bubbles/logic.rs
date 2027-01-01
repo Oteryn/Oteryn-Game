@@ -25,6 +25,7 @@ pub enum Mode {
     Whisper,
     Yell,
     MonsterSay,
+    MonsterYell,
     /// What an NPC answers this player.
     Npc,
     /// What an NPC says aloud, to nobody or to another player.
@@ -40,6 +41,7 @@ impl From<ChatSpeechMode> for Mode {
             ChatSpeechMode::Whisper => Self::Whisper,
             ChatSpeechMode::Yell => Self::Yell,
             ChatSpeechMode::MonsterSay => Self::MonsterSay,
+            ChatSpeechMode::MonsterYell => Self::MonsterYell,
         }
     }
 }
@@ -99,7 +101,11 @@ pub fn new_lines(previous: u64, received: u64, lines: &[ChatLine]) -> &[ChatLine
 /// How long a message stays: 60 ms per character, at least 3 s, doubled for a yell.
 pub fn lifetime_ms(mode: Mode, text: &str) -> u64 {
     let base = (text.chars().count() as u64 * PER_CHAR_MS).max(MIN_LIFETIME_MS);
-    if mode == Mode::Yell { base * 2 } else { base }
+    if matches!(mode, Mode::Yell | Mode::MonsterYell) {
+        base * 2
+    } else {
+        base
+    }
 }
 
 /// The header line of a mode; a monster speaks and a spell is said without one.
@@ -108,13 +114,13 @@ pub fn header(mode: Mode, name: &str) -> String {
         Mode::Say | Mode::Npc | Mode::NpcAloud => format!("{name} says:\n"),
         Mode::Whisper => format!("{name} whispers:\n"),
         Mode::Yell => format!("{name} yells:\n"),
-        Mode::MonsterSay | Mode::Spell => String::new(),
+        Mode::MonsterSay | Mode::MonsterYell | Mode::Spell => String::new(),
     }
 }
 
 pub const fn colour(mode: Mode) -> [u8; 3] {
     match mode {
-        Mode::MonsterSay | Mode::Spell => [254, 101, 0],
+        Mode::MonsterSay | Mode::MonsterYell | Mode::Spell => [254, 101, 0],
         // Measured in Tibia's own window.
         Mode::Say | Mode::Whisper | Mode::Yell | Mode::NpcAloud => [240, 240, 0],
         Mode::Npc => [95, 247, 247],

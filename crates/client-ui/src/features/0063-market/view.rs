@@ -4,7 +4,7 @@ pub fn row_text(row: &market::MarketRow) -> String {
     if row.side == 0 {
         return lfmt!("Item {} · select and Browse to see offers", row.definition);
     }
-    lfmt!(
+    let mut label = lfmt!(
         "Item {} · {} · amount {} · price {} · total {}{}",
         row.definition,
         if row.side == 1 { "buy" } else { "sell" },
@@ -16,7 +16,25 @@ pub fn row_text(row: &market::MarketRow) -> String {
         } else {
             ""
         }
-    )
+    );
+    if !row.anonymous
+        && let Some(name) = &row.holder_name
+    {
+        label.push_str(" · ");
+        label.push_str(name);
+    }
+    if let Some(us) = row.expires_at_us {
+        label.push_str(" · ");
+        label.push_str(&lfmt!(
+            "Expires: {}",
+            crate::house::format_ownership_date(us / 1000)
+        ));
+    }
+    if let Some(us) = row.occurred_at_us {
+        label.push_str(" · ");
+        label.push_str(&crate::house::format_ownership_date(us / 1000));
+    }
+    label
 }
 pub fn panel_text(panel: &MarketPanel) -> String {
     let mut lines = vec![
