@@ -6,6 +6,8 @@ use oteryn_protocol_oteryn::death_protection::{
     DeathItemLoss, FinalBlowKind, MAX_DEATH_ITEM_LOSSES,
 };
 
+type DeathClassificationRow = (String, Option<bool>, i16, bool, Option<i16>);
+
 pub struct LatestCharacterDeath {
     pub receipt: CommittedCharacterDeath,
     pub pvp: Option<bool>,
@@ -38,7 +40,7 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     }
-                    let occurrence: Option<(String, Option<bool>, i16, bool, Option<i16>)> = sqlx::query_as(
+                    let occurrence: Option<DeathClassificationRow> = sqlx::query_as(
                 "SELECT d.death_occurrence_id::text, c.pvp, COALESCE(c.final_blow_kind, 0::smallint),
                         p.death_occurrence_id IS NOT NULL, d.unfair_reduction_percent
                  FROM game_character_death_receipts d
