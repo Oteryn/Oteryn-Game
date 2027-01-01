@@ -13,6 +13,11 @@ pub struct AnimusList {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalogue {
     pub detail_card: Option<Card>,
+    /// The identity of each creature opened in this session, by its race: a podium names a
+    /// creature by it.
+    pub tracker_keys: std::collections::BTreeMap<u16, String>,
+    /// The creatures whose identity is asked for beside their loot, which comes without it.
+    pub keys_pending: std::collections::BTreeSet<u16>,
     pub names: std::collections::BTreeMap<u16, String>,
     /// Every creature read so far, by its race; `complete` after the last page. Shared, because
     /// the windows copy the panel in every frame.

@@ -359,6 +359,59 @@ fn the_automatic_reconnect_is_turned_on_in_the_character_list_and_stays_on() -> 
 }
 
 #[test]
+fn the_picked_automatic_reconnect_holds_for_the_character_that_enters() -> TestResult {
+    let first = Some([1; 16]);
+    let second = Some([2; 16]);
+    for wanted in [true, false] {
+        let folder = tempfile::tempdir()?;
+        let (mut app, _, worker) = login(folder.path().join("preferences.json"))?;
+        {
+            // Both characters played before with the other choice.
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let settings = &mut owner.settings;
+            for character in [first, second] {
+                settings.select_character(character);
+                let mut preferences = settings.preferences.clone();
+                preferences.game_window.auto_reconnect = !wanted;
+                settings.apply(preferences);
+            }
+            settings.select_character(None);
+        }
+        settle(&mut app);
+        let source = app
+            .world_mut()
+            .query::<(Entity, &PickerControl)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| {
+                (control.id == "selection.auto_reconnect").then_some(entity)
+            })
+            .ok_or("automatic reconnect")?;
+        app.world_mut()
+            .trigger(bevy::ui_widgets::ValueChange::<bool> {
+                source,
+                value: wanted,
+                is_final: true,
+            });
+        settle(&mut app);
+        cancel(&mut app, worker)?;
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.enter_character(first);
+        assert_eq!(
+            owner.settings.preferences.game_window.auto_reconnect,
+            wanted
+        );
+        // The next character list was not touched: the second character keeps its own choice.
+        owner.enter_character(None);
+        owner.enter_character(second);
+        assert_eq!(
+            owner.settings.preferences.game_window.auto_reconnect,
+            !wanted
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_list_follows_the_selected_character_to_its_pinned_place() -> TestResult {
     let folder = tempfile::tempdir()?;
     let (mut app, window, worker) = login(folder.path().join("preferences.json"))?;

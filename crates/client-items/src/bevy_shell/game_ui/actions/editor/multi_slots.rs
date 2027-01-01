@@ -45,27 +45,35 @@ fn saved(owner: &HostOwner, slot: usize) -> Option<BarAction> {
 }
 
 /// Two places change their actions; an empty one takes the action behind the others.
-fn swap(draft: &mut Vec<BarAction>, from: usize, to: usize) {
-    if from >= draft.len() {
+fn swap<T>(places: &mut Vec<T>, from: usize, to: usize) {
+    if from >= places.len() {
         return;
     }
-    if to < draft.len() {
-        draft.swap(from, to);
+    if to < places.len() {
+        places.swap(from, to);
     } else {
-        let action = draft.remove(from);
-        draft.push(action);
+        let place = places.remove(from);
+        places.push(place);
     }
 }
 
-/// The buttons whose actions are now in the saved multi-action become empty. They keep their
-/// actions until then, so closing the window loses nothing.
-pub(super) fn clear_sources(owner: &HostOwner, sources: &[usize], moved: &[BarAction]) {
+/// The buttons whose actions are now in the saved multi-action become empty: all actions of the
+/// button must still be in the places it filled. They keep their actions until then, so closing
+/// the window loses nothing.
+pub(super) fn clear_sources(owner: &HostOwner, sources: &[Option<usize>], moved: &[BarAction]) {
     let Some(play) = &owner.play else {
         return;
     };
-    for &slot in sources {
+    for &slot in sources.iter().flatten() {
         let actions = parts(saved(owner, slot).as_ref());
-        if !actions.is_empty() && actions.iter().all(|action| moved.contains(action)) {
+        let mut kept: Vec<&BarAction> = (sources.iter().zip(moved))
+            .filter_map(|(source, action)| (*source == Some(slot)).then_some(action))
+            .collect();
+        let all = actions.iter().all(|action| {
+            let place = kept.iter().position(|kept| *kept == action);
+            place.map(|place| kept.remove(place)).is_some()
+        });
+        if !actions.is_empty() && all {
             play.link.clear_bar_action(slot);
             play.link.assign_spell_slot(slot, None);
         }
@@ -172,11 +180,14 @@ fn drop_on_place(
         return;
     };
     let mut draft = state.multi.clone().unwrap_or_default();
+    let mut taken = state.taken.clone();
+    taken.resize(draft.len(), None);
     if let Ok(&Place(from)) = places.get(event.dropped) {
         if state.held != Some(from) || from == to {
             return;
         }
         swap(&mut draft, from, to);
+        swap(&mut taken, from, to);
     } else if let Ok((&ActionControl::Slot(from), source)) = slots.get(event.dropped) {
         if source.0 != generation || from == edited || locked(&owner, from) {
             return;
@@ -186,23 +197,21 @@ fn drop_on_place(
         let Some(first) = actions.first() else {
             return;
         };
-        let here = state
-            .taken
-            .contains(&from)
-            .then(|| draft.iter().position(|action| action == first))
-            .flatten();
+        let here = (taken.iter().zip(&draft))
+            .position(|(source, action)| *source == Some(from) && action == first);
         if matches!(bar, Some(BarAction::Multi { .. })) {
+            taken = vec![Some(from); actions.len()];
             draft = actions;
         } else if let Some(here) = here {
             // The same button dropped again moves its action.
             swap(&mut draft, here, to);
-        } else if let Some(place) = draft.get_mut(to) {
+            swap(&mut taken, here, to);
+        } else if let (Some(place), Some(source)) = (draft.get_mut(to), taken.get_mut(to)) {
             place.clone_from(first);
+            *source = Some(from);
         } else {
             draft.push(first.clone());
-        }
-        if !state.taken.contains(&from) {
-            state.taken.push(from);
+            taken.push(Some(from));
         }
     } else {
         return;
@@ -210,6 +219,7 @@ fn drop_on_place(
     state.pending = None;
     state.message = assign::multi_message(&draft);
     state.multi = Some(draft);
+    state.taken = taken;
 }
 
 fn locked(owner: &HostOwner, slot: usize) -> bool {

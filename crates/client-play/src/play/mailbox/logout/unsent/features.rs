@@ -3,7 +3,7 @@ use super::{Fate, settle};
 use crate::play::{
     feature_0014_container_tree, feature_0039_timed_item,
     feature_0067_bestiary_charm_progression::input::catalogue::{
-        animus_experience_dropped, index_dropped,
+        animus_experience_dropped, index_dropped, key_ended,
     },
     feature_0115_mail,
     feature_0199_cyclopedia_character::{self, input::drop_queued_changes},
@@ -254,7 +254,7 @@ fn settle_property(
         }
         PropertyRoute::Charms => {
             let panel = &mut properties.charm_progression;
-            if index_dropped(panel, command, unanswered) {
+            if index_dropped(panel, command, unanswered) || key_ended(panel, command, None) {
                 return;
             }
             // The screenshot observer's own query precedes every request of the window.

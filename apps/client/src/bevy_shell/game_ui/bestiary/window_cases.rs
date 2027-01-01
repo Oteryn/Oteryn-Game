@@ -63,6 +63,11 @@ fn open(size: [u32; 2], refuse: bool) -> TestResult<Played> {
         }
         serve(&book, kind, payload)
     })?;
+    open_bestiary(&mut played)?;
+    Ok(played)
+}
+
+fn open_bestiary(played: &mut Played) -> TestResult {
     played.open("cyclopedia")?;
     let world = |app: &mut App| {
         let world = app.world_mut();
@@ -75,8 +80,7 @@ fn open(size: [u32; 2], refuse: bool) -> TestResult<Played> {
                 .then_some(entity)
             })
     };
-    played.client.click("Bestiary", world)?;
-    Ok(played)
+    played.client.click("Bestiary", world)
 }
 
 fn press(played: &mut Played, act: &Act) -> TestResult {
@@ -269,6 +273,63 @@ fn a_click_on_a_tracked_creature_opens_its_page() -> TestResult {
                 line(app, "Health:") && line(app, "20")
             })?;
             assert_eq!(opened(&played), 1);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_completed_creature_opened_in_the_bestiary_can_stand_on_a_podium() -> TestResult {
+    use crate::bevy_shell::click_harness::player_keys::button_captioned;
+    use oteryn_client_runtime::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1;
+    use oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1;
+    scenario(|| {
+        // Thirty kills complete the frog; after twelve the server refuses it on a podium.
+        for kills in [30, 12] {
+            let mut book = many()?;
+            book.killed(kills)?;
+            let podium = [
+                49,
+                CAPABILITY_HOUSE_PODIUM_V1,
+                CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+            ];
+            let capabilities = [&CAPABILITIES[..], &podium].concat();
+            let mut played = Played::new(SIZES[0], &capabilities, &[], move |kind, payload| {
+                if kind == 84 && payload.starts_with(&[255, 4]) {
+                    // The loot comes without the identity of its creature, as from the server.
+                    let request = quick::decode_request(payload).map_err(fault)?;
+                    let mut catalogue = book.page(request);
+                    for card in &mut catalogue.cards {
+                        card.tracker_key = None;
+                    }
+                    let references = vec![NonZeroU32::new(42), None, None];
+                    let page = quick::Page {
+                        catalogue,
+                        references,
+                    };
+                    return page.encode().map(Answer::accept).map_err(fault);
+                }
+                serve(&book, kind, payload)
+            })?;
+            open_bestiary(&mut played)?;
+            played.wait("the whole list", |app| line(app, "Total: 16"))?;
+            press(&mut played, &Act::Category("Amphibic".into()))?;
+            press(&mut played, &Act::Creature(9))?;
+            played.wait("the frog's page", |app| {
+                line(app, "Health:") && line(app, "20")
+            })?;
+            played.client.click("Close", close)?;
+            played.wait("the closed window", |app| search(app).is_none())?;
+            played.client.press_chord("Ctrl+Alt+P")?;
+            let creature = |app: &mut App| button_captioned(app, "Creature");
+            played.client.option_press("Creature", creature)?;
+            if kills == 30 {
+                played.wait("the frog to choose", |app| text(app, "Frog").is_some())?;
+            } else {
+                let hint = "Open the Bosstiary, or a creature in the Bestiary, to choose it here";
+                played.wait("no creature", |app| text(app, hint).is_some())?;
+                assert!(text(&mut played.client.app, "Frog").is_none());
+            }
         }
         Ok(())
     })

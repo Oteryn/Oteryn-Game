@@ -321,6 +321,8 @@ impl SettingsState {
             battle_edit: 0,
             store,
             #[cfg(bevy_shell)]
+            picked_reconnect: None,
+            #[cfg(bevy_shell)]
             outgoing_stores: Vec::new(),
             #[cfg(bevy_shell)]
             background_preferences: false,

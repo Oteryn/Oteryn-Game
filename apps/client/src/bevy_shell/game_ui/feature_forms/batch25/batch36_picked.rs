@@ -144,6 +144,68 @@ fn another_player_is_looked_up_by_a_name_from_the_lists() -> TestResult {
     })
 }
 
+#[test]
+fn a_player_who_left_the_lists_is_not_looked_up_any_more() -> TestResult {
+    scenario(|| {
+        let mut players = vec![(BERTA, "Berta".to_owned())];
+        let mut played = Played::new(
+            SIZES[0],
+            &[
+                6,
+                CAPABILITY_CHARACTER_INFO_V1,
+                CAPABILITY_EXIVA_SETTINGS_V1,
+            ],
+            &[],
+            move |kind, payload| {
+                if kind != COMMAND_TYPE_EXIVA_SETTINGS {
+                    return Ok(Answer::reject(Vec::new()));
+                }
+                if payload.first() == Some(&2) {
+                    players.clear();
+                    return Ok(Answer::accept(vec![1]));
+                }
+                let players = players.clone();
+                PlayerList { modes: 2, players }
+                    .encode()
+                    .map(Answer::accept)
+                    .ok_or_else(|| "no list".into())
+            },
+        )?;
+        let client = &mut played.client;
+        client.wait("the permissions of the session", |app| {
+            Live::play(app).is_some_and(|play| play.link.exiva_panel().selected)
+        })?;
+        client.press_own_key("0147-exiva-settings-open")?;
+        reads(client, "(1/100)")?;
+        press(client, "Close")?;
+        client.wait("closed", |app| window(app).is_none())?;
+        client.press_chord("Ctrl+Alt+J")?;
+        pick(client, "Berta")?;
+        press(client, "Look")?;
+        while !played.sent(COMMAND_TYPE_CHARACTER_INFO)?.ends_with(&BERTA) {}
+        let client = &mut played.client;
+        client.wait("the answer", |app| {
+            Live::play(app).is_some_and(|play| !play.link.character_info_panel().pending)
+        })?;
+        press(client, "Close")?;
+        client.wait("closed", |app| window(app).is_none())?;
+        client.press_own_key("0147-exiva-settings-open")?;
+        reads(client, "(1/100)")?;
+        pick(client, "Berta")?;
+        press(client, "Remove selected")?;
+        reads(client, "(0/100)")?;
+        press(client, "Close")?;
+        client.wait("closed", |app| window(app).is_none())?;
+        client.press_chord("Ctrl+Alt+J")?;
+        reads(client, "Open your guild or your Exiva list")?;
+        press(client, "Look")?;
+        reads(client, "Choose a player from the list first")?;
+        let asked = played.unread(COMMAND_TYPE_CHARACTER_INFO);
+        assert!(!asked.iter().any(|payload| payload.ends_with(&BERTA)));
+        Ok(())
+    })
+}
+
 /// The Guild window of Knight, who holds this rank; every new message is taken.
 fn guild_window(rank: u8) -> TestResult<Played> {
     let mut guild = Guild::new(2, 3);

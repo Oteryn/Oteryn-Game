@@ -62,6 +62,12 @@ impl SettingsState {
                 if let Some(engine) = defaults.miscellaneous.startup_engine {
                     defaults.graphics.engine = engine;
                 }
+                // The unreadable file stays as it is, so the choice holds for this session.
+                if self.character.is_some()
+                    && let Some(value) = self.picked_reconnect.take()
+                {
+                    defaults.game_window.auto_reconnect = value;
+                }
                 if let Some(store) = self.store.as_mut() {
                     store.show_while_loading(defaults.clone());
                 }
@@ -69,6 +75,9 @@ impl SettingsState {
             }
             failure = failure.or_else(|| results.into_iter().find_map(Result::err));
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
+            if loading {
+                self.take_picked_reconnect();
+            }
         }
         self.outgoing_stores.retain_mut(|store| {
             if let Some(results) = store.poll_background_save() {

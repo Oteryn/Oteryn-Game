@@ -39,10 +39,16 @@ fn places(app: &mut App) -> Vec<String> {
 
 /// The multi-action window of the third button; the first two buttons have words.
 fn opened(size: [u32; 2]) -> TestResult<Client> {
+    opened_with(size, ["exura", "exiva"])
+}
+
+/// The same with these words on the first two buttons.
+fn opened_with(size: [u32; 2], words: [&str; 2]) -> TestResult<Client> {
     let mut client = Client::new(size, |owner, _| {
         let actions = &mut owner.settings.preferences.bar_actions.0;
-        actions.insert(0, text("exura"));
-        actions.insert(1, text("exiva"));
+        for (slot, words) in words.into_iter().enumerate() {
+            actions.insert(slot, text(words));
+        }
         Ok(())
     })?;
     client.player_right_click("slot 3", |app| slot(app, 2).ok())?;
@@ -95,6 +101,30 @@ fn buttons_dragged_into_the_window_are_ordered_and_moved_when_saved() -> TestRes
             assert_eq!(action(&client, 0)?, None);
             assert_eq!(action(&client, 1)?, None);
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_button_whose_action_left_the_window_stays_on_the_bar() -> TestResult {
+    scenario(|| {
+        // Both buttons say the same, so only the place tells whose action is saved.
+        let mut client = opened_with(SIZES[0], ["exura", "exura"])?;
+        drag_button(&mut client, 0, 0)?;
+        drag_button(&mut client, 1, 1)?;
+        client.wait("both actions", |app| {
+            places(app) == ["exura", "exura", "Empty"]
+        })?;
+        client.option_press("Remove II", |app| button_captioned(app, "Remove II"))?;
+        client.wait("one action", |app| {
+            places(app) == ["exura", "Empty", "Empty"]
+        })?;
+        client.option_press("Multiaction", |app| button_captioned(app, "Multiaction"))?;
+        client.wait("the closed window", |app| {
+            !app.world().resource::<editor::EditorState>().active()
+        })?;
+        assert_eq!(action(&client, 0)?, None);
+        assert_eq!(action(&client, 1)?, Some(text("exura")), "not in a place");
         Ok(())
     })
 }
