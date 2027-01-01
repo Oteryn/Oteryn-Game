@@ -487,6 +487,10 @@ pub fn frame(
                 widget,
                 gesture: None,
             },
+            crate::bevy_shell::ui::window_layout::ResizeCursor(
+                bevy::window::SystemCursorIcon::NsResize,
+            ),
+            bevy::picking::hover::Hovered::default(),
             sheet::styled(
                 "Resize widget",
                 Node {

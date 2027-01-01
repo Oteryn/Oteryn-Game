@@ -13,6 +13,7 @@ pub mod picture;
 pub mod smooth;
 pub mod typing;
 pub mod upload;
+pub mod weather;
 
 #[derive(Resource, Default)]
 pub struct SceneCache {

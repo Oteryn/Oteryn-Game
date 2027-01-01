@@ -105,6 +105,7 @@ pub fn caption(source: &'static str) -> &'static str {
         "Show Ping" => "Pokaż ping",
         "Show Effects" => "Pokaż efekty",
         "Show Lights" => "Pokaż oświetlenie",
+        "Show Weather" => "Pokaż pogodę (mgła, deszcz, śnieg)",
         "Show Serene Effects" => "Pokaż efekty spokoju",
         "Own Effects Opacity (%)" => "Krycie własnych efektów (%)",
         "Other Players' Effects Opacity (%)" => "Krycie efektów innych graczy (%)",

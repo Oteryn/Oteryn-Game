@@ -170,6 +170,7 @@ const IDS: &[&str] = &[
     "effects.other_opacity",
     "effects.own_opacity",
     "effects.serene",
+    "effects.weather",
     "exit.dialog",
     "exit.no",
     "exit.panel",

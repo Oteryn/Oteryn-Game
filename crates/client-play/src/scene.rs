@@ -224,8 +224,9 @@ impl Scene {
         self.world = world;
     }
 
-    pub fn set_weather(&mut self, weather: Option<([u8; 3], u8)>) {
-        self.cache.open(&self.world).set_weather(weather);
+    /// The cells of the session, for what is drawn beside the map.
+    pub fn open_cells(&mut self) {
+        self.cache.open(&self.world);
     }
 
     /// Adapts to the size of the atlas; `true` when the sprites have to be painted again too.

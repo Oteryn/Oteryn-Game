@@ -104,6 +104,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
                 Inner("effects.clouds"),
                 Inner("graphics.indoor"),
             ],
+            &[Row("effects.weather")],
             &[
                 Caption("Spell Effect Opacity"),
                 Inner("effects.own_opacity"),

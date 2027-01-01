@@ -45,7 +45,7 @@ impl PlayView {
         if self.appearances.iter().any(|entry| entry.entity.motion.is_some() || entry.entity.kind == oteryn_session::EntityKind::Npc) {
             self.scene.scroll = self.camera_offset(now).unwrap_or([0.; 2]);
             if self.scene.sample_actor_frame(&self.appearances, self.floor)? {
-                self.weather_scene();
+                self.scene.open_cells();
             }
         }
         self.hit_marks.flash = self.hit_marks.flash.filter(|received| {
@@ -93,7 +93,7 @@ impl PlayView {
         }
         let (texts, moved) = self.scene.text_lines(&lines)?;
         if changed || moved {
-            self.weather_scene();
+            self.scene.open_cells();
         }
         let order = self.scene.visual_order(&self.visuals);
         self.scene.floor_visuals = floors::project(self, &frames, &order, now)?;

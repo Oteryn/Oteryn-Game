@@ -48,8 +48,7 @@ fn a_new_cell_is_sent_alone_and_only_growth_replaces_the_image() -> TestResult {
         .init_asset::<Image>()
         .init_resource::<SceneCache>();
     let mut scene = scene()?;
-    // Opens the cells of the session, as the first weather report does.
-    scene.set_weather(None);
+    scene.open_cells();
     frame(&mut app, &scene);
     scene.write_letters("a")?;
     assert!(

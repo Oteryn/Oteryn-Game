@@ -152,25 +152,3 @@ fn growth_doubles_the_rows_and_keeps_every_cell() -> Result<(), Error> {
     }
     Ok(())
 }
-
-#[test]
-fn new_cells_get_the_weather_and_dry_up_with_it() -> Result<(), Error> {
-    let mut store = store(MAX_CELLS)?;
-    show(&mut store, 1)?;
-    store.set_weather(Some(([65, 105, 155], 72)));
-    let revision = store.revision();
-    store.set_weather(Some(([65, 105, 155], 72)));
-    assert_eq!(
-        store.revision(),
-        revision,
-        "the same weather changes nothing"
-    );
-    let cell = show(&mut store, 2)?;
-    assert_eq!(store.changed_since(revision).collect::<Vec<_>>(), [cell]);
-    assert!(*store.atlas() == weather_atlas(&store.plain, [65, 105, 155], 72));
-    assert!(*store.atlas() != store.plain);
-    store.set_weather(None);
-    assert!(store.revision() > revision);
-    assert!(*store.atlas() == store.plain);
-    Ok(())
-}

@@ -18,6 +18,8 @@ pub struct GraphicsPreferences {
     pub remembered_foreground_fps: u16,
     /// How long an upper floor takes to appear or disappear; zero changes it at once.
     pub floor_fade_ms: u16,
+    /// Fog, rain and snow over the map.
+    pub weather: bool,
 }
 impl Default for GraphicsPreferences {
     fn default() -> Self {
@@ -36,6 +38,7 @@ impl Default for GraphicsPreferences {
             monitor: 0,
             remembered_foreground_fps: 60,
             floor_fade_ms: 500,
+            weather: true,
         }
     }
 }

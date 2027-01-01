@@ -25,7 +25,7 @@ pub use batch::{
     MAX_BATCH_QUADS, MAX_PAGE_UPLOAD_BYTES, MAX_PAGE_UPLOAD_CELLS, MAX_VIEW_PIXELS, PAGE_CELL_PX,
     PAGE_CELLS, PAGE_CELLS_PER_ROW, PlaceError, PlacedCell, QUAD_INSTANCE_BYTES, QuadBatches,
     QuadInstance, SpriteBatch, SpriteFrame, SpriteKey, TileBatch, TileView, VERTICES_PER_QUAD,
-    instance_bytes, lit_atlas, weather_atlas,
+    instance_bytes, lit_atlas,
 };
 pub use oteryn_client_domain::TileCoord;
 

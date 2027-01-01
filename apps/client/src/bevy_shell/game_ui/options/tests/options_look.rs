@@ -93,6 +93,7 @@ fn the_pages_keep_the_order_of_the_original() -> TestResult {
                 "graphics.ambient",
                 "graphics.separator",
                 "effects.clouds",
+                "effects.weather",
                 "effects.own_opacity",
                 "effects.other_opacity",
                 "effects.creature_opacity",

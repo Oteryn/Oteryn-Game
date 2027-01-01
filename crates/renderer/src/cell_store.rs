@@ -4,7 +4,6 @@
 //! width and doubles its height, so a cell stays where it is. Every change has a revision
 //! number, so a reader learns which cells to copy without comparing pixels.
 use super::AtlasImage;
-use super::weather::{tint, weather_atlas};
 use crate::world::{ATLAS_COLUMNS, BLACK_CELL, MAX_CELLS};
 use oteryn_client_domain::world::{CELL_PX, DrawCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -47,8 +46,6 @@ pub enum PlaceError {
 #[derive(Clone)]
 pub struct CellStore {
     plain: AtlasImage,
-    /// The colour and strength of the weather, and the same atlas under it.
-    tinted: Option<([u8; 3], u8, AtlasImage)>,
     limit: usize,
     free: Vec<u16>,
     /// By cell: the pass that last used it. Its length is the number of cells ever handed out.
@@ -82,7 +79,6 @@ impl CellStore {
         let revision = next_revision();
         Self {
             plain: base.clone(),
-            tinted: None,
             limit,
             free: Vec::new(),
             used: vec![KEPT; cells],
@@ -99,12 +95,10 @@ impl CellStore {
         }
     }
 
-    /// The atlas as it is drawn: under the weather, if there is any.
+    /// The atlas as it is drawn.
     #[must_use]
-    pub fn atlas(&self) -> &AtlasImage {
-        self.tinted
-            .as_ref()
-            .map_or(&self.plain, |(_, _, tinted)| tinted)
+    pub const fn atlas(&self) -> &AtlasImage {
+        &self.plain
     }
 
     /// Changes with every pixel of [`Self::atlas`].
@@ -143,7 +137,7 @@ impl CellStore {
         self.layouts
     }
 
-    /// The pixels of a cell without the weather, line by line.
+    /// The pixels of a cell line by line.
     #[must_use]
     pub fn pixels(&self, cell: u16) -> Vec<u8> {
         read_cell(&self.plain, usize::from(cell))
@@ -347,11 +341,6 @@ impl CellStore {
         self.revision = next_revision();
         self.changed[slot] = self.revision;
         write_cell(&mut self.plain, slot, pixels);
-        if let Some((color, strength, tinted)) = &mut self.tinted {
-            let mut pixels = pixels.to_vec();
-            tint(&mut pixels, *color, *strength);
-            write_cell(tinted, slot, &pixels);
-        }
         Some(cell)
     }
 
@@ -381,27 +370,7 @@ impl CellStore {
             }
             self.plain = wide;
         }
-        if let Some((color, strength, tinted)) = &mut self.tinted {
-            *tinted = weather_atlas(&self.plain, *color, *strength);
-        }
         self.layouts += 1;
-        self.change_all();
-    }
-
-    /// Puts the whole atlas under the weather, or takes it away. New cells follow by themselves.
-    pub fn set_weather(&mut self, weather: Option<([u8; 3], u8)>) {
-        let weather = weather.filter(|(_, strength)| *strength != 0);
-        let now = self
-            .tinted
-            .as_ref()
-            .map(|(color, strength, _)| (*color, *strength));
-        if weather == now {
-            return;
-        }
-        self.tinted = weather.map(|(color, strength)| {
-            let tinted = weather_atlas(&self.plain, color, strength);
-            (color, strength, tinted)
-        });
         self.change_all();
     }
 

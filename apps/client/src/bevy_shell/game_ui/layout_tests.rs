@@ -254,6 +254,18 @@ fn game_shell_exposes_only_the_console_handle_and_the_widget_resize_edges()
     let mut expected = vec!["Resize console"];
     expected.extend(["Resize widget"; crate::bevy_shell::game_ui::hud_panes::Widget::ALL.len()]);
     assert_eq!(names, expected);
+    // The pointer tells that they can be dragged.
+    use crate::bevy_shell::ui::window_layout::ResizeCursor;
+    use bevy::{picking::hover::Hovered, window::SystemCursorIcon};
+    let mut edges = app
+        .world_mut()
+        .query_filtered::<(&Name, Option<&ResizeCursor>), With<Hovered>>();
+    let shown = edges
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str().starts_with("Resize "))
+        .filter(|(_, cursor)| *cursor == Some(&ResizeCursor(SystemCursorIcon::NsResize)))
+        .count();
+    assert_eq!(shown, expected.len());
     Ok(())
 }
 

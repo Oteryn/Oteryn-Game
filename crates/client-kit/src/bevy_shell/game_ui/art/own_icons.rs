@@ -199,7 +199,7 @@ pub const SKILLS: &[(&str, u32)] = &[
     ("Sword", 4),
 ];
 pub const SKILL_STRIP: Art = Art::new("images/icons-skills.png", 81, 9);
-/// The spell groups by their cell in the strip; it has none for stances.
+/// The spell groups by their cell in the strip.
 pub const GROUPS: &[(&str, u32)] = &[
     ("spell-group-Attack", 0),
     ("spell-group-Bursts of Nature", 9),
@@ -208,6 +208,8 @@ pub const GROUPS: &[(&str, u32)] = &[
     ("spell-group-Great Beams", 8),
     ("spell-group-Healing", 1),
     ("spell-group-Special", 3),
+    // The strip knows the stances by their older name, Virtue.
+    ("spell-group-Stance", 10),
     ("spell-group-Support", 2),
     ("spell-group-Ultimate Strikes", 7),
     ("spell-group-Virtue", 10),

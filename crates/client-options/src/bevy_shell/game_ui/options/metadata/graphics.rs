@@ -143,9 +143,10 @@ pub(super) const MAIN: [Row; 13] = [
         },
     },
 ];
-pub(super) const EFFECTS: [Row; 12] = [
+pub(super) const EFFECTS: [Row; 13] = [
     check!("effects.enabled", "Show Effects", show_effects),
     check!("effects.lights", "Show Lights", show_lights),
+    check!("effects.weather", "Show Weather", graphics.weather),
     check!("effects.serene", "Show Serene Effects", show_serene),
     number!(
         "effects.own_opacity",

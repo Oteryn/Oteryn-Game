@@ -1,5 +1,6 @@
 use crate::play::{PlayView, Pushed};
 use oteryn_renderer::TileCoord;
+use oteryn_client_ui::world_weather::Sky;
 use oteryn_session::{ActorPosition, world_clock::WorldClock, world_weather::WorldWeather};
 #[test]
 fn weather_replaces_clears_and_tracks_floor_without_losing_light()
@@ -13,56 +14,46 @@ fn weather_replaces_clears_and_tracks_floor_without_losing_light()
         }),
         ..Pushed::default()
     })?;
-    let lit = view.scene().atlas().clone();
+    let map = view.scene().atlas().clone();
     let rain = |intensity| WorldWeather::Active {
         binding_token: [1; 32],
         absolute_slot: 0,
         kind: 3,
         intensity,
     };
-    view.apply_pushed(&Pushed {
-        world_weather: Some(rain(1)),
-        ..Pushed::default()
-    })?;
-    let light_rain = view.scene().atlas().clone();
-    assert_ne!(light_rain, lit);
-    view.apply_pushed(&Pushed {
-        world_weather: Some(rain(3)),
-        ..Pushed::default()
-    })?;
-    let heavy_rain = view.scene().atlas().clone();
-    assert_ne!(heavy_rain, light_rain);
+    let weather = |view: &mut PlayView, world_weather| {
+        view.apply_pushed(&Pushed {
+            world_weather: Some(world_weather),
+            ..Pushed::default()
+        })
+    };
+    let floor = |view: &mut PlayView, floor| {
+        view.apply_pushed(&Pushed {
+            own: Some(ActorPosition { x: 0, y: 0, floor }),
+            ..Pushed::default()
+        })
+    };
+    assert_eq!(view.sky(), None);
+    weather(&mut view, rain(1))?;
+    assert_eq!(view.sky(), Some((Sky::Rain, 1)));
+    weather(&mut view, rain(3))?;
+    assert_eq!(view.sky(), Some((Sky::Rain, 3)));
     view.apply_pushed(&Pushed::default())?;
-    assert_eq!(view.scene().atlas(), &heavy_rain);
-    view.apply_pushed(&Pushed {
-        own: Some(ActorPosition {
-            x: 0,
-            y: 0,
-            floor: 8,
-        }),
-        ..Pushed::default()
-    })?;
-    assert_eq!(view.scene().atlas(), &lit);
-    view.apply_pushed(&Pushed {
-        own: Some(ActorPosition {
-            x: 0,
-            y: 0,
-            floor: 7,
-        }),
-        ..Pushed::default()
-    })?;
-    assert_eq!(view.scene().atlas(), &heavy_rain);
-    view.apply_pushed(&Pushed {
-        world_weather: Some(WorldWeather::Unavailable),
-        ..Pushed::default()
-    })?;
-    assert_eq!(view.scene().atlas(), &lit);
+    assert_eq!(view.sky(), Some((Sky::Rain, 3)));
+    floor(&mut view, 8)?;
+    assert_eq!(view.sky(), None);
+    floor(&mut view, 7)?;
+    assert_eq!(view.sky(), Some((Sky::Rain, 3)));
+    // The sprites keep their colours: the weather is a layer over the map.
+    assert_eq!(view.scene().atlas(), &map);
+    weather(&mut view, WorldWeather::Unavailable)?;
+    assert_eq!(view.sky(), None);
     assert_eq!(view.world_clock_text().as_deref(), Some("00:00"));
     Ok(())
 }
 
 #[test]
-fn weather_tint_applies_on_signed_outdoor_floor_minus_7()
+fn weather_shows_on_signed_outdoor_floor_minus_7()
 -> super::feature_0019_world_light::TestResult<()> {
     use super::feature_0019_world_light::{
         session_delta, signed_map_event, with_projection_runtime,
@@ -77,7 +68,7 @@ fn weather_tint_applies_on_signed_outdoor_floor_minus_7()
         outbox.push(vec![signed_map_event(-7)]);
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert_eq!(view.floor(), -7);
-        let unlit = view.scene().atlas().clone();
+        assert_eq!(view.sky(), None);
 
         let rain = WorldWeather::Active {
             binding_token: [1; 32],
@@ -96,15 +87,12 @@ fn weather_tint_applies_on_signed_outdoor_floor_minus_7()
             .await?,
         );
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(
-            view.scene().atlas(),
-            &oteryn_renderer::weather_atlas(&unlit, [65, 105, 155], 48)
-        );
+        assert_eq!(view.sky(), Some((Sky::Rain, 2)));
 
         outbox.push(vec![signed_map_event(-8)]);
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert_eq!(view.floor(), -8);
-        assert_eq!(view.scene().atlas(), &unlit);
+        assert_eq!(view.sky(), None);
         Ok(())
     })
 }
@@ -137,7 +125,6 @@ fn no_weather_falls_under_a_roof() -> Result<(), oteryn_renderer::BatchError> {
     };
     show(&mut view, roofed)?;
     assert!(view.scene().has_roof());
-    let dry = view.scene().atlas().clone();
     view.apply_pushed(&Pushed {
         world_weather: Some(WorldWeather::Active {
             binding_token: [1; 32],
@@ -147,9 +134,14 @@ fn no_weather_falls_under_a_roof() -> Result<(), oteryn_renderer::BatchError> {
         }),
         ..Pushed::default()
     })?;
-    assert_eq!(view.scene().atlas(), &dry);
+    assert_eq!(view.sky(), None);
     show(&mut view, open)?;
     assert!(!view.scene().has_roof());
-    assert_ne!(view.scene().atlas(), &dry);
+    assert_eq!(view.sky(), Some((Sky::Rain, 3)));
+    // The player can turn it off.
+    let mut preferences = view.preferences().clone();
+    preferences.graphics.weather = false;
+    assert!(view.set_preferences(preferences).is_ok());
+    assert_eq!(view.sky(), None);
     Ok(())
 }

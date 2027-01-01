@@ -10,11 +10,8 @@ pub use ambient::lit_atlas;
 #[path = "cell_store.rs"]
 mod cell_store;
 pub use cell_store::{CellStore, PlaceError, SpriteKey};
-#[path = "weather.rs"]
-mod weather;
 use oteryn_client_domain::TileCoord;
 use std::fmt::{self, Display, Formatter};
-pub use weather::weather_atlas;
 
 /// Upper bound of quads in one batch. Bounds both memory and the GPU instance buffer.
 pub const MAX_BATCH_QUADS: usize = 81_920;

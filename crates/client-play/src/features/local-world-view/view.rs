@@ -113,7 +113,7 @@ impl PlayView {
         items: impl Iterator<Item = (u16, u32, u32)>,
     ) -> Result<(), BatchError> {
         if self.scene.prepare_item_artwork(items)? {
-            self.weather_scene();
+            self.scene.open_cells();
             self.light_scene()?;
             self.project_presentation(tokio::time::Instant::now().into_std())?;
         }
@@ -266,7 +266,7 @@ impl PlayView {
             .set_presentations(&self.appearances, self.floor)?;
         self.scene.retain_target(target)?;
         self.light_scene()?;
-        self.weather_scene();
+        self.scene.open_cells();
         self.project_minimap_memory();
         self.scene.set_minimap(
             self.live_map && self.preferences().panel_visible("minimap"),

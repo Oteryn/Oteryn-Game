@@ -312,8 +312,8 @@ pub fn project(
     for (slot, mut text) in &mut ui.labels {
         let value = labels.get(slot.0).map(String::as_str).unwrap_or("");
         let action = owner.settings.preferences.bar_actions.0.get(&slot.0);
-        let unassigned =
-            action.is_none() && !artwork.contains_key(&slot.0) && !value.lines().any(tells_use);
+        // A spell of the server that the character cannot learn has no picture and no action.
+        let unassigned = action.is_none() && !artwork.contains_key(&slot.0);
         let object = matches!(
             action,
             Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. })
@@ -647,11 +647,6 @@ fn compact_caption(
             break;
         }
     }
-}
-
-/// A label line that only a slot with an action has.
-fn tells_use(line: &str) -> bool {
-    line == "Ready" || line.starts_with("Cooldown") || cooldown_line(line).is_some()
 }
 
 /// The milliseconds of a label line that tells the time left.

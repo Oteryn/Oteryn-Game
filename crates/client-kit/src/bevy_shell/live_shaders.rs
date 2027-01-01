@@ -5,6 +5,7 @@
 //! edit. A shader that no longer fits its pipeline would end the client; see [`give_back`].
 use super::{
     hints::outline,
+    scene::weather,
     ui::live_file::{self, Reader},
 };
 use bevy::{asset::AssetPath, prelude::*, shader::Source};
@@ -25,11 +26,18 @@ struct BuiltIn {
 }
 
 /// Every shader that can be edited, sorted by name.
-const BUILT_IN: &[BuiltIn] = &[BuiltIn {
-    name: "outline.wgsl",
-    source: include_str!("hints/outline.wgsl"),
-    path: outline::shader_path,
-}];
+const BUILT_IN: &[BuiltIn] = &[
+    BuiltIn {
+        name: "outline.wgsl",
+        source: include_str!("hints/outline.wgsl"),
+        path: outline::shader_path,
+    },
+    BuiltIn {
+        name: "weather.wgsl",
+        source: include_str!("scene/weather.wgsl"),
+        path: weather::shader_path,
+    },
+];
 
 struct Live {
     shader: &'static BuiltIn,

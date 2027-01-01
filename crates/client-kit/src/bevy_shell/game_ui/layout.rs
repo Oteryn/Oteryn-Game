@@ -4,18 +4,19 @@
 //! Structural reference: edubart/otclient gameinterface.otui:70-77,
 //! revision dab86e610991092fe8b2471f7de55a7c986b3cd2; implemented with Bevy picking.
 use super::modal::ModalGuard;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_layout::ResizeCursor};
 use crate::window_layout::{WINDOW, WINDOW_EXTENT, WindowLayout};
 use bevy::{
     camera::NormalizedRenderTarget,
     picking::{
         events::*,
+        hover::Hovered,
         pointer::{PointerButton, PointerId},
     },
     prelude::*,
     window::{
-        Monitor, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode, WindowPosition,
-        WindowRef,
+        Monitor, MonitorSelection, PrimaryWindow, SystemCursorIcon, WindowFocused, WindowMode,
+        WindowPosition, WindowRef,
     },
 };
 use std::path::PathBuf;
@@ -384,6 +385,8 @@ pub fn spawn(commands: &mut Commands, target: Entity, id: &'static str) -> Entit
                 target,
                 gesture: None,
             },
+            ResizeCursor(SystemCursorIcon::NsResize),
+            Hovered::default(),
             sheet::named("Resize console"),
             sheet::background("Resize console"),
         ))
