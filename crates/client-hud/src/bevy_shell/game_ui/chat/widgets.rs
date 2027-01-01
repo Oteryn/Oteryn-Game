@@ -15,12 +15,7 @@ pub(super) const INPUT_SPACING: f32 = 2.;
 pub(super) const CHAT_MODE_WIDTH: f32 = 64.;
 /// The log and the input row stand two pixels inside the frame of the chat.
 const SIDE: f32 = 2.;
-/// The middle colour of the stone under the log, for a player without the picture.
-const LOG: Color = Color::srgb_u8(70, 71, 71);
-/// The bright line around the log.
-const LOG_LINE: Color = Color::srgb_u8(114, 114, 114);
-/// The ground of the input and its sunk edge.
-pub(super) const INPUT_GROUND: Color = Color::srgb_u8(54, 54, 54);
+/// The sunk edge of the input.
 const INPUT_SHADE: Color = Color::srgb_u8(24, 24, 24);
 const INPUT_LIGHT: Color = Color::srgb_u8(116, 116, 116);
 use crate::bevy_shell::gameplay_dialogs::{

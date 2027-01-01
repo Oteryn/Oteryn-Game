@@ -6,7 +6,6 @@ use crate::bevy_shell::ui::sheet;
 /// The yellow veil over one equipment slot.
 #[derive(Component)]
 pub struct Veil;
-const YELLOW: Color = Color::srgba(1., 0.8, 0.1, 0.28);
 
 pub(super) fn tint(
     mut commands: Commands,
