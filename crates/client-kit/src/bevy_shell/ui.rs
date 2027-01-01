@@ -201,6 +201,8 @@ pub enum Control {
     Ok,
     Cancel,
 }
+#[cfg(any(test, feature = "live-ui"))]
+pub mod live_file;
 pub mod toolbar;
 pub mod window_layout;
 use toolbar::{TOOLBAR, open_toolbar};

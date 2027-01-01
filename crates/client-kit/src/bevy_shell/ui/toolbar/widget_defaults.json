@@ -1,220 +1,29 @@
 {
-  "Skills": {
-    "height": 348,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "VIP": {
-    "height": 172,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "Battle List": {
-    "height": 166,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "Containers": {
-    "height": 153,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "Analytics Selector": {
-    "height": 237
-  },
-  "quick_loot.left": {
-    "width": 255
-  },
-  "quick_loot.middle": {
-    "width": 140
-  },
-  "quick_loot.right": {
-    "width": 265,
-    "row_gap": 5
-  },
-  "window.quick_loot": {
-    "width": 700,
-    "height": 425
-  },
-  "window.reward_wall": {
-    "width": 538,
-    "height": 522
-  },
-  "window.stash": {
-    "width": 789,
-    "height": 544
-  },
-  "window.wheel": {
-    "width": 1000,
-    "height": 645
-  },
-  "window.store": {
-    "width": 780,
-    "height": 537
-  },
-  "window.bestiary": {
-    "width": 700,
-    "height": 560
-  },
-  "window.cyclopedia": {
-    "width": 700,
-    "height": 560
-  },
-  "window.cyclopedia_items": {
-    "width": 700,
-    "height": 560
-  },
-  "window.cyclopedia_map": {
-    "width": 700,
-    "height": 560
-  },
-  "window.houses": {
-    "width": 700,
-    "height": 560
-  },
-  "window.market": {
-    "width": 1000,
-    "height": 645
-  },
-  "window.highscores": {
-    "width": 698,
-    "height": 590
-  },
-  "window.proficiency": {
-    "width": 1000,
-    "height": 572
-  },
-  "window.imbuing": {
-    "width": 740,
-    "height": 640
-  },
-  "window.outfit": {
-    "width": 735,
-    "height": 575
-  },
-  "window.prey": {
-    "width": 688,
-    "height": 520
-  },
-  "ruleViolationWindow": {
-    "width": 400,
-    "height": 445
-  },
-  "equipment.row": {
-    "column_gap": 2,
-    "width": 106
-  },
-  "equipment.column": {
-    "row_gap": 2
-  },
-  "battle.filters": {
-    "row_gap": 2,
-    "padding": [
-      0,
-      0,
-      0,
-      0
-    ]
-  },
-  "battle.filters.row": {
-    "width": 130,
-    "column_gap": 2
-  },
-  "battle.filters.button": {
-    "width": 20,
-    "height": 20
-  },
-  "Rose centre": {
-    "left": 6,
-    "top": 6,
-    "width": 31,
-    "height": 31
-  },
-  "Rose N": {
-    "left": 14,
-    "top": 0,
-    "width": 15,
-    "height": 8
-  },
-  "Rose NE": {
-    "left": 28,
-    "top": 0,
-    "width": 15,
-    "height": 15
-  },
-  "Rose E": {
-    "left": 35,
-    "top": 14,
-    "width": 8,
-    "height": 15
-  },
-  "Rose SE": {
-    "left": 28,
-    "top": 28,
-    "width": 15,
-    "height": 15
-  },
-  "Rose S": {
-    "left": 14,
-    "top": 35,
-    "width": 15,
-    "height": 8
-  },
-  "Rose SW": {
-    "left": 0,
-    "top": 28,
-    "width": 15,
-    "height": 15
-  },
-  "Rose W": {
-    "left": 0,
-    "top": 14,
-    "width": 8,
-    "height": 15
-  },
-  "Rose NW": {
-    "left": 0,
-    "top": 0,
-    "width": 15,
-    "height": 15
-  },
-  "prey.details": {
-    "background": [
-      73,
-      73,
-      73,
-      255
-    ]
-  },
-  "quest.tracker.0": {
-    "height": 128
-  },
-  "prey.tracker": {
-    "height": 113,
-    "background": [
-      71,
-      71,
-      71,
-      255
-    ]
-  },
-  "imbuement_tracker.window": {
-    "height": 204
-  }
+  "Skills": {"height": 348, "padding": [0, 2, 0, 2]},
+  "VIP": {"height": 172, "padding": [0, 2, 0, 2]},
+  "Battle List": {"height": 166, "padding": [0, 2, 0, 2]},
+  "Containers": {"height": 153, "padding": [0, 2, 0, 2]},
+  "Analytics Selector": {"height": 237},
+  "quick_loot.left": {"width": 255},
+  "quick_loot.middle": {"width": 140},
+  "quick_loot.right": {"width": 265, "row_gap": 5},
+  "ruleViolationWindow": {"width": 400, "height": 445},
+  "equipment.row": {"column_gap": 2, "width": 106},
+  "equipment.column": {"row_gap": 2},
+  "battle.filters": {"row_gap": 2, "padding": [0, 0, 0, 0]},
+  "battle.filters.row": {"width": 130, "column_gap": 2},
+  "battle.filters.button": {"width": 20, "height": 20},
+  "Rose centre": {"left": 6, "top": 6, "width": 31, "height": 31},
+  "Rose N": {"left": 14, "top": 0, "width": 15, "height": 8},
+  "Rose NE": {"left": 28, "top": 0, "width": 15, "height": 15},
+  "Rose E": {"left": 35, "top": 14, "width": 8, "height": 15},
+  "Rose SE": {"left": 28, "top": 28, "width": 15, "height": 15},
+  "Rose S": {"left": 14, "top": 35, "width": 15, "height": 8},
+  "Rose SW": {"left": 0, "top": 28, "width": 15, "height": 15},
+  "Rose W": {"left": 0, "top": 14, "width": 8, "height": 15},
+  "Rose NW": {"left": 0, "top": 0, "width": 15, "height": 15},
+  "prey.details": {"background": [73, 73, 73, 255]},
+  "quest.tracker.0": {"height": 128},
+  "prey.tracker": {"height": 113, "background": [71, 71, 71, 255]},
+  "imbuement_tracker.window": {"height": 204}
 }

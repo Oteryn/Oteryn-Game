@@ -29,7 +29,7 @@ pub(crate) use oteryn_client_kit::bevy_shell::ui::window_layout::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::ui::window_layout::{
     ContentMenu, Geometry, Layout, LayoutReset, MAX_ZOOM, MIN_ZOOM, ResizeCursor, Scaled, WINDOWS,
-    WindowId, WindowLayer, WindowLayouts, WindowStack, install, panel, project, window, zoom,
+    WindowId, WindowLayer, WindowLayouts, WindowStack, install, project, window, zoom,
 };
 #[allow(unused_imports)]
 #[cfg(test)]
