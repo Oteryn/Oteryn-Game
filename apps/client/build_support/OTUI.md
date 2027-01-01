@@ -23,6 +23,10 @@ python build_support/import_otui.py $env:OTERYN_OTUI_ROOT --out "$env:TEMP/otui-
 * The importer never executes Lua or imports textures. It resolves a subset of state styles, matches known native callbacks, and writes anchor rectangles into anchors.json. Unknown coordinates are null. A solved rectangle alone does not install a widget or an event handler.
 * layout.rs provides Quick Loot columns and channel list, input and button metrics at build time. An absent OTUI tree uses native defaults.
 
+## Window sizes and the look sheet
+
+Window sizes come from `window_layout/window_sizes.json` and other numbers and colours from `toolbar/widget_defaults.json`, both below `crates/client-kit/src/bevy_shell/ui/`. An imported OTUI tree no longer changes the compiled window sizes. See *Edit window sizes, spacing and colours while the client runs* in `../HUD_PREVIEW.md`.
+
 ## Live window preview
 
 Start the live-ui build with OTERYN_LIVE_SIDEBAR set to an absolute path. Its directory needs a widget-styles.json containing an object (use {} to begin). In a second terminal run
