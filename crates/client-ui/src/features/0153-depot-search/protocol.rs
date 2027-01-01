@@ -93,15 +93,40 @@ fn keep(p: &mut DepotSearchPanel, v: &Reply) {
             p.next_page = (v.results.last().map(|last| last.client_id))
                 .filter(|last| v.outcome == Outcome::More && *last > after);
         }
-        (Outcome::Found | Outcome::Detailed, _) => p.located = v.results.first().cloned(),
+        (Outcome::Found, _) => {
+            p.located = v.results.first().cloned();
+            // The server tells the places tier by tier.
+            p.details = (p.located.iter())
+                .flat_map(|item| {
+                    item.tiers
+                        .iter()
+                        .rev()
+                        .map(|tier| (item.client_id, tier.tier))
+                })
+                .collect();
+        }
+        (Outcome::Detailed, _) => {
+            let Some(part) = v.results.first() else {
+                return;
+            };
+            match &mut p.located {
+                Some(item) if item.client_id == part.client_id => {
+                    item.locations.extend(part.locations.iter().cloned());
+                    item.locations_truncated |= part.locations_truncated;
+                }
+                other => *other = Some(part.clone()),
+            }
+        }
         // The list no longer tells what is there.
         (Outcome::Retrieved | Outcome::NotFound, Some(Request::Retrieve { client_id, .. })) => {
             p.next_page = Some(0);
             p.located = None;
+            p.details.clear();
             p.look = Some(client_id);
         }
         (Outcome::NotFound, Some(Request::Search { .. } | Request::Detail { .. })) => {
             p.located = None;
+            p.details.clear();
         }
         _ => {}
     }
@@ -126,7 +151,9 @@ fn show(p: &mut DepotSearchPanel, v: Reply) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use oteryn_client_runtime::cui3::depot_search::{Outcome, SearchResult, TierCount};
+    use oteryn_client_runtime::cui3::depot_search::{
+        DepotBox, ItemLocation, Outcome, SearchResult, TierCount,
+    };
     #[test]
     fn controls_encode_reply_and_refusal() {
         let mut p = DepotSearchPanel {
@@ -229,6 +256,22 @@ mod tests {
         assert_eq!(ask(&mut p), Some(Request::Search { client_id: 200 }));
         answer(&mut p, Outcome::Found, vec![item(200, 1)]);
         assert_eq!(p.located, Some(item(200, 1)));
+        let places = Request::Detail {
+            client_id: 200,
+            tier: 0,
+        };
+        assert_eq!(ask(&mut p), Some(places));
+        let mut detailed = item(200, 1);
+        detailed.locations = vec![ItemLocation {
+            depot_box: Some(DepotBox {
+                town_id: 8,
+                box_number: 3,
+            }),
+            path: vec![1],
+            quantity: 1,
+        }];
+        answer(&mut p, Outcome::Detailed, vec![detailed.clone()]);
+        assert_eq!(p.located, Some(detailed));
         assert_eq!(ask(&mut p), Some(Request::Open { after: 200 }));
         answer(&mut p, Outcome::Listed, vec![item(300, 1)]);
         assert_eq!(p.listed.len(), 3);

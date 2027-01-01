@@ -48,7 +48,7 @@ fn asked(client: &mut Client) -> TestResult<Request> {
 fn reply(client: &Client, outcome: Outcome, results: Vec<SearchResult>) -> TestResult {
     let payload = encode_reply(&Reply {
         outcome,
-        retrieved: 0,
+        retrieved: u32::from(outcome == Outcome::Retrieved),
         results,
     })
     .map_err(|error| format!("{error:?}"))?;
@@ -125,6 +125,12 @@ fn a_picked_item_shows_its_places_and_comes_to_the_player() -> TestResult {
             let mut client = open(size)?;
             client.click("the coins", |app| tile(app, COIN))?;
             assert_eq!(asked(&mut client)?, Request::Search { client_id: COIN });
+            reply(&client, Outcome::Found, vec![stored(COIN, 7)])?;
+            let places = Request::Detail {
+                client_id: COIN,
+                tier: 0,
+            };
+            assert_eq!(asked(&mut client)?, places);
             let mut found = stored(COIN, 7);
             let depot_box = Some(DepotBox {
                 town_id: 8,
@@ -137,7 +143,7 @@ fn a_picked_item_shows_its_places_and_comes_to_the_player() -> TestResult {
                     quantity,
                 })
                 .into();
-            reply(&client, Outcome::Found, vec![found])?;
+            reply(&client, Outcome::Detailed, vec![found])?;
             client.wait("the places", |app| {
                 reads(app, "Depot: 7") && reads(app, "Depot town 8, box 3: 7")
             })?;

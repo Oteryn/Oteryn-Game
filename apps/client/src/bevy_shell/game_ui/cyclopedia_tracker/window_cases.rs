@@ -144,6 +144,23 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
             height(world, root)?,
         ])
     }
+    /// Every part of the window with its height.
+    fn parts(app: &mut App) -> String {
+        let world = app.world_mut();
+        let root = world
+            .query_filtered::<&ChildOf, With<tracker::Bar>>()
+            .iter(world)
+            .next()
+            .map(ChildOf::parent);
+        let children = root.and_then(|root| world.get::<Children>(root));
+        (children.into_iter().flatten())
+            .map(|part| {
+                let name = world.get::<Name>(*part).map(Name::as_str);
+                let node = world.get::<Node>(*part).map(|node| node.display);
+                format!("{name:?} {node:?} {:?}; ", height(world, *part))
+            })
+            .collect()
+    }
     fn fold(app: &mut App) -> Option<Entity> {
         let world = app.world_mut();
         world
@@ -167,7 +184,7 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                 })?;
                 played.client.app.update();
                 let [bar, title, open] = heights(&mut played.client.app).ok_or("heights")?;
-                let before = texts_in(&mut played.client.app, WINDOW);
+                let before = parts(&mut played.client.app);
                 assert!((bar - HEADER).abs() < 0.5, "{bar}");
                 assert!(title <= HEADER, "the title wraps: {title}");
                 assert!(open > 3. * HEADER, "{open}");
@@ -183,7 +200,7 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                     })
                     .map_err(|error| {
                         let app = &mut played.client.app;
-                        let (now, texts) = (heights(app), texts_in(app, WINDOW));
+                        let (now, texts) = (heights(app), parts(app));
                         format!("{error}, {open}: {now:?}, {before:?}, {texts:?}")
                     })?;
                 order(&mut played, ["Wolf", "Bear", "Rat"])?;
