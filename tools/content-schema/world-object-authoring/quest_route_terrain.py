@@ -29,7 +29,9 @@ def output(root=activity_static.ROOT):
         "membership_manifest_sha256": version["manifest_sha256"],
         "membership_entries_sha256": manifest["entries_sha256"],
     }
-    bindings = json.loads((root / "imports/crystalserver/bindings/items.json").read_bytes())
+    bindings = json.loads(
+        (root / "imports/crystalserver/bindings/items.json").read_bytes()
+    )
     bound = {int(row["external_id"]) for row in bindings["bindings"]}
     if set(KINDS) & bound != {32689}:
         raise ValueError("quest route Item bindings changed")
@@ -38,8 +40,12 @@ def output(root=activity_static.ROOT):
         if identifier not in members:
             raise ValueError(f"unadmitted quest appearance {identifier}")
         record = world_objects.build_terrain(
-            identifier, f"oteryn:item.tibia.i{identifier}", kind,
-            None, appearances[identifier], source,
+            identifier,
+            f"oteryn:item.tibia.i{identifier}",
+            kind,
+            None,
+            appearances[identifier],
+            source,
         )
         if record["kind"] != world_objects.known(kind):
             raise ValueError(f"quest route terrain kind changed for {identifier}")

@@ -554,7 +554,6 @@ def outputs(
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"
         ).encode()
         import alawar_static
-
         import quest_route_terrain
 
         files[alawar_static.SHARD] = alawar_static.output()
@@ -605,7 +604,6 @@ def official_shards():
 
 
 def qualified_shards():
-    import quest_route_terrain
     import activity_static
     import alawar_static
     import blood_vestibule_ground
@@ -614,6 +612,7 @@ def qualified_shards():
     import crystal_delta_ground
     import crystal_ground
     import feroxa_static
+    import quest_route_terrain
     import spawn_ground
     import spawn_map_ground
     from scoped_spawn_ground import SHARD as SCOPED_SPAWN_GROUND_SHARD
