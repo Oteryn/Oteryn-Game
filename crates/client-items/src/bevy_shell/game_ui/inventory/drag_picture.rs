@@ -7,7 +7,6 @@ use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, window::PrimaryWindow};
 
 /// `UIDragIcon`: a 34 px item widget with 1 px padding whose corner is at the pointer.
-const SIZE: f32 = 32.;
 const PADDING: f32 = 1.;
 
 /// The picture of the dragged item.
@@ -69,8 +68,6 @@ pub fn picture(
                 Node {
                     left: px(point.x),
                     top: px(point.y),
-                    width: px(SIZE),
-                    height: px(SIZE),
                     ..default()
                 },
             ),
