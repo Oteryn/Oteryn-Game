@@ -127,7 +127,7 @@ pub fn build(
         let selected = entries.iter().position(|entry| Some(entry.1) == selection);
         let group = commands
             .spawn(sheet::styled(
-                "shortcuts.columns",
+                "options.shortcuts.columns",
                 Node {
                     width: percent(100.),
                     flex_shrink: 0.,
@@ -143,7 +143,7 @@ pub fn build(
                 ScrollArea,
                 ScrollPosition(Vec2::new(0., offset)),
                 sheet::styled(
-                    "shortcuts.list",
+                    "options.shortcuts.list",
                     Node {
                         flex_direction: FlexDirection::Column,
                         flex_grow: 1.,
@@ -156,7 +156,7 @@ pub fn build(
             .id();
         let tools = commands
             .spawn(sheet::styled(
-                "shortcuts.actions",
+                "options.shortcuts.actions",
                 Node {
                     flex_direction: FlexDirection::Column,
                     ..default()
