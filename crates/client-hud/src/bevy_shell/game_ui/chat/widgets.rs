@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 // OTClient 4.2 console.otui overlays the 28px tab host on the frame.
 // Its buttons occupy 18px and the framed buffer starts at y = 20.
 pub(super) const BUFFER_GAP: f32 = 2.;
@@ -71,14 +72,16 @@ pub fn setup(
             ChatRoot,
             crate::bevy_shell::gameplay_dialogs::scale::ModuleRoot(Module::Chat),
             TabGroup::new(0),
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                min_height: px(0.),
-                padding: UiRect::horizontal(px(SIDE)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "chat.root",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    padding: UiRect::horizontal(px(SIDE)),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(regions.chat).add_child(root);
@@ -108,13 +111,15 @@ pub fn setup(
             Tabs,
             ScrollArea,
             chat_size(0., TAB_HEIGHT),
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                height: px(TAB_HEIGHT),
-                overflow: Overflow::scroll_x(),
-                ..default()
-            },
+            sheet::styled(
+                "chat.tabs",
+                Node {
+                    flex_grow: 1.,
+                    height: px(TAB_HEIGHT),
+                    overflow: Overflow::scroll_x(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let previous = sized_button(
@@ -179,21 +184,16 @@ pub fn setup(
             BackgroundColor(LOG),
             BorderColor::all(LOG_LINE),
             Dress::Stone,
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                border: UiRect::all(px(1.)),
-                margin: UiRect::top(px(BUFFER_GAP)),
-                overflow: Overflow::scroll_y(),
-                padding: UiRect {
-                    left: px(4.),
-                    right: px(12.),
-                    top: px(4.),
-                    bottom: px(4.),
+            sheet::styled(
+                "chat.log",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    margin: UiRect::top(px(BUFFER_GAP)),
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                ..default()
-            },
+            ),
         ))
         .id();
     #[cfg(feature = "live-ui")]
@@ -307,13 +307,14 @@ pub fn setup(
                 bottom: INPUT_LIGHT,
             },
             chat_size(0., INPUT_HEIGHT),
-            Node {
-                border: UiRect::all(px(1.)),
-                flex_grow: 1.,
-                min_width: px(0.),
-                height: px(INPUT_HEIGHT),
-                ..default()
-            },
+            sheet::styled(
+                "chat.input_area",
+                Node {
+                    flex_grow: 1.,
+                    height: px(INPUT_HEIGHT),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let input = text_input(&mut commands, &skins, Field::Message, 255);
@@ -323,14 +324,14 @@ pub fn setup(
             Placeholder,
             source::text(PLACEHOLDER, source::font(skins.font.clone(), false)),
             chat_font(11.),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(3.),
-                right: px(3.),
-                top: px(0.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "chat.placeholder",
+                Node {
+                    position_type: PositionType::Absolute,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .try_insert((
             TextLayout::no_wrap(),
@@ -354,16 +355,17 @@ pub fn setup(
             ComposerFeedback,
             source::text("", source::font(skins.font.clone(), false)),
             chat_font(11.),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                bottom: percent(100.),
-                max_width: percent(100.),
-                padding: UiRect::axes(px(4.), px(2.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(20, 20, 20)),
+            sheet::styled(
+                "chat.feedback",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    bottom: percent(100.),
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
+            sheet::background("chat.feedback"),
         ))
         .id();
     commands
@@ -373,28 +375,22 @@ pub fn setup(
     let mirror = commands
         .spawn((
             MirrorPane,
-            Name::new("hud.chat_mirror"),
             ScrollArea,
             ScrollPosition::default(),
             Dress::Stone,
             BorderColor::all(LOG_LINE),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                right: px(0.),
-                top: px(TAB_HEIGHT + BUFFER_GAP),
-                bottom: px(INPUT_TOP + INPUT_HEIGHT + INPUT_BOTTOM),
-                width: percent(50.),
-                border: UiRect::all(px(1.)),
-                overflow: Overflow::scroll(),
-                padding: UiRect {
-                    left: px(4.),
-                    right: px(12.),
-                    top: px(4.),
-                    bottom: px(4.),
+            sheet::styled(
+                "hud.chat_mirror",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    top: px(TAB_HEIGHT + BUFFER_GAP),
+                    bottom: px(INPUT_TOP + INPUT_HEIGHT + INPUT_BOTTOM),
+                    width: percent(50.),
+                    overflow: Overflow::scroll(),
+                    ..default()
                 },
-                ..default()
-            },
+            ),
             BackgroundColor(LOG),
         ))
         .id();
@@ -736,13 +732,15 @@ pub fn text_input(commands: &mut Commands, skins: &Skins, field: Field, limit: u
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                height: px(INPUT_HEIGHT),
-                min_height: px(INPUT_HEIGHT),
-                padding: UiRect::horizontal(px(3.)),
-                ..default()
-            },
+            sheet::styled(
+                "chat.input",
+                Node {
+                    width: percent(100.),
+                    height: px(INPUT_HEIGHT),
+                    min_height: px(INPUT_HEIGHT),
+                    ..default()
+                },
+            ),
         ))
         .id();
     if field == Field::Message {

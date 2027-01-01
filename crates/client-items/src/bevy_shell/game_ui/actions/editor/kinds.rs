@@ -2,6 +2,7 @@
 //! share this editor's root: each part of it is shown only for its own windows.
 use super::*;
 use crate::bevy_shell::game_ui::{ItemIcon, spell_art};
+use crate::bevy_shell::ui::sheet;
 use crate::play::SpecialAction;
 use bevy::ui::InteractionDisabled;
 use oteryn_session::ItemEntry;
@@ -87,14 +88,16 @@ pub(super) fn section(
     let section = commands
         .spawn((
             ShownFor(kinds),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                row_gap: px(5.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.section",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(panel).add_child(section);
@@ -106,23 +109,26 @@ pub(super) fn spawn_footer(commands: &mut Commands, panel: Entity, skins: &Skins
     let line = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
+            sheet::styled(
+                "action_editor.separator",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+        ))
+        .id();
+    let footer = commands
+        .spawn(sheet::styled(
+            "action_editor.footer",
             Node {
                 width: percent(100.),
-                height: px(2.),
-                margin: px(5.).vertical(),
+                justify_content: JustifyContent::FlexEnd,
                 flex_shrink: 0.,
                 ..default()
             },
         ))
-        .id();
-    let footer = commands
-        .spawn(Node {
-            width: percent(100.),
-            justify_content: JustifyContent::FlexEnd,
-            column_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        })
         .id();
     commands.entity(panel).add_children(&[line, footer]);
     footer
@@ -197,15 +203,16 @@ fn row(
 
 pub(super) fn spawn_preview(commands: &mut Commands, panel: Entity, skins: &Skins) {
     let section = section(commands, panel, &[EditorKind::Spell, EditorKind::Hotkey]);
-    commands.entity(section).try_insert(Node {
-        width: percent(100.),
-        min_height: px(34.),
-        column_gap: px(8.),
-        align_items: AlignItems::Center,
-        flex_shrink: 0.,
-        display: Display::None,
-        ..default()
-    });
+    commands.entity(section).try_insert(sheet::styled(
+        "action_editor.object_row",
+        Node {
+            width: percent(100.),
+            align_items: AlignItems::Center,
+            flex_shrink: 0.,
+            display: Display::None,
+            ..default()
+        },
+    ));
     let picture = preview(commands);
     let text = preview_text(commands, skins);
     commands.entity(section).add_children(&[picture, text]);
@@ -219,12 +226,13 @@ fn preview(commands: &mut Commands) -> Entity {
                 color: Color::NONE,
                 ..default()
             },
-            Node {
-                width: px(32.),
-                height: px(32.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.preview",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id()
@@ -244,19 +252,18 @@ fn preview_text(commands: &mut Commands, skins: &Skins) -> Entity {
 fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity {
     let part = section(commands, panel, &[EditorKind::Object]);
     let columns = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled("action_editor.columns", Node::default()))
         .id();
     let left = commands
-        .spawn(Node {
-            width: px(OBJECT_FRAME),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            row_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "action_editor.object",
+            Node {
+                width: px(OBJECT_FRAME),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     let frame = commands
         .spawn((
@@ -285,13 +292,14 @@ fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity
     commands.entity(select).add_child(caption);
     commands.entity(left).add_children(&[frame, select]);
     let choices = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            flex_grow: 1.,
-            min_width: px(0.),
-            row_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "action_editor.choices",
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(columns).add_children(&[left, choices]);
     let name = preview_text(commands, skins);

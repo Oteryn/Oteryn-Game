@@ -1,6 +1,7 @@
 //! A bounded search/picker over the current server catalogue, retaining display identity.
 use super::*;
 use crate::bevy_shell::game_ui::{modal::ModalGuard, spell_art};
+use crate::bevy_shell::ui::sheet;
 use crate::play::SpellAim;
 use bevy::ui::{Checked, ScrollPosition};
 use oteryn_session::spell_catalog::SpellCatalogEntry;
@@ -153,13 +154,14 @@ pub(super) fn spawn_parameter_field(commands: &mut Commands, panel: Entity, skin
         .spawn((
             ParameterControl,
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(24.),
-                min_height: px(24.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.parameter",
+                Node {
+                    width: percent(100.),
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let field = commands
@@ -175,12 +177,13 @@ pub(super) fn spawn_parameter_field(commands: &mut Commands, panel: Entity, skin
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(PARAMETER_FIELD as i32),
-            Node {
-                width: percent(100.),
-                height: px(24.),
-                padding: px(4.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.parameter.input",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(frame).add_child(field);
@@ -413,12 +416,13 @@ fn spell_row(
     let picture = commands
         .spawn((
             picture,
-            Node {
-                width: px(32.),
-                height: px(32.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.spell.picture",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

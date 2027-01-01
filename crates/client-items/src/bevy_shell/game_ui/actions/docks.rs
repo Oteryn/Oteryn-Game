@@ -1,5 +1,6 @@
 //! The frames of the bottom, left and right bars: the bars of one side with one lock at the end.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::{
     bevy_shell::local_art::{Art, LocalArt},
     play::{BarDock, PlayLink},
@@ -56,19 +57,20 @@ pub fn spawn(
         let holder = commands
             .spawn((
                 DockAnchor(dock),
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    min_height: px(0.),
-                    flex_direction: if dock == BarDock::Bottom {
-                        FlexDirection::Column
-                    } else {
-                        FlexDirection::Row
+                sheet::styled(
+                    "action_bar.dock",
+                    Node {
+                        flex_grow: 1.,
+                        flex_direction: if dock == BarDock::Bottom {
+                            FlexDirection::Column
+                        } else {
+                            FlexDirection::Row
+                        },
+                        column_gap: px(SLOT_GAP),
+                        row_gap: px(SLOT_GAP),
+                        ..default()
                     },
-                    column_gap: px(SLOT_GAP),
-                    row_gap: px(SLOT_GAP),
-                    ..default()
-                },
+                ),
             ))
             .id();
         let lock = lock(commands, skins, dock);
