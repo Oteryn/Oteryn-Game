@@ -2,6 +2,8 @@
  "Total profit: {} gp ({} gp each)\r\n",
  "You have {} percent to go",
  "You have {} percent",
+ "Your gold: {} in the main backpack and {} in the bank",
+ "Your gold: {} in the main backpack. This character cannot spend gold from the bank.",
  "Stowed {} objects.",
  "Stow {} objects from this container?",
  "Page {} of {}",

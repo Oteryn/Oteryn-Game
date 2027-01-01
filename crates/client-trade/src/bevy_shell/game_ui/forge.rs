@@ -111,6 +111,8 @@ pub struct Pending {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Balance {
     gold: Option<u64>,
+    /// Where that gold is: in the main backpack, and in the bank if this character may spend it.
+    gold_places: Option<(u64, Option<u64>)>,
     dust: Option<u64>,
     limit: Option<u64>,
     cores: Option<u64>,
@@ -360,13 +362,10 @@ fn remember(state: &mut State, panel: &Panel) {
         .map(|quote| quote.resources)
         .or(preview.page.as_ref().map(|page| page.resources));
     if let Some(owned) = resources {
-        let bank = if owned.bank_spendable {
-            owned.bank_gold
-        } else {
-            0
-        };
+        let bank = owned.bank_spendable.then_some(owned.bank_gold);
         state.balance = Balance {
-            gold: Some(owned.carried_gold.saturating_add(bank)),
+            gold: Some(owned.carried_gold.saturating_add(bank.unwrap_or(0))),
+            gold_places: Some((owned.carried_gold, bank)),
             dust: Some(owned.dust.into()),
             limit: Some(owned.dust_limit.into()),
             cores: Some(owned.cores),

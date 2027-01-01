@@ -475,13 +475,14 @@ impl Window {
                 (Some(dust), Some(limit)) => format!("{dust}/{limit}"),
                 _ => "-".into(),
             };
+            let gold = gold_hint(balance.gold_places);
             for (picture, text, width, red, hint) in [
                 (
                     GOLD,
                     number(balance.gold),
                     130.,
                     short(balance.gold, price.map(|cost| cost.gold)),
-                    tr!("Your gold, carried and in the bank"),
+                    gold.as_str(),
                 ),
                 (
                     DUST,
@@ -495,14 +496,14 @@ impl Window {
                     number(balance.slivers),
                     52.,
                     false,
-                    tr!("Your slivers"),
+                    tr!("Your slivers in the main backpack, its bags and the stash"),
                 ),
                 (
                     CORE,
                     number(balance.cores),
                     52.,
                     short(balance.cores, price.map(|cost| cost.cores.into())),
-                    tr!("Your exalted cores"),
+                    tr!("Your exalted cores in the main backpack, its bags and the stash"),
                 ),
             ] {
                 amount(
@@ -517,6 +518,22 @@ impl Window {
                 );
             }
         });
+    }
+}
+
+/// Where the gold of a payment comes from, as the server counts it.
+fn gold_hint(places: Option<(u64, Option<u64>)>) -> String {
+    match places {
+        Some((carried, Some(bank))) => lfmt!(
+            "Your gold: {} in the main backpack and {} in the bank",
+            grouped(carried),
+            grouped(bank)
+        ),
+        Some((carried, None)) => lfmt!(
+            "Your gold: {} in the main backpack. This character cannot spend gold from the bank.",
+            grouped(carried)
+        ),
+        None => tr!("Your gold, carried and in the bank").to_owned(),
     }
 }
 
