@@ -63,12 +63,16 @@ With `OTERYN_LOCAL_ART=<folder>` the client reads interface pictures from a fold
 own. The repository holds only their names and sizes. A missing file or another size keeps the
 built-in look, so never test for the folder yourself.
 
+Each picture that the code names needs a line in the section `icons` of `ui/ui.json`, sorted by
+name, with the same name at both sides. An icon of our own without an original gets the line
+`"slot/<key>": ""`. A `live-ui` client follows edits of these lines (`local_art/icons.rs`).
+
 - The shared frames, buttons, check boxes, scroll bars, sliders, combo boxes, separators and
   progress bars change by themselves (`local_art/skin.rs`). So do small buttons whose caption is only
   a sign (`x`, `+`, `-`, `=` up to 13 pixels; `<`, `>`, `X` at 20x20) and fixed check boxes
   (`local_art/controls.rs`).
 - A symbol in a window's caption: `parts::caption_icon`. The sidebar's icons are named by the key of
-  their slot in `hud/own_icons.rs`; `small-<key>` is the 12x12 symbol of a title bar.
+  their slot in `art/own_icons.rs`; `small-<key>` is the 12x12 symbol of a title bar.
 - A part of your own window: add `Dress::Groove` to the line between two parts, `Dress::Progress` to
   the fill of a bar, `Dress::Back(art)` for one picture behind a node, `Dress::Filled(art)` for a fill
   whose picture is as wide as the whole bar. Add `RadioMark` to the mark of a radio row, and

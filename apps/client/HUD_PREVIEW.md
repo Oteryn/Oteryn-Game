@@ -50,34 +50,79 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
-## Edit window sizes, spacing and colours while the client runs
+## Edit the whole interface in one file while the client runs
 
-Three checked-in files below `crates/client-kit/src/bevy_shell/ui/` hold the look. All are compiled into every build. A client built with `--features live-ui` also reads them again within a moment after you save, with no restart.
+One checked-in file, `crates/client-kit/src/bevy_shell/ui/ui.json`, holds the configuration of the interface. It is compiled into every build. A client built with `--features live-ui` also reads it again within a moment after you save, with no restart.
 
-| File | Holds |
+| Section | Holds |
 | --- | --- |
-| `window_layout/window_sizes.json` | the default and the smallest size of every window, by window id |
-| `toolbar/widget_defaults.json` | the look of a part by its node name: `left`, `top`, `right`, `bottom`, `width`, `height`, `min_*`, `max_*`, `padding`, `margin`, `border` (sides in the order top, right, bottom, left), `row_gap`, `column_gap`, `font_size`, `text_rgb`, `background`, `border_color` |
-| `window_tree/windows.json` | the structure of some windows, see the next section |
+| `sizes` | the default and the smallest size of every window, by window id |
+| `look` | the look and the arrangement of a part by its node name, see below |
+| `windows` | the structure of some windows, see the next section |
+| `icons` | the picture of every icon, see *Replace an icon* |
 
 1. Build once: `cargo build --release -p oteryn-client --features live-ui --bin oteryn-client`.
-2. Set `OTERYN_UI_DIR` to a folder of your own, outside any checkout, for example `$env:OTERYN_UI_DIR = 'D:\oteryn-ui'`. At its start the client writes the compiled `window_sizes.json`, `widget_defaults.json` and `windows.json` there, side by side, when they are missing. It never overwrites a file that exists, so a build that resets its checkout does not touch your edits.
-3. Start the client (or the preview), open the window, edit the file in that folder and save. F10 and `live_nodes.py list` show node names. A part without a rule takes one as soon as its name has an entry; a part without a name needs one in Rust.
-4. To make the edits the default, copy the changed files back into the repository, each to its place in the table, and commit them: `window_sizes.json` to `window_layout/`, `widget_defaults.json` to `toolbar/`, `windows.json` to `window_tree/`. Until then only your client shows them.
+2. Set `OTERYN_UI_DIR` to a folder of your own, outside any checkout, for example `$env:OTERYN_UI_DIR = 'D:\oteryn-ui'`. At its start the client writes the compiled `ui.json` there when it is missing. It never overwrites one that exists. A valid `window_sizes.json`, `widget_defaults.json` or `windows.json` that an older client left in the folder becomes its section of the new file; the old file stays and is not read again.
+3. Start the client (or the preview), open the window, edit `ui.json` in that folder and save. F10 and `live_nodes.py list` show node names. A part without a rule takes one as soon as its name has an entry; a part without a name needs one in Rust.
+4. To make the edits the default, copy the changed lines or the whole file back to the path above and commit it. Until then only your client shows them.
 
-After an update of the client, your folder still holds the files of the older build, and every number in them wins over a new default. Compare them with the repository, keep only your own rules in `widget_defaults.json` (a rule or field that is missing has the compiled look), or delete a file to get the new default at the next start. An old `windows.json` without a window of the new build is refused as a whole, with the reason in the log.
+After an update of the client, your file still holds the values of the older build, and every one of them wins over a new default. Compare it with the repository and keep only your own lines: a section, rule, field, window or icon that is missing has the compiled value. Or delete the file to get the new one at the next start. A section `windows` without a window of the new build is refused as a whole, with the reason in the log.
 
-Without `OTERYN_UI_DIR` the client follows the checked-in files of the checkout that built it, or of the one that `OTERYN_ASSET_DIR` names. Leave `OTERYN_LIVE_SIDEBAR` unset: with it the look always comes from `widget-styles.json` next to that sidebar instead of `widget_defaults.json`; the two other files still follow `OTERYN_UI_DIR`.
+Without `OTERYN_UI_DIR` the client follows the checked-in file of the checkout that built it, or of the one that `OTERYN_ASSET_DIR` names. With `OTERYN_LIVE_SIDEBAR` the look comes from `widget-styles.json` next to that sidebar, and the F10 editor saves there. When `OTERYN_UI_DIR` is set too, both use the section `look` of `ui.json` instead; a save changes only the edited rules and keeps every other byte.
+
+The fields of a rule in `look`:
+
+| Field | Meaning |
+| --- | --- |
+| `left`, `top`, `right`, `bottom` | the place of a part with an absolute position, in pixels |
+| `width`, `height`, `min_*`, `max_*` | the size in pixels |
+| `padding`, `margin`, `border` | the sides in the order top, right, bottom, left; a margin may be negative |
+| `row_gap`, `column_gap` | the room between the parts inside |
+| `font_size`, `text_rgb`, `background`, `border_color` | the text and the colours; the last two have four numbers, with the opacity |
+| `position` | `absolute` (at `left`, `top`, `right`, `bottom`, out of the flow) or `relative` |
+| `flow` | how the parts inside stand: `row`, `column`, `row_reverse` or `column_reverse` |
+| `justify` | their place along the flow: `start`, `center`, `end`, `stretch`, `space_between`, `space_around` or `space_evenly` |
+| `align`, `align_self` | the place across the flow, of the parts inside or of this part: `start`, `center`, `end`, `baseline` or `stretch` |
+| `wrap` | `true` puts parts that do not fit on a new line |
+| `grow` | the share of the free room that the part takes, 0 to 16 |
+| `order` | the place among the parts beside it, a whole number; a part without it counts as 0, and equal ones keep their order |
+| `hidden` | `true` hides the part until the rule is gone |
+
+To move a button, set its place inside its parent, or its place among its neighbours. In `look`:
+
+```json
+"manage_shortcuts.hide": {"order": -1},
+"manage_shortcuts.show": {"position": "absolute", "left": 20, "top": 8}
+```
+
+A hidden part that the game closes meanwhile may be open when the rule goes; open and close it once. `order` also changes which of two overlapping parts is in front.
+
+### Replace an icon
+
+The icons need the folder of original pictures, see `OTERYN_LOCAL_ART` in *Checking action bar controls*. A line of `icons` has the name of the picture in the code at the left and the file to draw at the right, both relative to that folder. By default they are the same:
+
+```json
+"images/button-skills-up.png": "mine/skills.png",
+"images/icon-locked.png": "",
+"slot/control-store": "images/icon-tibiastore.png"
+```
+
+- The file must be a `.png` inside the folder. One of another size is brought to the size of the original, each pixel from the nearest one. `""` gives the built-in look.
+- `slot/<key>` is an icon that has no picture of the original client; `""` keeps the built-in one. A file there is drawn in the slot. This also works for the key of any other sidebar icon, over its picture.
+- Put the file into the folder first and then name it. A file that is absent or damaged is reported, and the icon keeps what it has. A file whose content changed under the same name is read at the next start.
+- Icons and pictures that are shown change at once. A window or part that was built without a picture shows a new one after it is opened again. The parts that the client builds once take it after a restart: the shared skin of frames, buttons and check boxes when it had no picture before, the strips of the minimap, the arrows of the action bar when one was missing, and the colours that are taken from a picture, such as those of the scroll bars.
+
+### Rules of the file
 
 Parts that are alike share one rule, also when each has a name of its own: in Rust they carry `sheet::styled_as("rule", ..)`, so `options.field` styles every text field of the options and `quick_loot.list` both lists of Quick Loot. A rule for one of those own names has no effect. A text has its size in Rust; give its rule a `font_size` to change it. Rules that a part only reads when it is built, such as `stash.tooltip`, show an edit after the file is copied back and built.
 
-A file with a mistake (syntax, an unknown field, a value out of range) changes nothing: the client keeps the last valid one and logs the reason. Removing a rule from the file gives the compiled look back. A window follows `window_sizes.json` while it has the default size; a size the player chose stays and only grows to a larger minimum ("Reset window layout" gives the default back).
+A mistake in one section (an unknown field, a value out of range) leaves that section at its last valid content, and the others still follow the file. A mistake in the JSON itself, or an unknown section, changes nothing at all. The log has the reason. Removing a rule from the file gives the compiled look back. A window follows `sizes` while it has the default size; a size the player chose stays and only grows to a larger minimum ("Reset window layout" gives the default back).
 
-Still compiled: behaviour, percentages and flexible sizes, two-tone edges, the values from `sidebar.otui` and every field that the running game changes itself, such as a tracker's height. Do not add a rule for such a field: the next change by the game replaces it. A test compares the names in Rust with the file, so a renamed part fails there.
+Still compiled: behaviour, sizes as a share of the parent, two-tone edges, the values from `sidebar.otui` and every field that the running game changes itself, such as a tracker's height. Do not add a rule for such a field: the next change by the game replaces it. `hidden` is the exception, it holds against the game. A test compares the names in Rust with the file, so a renamed part fails there.
 
 ## Edit the structure of a window
 
-`crates/client-kit/src/bevy_shell/ui/window_tree/windows.json` holds the parts of a window, their order and how they share the room. It is compiled in, and a `live-ui` client also follows it. Sizes, spacing and colours of a named part stay in `widget_defaults.json`.
+The section `windows` of `ui.json` holds the parts of a window, their order and how they share the room. Sizes, spacing and colours of a named part stay in `look`, whose rules also win over the arrangement given here.
 
 | Window | Actions | Slots | An edit shows |
 | --- | --- | --- | --- |
@@ -140,9 +185,9 @@ Try 100%, 122%, 150% and 200% UI scale. In Skills, check the gap between XP Gain
 
 ## Checking action bar controls
 
-OTERYN_LOCAL_ART may name a folder of the player's own interface pictures (PNG files at their original relative names and sizes). Skins, icons and cursors found there replace the built-in ones for this run; a missing file or another size keeps the built-in look. The cursors need the system cursor option off. Do not copy these pictures into the repository.
+OTERYN_LOCAL_ART may name a folder of the player's own interface pictures (PNG files at their original relative names and sizes). Skins, icons and cursors found there replace the built-in ones for this run; a missing file or another size keeps the built-in look. The section `icons` of `ui.json` lists every one of these pictures and can name another file for it (*Replace an icon*). The cursors need the system cursor option off. Do not copy these pictures into the repository.
 
-The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.
+The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing there and in the folder of OTERYN_LOCAL_ART, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.
 
 Start at the first slot and check that the previous and first controls are disabled. Move one slot, jump to the end and return to the start. Check the same sequence on a vertical bar. Toggle the lock twice to preserve the original state. Empty slots are expected without assigned actions. The numbers are key bindings and do not supply item or spell artwork.
 
@@ -301,8 +346,8 @@ then stops its own test process. This fallback is not a passing native test.
 ### Standard Windows build and a clean HUD check
 
 From the repository root run `cargo build --locked --release -p oteryn-client --bin oteryn-client`.
-The regular build embeds the named style sheet in
-`../../crates/client-kit/src/bevy_shell/ui/toolbar/widget_defaults.json`, the Manrope fallback
+The regular build embeds the interface configuration in
+`../../crates/client-kit/src/bevy_shell/ui/ui.json`, the Manrope fallback
 font, a neutral frame and pixel glyphs. It does not need the live-ui feature,
 preview-toolbar.json, a watcher or an external icon directory. Existing
 preferences including explicit themes and user-resized panels still apply.
@@ -319,7 +364,7 @@ OTERYN_LIVE_SIDEBAR in the test process and pass --preferences with a new
 file path. Never overwrite an existing profile. Compare the same resolution,
 language, UI scale, character data and open panels. To promote editor changes,
 review the generated widget-styles.json, copy only the intended widget rules
-into widget_defaults.json and run the bundled_styles_apply test on the
+into the section `look` of ui.json and run the bundled_styles_apply test on the
 standard build. Keep personal paths, local artwork and profile state out of Git.
 
 ## Developer tools and regression checks
