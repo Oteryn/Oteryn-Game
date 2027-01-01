@@ -39,6 +39,7 @@ impl DurabilityRoot {
             || !filter.category.trim().is_empty()
             || !filter.trader.trim().is_empty();
         let stock = filter.stock_order;
+        let ascending = filter.stock_ascending;
         let key_fallback = catalogue.key_fallback;
         let excluded_keys: Vec<_> = catalogue.excluded_keys.iter().map(|&key| key.to_owned()).collect();
         let search = filter.search.trim().to_lowercase();
@@ -53,9 +54,11 @@ impl DurabilityRoot {
                 LEFT JOIN metadata m ON m.key=b.definition_key AND m.revision=b.definition_revision
                 WHERE b.character_id=encode($1,'hex')::uuid AND b.quantity>0 AND r.lifecycle=1 AND NOT (b.definition_key = ANY($8))
                     AND (NOT $4 OR m.matched OR (m.key IS NULL AND $6 AND strpos(lower(b.definition_key),$7)>0))
-                ORDER BY CASE WHEN $5 THEN b.quantity END DESC,coalesce(m.name,b.definition_key) COLLATE "C",b.definition_key COLLATE "C",b.definition_revision COLLATE "C"
+                ORDER BY CASE WHEN $5 AND NOT $9 THEN b.quantity END DESC,
+                         CASE WHEN $5 AND $9 THEN b.quantity END ASC,
+                         coalesce(m.name,b.definition_key) COLLATE "C",b.definition_key COLLATE "C",b.definition_revision COLLATE "C"
                 LIMIT 33 OFFSET $2
-            "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).bind(excluded_keys).fetch_all(&mut *tx).await?;
+            "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).bind(excluded_keys).bind(ascending).fetch_all(&mut *tx).await?;
             let more = rows.len() > 32;
             let rows = rows.into_iter().take(32).map(|row| stash_row(native, row)).collect::<Result<Vec<_>, DurabilityError>>()?;
             super::super::command_replay::finish_receipt_read(tx, deadline).await?;
