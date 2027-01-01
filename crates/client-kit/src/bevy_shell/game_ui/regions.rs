@@ -14,49 +14,56 @@ pub fn setup(
         .spawn((
             GameRoot,
             bevy::input_focus::tab_navigation::TabGroup::new(0),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "hud.root",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             GlobalZIndex(0),
         ))
         .id();
     // Left sidebar | centre | right sidebars, every column the full window height.
     let main = commands
-        .spawn(Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            min_height: px(0.),
-            height: percent(100.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "hud.main",
+            Node {
+                flex_grow: 1.,
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     let map_row = commands
-        .spawn(Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_grow: 1.,
-            // The slots of the side bars take the row's height and never ask for more.
-            flex_basis: px(0.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "hud.map_row",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                // The slots of the side bars take the row's height and never ask for more.
+                flex_basis: px(0.),
+                ..default()
+            },
+        ))
         .id();
     let status_bar = region(&mut commands);
     // The world camera draws under this node, so the node has no background of its own.
     let world = commands
         .spawn((
             WorldRegion,
-            Node {
-                min_width: px(0.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "hud.world",
+                Node {
+                    flex_grow: 1.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let bars = commands
@@ -138,14 +145,16 @@ pub fn setup(
         let pane = commands
             .spawn((
                 hud_panes::WidgetPane,
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_grow: 1.,
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
+                sheet::styled(
+                    "sidebar.widgets",
+                    Node {
+                        width: percent(100.),
+                        flex_grow: 1.,
+                        flex_direction: FlexDirection::Column,
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                ),
                 bevy::ui_widgets::ScrollArea,
             ))
             .id();
@@ -298,11 +307,14 @@ pub fn setup(
 
 pub fn region(commands: &mut Commands) -> Entity {
     commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "hud.region",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id()
 }

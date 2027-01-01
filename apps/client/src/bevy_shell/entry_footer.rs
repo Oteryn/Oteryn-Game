@@ -4,6 +4,7 @@ use super::{
     login::{EntryArt, masthead::LoginFooterParent},
     owner::HostOwner,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::localization::set_default;
 
@@ -53,14 +54,15 @@ fn spawn(
         let layer = commands
             .spawn((
                 StatusLayer,
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: px(0.),
-                    left: px(0.),
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "entry.status",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
                 GlobalZIndex(202),
             ))

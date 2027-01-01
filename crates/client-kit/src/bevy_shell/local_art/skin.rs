@@ -2,6 +2,7 @@
 //! bars, sliders, combo boxes, menu separators and progress bars. Every window uses these parts,
 //! so one place changes them all.
 use super::{Art, LocalArt};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     ui::{Checked, Pressed, UiSystems, VisualBox},
@@ -443,14 +444,17 @@ fn marked(
             commands.spawn((
                 ImageNode::new(pictures[0].clone()),
                 States(pictures),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(-1.),
-                    top: px(-1.),
-                    width: px(side as f32),
-                    height: px(side as f32),
-                    ..default()
-                },
+                sheet::styled(
+                    "part.control_picture",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(-1.),
+                        top: px(-1.),
+                        width: px(side as f32),
+                        height: px(side as f32),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
                 ChildOf(entity),
             ));

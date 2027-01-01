@@ -396,11 +396,14 @@ fn project(
                     .spawn((
                         RiskFill,
                         crate::bevy_shell::local_art::skin::Dress::Points,
-                        Node {
-                            width: percent((ratio * 100.) as f32),
-                            height: percent(100.),
-                            ..default()
-                        },
+                        sheet::styled(
+                            "unjustified.bar.fill",
+                            Node {
+                                width: percent((ratio * 100.) as f32),
+                                height: percent(100.),
+                                ..default()
+                            },
+                        ),
                         BackgroundColor(color),
                     ))
                     .id();
@@ -426,11 +429,14 @@ fn label(commands: &mut Commands, skins: &Skins, root: Entity, text: &str) -> En
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "unjustified.text",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(child);

@@ -46,10 +46,13 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
             .spawn((
                 kind,
                 source::text("", font.clone()),
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "death_report.line",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .try_insert((TextColor(color), TextLayout::default()))
             .id();

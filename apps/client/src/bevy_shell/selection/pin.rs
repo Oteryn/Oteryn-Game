@@ -1,6 +1,7 @@
 //! Pinned characters: the roster order, the pin control of a row and its tooltip.
 use super::super::selection_bridge::SelectionRequest;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::play::ReferencePreferences;
 use bevy::picking::events::{PointerEnter, PointerLeave};
 
@@ -70,16 +71,16 @@ pub(super) fn button(
         .spawn((
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            Node {
-                width: px(24.),
-                height: px(24.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.pin",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             if pinned {
                 (Paint(Role::SelectionButtonPrimary), Surface::Primary)
             } else {
@@ -99,12 +100,15 @@ pub(super) fn button(
             } else {
                 Role::SelectionMuted
             }),
-            Node {
-                width: px(width),
-                height: px(height),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "selection.pin.mark",
+                Node {
+                    width: px(width),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(pin),
         ));
@@ -143,17 +147,19 @@ pub(super) fn button(
                     let tip = commands
                         .spawn((
                             PinTip,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(left),
-                                top: px(top),
-                                width: px(TIP.x),
-                                height: px(TIP.y),
-                                border: px(1.).all(),
-                                align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
+                            sheet::styled(
+                                "selection.pin.tip",
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: px(left),
+                                    top: px(top),
+                                    width: px(TIP.x),
+                                    height: px(TIP.y),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                            ),
                             ZIndex(10),
                             Paint(Role::SelectionPanel),
                             Surface::Panel,

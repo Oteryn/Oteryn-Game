@@ -270,14 +270,15 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
             commands.spawn((
                 ChildOf(preview),
                 Pickable::IGNORE,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(3. * x as f32),
-                    top: px(3. * y as f32),
-                    width: px(3.),
-                    height: px(3.),
-                    ..default()
-                },
+                sheet::styled(
+                    "minimap.marker.pixel",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(3. * x as f32),
+                        top: px(3. * y as f32),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(palette_color(icon.palette)),
             ));
         }

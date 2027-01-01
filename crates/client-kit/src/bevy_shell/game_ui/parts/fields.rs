@@ -136,14 +136,15 @@ pub fn clear_button(
             mark(
                 commands,
                 entity,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(5. + x as f32),
-                    top: px(5. + step as f32),
-                    width: px(2.),
-                    height: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "part.clear.mark",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(5. + x as f32),
+                        top: px(5. + step as f32),
+                        ..default()
+                    },
+                ),
                 Color::srgb_u8(210, 205, 193),
             );
         }

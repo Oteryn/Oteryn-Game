@@ -114,15 +114,18 @@ impl Meter {
                 };
                 commands.spawn((
                     ChildOf(graph),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left,
-                        top,
-                        width,
-                        height,
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb_u8(23, 23, 23)),
+                    sheet::styled(
+                        "analyser.meter.grid",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left,
+                            top,
+                            width,
+                            height,
+                            ..default()
+                        },
+                    ),
+                    sheet::background("analyser.meter.grid"),
                     Pickable::IGNORE,
                 ));
             }
@@ -131,13 +134,16 @@ impl Meter {
             commands.spawn((
                 ChildOf(graph),
                 source::text(format!("{}", (i - 4) * minutes / 4), font),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(i as f32 * 25.),
-                    margin: UiRect::left(px(if i == 4 { -4. } else { -9. })),
-                    bottom: px(-15.),
-                    ..default()
-                },
+                sheet::styled(
+                    "analyser.meter.time",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(i as f32 * 25.),
+                        margin: UiRect::left(px(if i == 4 { -4. } else { -9. })),
+                        bottom: px(-15.),
+                        ..default()
+                    },
+                ),
             ));
         }
         let mut axis_font = source::font(skins.font.clone(), false);
@@ -194,13 +200,14 @@ impl Meter {
             ChildOf(graph),
             source::text(unit, unit_font),
             UiTransform::from_rotation(Rot2::degrees(-90.)),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(-30.),
-                top: px(35.),
-                width: px(74.),
-                ..default()
-            },
+            sheet::styled(
+                "analyser.meter.unit",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(-30.),
+                    ..default()
+                },
+            ),
             ZIndex(2),
         ));
         let fill = commands
@@ -224,12 +231,15 @@ impl Meter {
                 commands
                     .spawn((
                         ChildOf(graph),
-                        Node {
-                            flex_basis: px(0.),
-                            flex_grow: 1.,
-                            height: px(0.),
-                            ..default()
-                        },
+                        sheet::styled(
+                            "analyser.meter.bar",
+                            Node {
+                                flex_basis: px(0.),
+                                flex_grow: 1.,
+                                height: px(0.),
+                                ..default()
+                            },
+                        ),
                         BackgroundColor(color),
                         Pickable::IGNORE,
                     ))

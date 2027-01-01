@@ -235,14 +235,15 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
         .spawn((
             PopupScrim,
             GlobalZIndex(260),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "popup.scrim",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.01)),
         ))
         .id();
@@ -253,17 +254,20 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
             bevy::ui_widgets::ScrollArea,
             GlobalZIndex(261),
             source::frame(look.frame.clone(), [PADDING; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(anchor.x),
-                top: px(anchor.y),
-                max_height: vh(100.),
-                overflow: Overflow::scroll_y(),
-                padding: UiRect::all(px(PADDING)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(ENTRY_SPACING),
-                ..default()
-            },
+            sheet::styled(
+                "popup.menu",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(anchor.x),
+                    top: px(anchor.y),
+                    max_height: vh(100.),
+                    overflow: Overflow::scroll_y(),
+                    padding: UiRect::all(px(PADDING)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(ENTRY_SPACING),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb_u8(54, 54, 54)),
         ))
         .id();
@@ -319,12 +323,15 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                     let check = commands
                         .spawn((
                             Pickable::IGNORE,
-                            Node {
-                                width: px(CHECK_SIZE),
-                                height: px(CHECK_SIZE),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
+                            sheet::styled(
+                                "popup.check",
+                                Node {
+                                    width: px(CHECK_SIZE),
+                                    height: px(CHECK_SIZE),
+                                    flex_shrink: 0.,
+                                    ..default()
+                                },
+                            ),
                         ))
                         .id();
                     match image {
@@ -349,10 +356,13 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                 let caption = commands
                     .spawn((
                         source::text(label.as_str(), source::font(look.font.clone(), false)),
-                        Node {
-                            flex_grow: 1.,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "popup.caption",
+                            Node {
+                                flex_grow: 1.,
+                                ..default()
+                            },
+                        ),
                     ))
                     .id();
                 commands.entity(entry).add_child(caption);
@@ -361,11 +371,14 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                         .spawn((
                             PopupShortcut,
                             source::text(*shortcut, source::font(look.font.clone(), false)),
-                            Node {
-                                margin: UiRect::left(px(SHORTCUT_GAP)),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
+                            sheet::styled(
+                                "popup.shortcut",
+                                Node {
+                                    margin: UiRect::left(px(SHORTCUT_GAP)),
+                                    flex_shrink: 0.,
+                                    ..default()
+                                },
+                            ),
                         ))
                         .id();
                     commands.entity(entry).add_child(hint);

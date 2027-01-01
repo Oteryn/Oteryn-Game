@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::Activate;
 
 const AREA_H: f32 = 15.;
@@ -33,17 +34,19 @@ pub fn setup(commands: &mut Commands, skins: &Skins, generation: u64) -> Entity 
         .id();
     commands
         .spawn((
-            Name::new("Minimap current area"),
             AreaRow(generation),
-            Node {
-                display: Display::None,
-                // Overlay only the action. Its reply still flows below the viewport.
-                margin: UiRect::top(px(-AREA_H)),
-                padding: UiRect::left(px(otui::MAP_LEFT - 2.)),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "Minimap current area",
+                Node {
+                    display: Display::None,
+                    // Overlay only the action. Its reply still flows below the viewport.
+                    margin: UiRect::top(px(-AREA_H)),
+                    padding: UiRect::left(px(otui::MAP_LEFT - 2.)),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .add_children(&[button, text])
         .id()

@@ -25,15 +25,15 @@ pub fn progress(
 ) -> Entity {
     let fill = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(0.),
-                min_width: px(1.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "part.progress.fill",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(0.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(color),
             Dress::Progress,
             Pickable::IGNORE,
@@ -135,7 +135,7 @@ pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
     commands.entity(parent).add_child(id);
 }
 
-pub fn mark(commands: &mut Commands, parent: Entity, node: Node, color: Color) {
+pub fn mark(commands: &mut Commands, parent: Entity, node: impl Bundle, color: Color) {
     commands.spawn((
         node,
         BackgroundColor(color),
@@ -157,14 +157,17 @@ pub fn arrow(commands: &mut Commands, parent: Entity, right: bool) {
         mark(
             commands,
             parent,
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(x),
-                top: px(y),
-                width: px(w),
-                height: px(h),
-                ..default()
-            },
+            sheet::styled(
+                "part.arrow",
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(x),
+                    top: px(y),
+                    width: px(w),
+                    height: px(h),
+                    ..default()
+                },
+            ),
             Color::srgb_u8(210, 205, 193),
         );
     }

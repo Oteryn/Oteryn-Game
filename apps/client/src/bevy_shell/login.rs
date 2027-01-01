@@ -1,4 +1,5 @@
 //! Shared connection form. Only the existing native-login owner validates and saves settings.
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, ui::Pressed, window::PrimaryWindow};
 use front_page::{full as layer, png};
 #[path = "../launcher/window_chrome.rs"]
@@ -128,15 +129,18 @@ pub(super) fn setup(
             LoginDialog,
             GameModal,
             GlobalZIndex(150),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             Paint(Role::LoginBackdrop),
             TabGroup {
                 order: 2,
@@ -148,10 +152,13 @@ pub(super) fn setup(
         // The shared fonts and artwork also belong to the subsequent realm and character screens.
         commands
             .spawn((
-                Node {
-                    display: Display::None,
-                    ..default()
-                },
+                sheet::styled(
+                    "login.hidden",
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
                 ChildOf(modal),
             ))
             .id()
@@ -167,13 +174,14 @@ pub(super) fn setup(
     let advanced = commands
         .spawn((
             AdvancedFields,
-            Name::new("login.advanced_fields"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.advanced_fields",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let body = if launcher.is_none() {
@@ -203,12 +211,13 @@ pub(super) fn setup(
         let frame = commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    min_height: px(20.),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.field.frame",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let input = commands
@@ -224,13 +233,13 @@ pub(super) fn setup(
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
                 TabIndex(index as i32),
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    min_height: px(20.),
-                    padding: UiRect::axes(px(4.), px(2.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.field",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(frame).add_child(input);
@@ -247,12 +256,15 @@ pub(super) fn setup(
         );
     }
     let footer = commands
-        .spawn(Node {
-            width: percent(100.),
-            align_items: AlignItems::FlexStart,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "login.footer",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::FlexStart,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     if launcher.is_none() {
         hero::actions(&mut commands, &page, footer, &mut images)?;
@@ -260,11 +272,13 @@ pub(super) fn setup(
     let progress = commands
         .spawn((
             LoginProgress,
-            Node {
-                display: Display::None,
-                margin: UiRect::vertical(px(8.)),
-                ..default()
-            },
+            sheet::styled(
+                "login.progress",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             front_page::label("", &page.sans, 13., Role::LoginNote),
         ))
         .id();
@@ -295,15 +309,18 @@ pub(super) fn setup(
             LoginAlert,
             GameModal,
             GlobalZIndex(160),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.alert.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     help::alert(&mut commands, alert, &page.sans);
@@ -493,18 +510,23 @@ pub(super) fn install_chrome(app: &mut App) {
 
 fn setup_chrome(mut commands: Commands, mut images: ResMut<Assets<Image>>) -> Result {
     let root = commands
-        .spawn((EntryChrome, layer(), Pickable::IGNORE, GlobalZIndex(201)))
+        .spawn((
+            EntryChrome,
+            sheet::styled("entry.chrome", layer()),
+            Pickable::IGNORE,
+            GlobalZIndex(201),
+        ))
         .id();
     let mast = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(6.),
-                top: px(0.),
-                height: px(40.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "entry.controls",
+                Node {
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();

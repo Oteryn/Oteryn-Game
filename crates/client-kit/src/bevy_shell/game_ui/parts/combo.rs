@@ -130,15 +130,17 @@ impl Opener<'_, '_> {
                     combo: entity,
                     window: Vec2::new(window.width(), window.height()),
                 },
-                Name::new("Combo box menu"),
                 GameModal,
                 style::MENU_LAYER,
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "Combo box menu",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .observe(outside)
             .id();
@@ -165,15 +167,17 @@ impl Opener<'_, '_> {
             .spawn((
                 ScrollArea,
                 ScrollPosition(Vec2::new(0., first as f32 * ENTRY)),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "part.combo.entries",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        height: percent(100.),
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 ChildOf(frame),
             ))
             .id();

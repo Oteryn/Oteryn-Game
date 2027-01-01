@@ -87,13 +87,15 @@ pub fn spawn(
     let caption = commands
         .spawn((RowCaption(row.entity), source::text(name(row), font)))
         .try_insert((
-            Node {
-                // Let party marks consume their own space, then measure the remaining width.
-                min_width: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                ..default()
-            },
+            // Let party marks consume their own space, then measure the remaining width.
+            sheet::styled(
+                "battle.row.caption",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            ),
             TextLayout::linebreak(bevy::text::LineBreak::NoWrap),
             TextColor(marks::row_colors(row.entity, target, None, false).0),
         ))
@@ -139,11 +141,14 @@ fn health_track(commands: &mut Commands, row: &WorldSpatialEntity) -> Entity {
     let fill = commands
         .spawn((
             HealthFill(row.entity),
-            Node {
-                width: percent(f32::from(health.min(100))),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "battle.row.health.fill",
+                Node {
+                    width: percent(f32::from(health.min(100))),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             BackgroundColor(crate::bevy_shell::health_circle::health_colour(
                 u32::from(health),
                 100,

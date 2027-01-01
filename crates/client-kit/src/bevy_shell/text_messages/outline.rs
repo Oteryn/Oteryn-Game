@@ -1,6 +1,7 @@
 //! The black edge around the lines over the map.
 use super::*;
 use crate::bevy_shell::text_outline::{COPIES, LINE_PX, Outline};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     text::LineHeight,
     ui::{ComputedNode, UiGlobalTransform, widget::TextShadow},
@@ -25,11 +26,14 @@ pub(super) fn copies(commands: &mut Commands, skins: &Skins, lines: &[Entity]) -
                         "",
                         oteryn_client_ui_bevy::font(skins.font.clone(), false),
                     ),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        display: Display::None,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "text_messages.outline",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            ..default()
+                        },
+                    ),
                 ))
                 .insert((
                     Outline,

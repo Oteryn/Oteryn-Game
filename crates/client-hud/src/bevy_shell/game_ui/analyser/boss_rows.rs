@@ -1,5 +1,6 @@
 //! One row per boss with its cooldown; a click opens the boss in the Bosstiary.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{portraits::Portrait, species::species},
     ui::{Control as Toolbar, toolbar},
@@ -103,14 +104,15 @@ pub(super) fn replace(
                 ChildOf(row),
                 *portrait,
                 Pickable::IGNORE,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(1.),
-                    top: px(1.),
-                    width: px(PICTURE),
-                    height: px(PICTURE),
-                    ..default()
-                },
+                sheet::styled(
+                    "analyser.boss.picture",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(PICTURE),
+                        height: px(PICTURE),
+                        ..default()
+                    },
+                ),
             ));
         }
         let mut line = |text: &str, top: f32| {
@@ -118,12 +120,15 @@ pub(super) fn replace(
                 .spawn(source::button_caption(text, skins.font.clone()))
                 .try_insert((
                     ChildOf(row),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(PICTURE + 6.),
-                        top: px(top),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "analyser.boss.text",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(PICTURE + 6.),
+                            top: px(top),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id()
         };

@@ -13,15 +13,18 @@ pub fn spawn(
         .spawn((
             Pickable::IGNORE,
             ImageNode::new(handle.clone()),
-            Node {
-                width: px(size.x as f32),
-                height: px(size.y as f32),
-                // OTUI rounds the leading inset down when the spare width is odd.
-                margin: UiRect::right(px((size.x % 2) as f32)),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "battle.filters.icon",
+                Node {
+                    width: px(size.x as f32),
+                    height: px(size.y as f32),
+                    // OTUI rounds the leading inset down when the spare width is odd.
+                    margin: UiRect::right(px((size.x % 2) as f32)),
+                    max_width: percent(100.),
+                    max_height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands

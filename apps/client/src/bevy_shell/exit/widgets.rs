@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::input_focus::{FocusCause, tab_navigation::TabIndex};
 use oteryn_client_ui::localization::{Language, current};
 use oteryn_client_ui_bevy as source;
@@ -31,19 +32,21 @@ fn logout(
 pub(super) fn setup(mut commands: Commands) {
     commands.spawn((
         Overlay,
-        Name::new("exit.dialog"),
         GameModal,
         GlobalZIndex(220),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            display: Display::None,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-        BackgroundColor(Color::srgba_u8(0, 0, 0, 90)),
+        sheet::styled(
+            "exit.dialog",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                display: Display::None,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
+        sheet::background("exit.dialog"),
     ));
 }
 /// Any button that answers the exit dialog.
@@ -105,20 +108,21 @@ pub(super) fn project(
                 order: 220,
                 modal: true,
             },
-            Name::new("exit.panel"),
-            Node {
-                width: px(layout.min_width.max(if playing { 392. } else { 294. })),
-                max_width: percent(94.),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect {
-                    top: px(layout.top),
-                    bottom: px(13.),
-                    left: px(layout.left),
-                    right: px(layout.right),
+            sheet::styled(
+                "exit.panel",
+                Node {
+                    width: px(layout.min_width.max(if playing { 392. } else { 294. })),
+                    max_width: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect {
+                        top: px(layout.top),
+                        bottom: px(13.),
+                        left: px(layout.left),
+                        right: px(layout.right),
+                    },
+                    ..default()
                 },
-                row_gap: px(0.),
-                ..default()
-            },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -154,34 +158,38 @@ Choose Logout to leave the world safely."
         .insert((
             TextLayout::default(),
             TextColor(layout.color),
+            sheet::styled_as(
+                "exit.prompt",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
+        ));
+    commands.spawn((
+        sheet::styled(
+            "exit.separator",
             Node {
+                margin: UiRect::top(px(layout.separator_gap)),
                 width: percent(100.),
                 ..default()
             },
-        ));
-    commands.spawn((
-        Node {
-            margin: UiRect::top(px(layout.separator_gap)),
-            height: px(2.),
-            width: percent(100.),
-            border: UiRect::bottom(px(1.)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb_u8(91, 91, 91)),
-        BackgroundColor(Color::srgb_u8(24, 24, 24)),
+        ),
+        sheet::border_color("exit.separator"),
+        sheet::background("exit.separator"),
         ChildOf(panel),
     ));
     let footer = commands
         .spawn((
-            Name::new("exit.footer"),
-            Node {
-                justify_content: JustifyContent::Center,
-                margin: UiRect::top(px(layout.footer_gap)),
-                column_gap: px(10.),
-                row_gap: px(4.),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
+            sheet::styled(
+                "exit.footer",
+                Node {
+                    justify_content: JustifyContent::Center,
+                    margin: UiRect::top(px(layout.footer_gap)),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();

@@ -123,16 +123,18 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands
         .spawn((
             LensRoot,
-            Name::new("Help lens"),
             super::game_ui::GameModal,
             GlobalZIndex(150),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "Help lens",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .observe(lens_click);
     let root = commands

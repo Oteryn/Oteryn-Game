@@ -149,14 +149,17 @@ pub fn item_appearances(
                     let child = commands
                         .spawn((
                             node,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: percent((draw.offset[0] - min[0]) as f32 * scale),
-                                top: percent((draw.offset[1] - min[1]) as f32 * scale),
-                                width: percent(32. * scale),
-                                height: percent(32. * scale),
-                                ..default()
-                            },
+                            sheet::styled(
+                                "part.item.cell",
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: percent((draw.offset[0] - min[0]) as f32 * scale),
+                                    top: percent((draw.offset[1] - min[1]) as f32 * scale),
+                                    width: percent(32. * scale),
+                                    height: percent(32. * scale),
+                                    ..default()
+                                },
+                            ),
                             ZIndex(index as i32),
                             Pickable::IGNORE,
                         ))
@@ -214,18 +217,20 @@ pub fn item_appearances(
                 };
                 let decoration = commands
                     .spawn((
-                        Name::new("Loot value border"),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            width: size,
-                            height: size,
-                            border,
-                            left: if left { px(0.) } else { Val::Auto },
-                            right: if left { Val::Auto } else { px(0.) },
-                            top: if top { px(0.) } else { Val::Auto },
-                            bottom: if top { Val::Auto } else { px(0.) },
-                            ..default()
-                        },
+                        sheet::styled(
+                            "Loot value border",
+                            Node {
+                                position_type: PositionType::Absolute,
+                                width: size,
+                                height: size,
+                                border,
+                                left: if left { px(0.) } else { Val::Auto },
+                                right: if left { Val::Auto } else { px(0.) },
+                                top: if top { px(0.) } else { Val::Auto },
+                                bottom: if top { Val::Auto } else { px(0.) },
+                                ..default()
+                            },
+                        ),
                         BorderColor::all(color),
                         ZIndex(20),
                         Pickable::IGNORE,

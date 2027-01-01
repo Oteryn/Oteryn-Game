@@ -4,6 +4,7 @@ use super::{
     stack::{BAND, Tree, shown},
     viewport,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{GameModal, hud_panes::SidebarWidgets},
     owner::HostOwner,
@@ -165,30 +166,35 @@ pub fn open(
             MenuLayer(window),
             GameModal,
             depth,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "window.menu.layer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let menu = commands
         .spawn((
             WindowMenu(entries.len()),
             ChildOf(layer),
-            Name::new("window.menu"),
             GlobalZIndex(depth.0.saturating_add(1)),
             source::frame(skins.frame.clone(), [4.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(at.x),
-                top: px(at.y),
-                padding: px(PADDING).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(GAP),
-                ..default()
-            },
+            sheet::styled(
+                "window.menu",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(at.x),
+                    top: px(at.y),
+                    padding: px(PADDING).all(),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(GAP),
+                    ..default()
+                },
+            ),
         ))
         .id();
     for entry in entries {

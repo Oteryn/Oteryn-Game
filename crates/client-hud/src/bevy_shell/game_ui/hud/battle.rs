@@ -613,20 +613,23 @@ pub fn project(
         .unwrap_or_default();
     let filter_gap = sheet::layout("battle.filters.row", Node::default()).column_gap;
     let filters = commands
-        .spawn(Node {
-            width: percent(100.),
-            display: if compact {
-                Display::None
-            } else {
-                Display::Flex
+        .spawn(sheet::styled(
+            "battle.filters.plain",
+            Node {
+                width: percent(100.),
+                display: if compact {
+                    Display::None
+                } else {
+                    Display::Flex
+                },
+                min_height: px(if docked { otui::FILTER_H } else { button_size }),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                row_gap: sheet::layout("battle.filters", Node::default()).row_gap,
+                ..default()
             },
-            min_height: px(if docked { otui::FILTER_H } else { button_size }),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: sheet::layout("battle.filters", Node::default()).row_gap,
-            ..default()
-        })
+        ))
         .id();
     if docked {
         commands
@@ -670,11 +673,14 @@ pub fn project(
     // Six 20 px cells and five 2 px gaps. Standalone lists also need a menu button.
     let [first_row, second_row] = [(); 2].map(|()| {
         let row = commands
-            .spawn(Node {
-                width: percent(100.),
-                column_gap: filter_gap,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "battle.filters.plain_row",
+                Node {
+                    width: percent(100.),
+                    column_gap: filter_gap,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(filters).add_child(row);
         row

@@ -1,5 +1,6 @@
 //! Offer the previous choice only after the account directory confirms it.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::{bevy_shell::login::EntryArt, character_selection::CharacterRow};
 
 pub(super) fn select(
@@ -55,7 +56,7 @@ pub(super) fn render(
     let crop = size * (extent / size).min_element();
     let start = (extent - crop) * 0.5;
     commands.spawn((
-        full(),
+        sheet::styled("selection.welcome.scene", full()),
         ImageNode {
             rect: Some(Rect::from_corners(start, start + crop)),
             image_mode: bevy::ui::widget::NodeImageMode::Stretch,
@@ -65,23 +66,25 @@ pub(super) fn render(
         ChildOf(root),
     ));
     commands.spawn((
-        full(),
+        sheet::styled("selection.welcome.shade", full()),
         Paint(Role::WelcomeShade),
         Pickable::IGNORE,
         ChildOf(root),
     ));
     let panel = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(8.5),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12.),
-                align_items: AlignItems::FlexStart,
-                max_width: percent(80.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.welcome",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(8.5),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexStart,
+                    max_width: percent(80.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             TabGroup {
                 order: 5,
                 modal: true,
@@ -96,12 +99,13 @@ pub(super) fn render(
     realm_view::label(commands, panel, &art.serif, &row.character.name, 30., light);
     let info = commands
         .spawn((
-            Node {
-                column_gap: px(12.),
-                align_items: AlignItems::Center,
-                margin: UiRect::bottom(px(12.)),
-                ..default()
-            },
+            sheet::styled(
+                "selection.welcome.place",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();

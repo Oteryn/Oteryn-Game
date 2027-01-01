@@ -5,6 +5,7 @@ mod realm_view;
 mod route;
 mod sort;
 mod welcome;
+use crate::bevy_shell::ui::sheet;
 use route::{Entry, Stage};
 mod training;
 use super::selection_bridge;
@@ -131,15 +132,18 @@ pub(super) fn setup(
         Picker,
         GameModal,
         GlobalZIndex(200),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "selection.overlay",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+        ),
         Paint(Role::SelectionScrim),
     ));
 }

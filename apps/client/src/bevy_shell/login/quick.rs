@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
     Interface,
@@ -219,10 +220,13 @@ fn btn(
 }
 fn line(c: &mut Commands, p: Entity, h: f32) -> Entity {
     c.spawn((
-        Node {
-            justify_content: JustifyContent::SpaceBetween,
-            ..row(percent(100.), h)
-        },
+        sheet::styled(
+            "login.quick.line",
+            Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(percent(100.), h)
+            },
+        ),
         ChildOf(p),
     ))
     .id()
@@ -262,26 +266,29 @@ fn render(
                 order: 10,
                 modal: true,
             },
-            Node {
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..full()
-            },
+            sheet::styled(
+                "login.quick.overlay",
+                Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..full()
+                },
+            ),
             Paint(Role::QuickScrim),
         ))
         .id();
     pop.root = Some(root);
     let panel = c
         .spawn((
-            Node {
-                width: px(360.),
-                max_height: percent(97.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(4.)),
-                border: UiRect::all(px(1.)),
-                ..default()
-            },
+            sheet::styled(
+                "login.quick.panel",
+                Node {
+                    max_height: percent(97.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             bevy::ui_widgets::ScrollArea,
             surface(),
             ChildOf(root),
@@ -297,22 +304,23 @@ fn render(
     };
     title(&mut c, panel, name, f);
     let close = btn(&mut c, panel, f, "×", Action::Cancel, 32., 28., false);
-    c.entity(close).insert(Node {
-        position_type: PositionType::Absolute,
-        top: px(0.),
-        right: px(0.),
-        border: UiRect::all(px(1.)),
-        ..row(px(32.), 28.)
-    });
+    c.entity(close).insert(sheet::styled(
+        "login.quick.close",
+        Node {
+            position_type: PositionType::Absolute,
+            ..row(px(32.), 28.)
+        },
+    ));
     focus.set(close, FocusCause::Navigated);
     let body = c
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(12.)),
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "login.quick.body",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -325,12 +333,13 @@ fn render(
             ("O kliencie", Action::Show(View::About)),
         ] {
             let b = btn(&mut c, body, f, name, a, 326., 33., false);
-            c.entity(b).insert(Node {
-                padding: UiRect::horizontal(px(10.)),
-                justify_content: JustifyContent::SpaceBetween,
-                border: UiRect::all(px(1.)),
-                ..row(percent(100.), 33.)
-            });
+            c.entity(b).insert(sheet::styled(
+                "login.quick.help_row",
+                Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(percent(100.), 33.)
+                },
+            ));
             c.spawn((label(">", f, 13., Role::LoginNote), ChildOf(b)));
         }
     } else if view == View::Illustrations {
@@ -432,11 +441,7 @@ fn render(
         };
         c.spawn((
             label(msg, f, 13., Role::LoginNote),
-            Node {
-                width: px(323.),
-                margin: UiRect::vertical(px(10.)),
-                ..default()
-            },
+            sheet::styled("login.quick.text", Node::default()),
             ChildOf(body),
         ));
         if view == View::How && crate::bevy_shell::preview_selection::available(&owner) {

@@ -54,12 +54,14 @@ pub fn message_row(
             bevy::text::TextReadWriteMode::ReadOnly,
             TextCursorStyle::default(),
             source::text(text, font.clone()),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                min_height: px(15.),
-                ..default()
-            },
+            sheet::styled(
+                "chat.message",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .try_insert((
             chat_font(font_size),
@@ -90,10 +92,13 @@ pub fn message_row(
             .spawn((
                 source::text("", font.clone()),
                 chat_font(font_size),
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "chat.message.rich",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .try_insert((TextLayout::default(), line_height))
             .id();
@@ -135,11 +140,13 @@ pub fn message_row(
             TextLayout::default(),
             Visibility::Hidden,
             Pickable::IGNORE,
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "chat.message.measure",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ));
     }
     entity

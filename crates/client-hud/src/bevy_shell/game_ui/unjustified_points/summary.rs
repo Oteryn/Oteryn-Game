@@ -119,11 +119,14 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
         let fill = commands
             .spawn((
                 Fill(period),
-                Node {
-                    width: percent(0.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "unjustified.period.fill",
+                    Node {
+                        width: percent(0.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::NONE),
                 Dress::Points,
             ))
@@ -403,11 +406,13 @@ pub(super) fn hint(
     let factor = scale.map_or(1., |scale| scale.0.max(0.01));
     let size = Vec2::new(window.width(), window.height()) / factor;
     let pointer = cursor / factor;
-    let mut node = Node {
-        position_type: PositionType::Absolute,
-        padding: UiRect::all(px(6.)),
-        ..default()
-    };
+    let (name, mut node, mark) = sheet::styled(
+        "Unjustified points tooltip",
+        Node {
+            position_type: PositionType::Absolute,
+            ..default()
+        },
+    );
     if pointer.x > size.x * 0.5 {
         node.right = px(size.x - pointer.x + 10.);
     } else {
@@ -422,10 +427,9 @@ pub(super) fn hint(
         commands
             .spawn((
                 Tooltip,
-                Name::new("Unjustified points tooltip"),
-                node,
+                (name, node, mark),
                 source::text(&value, source::font(skins.font.clone(), false)),
-                BackgroundColor(Color::srgb_u8(25, 25, 25)),
+                sheet::background("Unjustified points tooltip"),
                 GlobalZIndex(160),
             ))
             .id(),

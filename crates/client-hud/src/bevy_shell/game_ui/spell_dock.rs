@@ -176,11 +176,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let badge = super::art::fixed(c, &s.font, "control-spellbook", Vec2::splat(13.));
     c.entity(bar).add_child(badge);
     let title = label(c, s, bar, tr("Spell List"));
-    c.entity(title).try_insert(Node {
-        flex_grow: 1.,
-        overflow: Overflow::clip(),
-        ..default()
-    });
+    c.entity(title).try_insert(sheet::styled(
+        "spells.dock.title.text",
+        Node {
+            flex_grow: 1.,
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    ));
     button(c, s, bar, "=", Action::Journal, 13., 13.);
     button(
         c,
@@ -195,11 +198,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let body = container(
         c,
         root,
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "spells.dock.body",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
         65,
     );
     c.entity(body).try_insert(Body);
@@ -255,13 +261,16 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let results = container(
         c,
         body,
-        Node {
-            width: percent(100.),
-            // Reserve the list, filter, title and nine detail lines during loading.
-            min_height: px(LISTED + 18. + 18. + 9. * 14.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "spells.dock.results",
+            Node {
+                width: percent(100.),
+                // Reserve the list, filter, title and nine detail lines during loading.
+                min_height: px(LISTED + 18. + 18. + 9. * 14.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
         65,
     );
     c.entity(results).try_insert(Results);
@@ -373,11 +382,13 @@ fn entry_row(
     let lines = c
         .spawn((
             Pickable::IGNORE,
-            Node {
-                flex_direction: FlexDirection::Column,
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "spells.row.lines",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     c.entity(row).add_child(lines);
@@ -437,14 +448,17 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
     let list = container(
         c,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(LISTED),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            overflow: Overflow::scroll_y(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.dock.rows",
+            Node {
+                width: percent(100.),
+                height: px(LISTED),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ),
         36,
     );
     c.entity(list)
@@ -530,32 +544,39 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
         let caption = container(
             c,
             line,
-            Node {
-                width: percent(49.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::FlexEnd,
-                ..default()
-            },
+            sheet::styled(
+                "spells.details.name",
+                Node {
+                    width: percent(49.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+            ),
             tint,
         );
         let caption_text = label(c, s, caption, &format!("{}:", tr(key)));
         c.entity(caption_text).try_insert((
             TextLayout::justify(Justify::Right),
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "spells.details.name.text",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ));
         let v = label(c, s, line, val);
         c.entity(v).try_insert((
-            TextColor(Color::srgb_u8(233, 233, 233)),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::text_color("spells.details.value"),
+            sheet::styled(
+                "spells.details.value",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            ),
             TextLayout::default(),
         ));
     }

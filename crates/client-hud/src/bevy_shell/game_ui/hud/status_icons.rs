@@ -116,10 +116,13 @@ pub(super) fn setup_live_feedback(commands: &mut Commands, skins: &Skins, vitals
             .spawn((
                 kind,
                 source::text("", source::font(skins.font.clone(), true)),
-                Node {
-                    display: Display::None,
-                    ..default()
-                },
+                sheet::styled(
+                    "hud.feedback",
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
             ))
             .try_insert(TextLayout::default())
             .id();

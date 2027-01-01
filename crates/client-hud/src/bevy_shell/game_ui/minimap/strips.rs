@@ -43,14 +43,16 @@ pub fn layers(
             Name::new("Minimap layer"),
             Strip::Floor,
             ImageNode::new(handle.clone()),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(FLOORS_LEFT),
-                top: px(ROSE + otui::ROSE_GAP - 1.),
-                width: px(14.),
-                height: px(TRACK),
-                ..default()
-            },
+            sheet::styled_as(
+                "minimap.floors",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(FLOORS_LEFT),
+                    top: px(ROSE + otui::ROSE_GAP - 1.),
+                    height: px(TRACK),
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (name, action, top) in [
@@ -62,13 +64,16 @@ pub fn layers(
                 Name::new(name),
                 NavigationControl { generation, action },
                 bevy::ui_widgets::Button,
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: percent(top),
-                    width: percent(100.),
-                    height: percent(50.),
-                    ..default()
-                },
+                sheet::styled_as(
+                    "minimap.floor.button",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: percent(top),
+                        width: percent(100.),
+                        height: percent(50.),
+                        ..default()
+                    },
+                ),
             ))
             .observe(navigate)
             .id();

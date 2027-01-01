@@ -3,20 +3,24 @@ use super::{
     language::{LanguageCaption, LanguageOption, LauncherLanguage},
     latency::LoginLatency,
     launcher_ui::choose,
-    music::{MusicButton, MusicState},
+    music::MusicButton,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{
         FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex},
     },
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     text::{FontVariationTag, FontVariations, FontWeight},
     ui_widgets::{Activate, Button},
     window::PrimaryWindow,
 };
 use oteryn_client_ui::localization::Language;
+
+#[path = "footer/icons.rs"]
+mod icons;
+use icons::{load_icons, paint_icons};
 
 #[derive(Resource)]
 pub(super) struct LauncherStatus {
@@ -176,11 +180,13 @@ fn button(commands: &mut Commands, parent: Entity, title: &'static str) -> Entit
             Button,
             TabIndex(0),
             Name::new(title),
-            Node {
-                min_height: px(29.),
-                justify_content: JustifyContent::Center,
-                ..row(5.)
-            },
+            sheet::styled_as(
+                "launcher.footer.button",
+                Node {
+                    justify_content: JustifyContent::Center,
+                    ..row(5.)
+                },
+            ),
         ),
     )
 }
@@ -191,12 +197,15 @@ fn glyph(commands: &mut Commands, parent: Entity, kind: Glyph, size: f32) {
         (
             kind,
             ImageNode::default(),
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "launcher.footer.glyph",
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ),
     );
@@ -217,33 +226,35 @@ pub(super) fn spawn(
         root,
         (
             Part::Bar,
-            Name::new("launcher.footer"),
             ZIndex(2),
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(0.),
-                left: px(0.),
-                width: percent(100.),
-                height: px(if status.is_none() { 36. } else { HEIGHT }),
-                flex_shrink: 0.,
-                border: UiRect::top(px(1.)),
-                padding: UiRect::horizontal(vw(3.8)),
-                ..row(12.)
-            },
-            BorderColor::all(Color::srgba_u8(164, 141, 89, 62)),
+            sheet::styled(
+                "launcher.footer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: px(if status.is_none() { 36. } else { HEIGHT }),
+                    flex_shrink: 0.,
+                    padding: UiRect::horizontal(vw(3.8)),
+                    ..row(12.)
+                },
+            ),
+            sheet::border_color("launcher.footer"),
         ),
     );
     if let Some(status) = status {
-        let keys = child(commands, bar, (Part::Shortcuts, row(8.)));
+        let keys = child(
+            commands,
+            bar,
+            (
+                Part::Shortcuts,
+                sheet::styled("launcher.footer.shortcuts", row(8.)),
+            ),
+        );
         let cap = child(
             commands,
             keys,
             (
-                Node {
-                    border: px(1.).all(),
-                    padding: UiRect::horizontal(px(4.)),
-                    ..default()
-                },
+                sheet::styled("launcher.footer.key", Node::default()),
                 BorderColor::all(EDGE),
             ),
         );
@@ -253,10 +264,13 @@ pub(super) fn spawn(
         commands.entity(status_text).insert((
             Part::Status,
             StatusText,
-            Node {
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "launcher.footer.status",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ));
     } else {
         commands
@@ -268,34 +282,40 @@ pub(super) fn spawn(
         bar,
         (
             Part::Tools,
-            Node {
-                margin: UiRect::left(Val::Auto),
-                flex_grow: if status.is_none() { 1. } else { 0. },
-                ..row(14.)
-            },
+            sheet::styled(
+                "launcher.footer.tools",
+                Node {
+                    margin: UiRect::left(Val::Auto),
+                    flex_grow: if status.is_none() { 1. } else { 0. },
+                    ..row(14.)
+                },
+            ),
         ),
     );
     let ping = child(
         commands,
         tools,
         (
-            Name::new("launcher.login-latency"),
             Part::Reading,
-            Node {
-                margin: UiRect::right(Val::Auto),
-                ..row(8.)
-            },
+            sheet::styled(
+                "launcher.login-latency",
+                Node {
+                    margin: UiRect::right(Val::Auto),
+                    ..row(8.)
+                },
+            ),
         ),
     );
     let bars = child(
         commands,
         ping,
-        Node {
-            align_items: AlignItems::FlexEnd,
-            height: px(12.),
-            column_gap: px(2.),
-            ..default()
-        },
+        sheet::styled(
+            "launcher.footer.bars",
+            Node {
+                align_items: AlignItems::FlexEnd,
+                ..default()
+            },
+        ),
     );
     for height in [4., 7., 10.] {
         child(
@@ -303,11 +323,13 @@ pub(super) fn spawn(
             bars,
             (
                 Meter,
-                Node {
-                    width: px(3.),
-                    height: px(height),
-                    ..default()
-                },
+                sheet::styled(
+                    "launcher.footer.meter",
+                    Node {
+                        height: px(height),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(MUTED),
             ),
         );
@@ -333,15 +355,9 @@ pub(super) fn spawn(
         commands,
         tools,
         (
-            Node {
-                width: px(2.),
-                height: px(19.),
-                margin: UiRect::horizontal(px(6.)),
-                border: UiRect::left(px(1.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(68, 69, 75)),
-            BorderColor::all(Color::srgb_u8(11, 11, 14)),
+            sheet::styled("launcher.footer.divider", Node::default()),
+            sheet::background("launcher.footer.divider"),
+            sheet::border_color("launcher.footer.divider"),
             Pickable::IGNORE,
         ),
     );
@@ -351,13 +367,16 @@ pub(super) fn spawn(
         .insert((
             Menu::Languages,
             Part::Language,
-            Node {
-                min_width: px(105.),
-                padding: UiRect::axes(px(8.), px(0.)),
-                border: UiRect::left(px(1.)),
-                min_height: px(29.),
-                ..row(7.)
-            },
+            sheet::styled_as(
+                "launcher.footer.language",
+                Node {
+                    min_width: px(105.),
+                    min_height: px(29.),
+                    padding: UiRect::axes(px(8.), px(0.)),
+                    border: UiRect::left(px(1.)),
+                    ..row(7.)
+                },
+            ),
             BorderColor::all(Color::srgba_u8(135, 147, 126, 115)),
         ))
         .observe(open);
@@ -384,10 +403,13 @@ pub(super) fn spawn(
     let arrow = child(
         commands,
         language,
-        Node {
-            margin: UiRect::left(Val::Auto),
-            ..row(0.)
-        },
+        sheet::styled(
+            "launcher.footer.arrow",
+            Node {
+                margin: UiRect::left(Val::Auto),
+                ..row(0.)
+            },
+        ),
     );
     glyph(commands, arrow, Glyph::Chevron, 12.);
 }
@@ -413,36 +435,36 @@ fn open(
         style.root,
         (
             FooterOverlay,
-            Name::new("launcher.footer.dialog"),
             TabGroup::modal(),
             GlobalZIndex(205),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(0.),
-                left: px(0.),
-                width: percent(100.),
-                height: percent(100.),
-                align_items: if languages {
-                    AlignItems::FlexEnd
-                } else {
-                    AlignItems::Center
+            sheet::styled(
+                "launcher.footer.dialog",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: if languages {
+                        AlignItems::FlexEnd
+                    } else {
+                        AlignItems::Center
+                    },
+                    justify_content: if languages {
+                        JustifyContent::FlexEnd
+                    } else {
+                        JustifyContent::Center
+                    },
+                    padding: if languages {
+                        UiRect {
+                            right: vw(3.8),
+                            bottom: px(42.),
+                            ..default()
+                        }
+                    } else {
+                        px(10.).all()
+                    },
+                    ..default()
                 },
-                justify_content: if languages {
-                    JustifyContent::FlexEnd
-                } else {
-                    JustifyContent::Center
-                },
-                padding: if languages {
-                    UiRect {
-                        right: vw(3.8),
-                        bottom: px(42.),
-                        ..default()
-                    }
-                } else {
-                    px(10.).all()
-                },
-                ..default()
-            },
+            ),
             BackgroundColor(if languages {
                 Color::NONE
             } else {
@@ -455,17 +477,19 @@ fn open(
         &mut commands,
         overlay,
         (
-            Node {
-                width: px(if languages { 184. } else { 480. }),
-                max_width: percent(100.),
-                max_height: percent(95.),
-                flex_direction: FlexDirection::Column,
-                border: px(1.).all(),
-                padding: px(if languages { 8. } else { 22. }).all(),
-                row_gap: px(if languages { 1. } else { 10. }),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 56, 63)),
+            sheet::styled(
+                "launcher.footer.dialog.panel",
+                Node {
+                    width: px(if languages { 184. } else { 480. }),
+                    max_width: percent(100.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    padding: px(if languages { 8. } else { 22. }).all(),
+                    row_gap: px(if languages { 1. } else { 10. }),
+                    ..default()
+                },
+            ),
+            sheet::background("launcher.footer.dialog.panel"),
             BorderColor::all(EDGE),
         ),
     );
@@ -516,11 +540,14 @@ fn open(
         let header = child(
             &mut commands,
             panel,
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row(8.)
-            },
+            sheet::styled(
+                "launcher.footer.dialog.header",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(8.)
+                },
+            ),
         );
         text(
             &mut commands,
@@ -539,13 +566,14 @@ fn open(
             &mut commands,
             panel,
             (
-                Node {
-                    border: UiRect::vertical(px(1.)),
-                    width: percent(100.),
-                    justify_content: JustifyContent::SpaceBetween,
-                    padding: UiRect::vertical(px(6.)),
-                    ..row(8.)
-                },
+                sheet::styled(
+                    "launcher.footer.dialog.edition",
+                    Node {
+                        width: percent(100.),
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..row(8.)
+                    },
+                ),
                 BorderColor::all(EDGE),
             ),
         );
@@ -573,25 +601,28 @@ fn open(
             (
                 bevy::ui_widgets::ScrollArea,
                 bevy::ui::ScrollPosition::default(),
-                Node {
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    row_gap: px(9.),
-                    ..default()
-                },
+                sheet::styled(
+                    "launcher.footer.dialog.list",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                ),
             ),
         );
         for &(heading, description) in NOTES {
             let section = child(
                 &mut commands,
                 list,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    row_gap: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "launcher.footer.dialog.section",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             );
             text(
                 &mut commands,
@@ -733,138 +764,6 @@ fn show_latency(
     };
     for mut bar in &mut bars {
         bar.0 = color;
-    }
-}
-
-#[derive(Resource)]
-struct Glyphs {
-    playing: Handle<Image>,
-    muted: Handle<Image>,
-    history: Handle<Image>,
-    globe: Handle<Image>,
-    chevron: Handle<Image>,
-}
-
-// Sample the same 24-unit speaker outline and globe strokes as the launcher design.
-fn stroke(p: Vec2, path: &[(f32, f32)]) -> f32 {
-    path.windows(2)
-        .map(|pair| {
-            let start = Vec2::from(pair[0]);
-            let span = Vec2::from(pair[1]) - start;
-            let progress = ((p - start).dot(span) / span.length_squared()).clamp(0., 1.);
-            p.distance(start + span * progress)
-        })
-        .fold(f32::INFINITY, f32::min)
-}
-fn icon_image(kind: Glyph, muted: bool) -> Image {
-    const SIZE: u32 = 72;
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let p = (Vec2::new(x as f32, y as f32) + Vec2::splat(0.5)) * 24. / SIZE as f32;
-            let distance = match kind {
-                Glyph::Speaker => {
-                    let outline = stroke(
-                        p,
-                        &[
-                            (3., 9.),
-                            (7., 9.),
-                            (12., 5.),
-                            (12., 19.),
-                            (7., 15.),
-                            (3., 15.),
-                            (3., 9.),
-                        ],
-                    );
-                    let sound = if muted {
-                        stroke(p, &[(16., 9.), (21., 15.)]).min(stroke(p, &[(21., 9.), (16., 15.)]))
-                    } else {
-                        let inner = stroke(
-                            p,
-                            &[
-                                (15.5, 8.),
-                                (16.55, 9.8),
-                                (17., 12.),
-                                (16.55, 14.2),
-                                (15.5, 16.),
-                            ],
-                        );
-                        inner.min(stroke(
-                            p,
-                            &[
-                                (18., 5.),
-                                (19.6, 7.2),
-                                (20.55, 9.6),
-                                (20.85, 12.),
-                                (20.55, 14.4),
-                                (19.6, 16.8),
-                                (18., 19.),
-                            ],
-                        ))
-                    };
-                    outline.min(sound)
-                }
-                Glyph::Chevron => stroke(p, &[(4., 8.), (12., 16.), (20., 8.)]) / 1.65,
-                Glyph::History => {
-                    let v = p - Vec2::splat(12.);
-                    let rim = if v.x < 0. && v.y > 0. && v.y < 5. {
-                        20.
-                    } else {
-                        (v.length() - 9.).abs()
-                    };
-                    rim.min(stroke(p, &[(12., 6.), (12., 12.), (16., 15.)]))
-                        .min(stroke(p, &[(2., 5.), (2., 11.), (7., 11.)]))
-                }
-                Glyph::Globe => {
-                    let center = p - Vec2::splat(12.);
-                    let circle = (center.length() - 10.).abs();
-                    let oval = (Vec2::new(center.x * 2.15, center.y).length() - 10.).abs() / 1.75;
-                    circle.min(oval).min(stroke(p, &[(2., 12.), (22., 12.)]))
-                }
-            };
-            let coverage = ((1. - distance) * 3. + 0.3).clamp(0., 1.);
-            rgba.extend_from_slice(&[192, 194, 202, (coverage * 255.) as u8]);
-        }
-    }
-    let mut im = Image::new(
-        Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        rgba,
-        TextureFormat::Rgba8UnormSrgb,
-        default(),
-    );
-    im.sampler = bevy::image::ImageSampler::linear();
-    im
-}
-fn load_icons(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    commands.insert_resource(Glyphs {
-        playing: images.add(icon_image(Glyph::Speaker, false)),
-        muted: images.add(icon_image(Glyph::Speaker, true)),
-        history: images.add(icon_image(Glyph::History, false)),
-        globe: images.add(icon_image(Glyph::Globe, false)),
-        chevron: images.add(icon_image(Glyph::Chevron, false)),
-    });
-}
-fn paint_icons(
-    icons: Res<Glyphs>,
-    music: Res<MusicState>,
-    mut targets: Query<(&Glyph, &mut ImageNode)>,
-) {
-    for (glyph, mut node) in &mut targets {
-        let current = match glyph {
-            Glyph::History => &icons.history,
-            Glyph::Globe => &icons.globe,
-            Glyph::Chevron => &icons.chevron,
-            Glyph::Speaker if music.is_muted() => &icons.muted,
-            Glyph::Speaker => &icons.playing,
-        };
-        if node.image != *current {
-            node.image = current.clone();
-        }
     }
 }
 

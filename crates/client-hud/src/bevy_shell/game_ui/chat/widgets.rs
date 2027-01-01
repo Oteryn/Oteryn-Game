@@ -10,7 +10,6 @@ const TOOL_SIZE: f32 = super::super::otui::CHAT_TOOL_SIZE;
 pub const TAB_HEIGHT: f32 = super::super::otui::CHAT_TAB_HEIGHT;
 pub(super) const TAB_WIDTH: f32 = super::super::otui::CHAT_TAB_WIDTH;
 pub(super) const TAB_BUTTON: f32 = super::super::otui::CHAT_TAB_BUTTON;
-const FLOAT_ROOM: f32 = 16.;
 pub const INPUT_HEIGHT: f32 = super::super::otui::CHAT_INPUT_HEIGHT;
 pub(super) const INPUT_SPACING: f32 = 2.;
 pub(super) const CHAT_MODE_WIDTH: f32 = 64.;
@@ -89,21 +88,23 @@ pub fn setup(
         .spawn((
             TabRow,
             chat_size(0., TAB_HEIGHT),
-            Node {
-                // The scroll arrow lies over the frame, so the first tab starts 18 pixels in.
-                margin: UiRect {
-                    left: px(-2. * SIDE),
-                    right: px(-SIDE),
+            // The padding keeps the row's right end free for the chat float button.
+            sheet::styled(
+                "chat.tab_row",
+                Node {
+                    // The scroll arrow lies over the frame, so the first tab starts 18 pixels in.
+                    margin: UiRect {
+                        left: px(-2. * SIDE),
+                        right: px(-SIDE),
+                        ..default()
+                    },
+                    min_height: px(TAB_HEIGHT),
+                    height: px(TAB_HEIGHT),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
                     ..default()
                 },
-                min_height: px(TAB_HEIGHT),
-                height: px(TAB_HEIGHT),
-                flex_shrink: 0.,
-                // The chat float button lies over the row's right end.
-                padding: UiRect::right(px(FLOAT_ROOM)),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            ),
         ))
         .id();
     let tabs = commands
@@ -227,15 +228,18 @@ pub fn setup(
     let transcript = commands
         .spawn((
             TranscriptRoot,
-            Node {
-                min_height: percent(100.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::End,
-                align_self: AlignSelf::FlexStart,
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "chat.transcript",
+                Node {
+                    min_height: percent(100.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::End,
+                    align_self: AlignSelf::FlexStart,
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let text = message_row(
@@ -257,20 +261,23 @@ pub fn setup(
         .spawn((
             ComposeRow,
             chat_size(0., INPUT_HEIGHT),
-            Node {
-                width: percent(100.),
-                height: px(INPUT_HEIGHT),
-                min_height: px(INPUT_HEIGHT),
-                flex_shrink: 0.,
-                column_gap: px(INPUT_SPACING),
-                margin: UiRect {
-                    top: px(INPUT_TOP),
-                    bottom: px(INPUT_BOTTOM),
+            sheet::styled(
+                "chat.compose",
+                Node {
+                    width: percent(100.),
+                    height: px(INPUT_HEIGHT),
+                    min_height: px(INPUT_HEIGHT),
+                    flex_shrink: 0.,
+                    column_gap: px(INPUT_SPACING),
+                    margin: UiRect {
+                        top: px(INPUT_TOP),
+                        bottom: px(INPUT_BOTTOM),
+                        ..default()
+                    },
+                    align_items: AlignItems::Center,
                     ..default()
                 },
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            ),
         ))
         .id();
     // A square Say/Whisper/Yell button as tall as the input; Enter sends, there is no Send.
@@ -397,11 +404,14 @@ pub fn setup(
     let mirror_text = commands
         .spawn((
             MirrorText,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "chat.mirror.text",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(mirror).add_child(mirror_text);
@@ -697,20 +707,26 @@ pub fn button(
         ))
         .id();
     if tab {
-        let mut node = Node {
-            min_width: px(0.),
-            max_width: percent(100.),
-            overflow: Overflow::clip(),
-            ..default()
-        };
+        let (name, mut node, mark) = sheet::styled(
+            "chat.tab.caption",
+            Node {
+                max_width: percent(100.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        );
         if let Some(table) = &crate::bevy_shell::game_ui::otui::TAB_CAPTIONS {
             let (_, [x, y]) = source::caption_state(table, false, false, false, false, false);
             node.left = px(x as f32);
             node.top = px(y as f32);
         }
-        commands
-            .entity(caption)
-            .try_insert((source::CustomCaption, TextLayout::no_wrap(), node));
+        commands.entity(caption).try_insert((
+            source::CustomCaption,
+            TextLayout::no_wrap(),
+            name,
+            node,
+            mark,
+        ));
     }
     commands.entity(entity).add_child(caption);
     entity

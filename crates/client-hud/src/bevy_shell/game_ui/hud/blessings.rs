@@ -153,15 +153,18 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let window = commands
@@ -315,11 +318,14 @@ fn wrapped(
         .spawn((
             role,
             source::text(value, source::font(skins.font.clone(), false)),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.text",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .try_insert(TextLayout::default())
@@ -347,21 +353,26 @@ fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
         .entity(store)
         .try_insert(Name::new("blessings.store"));
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "blessings.footer.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(row),
     ));
     let holder = commands
         .spawn((
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            Node {
-                height: px(20.),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.footer.history",
+                Node {
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id();
@@ -753,10 +764,13 @@ pub fn icon(
         .spawn((
             Name::new(key.to_owned()),
             source::text(text, source::font(skins.font.clone(), false)),
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled_as(
+                "blessings.icon.text",
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
             ChildOf(room),
         ))
         .try_insert((

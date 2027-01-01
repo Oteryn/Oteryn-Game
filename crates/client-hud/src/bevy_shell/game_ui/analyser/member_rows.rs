@@ -42,12 +42,15 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, generation: u64) {
             generation,
             shown: Vec::new(),
         },
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "analyser.members",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     ));
 }
 

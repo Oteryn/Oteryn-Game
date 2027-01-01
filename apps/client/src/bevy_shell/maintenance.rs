@@ -2,6 +2,7 @@
 //! (`--updates`): it checks the signed channel release, then updates, verifies or repairs the
 //! installation on request. The window cannot close while an operation runs.
 use super::ui::EXTERNAL_FONT as FONT;
+use crate::bevy_shell::ui::sheet;
 use crate::updater::{Action, maintain};
 use bevy::{
     asset::AssetPlugin,
@@ -188,14 +189,15 @@ fn setup(
     };
     commands.spawn(Camera2d);
     let root = commands
-        .spawn(Node {
-            width: percent(100.),
-            height: percent(100.),
-            padding: px(16.).all(),
-            row_gap: px(10.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "maintenance.root",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     let report = commands
         .spawn((Report, source::text("", source::font(font.clone(), false))))
@@ -214,13 +216,14 @@ fn setup(
             .spawn((
                 choice,
                 Button,
-                Node {
-                    width: px(360.),
-                    height: px(24.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "maintenance.button",
+                    Node {
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::srgb(0.25, 0.25, 0.25)),
             ))
             .observe(activate)

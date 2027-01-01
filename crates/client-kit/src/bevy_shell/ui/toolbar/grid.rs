@@ -16,9 +16,8 @@ const LEFT_WIDTH: f32 = otui::STORE_W;
 const RIGHT_WIDTH: f32 = otui::MENU_W;
 /// The Store button with its golden frame.
 const HEADER_HEIGHT: f32 = otui::STORE_H + 2.;
-/// The gaps above the Store button and between it and the grid, as the Tibia client has them.
+/// The gap above the Store button, as the Tibia client has it.
 const STORE_TOP: f32 = 1.;
-const GRID_TOP: f32 = 4.;
 const BUTTON: f32 = otui::CELL;
 const PITCH: f32 = BUTTON + otui::GAP;
 const COLUMNS: u16 = 5;
@@ -169,15 +168,16 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
     let widget = commands
         .spawn((
             MenuBody,
-            Name::new("Control buttons"),
-            Node {
-                width: percent(100.),
-                padding: UiRect::horizontal(px(SIDE_INSET)),
-                margin: UiRect::top(px(GRID_TOP)),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
+            sheet::styled(
+                "Control buttons",
+                Node {
+                    width: percent(100.),
+                    padding: UiRect::horizontal(px(SIDE_INSET)),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let header = commands
@@ -232,18 +232,21 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
     let grid = commands
         .spawn((
             ControlGrid,
-            Node {
-                width: px(LEFT_WIDTH),
-                padding: UiRect::horizontal(px(GRID_INSET)),
-                flex_shrink: 0.,
-                align_content: AlignContent::Start,
-                display: Display::Grid,
-                grid_template_columns: RepeatedGridTrack::px(COLUMNS, BUTTON),
-                grid_auto_rows: vec![GridTrack::px(BUTTON)],
-                column_gap: px(PITCH - BUTTON),
-                row_gap: px(PITCH - BUTTON),
-                ..default()
-            },
+            sheet::styled(
+                "control_buttons.grid",
+                Node {
+                    width: px(LEFT_WIDTH),
+                    padding: UiRect::horizontal(px(GRID_INSET)),
+                    flex_shrink: 0.,
+                    align_content: AlignContent::Start,
+                    display: Display::Grid,
+                    grid_template_columns: RepeatedGridTrack::px(COLUMNS, BUTTON),
+                    grid_auto_rows: vec![GridTrack::px(BUTTON)],
+                    column_gap: px(PITCH - BUTTON),
+                    row_gap: px(PITCH - BUTTON),
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (label, id, control) in entries() {
@@ -263,17 +266,17 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
             let badge = commands
                 .spawn((
                     UnusedPerk,
-                    Name::new("Unused weapon perk"),
                     Text::new("!"),
                     oteryn_client_ui_bevy::font(skins.font.clone(), true),
                     TextColor(Color::srgb(1., 0.8, 0.1)),
-                    Node {
-                        display: Display::None,
-                        position_type: PositionType::Absolute,
-                        right: px(0.),
-                        top: px(0.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "Unused weapon perk",
+                        Node {
+                            display: Display::None,
+                            position_type: PositionType::Absolute,
+                            ..default()
+                        },
+                    ),
                     bevy::picking::Pickable::IGNORE,
                 ))
                 .id();
@@ -339,10 +342,13 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         .entity(widget)
         .add_children(&[grid, divider, right]);
     let controls = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "control_buttons.menu",
+            Node {
+                flex_direction: FlexDirection::Row,
+                ..default()
+            },
+        ))
         .id();
     for (name, action) in [
         ("Toggle top menu", MenuAction::Toggle),

@@ -62,15 +62,18 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                 order: 3,
                 modal: true,
             },
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "channels.overlay",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.35)),
         ))
         .id();
@@ -123,18 +126,19 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
         .id();
     let rows = commands
         .spawn((
-            Name::new("channelList"),
             Entries,
             ScrollArea,
             ScrollPosition::default(),
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                margin: UiRect::right(px(super::super::otui::SCROLL_W)),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "channelList",
+                Node {
+                    flex_grow: 1.,
+                    margin: UiRect::right(px(super::super::otui::SCROLL_W)),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(list).add_child(rows);
@@ -444,15 +448,17 @@ fn project(
                         generation: owner.generation(),
                     },
                     BackgroundColor(row_color(index, selected)),
-                    Node {
-                        height: px(ROW),
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::left(px(2.)),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "channels.entry",
+                        Node {
+                            height: px(ROW),
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ),
                 ))
                 .observe(choose)
                 .observe(confirm)
