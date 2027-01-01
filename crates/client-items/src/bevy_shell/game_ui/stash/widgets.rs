@@ -82,6 +82,14 @@ pub fn clear(commands: &mut Commands, (overlay, frame): (Entity, Entity)) {
         }
     });
 }
+/// What the next content takes over from the last one.
+#[derive(Default)]
+pub struct Kept {
+    /// The search field with the text and the cursor in it.
+    pub search: Option<Entity>,
+    /// The pictures of unchanged rows, by their handle.
+    pub tiles: std::collections::HashMap<[u8; 16], Entity>,
+}
 /// Fills the empty window.
 pub fn build(
     commands: &mut Commands,
@@ -89,7 +97,7 @@ pub fn build(
     (overlay, root): (Entity, Entity),
     (state, panel): (&State, &StashPanel),
     focus: &mut InputFocus,
-    search: Option<Entity>,
+    kept: &mut Kept,
 ) {
     let mut status_parent = root;
     let question = match panel.container_stow {
@@ -219,7 +227,9 @@ pub fn build(
             ))
             .id();
         label(commands, skins, slot, "Search");
-        let search = search.unwrap_or_else(|| search_field(commands, skins, &panel.query));
+        let search = kept
+            .search
+            .unwrap_or_else(|| search_field(commands, skins, &panel.query));
         commands
             .entity(search)
             .try_insert(HoverText(tr!("Type to search").into()));
@@ -328,6 +338,15 @@ pub fn build(
             label(commands, skins, list, "No matching items");
         }
         for (visible, index) in rows.into_iter().enumerate() {
+            if let Some(tile) = kept.tiles.remove(&panel.rows[index].handle) {
+                commands.entity(list).add_child(tile);
+                commands.entity(tile).try_insert(Control {
+                    generation: state.generation,
+                    revision: state.revision,
+                    kind: Kind::Row(visible),
+                });
+                continue;
+            }
             item(
                 commands,
                 skins,
@@ -465,6 +484,18 @@ pub fn build(
         label(commands, skins, status_parent, feedback);
     }
 }
+/// The name of a row in its hover text and its tile.
+fn row_title(state: &State, row: &oteryn_client_ui::stash::stash::StashRow) -> String {
+    let mut name = item_facts::key_name(&state.names, &row.definition_key);
+    if row.migration_required {
+        name.push_str(tr(" · migration required"));
+    }
+    name
+}
+/// The name of the tile of a row.
+pub(super) fn row_name(state: &State, row: &oteryn_client_ui::stash::stash::StashRow) -> String {
+    format!("{} × {}", row_title(state, row), row.quantity)
+}
 /// The picture of an item with its number; the name stands in the hover text.
 fn item(
     commands: &mut Commands,
@@ -474,10 +505,7 @@ fn item(
     row: &oteryn_client_ui::stash::stash::StashRow,
     (visible, enabled): (usize, bool),
 ) {
-    let mut name = item_facts::key_name(&state.names, &row.definition_key);
-    if row.migration_required {
-        name.push_str(tr(" · migration required"));
-    }
+    let name = row_title(state, row);
     let entity = parts::tile(
         commands,
         skins,
@@ -486,14 +514,14 @@ fn item(
             picture: Picture::item_key(&row.definition_key, row.quantity),
             count: row.quantity.into(),
             disabled: row.quantity == 0 || row.migration_required,
-            hover: name.clone(),
+            hover: name,
             button: true,
             ..default()
         },
     );
     let mut tile = commands.entity(entity);
     tile.try_insert((
-        Name::new(format!("{name} × {}", row.quantity)),
+        Name::new(row_name(state, row)),
         Row(row.handle),
         Control {
             generation: state.generation,

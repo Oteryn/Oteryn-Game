@@ -10,8 +10,11 @@ pub mod read_on;
 
 use super::{
     super::{owner::HostOwner, pending_text, ui::Skins},
-    GameModal, item_facts,
+    GameModal,
+    dialog::{Controls, hold},
+    item_facts,
     modal::ModalGuard,
+    shared::says_waiting,
 };
 use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::Pressed, ui_widgets::Activate,
@@ -75,6 +78,8 @@ pub struct State {
     generation: u64,
     pub revision: u64,
     pub panel: Option<StashPanel>,
+    /// The part of `panel` that the window shows.
+    drawn: Option<StashPanel>,
     pub root: Option<Entity>,
     /// The frame in `root`. Both stay while the window is open.
     frame: Option<Entity>,
@@ -99,7 +104,7 @@ pub fn install(app: &mut App) {
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
             Update,
-            (keyboard, project, read_on::read_on, prices::hover).chain(),
+            (keyboard, project, wait, read_on::read_on, prices::hover).chain(),
         )
         .add_systems(
             PostUpdate,
@@ -191,8 +196,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                     oteryn_client_ui::stash::stash::StashRowIntent { row, action },
                 );
             }
-            state.carried_menu = None;
-            state.dirty = true;
+            state.dirty |= state.carried_menu.take().is_some();
         }
         Kind::Row(row) => {
             state.carried_menu = None;
@@ -552,6 +556,95 @@ fn same_amount_item(old: &StashPanel, new: &StashPanel, target: AmountTarget) ->
         }
     }
 }
+/// What the window shows of the panel. A request that runs while there is a list changes nothing
+/// of it: the controls wait in place and the last answer stays below the list.
+fn displayed(panel: &StashPanel, before: Option<&StashPanel>) -> StashPanel {
+    let answered = !panel.rows.is_empty() || before.is_some_and(|before| !before.pending);
+    let silent = panel.pending && panel.feedback.as_deref().is_none_or(says_waiting);
+    StashPanel {
+        query: panel.query.clone(),
+        server_filtered: panel.server_filtered,
+        category: panel.category.clone(),
+        trader: panel.trader.clone(),
+        sort: panel.sort,
+        reverse: panel.reverse,
+        selected: panel.selected,
+        actions_selected: panel.actions_selected,
+        container_selected: panel.container_selected,
+        container_stow: match panel.container_stow {
+            quoted @ ContainerStow::Quoted { .. } => quoted,
+            _ => ContainerStow::Idle,
+        },
+        rows: panel.rows.clone(),
+        carried: panel.carried.clone(),
+        pending: panel.pending && !answered,
+        feedback: if silent && answered {
+            before.and_then(|before| before.feedback.clone())
+        } else {
+            panel.feedback.clone()
+        },
+        ..StashPanel::default()
+    }
+}
+/// Whether the window already shows this. The search field that stays has the search in it, and
+/// a list filtered by the server does not show the search anywhere else.
+fn shown_already(old: Option<&StashPanel>, new: Option<&StashPanel>, field_stays: bool) -> bool {
+    let (Some(old), Some(new)) = (old, new) else {
+        return false;
+    };
+    old == new
+        || field_stays
+            && new.server_filtered
+            && *new
+                == StashPanel {
+                    query: new.query.clone(),
+                    ..old.clone()
+                }
+}
+/// The controls that ask the server wait for the last answer.
+fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Control>) {
+    let pending = state.panel.as_ref().is_some_and(|panel| panel.pending);
+    hold(&mut commands, &controls, |control| {
+        pending
+            && matches!(
+                control.kind,
+                Kind::Supply(_)
+                    | Kind::Menu(_)
+                    | Kind::ManageContainers
+                    | Kind::Refresh
+                    | Kind::Row(_)
+                    | Kind::Stow(_)
+                    | Kind::StowAmount
+                    | Kind::StowMatching
+                    | Kind::StowContents
+                    | Kind::StowStack
+                    | Kind::PreviewContainer
+            )
+    });
+}
+type Tiles<'w, 's> = Query<'w, 's, (Entity, &'static Row, &'static Name), With<Control>>;
+/// The pictures of the rows that the next content shows unchanged.
+fn kept_tiles(state: &State, panel: &StashPanel, tiles: &Tiles) -> Vec<([u8; 16], Entity)> {
+    let Some(before) = &state.drawn else {
+        return Vec::new();
+    };
+    if !before.selected || before.pending || !panel.selected || panel.pending {
+        return Vec::new();
+    }
+    let old: std::collections::HashMap<_, _> =
+        before.rows.iter().map(|row| (row.handle, row)).collect();
+    let new: std::collections::HashMap<_, _> =
+        panel.rows.iter().map(|row| (row.handle, row)).collect();
+    tiles
+        .iter()
+        .filter(|(_, row, name)| {
+            new.get(&row.0).is_some_and(|item| {
+                old.get(&row.0) == Some(item) && name.as_str() == widgets::row_name(state, item)
+            })
+        })
+        .map(|(entity, row, _)| (row.0, entity))
+        .collect()
+}
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -559,9 +652,10 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     fields: Query<(Entity, &EditableText, Has<Search>), StashFields>,
-    (held, thumbs): (
+    (held, thumbs, tiles): (
         Query<&Control, With<Pressed>>,
         Query<&bevy::ui_widgets::ScrollbarDragState>,
+        Tiles,
     ),
 ) {
     if !owner.input_locked()
@@ -632,7 +726,16 @@ fn project(
             let typed = typed.trim();
             (typed != old.query.trim() || typed == new.query.trim()).then_some(entity)
         });
+    let drawn = panel.as_ref().map(|panel| {
+        let before = state.drawn.as_ref().filter(|_| same_session);
+        displayed(panel, before)
+    });
     if changed {
+        // An answer closes these, or leaves them on other content.
+        let open = state.amount.is_some()
+            || state.carried_menu.is_some()
+            || state.contents.is_some()
+            || state.selector.is_some();
         let previous = state.panel.take();
         let kept = previous
             .as_ref()
@@ -659,6 +762,16 @@ fn project(
             return;
         }
         state.confirm = None;
+        if same_session
+            && !state.dirty
+            && !open
+            && state.root.is_some()
+            && shown_already(state.drawn.as_ref(), drawn.as_ref(), search.is_some())
+        {
+            state.panel = panel;
+            state.drawn = drawn;
+            return;
+        }
     }
     let search = search.filter(|_| {
         state.amount.is_none()
@@ -667,7 +780,22 @@ fn project(
                 .as_ref()
                 .is_some_and(|panel| !matches!(panel.container_stow, ContainerStow::Quoted { .. }))
     });
+    if panel.is_some()
+        && let Some(play) = &owner.play
+    {
+        state.names = item_facts::names(&play.link);
+        let asked = state.asked.clone();
+        state.names.extend(asked);
+    }
     let window = state.root.take().zip(state.frame.take());
+    let mut kept = widgets::Kept {
+        search,
+        tiles: drawn
+            .as_ref()
+            .filter(|_| same_session && window.is_some() && search.is_some())
+            .map(|drawn| kept_tiles(&state, drawn, &tiles).into_iter().collect())
+            .unwrap_or_default(),
+    };
     if let Some(window) = window {
         if focus
             .get()
@@ -675,8 +803,8 @@ fn project(
         {
             focus.clear();
         }
-        if let Some(search) = search {
-            commands.entity(search).remove::<ChildOf>();
+        for entity in search.into_iter().chain(kept.tiles.values().copied()) {
+            commands.entity(entity).remove::<ChildOf>();
         }
         if same_session && panel.is_some() {
             widgets::clear(&mut commands, window);
@@ -688,15 +816,9 @@ fn project(
     state.generation = owner.generation();
     state.revision = state.revision.wrapping_add(1);
     state.panel = panel;
+    state.drawn = drawn;
     state.dirty = false;
-    if state.panel.is_some()
-        && let Some(play) = &owner.play
-    {
-        state.names = item_facts::names(&play.link);
-        let asked = state.asked.clone();
-        state.names.extend(asked);
-    }
-    if let Some(panel) = &state.panel {
+    if let Some(panel) = &state.drawn {
         let window = window.unwrap_or_else(|| widgets::shell(&mut commands, &skins));
         widgets::build(
             &mut commands,
@@ -704,8 +826,12 @@ fn project(
             window,
             (&state, panel),
             &mut focus,
-            search,
+            &mut kept,
         );
+        // A row that the search hides is not drawn.
+        for tile in kept.tiles.into_values() {
+            commands.entity(tile).try_despawn();
+        }
         state.root = Some(window.0);
         state.frame = Some(window.1);
     }

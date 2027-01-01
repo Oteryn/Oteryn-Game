@@ -573,13 +573,15 @@ fn stash_stow_controls_are_disabled_while_request_pending() -> TestResult {
 
     let mut queue = bevy::ecs::world::CommandQueue::default();
     let mut commands = Commands::new(&mut queue, app.world());
+    let skins = app.world().resource::<Skins>();
+    let window = widgets::shell(&mut commands, skins);
     widgets::build(
         &mut commands,
-        app.world().resource::<Skins>(),
-        &State::default(),
-        &panel,
+        skins,
+        window,
+        (&State::default(), &panel),
         &mut InputFocus::default(),
-        None,
+        &mut widgets::Kept::default(),
     );
     queue.apply(app.world_mut());
     assert!(
