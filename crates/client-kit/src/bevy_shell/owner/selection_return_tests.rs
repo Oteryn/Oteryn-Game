@@ -11,6 +11,8 @@ fn confirmed_logout_restarts_admission_but_disconnect_does_not()
     owner.finish_play(PlayEnd::LoggedOut);
     assert_eq!(owner.phase, Phase::Entering);
     assert!(owner.entry.as_ref().is_some_and(Reentry::is_entering));
+    // A sign-in that waits for the browser has its window, not an empty screen.
+    assert!(owner.login_dialog_visible());
     owner.close();
     Ok(())
 }

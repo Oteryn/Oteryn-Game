@@ -94,6 +94,10 @@ impl HostOwner {
             })
         {
             self.phase = Phase::Entering;
+            // Until the list opens, and while a browser sign-in is open, the login window tells
+            // what the client waits for and offers Cancel.
+            self.login.show();
+            self.login.form.start_reconnect(self.status.clone());
             return;
         }
         if !self.login.visible {
