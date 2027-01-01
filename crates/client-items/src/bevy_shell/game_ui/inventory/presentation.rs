@@ -51,10 +51,10 @@ impl Window {
 /// `containers.lua` writes the name with a capital and cuts it after 14 letters.
 pub fn title(view: &ContainerView, window: Option<&Window>) -> String {
     if view.browse.is_some() {
-        return "Browse Field".into();
+        return tr!("Browse Field").into();
     }
     let Some(name) = window.and_then(|window| window.name.as_deref()) else {
-        return format!("Container #{}", view.view_id + 1);
+        return lfmt!("Container #{}", view.view_id + 1);
     };
     let mut letters = name.chars();
     let name: String = letters
@@ -149,17 +149,21 @@ pub(super) fn browse_pages(
     page: BrowseFieldPage,
 ) {
     let capacity = u16::from(view.capacity.max(1));
-    let text = format!(
-        "Page {} of {}",
-        page.index / capacity + 1,
-        page.total.max(1).div_ceil(capacity)
+    let [previous, next] = page_row(
+        commands,
+        skins,
+        row,
+        [
+            page.index / capacity + 1,
+            page.total.max(1).div_ceil(capacity),
+        ],
     );
-    super::view::label(commands, skins, row, &text);
-    for (name, caption, index) in [
-        ("previous", "Previous", page.index.checked_sub(capacity)),
+    for (holder, name, caption, index) in [
+        (previous, "previous", "<", page.index.checked_sub(capacity)),
         (
+            next,
             "next",
-            "Next",
+            ">",
             page.index
                 .checked_add(capacity)
                 .filter(|index| *index < page.total),
@@ -178,16 +182,50 @@ pub(super) fn browse_pages(
                     page,
                     index,
                 },
-                source::button(skins.buttons.clone(), 50.),
+                source::button(skins.buttons.clone(), 20.),
             ))
             .observe(activate)
+            .with_child(source::button_caption(caption, skins.font.clone()))
             .id();
-        let text = commands
-            .spawn(source::button_caption(caption, skins.font.clone()))
-            .id();
-        commands.entity(entity).add_child(text);
-        commands.entity(row).add_child(entity);
+        commands.entity(holder).add_child(entity);
     }
+}
+/// `pagePanel` of `container.otui`: the page in the middle and a place for an arrow at each
+/// end. The places keep their size, so the text stands still when an arrow goes away.
+pub(super) fn page_row(
+    commands: &mut Commands,
+    skins: &Skins,
+    row: Entity,
+    [current, count]: [u16; 2],
+) -> [Entity; 2] {
+    let mut place = || {
+        commands
+            .spawn((
+                Node {
+                    width: px(20.),
+                    height: px(20.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id()
+    };
+    let (previous, next) = (place(), place());
+    let middle = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let text = lfmt!("Page {} of {}", current, count);
+    super::view::label(commands, skins, middle, &text);
+    commands.entity(row).add_children(&[previous, middle, next]);
+    [previous, next]
 }
 fn activate(
     event: On<Activate>,

@@ -2,6 +2,8 @@
  "Total profit: {} gp ({} gp each)\r\n",
  "You have {} percent to go",
  "You have {} percent",
+ "Page {} of {}",
+ "Container #{}",
  "You have {} hours and {} minutes left",
  "Connection lost. Trying to reconnect in {}s.",
  "Last updated {} minutes ago",
