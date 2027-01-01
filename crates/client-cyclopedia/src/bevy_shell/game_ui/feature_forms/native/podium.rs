@@ -2,7 +2,7 @@
 use super::super::podium::Stage;
 use super::*;
 use crate::bevy_shell::local_art::controls::ButtonArt;
-use oteryn_client_ui::house_podium::direction_label;
+use oteryn_client_ui::house_podium::{Listing, direction_label};
 
 pub(super) static WINDOW: Window = Window {
     width: 754.,
@@ -40,8 +40,66 @@ const ADDONS: usize = 5;
 const LIGHT: usize = 6;
 const SECOND_MOUNT: usize = 7;
 
+/// The podiums of the house by name, and what stands below the list.
+fn podiums(panel: &oteryn_client_ui::house_podium::Panel, picked: &str) -> (Vec<Row>, String) {
+    let picked = picked.replace('-', "");
+    let only = picked.is_empty() && panel.podiums.len() == 1;
+    let rows: Vec<Row> = panel
+        .podiums
+        .iter()
+        .map(|(item, name)| {
+            let item: String = item.iter().map(|byte| format!("{byte:02x}")).collect();
+            Row {
+                chosen: only || item == picked,
+                values: vec![(ITEM, item.clone())],
+                key: item,
+                cells: vec![name.clone()],
+                ..default()
+            }
+        })
+        .collect();
+    let note = match panel.listing {
+        Listing::Done if !panel.list_note.is_empty() => panel.list_note.as_str(),
+        Listing::Done if rows.is_empty() => local(
+            "No podium stands in this house",
+            "W tym domu nie stoi żadne podium",
+        ),
+        Listing::Reading => tr!("Waiting for the server"),
+        _ => "",
+    };
+    (rows, note.to_owned())
+}
+
+/// The bosses and creatures the client knows by key: a boss may stand on a podium from its
+/// second stage on, and of the Bestiary only the creature opened last is named by its key.
+fn creatures(link: &PlayLink, picked: &str) -> Vec<Row> {
+    let bosses = link.boss_encounter_panel().catalogue;
+    let opened = link.charm_progression_panel().catalogue.detail_card;
+    let opened = opened.and_then(|card| Some((card.tracker_key?, card.name)));
+    let mut known: Vec<(String, String)> = bosses
+        .into_iter()
+        .flat_map(|page| page.entries)
+        .filter(|boss| boss.kills >= boss.thresholds[1])
+        .map(|boss| (boss.key, boss.name))
+        .chain(opened)
+        .collect();
+    known.sort_by(|a, b| a.1.cmp(&b.1));
+    known
+        .into_iter()
+        .map(|(key, name)| Row {
+            chosen: key == picked,
+            values: vec![(KEY, key.clone())],
+            picture: Some(Picture::Creature(key.clone())),
+            cells: vec![name],
+            key,
+            ..default()
+        })
+        .collect()
+}
+
 fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
-    let flags = link.house_podium_panel().flags;
+    let panel = link.house_podium_panel();
+    let flags = panel.flags;
     let catalogue = link.appearance_panel().catalogue;
     let value = |field| held.value(view, field).trim();
     let direction = value(DIRECTION).parse::<u8>().unwrap_or(0) % 4;
@@ -75,16 +133,31 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
             })
             .collect(),
         "2" => mounts(KEY),
+        "3" => creatures(link, key),
         _ => Vec::new(),
     };
+    let shown_key = held
+        .row(0, &displays)
+        .map_or(key, |(_, row)| row.key.as_str());
     let hint = if catalogue.is_none() && matches!(value(KIND), "1" | "2") {
         local(
             "Open the outfit window once to list what you own",
             "Otwórz raz okno stroju, aby zobaczyć swoją listę",
         )
+    } else if displays.is_empty() && value(KIND) == "3" {
+        local(
+            "Open the Bosstiary, or a creature in the Bestiary, to choose it here",
+            "Otwórz Bosstiary albo stworzenie w Bestiariuszu, aby wybrać je tutaj",
+        )
     } else {
         ""
     };
+    let (podiums, note) = podiums(&panel, value(ITEM));
+    let chosen = format!(
+        "{}: {}",
+        local("Chosen display", "Wybrana ekspozycja"),
+        named(shown_key)
+    );
     let mut second = vec![Row {
         key: String::new(),
         values: vec![(SECOND_MOUNT, String::new())],
@@ -99,6 +172,8 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
         texts: vec![
             format!("{}: {facing}", local("Facing", "Kierunek")),
             hint.into(),
+            note,
+            chosen,
         ],
         marks: vec![
             flags.show_platform,
@@ -113,7 +188,7 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
             addons & 1 != 0,
             addons & 2 != 0,
         ],
-        lists: vec![displays, second],
+        lists: vec![displays, second, podiums],
         choices: vec![
             (DIRECTION, ((direction + 3) % 4).to_string()),
             (LIGHT, u8::from(!lit).to_string()),
@@ -128,9 +203,14 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
 
 fn build(body: &mut Body, page: Entity) {
     let full = body.layout.labels.len() > SECOND_MOUNT;
-    let item = body.row(page, 5.);
-    body.label(item, local("Podium item id", "Identyfikator podium"));
-    body.field(item, ITEM, px(300.));
+    let rows = |list, icon| Rows {
+        list,
+        columns: &[0.],
+        icon,
+    };
+    body.label(page, local("Podiums in this house", "Podia w tym domu"));
+    body.list(page, 50., Cells::Rows(16.), rows(2, 0.));
+    body.live(page, 2);
     let columns = body.row(page, 5.);
     body.commands
         .entity(columns)
@@ -190,13 +270,7 @@ fn build(body: &mut Body, page: Entity) {
     for (action, mark) in [(3, 3), (4, 4), (5, 5)] {
         body.check(kinds, action, mark, true);
     }
-    body.label(right, local("Display content key", "Klucz ekspozycji"));
-    body.field(right, KEY, percent(100.));
-    let rows = |list, icon| Rows {
-        list,
-        columns: &[0.],
-        icon,
-    };
+    body.live(right, 3);
     let height = if full { 110. } else { 190. };
     body.list(right, height, Cells::Rows(34.), rows(0, 32.));
     body.live(right, 1);

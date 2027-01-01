@@ -9,22 +9,25 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
             display_kind: panel.fields[1]
                 .trim()
                 .parse()
-                .map_err(|_| "Choose a display kind")?,
+                .map_err(|_| tr!("Choose a display kind"))?,
             direction: panel.fields[2]
                 .trim()
                 .parse()
-                .map_err(|_| "Choose a direction")?,
+                .map_err(|_| tr!("Choose a direction"))?,
             key: panel.fields[3].trim().into(),
         };
         return Ok(FeatureCommand {
             capability: 150,
             kind: wire::preview::COMMAND_PREVIEW,
-            payload: request.encode().ok_or("Invalid preview draft")?,
+            payload: request.encode().ok_or(tr!("Invalid preview draft"))?,
         });
+    }
+    if panel.fields[0].trim().is_empty() {
+        return Err(tr!("Choose a podium from the list first").into());
     }
     let item = uuid(&panel.fields[0])?;
     let (kind, payload) = match intent {
-        Intent::Preview => return Err("Invalid preview draft".into()),
+        Intent::Preview => return Err(tr!("Invalid preview draft").into()),
         Intent::Refresh => (wire::COMMAND_QUERY, item.to_vec()),
         Intent::Projection => (wire::COMMAND_PROJECTION, item.to_vec()),
         Intent::Set => {
@@ -51,7 +54,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                     || panel.appearance.iter().any(|field| !field.trim().is_empty()));
             let payload = if full_set {
                 if !panel.flagged {
-                    return Err("Renown appearance editing is unavailable in this session".into());
+                    return Err(tr!("Renown appearance editing is unavailable in this session").into());
                 }
                 let appearance = appearance(panel)?;
                 if !appearance.valid_for(request.display_kind) {

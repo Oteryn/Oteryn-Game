@@ -6,6 +6,9 @@ use oteryn_client_runtime::{
 use oteryn_client_ui::guild_war::{Intent, Panel};
 
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
+    if panel.fields[0].trim().is_empty() {
+        return Err(tr!("Choose a guild or a war from the lists first").into());
+    }
     let id = uuid(&panel.fields[0])?;
     let request = match intent {
         Intent::Declare => {

@@ -1,7 +1,7 @@
 //! The difficulty of the next fight against one boss.
 use super::*;
 use crate::bevy_shell::local_art::{Art, skin::ButtonColor};
-use oteryn_client_runtime::boss_difficulty::{MAX_DIFFICULTY, Reply};
+use oteryn_client_runtime::boss_difficulty::{MAX_DIFFICULTY, Reply, boss_maximum};
 use oteryn_client_ui::{boss_difficulty::panel_text, boss_encounter::boss_label};
 
 pub(super) static WINDOW: Window = Window {
@@ -18,8 +18,27 @@ const START: Art = Art::new(
     87,
 );
 
+/// The bosses that have a difficulty; the rule for each is `boss_maximum`.
+const BOSSES: [&str; 3] = [
+    "oteryn:boss.maior_domus",
+    "oteryn:boss.mimar_haffar",
+    "oteryn:boss.phosphorus",
+];
+
 fn model(link: &PlayLink, _: &FormView, _: &Held) -> Model {
     let panel = link.boss_difficulty_panel();
+    let known = link.boss_encounter_panel();
+    let bosses = BOSSES.into_iter().filter_map(|key| {
+        let maximum = boss_maximum(key)?;
+        Some(Row {
+            key: key.into(),
+            values: vec![(0, key.into())],
+            picture: Some(Picture::Creature(key.replace(":boss.", ":creature."))),
+            cells: vec![boss_label(&known, key).into_owned(), format!("0–{maximum}")],
+            chosen: panel.boss_key == key,
+            ..default()
+        })
+    });
     let mut texts = vec![String::new(); 5];
     let mut pictures = vec![Picture::None];
     let mut highest = i32::from(MAX_DIFFICULTY);
@@ -32,7 +51,7 @@ fn model(link: &PlayLink, _: &FormView, _: &Held) -> Model {
         ..
     }) = &panel.reply
     {
-        texts[0] = boss_label(&link.boss_encounter_panel(), boss_key).into_owned();
+        texts[0] = boss_label(&known, boss_key).into_owned();
         texts[1] = format!("0–{maximum_difficulty}");
         // A window without progress carries zeros in these places.
         if *unlocked_max != 0 {
@@ -57,6 +76,7 @@ fn model(link: &PlayLink, _: &FormView, _: &Held) -> Model {
         status: status.join("\n"),
         texts,
         pictures,
+        lists: vec![bosses.collect()],
         limits: [0, highest],
         ..default()
     }
@@ -121,11 +141,16 @@ fn build(body: &mut Body, page: Entity) {
 
     let right = body.column(columns, 0., 0.);
     let boss = body.row(right, 5.);
-    body.label(boss, local("Boss id", "Identyfikator bossa"));
-    body.field(boss, 0, px(300.));
+    body.label(boss, local("Boss", "Boss"));
     body.button(boss, Some(0));
+    let rows = Rows {
+        list: 0,
+        columns: &[0., 60.],
+        icon: 32.,
+    };
+    body.list(right, 106., Cells::Rows(34.), rows);
     let answer = body.panel(right, 0., "");
-    body.status(answer, 130.);
+    body.status(answer, 100.);
     let fight = body.node(
         right,
         Node {

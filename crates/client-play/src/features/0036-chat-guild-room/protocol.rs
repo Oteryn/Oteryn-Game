@@ -14,6 +14,12 @@ impl Outbox {
         if matches!(command, GuildCommand::SetMessage(_))
             && !session.feature_selected(guild::CAPABILITY_GUILD_TEXT_V1) {
             let mut mailbox = lock(&self.0);
+            if std::mem::take(&mut mailbox.guild.messaging) {
+                mailbox.guild.pending = false;
+                mailbox.guild.feedback =
+                    Some(tr!("This guild action is unavailable in this session").into());
+                return Ok(());
+            }
             mailbox.chat.pending = false;
             mailbox.chat.feedback = Some(tr!("Guild request refused by the server").into());
             return Ok(());
@@ -57,7 +63,17 @@ impl Outbox {
         } else {
             false
         };
-        if matches!(command, GuildCommand::SetMessage(_)) {
+        if matches!(command, GuildCommand::SetMessage(_))
+            && std::mem::take(&mut mailbox.guild.messaging)
+        {
+            mailbox.guild.pending = false;
+            let answer = match code {
+                Some(1) => tr!("Guild action accepted"),
+                Some(13) => tr!("The guild has changed. Refresh and try again"),
+                _ => tr!("Guild request refused by the server"),
+            };
+            mailbox.guild.feedback = Some(answer.into());
+        } else if matches!(command, GuildCommand::SetMessage(_)) {
             mailbox.chat.pending = false;
             if code == Some(1) {
                 mailbox.chat.text.clear();

@@ -3,7 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_runtime::world_interaction::Target;
+use oteryn_client_runtime::{raw_feature::house_wrap::Action, world_interaction::Target};
 use oteryn_client_ui::house_furniture_wrap::Intent;
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
@@ -125,6 +125,64 @@ impl PlayLink {
                     .world_context
                     .set_feedback(feedback, std::time::Instant::now());
             }
+        }
+    }
+    /// Reads the house's furniture for the open podium window and keeps the podiums of it, as no
+    /// request names them alone. The furniture window goes first: it uses the same list.
+    pub(in crate::play) fn pump_podium_list(&self) {
+        use oteryn_client_ui::house_podium::Listing;
+        let mut mailbox = lock(&self.mailbox);
+        let properties = &mut mailbox.properties;
+        let (podium, furniture) = (
+            &mut properties.house_podium,
+            &mut properties.house_furniture_wrap,
+        );
+        if !podium.open {
+            if podium.listing != Listing::Due {
+                podium.listing = Listing::Due;
+                podium.podiums.clear();
+                podium.list_note.clear();
+            }
+            return;
+        }
+        if podium.listing == Listing::Due && !furniture.selected {
+            podium.list_note = tr!("Unavailable in this session").into();
+            podium.listing = Listing::Done;
+            return;
+        }
+        if podium.listing == Listing::Done
+            || furniture.open
+            || furniture.direct
+            || furniture.pending
+        {
+            return;
+        }
+        let mut next = Intent::Refresh;
+        if podium.listing == Listing::Due {
+            furniture.clicked = None;
+            furniture.catalogue = None;
+            podium.listing = Listing::Reading;
+        } else if let Some(page) = &furniture.catalogue {
+            podium.podiums.extend(
+                page.entries
+                    .iter()
+                    .filter(|entry| entry.action == Action::Wrap && entry.name.contains("podium"))
+                    .map(|entry| (entry.item, entry.name.clone())),
+            );
+            if !page.more {
+                podium.listing = Listing::Done;
+                return;
+            }
+            next = Intent::Next;
+        } else {
+            podium.list_note.clone_from(&furniture.feedback);
+            podium.listing = Listing::Done;
+            return;
+        }
+        submit(&mut mailbox, &self.commands, next);
+        let properties = &mut mailbox.properties;
+        if !properties.house_furniture_wrap.pending {
+            properties.house_podium.listing = Listing::Done;
         }
     }
     pub fn house_furniture_input(&self, events: &[NormalizedInputEvent]) -> bool {

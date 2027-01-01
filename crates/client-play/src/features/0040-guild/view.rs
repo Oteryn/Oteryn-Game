@@ -18,6 +18,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             "Guild or character name",
             "Rank level",
             "Row number (members, then invitations)",
+            "Guild message",
         ],
         buttons: &[
             "Refresh",
@@ -36,6 +37,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             "More activity",
             "Invite chat guest",
             "Exclude chat guest",
+            "Set guild message",
         ],
         snapshot: |mailbox| {
             let panel = &mailbox.guild;
@@ -55,7 +57,8 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 text.push_str(&format!("{}. {name}\n", index + 1));
             }
             text.push_str(&panel_text(panel));
-            (panel.open, panel.pending || opening_pending(mailbox), vec![String::new(); 3], text)
+            let message = panel.own.as_ref().map_or_else(String::new, |own| own.message.clone());
+            (panel.open, panel.pending || opening_pending(mailbox), vec![String::new(), String::new(), String::new(), message], text)
         },
         set_open: |mailbox, value| mailbox.guild.open = value,
         submit: |mailbox, commands, action, values| {
@@ -64,6 +67,20 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 if !crate::play::feature_0036_chat_guild_room::input::open_locked(mailbox, commands) {
                     mailbox.guild.feedback =
                         Some(tr!("Guild chat unavailable or waiting for the server").into());
+                }
+                return;
+            }
+            if action == 16 {
+                let command = oteryn_client_ui::guild::request_window_message(
+                    &mut mailbox.guild,
+                    field(&values, 3),
+                );
+                if let Some(command) = command
+                    && commands.send(PlayCommand::Guild(command)).is_err()
+                {
+                    mailbox.guild.pending = false;
+                    mailbox.guild.messaging = false;
+                    mailbox.guild.feedback = Some(tr!("The session has ended").into());
                 }
                 return;
             }

@@ -42,7 +42,7 @@ pub fn request(panel: &mut BossDifficultyPanel, intent: Intent) -> Option<Featur
         },
     };
     let Ok(payload) = boss_difficulty::encode_request(&typed) else {
-        panel.feedback = Some(tr!("Enter a valid boss id or open a server context first"));
+        panel.feedback = Some(tr!("Choose a boss or open its difficulty first"));
         return None;
     };
     panel.browsing = false;

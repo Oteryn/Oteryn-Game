@@ -810,6 +810,7 @@ fn hireling_preview(
     }
 }
 
+mod known;
 #[path = "feature_forms/podium.rs"]
 pub mod podium;
 pub mod services;
