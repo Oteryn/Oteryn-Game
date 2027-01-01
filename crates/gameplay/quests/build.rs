@@ -49,7 +49,6 @@ fn index_survey_items(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut keys = std::collections::BTreeSet::new();
     let dir = root.join("../../../content/quests/world-callbacks");
-    println!("cargo:rerun-if-changed={}", dir.display());
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         if path.extension().is_none_or(|ext| ext != "json") {
