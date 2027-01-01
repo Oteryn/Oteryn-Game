@@ -191,7 +191,7 @@ fn fill(
                     ChildOf(event.cell),
                 ));
             }
-            let caption = name.map_or(widgets::term("All"), String::as_str);
+            let caption = widgets::term(state.category_row(event.index).unwrap_or("All"));
             text(commands, &skin, event.cell, caption, None);
         }
         Table::Items => {
@@ -214,6 +214,7 @@ fn fill(
                     picture: picture(ware),
                     count: ware.depot_units,
                     disabled: missing,
+                    valued: Some(ware.definition),
                     ..default()
                 },
             );

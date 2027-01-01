@@ -345,7 +345,14 @@ fn production_projection_builds_named_source_dialog_and_activates_current_ware()
         .map(|text| text.0.clone())
         .collect();
     assert!(captions.iter().any(|text| text == "Test blade"));
-    assert!(captions.iter().any(|text| text == "Swords"));
+    let valued: Vec<u32> = app
+        .world_mut()
+        .query::<&super::super::projection::ItemValue>()
+        .iter(app.world())
+        .map(|item| item.0)
+        .collect();
+    assert!(valued.contains(&42), "the tile gets the frame of its value");
+    assert!(captions.iter().any(|text| text == "Weapons: Swords"));
     assert!(!captions.iter().any(|text| text.contains("Item 42")));
     choose_row(&mut app, "market.items", 0)?;
     let command = feature(&mut commands)?;
@@ -682,7 +689,7 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Swords"),
+            .any(|text| text.0 == "Weapons: Swords"),
         "the name shows beside the icon"
     );
     Ok(())

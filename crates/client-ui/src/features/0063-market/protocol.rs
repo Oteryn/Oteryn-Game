@@ -258,6 +258,12 @@ fn reply_feedback(panel: &mut MarketPanel, action: u8, message: &'static str) {
     }
 }
 
+/// Whether this line only says that the server did what the player asked for. The Market of
+/// Tibia says nothing then: the lists and the gold show it.
+pub fn carried_out(feedback: &str) -> bool {
+    feedback == confirmation(false)
+}
+
 fn confirmation(settlement_pending: bool) -> &'static str {
     if settlement_pending {
         tr!("Expired offers are still settling. Refresh to check again.")

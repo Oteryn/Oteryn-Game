@@ -104,7 +104,14 @@ fn next_page(owner: &HostOwner, state: &mut State, panel: &MarketPanel, key: Key
             || panel.hand_failed.contains(&ware.definition)
     });
     let more = std::mem::take(&mut state.more[0]);
-    let more = if panel.hand_filter.is_some() {
+    if more {
+        state.wanted = state.listed.len() + 1;
+    }
+    let more = if state.all_weapons {
+        // A page without a weapon fills no row, so the next one follows it.
+        let looked_up = looked_up || panel.hand_filter.is_none();
+        looked_up && state.listed.len() < state.wanted.max(FULL)
+    } else if panel.hand_filter.is_some() {
         looked_up && (more || state.listed.len() < FULL)
     } else {
         more

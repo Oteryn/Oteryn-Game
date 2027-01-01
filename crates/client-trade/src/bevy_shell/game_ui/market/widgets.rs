@@ -173,6 +173,7 @@ pub(super) fn catalogue(
             .iter()
             .position(|category| category == name)
             .map(|index| index + 1),
+        None if state.all_weapons => Some(state.categories.len() + 1),
         None => filter.search.is_empty().then_some(0),
     };
     tables::list(
@@ -180,11 +181,19 @@ pub(super) fn catalogue(
         drafts,
         categories,
         (Table::Categories, 0),
-        state.categories.len() + 1,
+        state.category_rows(),
         category,
         &state.categories,
     );
-    filters(commands, skin, left, key, panel, filter, drafts);
+    filters(
+        commands,
+        skin,
+        (left, state.all_weapons),
+        key,
+        panel,
+        filter,
+        drafts,
+    );
     let items = label(commands, skin, left, "Items:");
     commands
         .entity(items)
@@ -295,7 +304,7 @@ pub(super) fn catalogue(
 fn filters(
     commands: &mut Commands,
     skin: &Skins,
-    left: Entity,
+    (left, all_weapons): (Entity, bool),
     key: Key,
     panel: &MarketPanel,
     filter: &Filter,
@@ -324,7 +333,7 @@ fn filters(
         );
     }
     let toggles = line(commands, left);
-    let weapons = actions::weapons(filter.category.as_deref());
+    let weapons = all_weapons || actions::weapons(filter.category.as_deref());
     for (kind, name, title, checked, usable) in [
         (
             Kind::MyLevel,

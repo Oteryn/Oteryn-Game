@@ -1,5 +1,8 @@
 //! What the open window shows: the loaded pages, the player's choices and the reads that wait.
-use super::*;
+use super::{
+    terms::{ALL_WEAPONS, UNCLASSIFIED, category, weapon},
+    *,
+};
 use oteryn_client_ui::market::{
     details::{DepotCount, Filter},
     market::MarketRow,
@@ -8,6 +11,8 @@ use std::collections::BTreeMap;
 
 /// The server's page size for the catalogue, the own offers and the history.
 pub(super) const PAGE: usize = 32;
+/// The most gold that one offer can move.
+pub(super) const MOST_GOLD: u64 = 999_999_999_999;
 /// The table of sell offers comes first; the wire counts a buy offer as 1 and a sell offer as 2.
 pub(super) const SIDES: [u8; 2] = [2, 1];
 
@@ -48,7 +53,13 @@ pub struct State {
     /// Every loaded page of the catalogue, and the rows of it that pass the hand filter.
     pub wares: Vec<Ware>,
     pub listed: Vec<usize>,
+    /// The server's names of the categories, in the order of the names the player reads.
     pub categories: Vec<String>,
+    /// The player chose the row of all weapons. The server knows no such category, so the
+    /// window reads the whole catalogue and lists the weapons of it.
+    pub all_weapons: bool,
+    /// With a filter of the window itself, pages are read until this many rows are listed.
+    pub wanted: usize,
     /// Every loaded page of the own offers or of the history.
     pub personal: Vec<MarketRow>,
     pub personal_view: MarketView,
@@ -118,7 +129,8 @@ impl State {
         }
         if !details.categories.is_empty() {
             self.categories.clone_from(&details.categories);
-            self.categories.sort();
+            self.categories.retain(|name| name != UNCLASSIFIED);
+            self.categories.sort_by(|a, b| category(a).cmp(category(b)));
         }
         for (definition, item) in &panel.described {
             if !item.name.is_empty() {
@@ -157,9 +169,15 @@ impl State {
             }
         }
         self.listed = (0..self.wares.len())
-            .filter(|index| panel.matches_hand_filter(self.wares[*index].definition))
+            .filter(|index| {
+                let ware = &self.wares[*index];
+                panel.matches_hand_filter(ware.definition)
+                    && (!self.all_weapons || ware.categories.iter().any(|name| weapon(name)))
+            })
             .collect();
-        let asking = details.pending.is_some() || panel.hand_pending.is_some();
+        let asking = details.pending.is_some()
+            || panel.hand_pending.is_some()
+            || self.all_weapons && details.has_next;
         self.nothing = self.listed.is_empty() && (self.nothing || !asking);
         self.said = sections::said(self, panel);
     }
@@ -203,6 +221,20 @@ impl State {
             shown.funds = before.funds;
         }
         shown
+    }
+
+    /// How many rows the list of categories has: all items, each category and all weapons.
+    pub(super) fn category_rows(&self) -> usize {
+        1 + self.categories.len() + usize::from(self.categories.iter().any(|name| weapon(name)))
+    }
+
+    /// The caption of a row of the categories; `None` for all items.
+    pub(super) fn category_row(&self, row: usize) -> Option<&str> {
+        let index = row.checked_sub(1)?;
+        Some(match self.categories.get(index) {
+            Some(name) => category(name),
+            None => ALL_WEAPONS,
+        })
     }
 
     /// The chosen offer stays chosen while it is listed. Another offer in its place, or another
@@ -324,6 +356,6 @@ pub(super) fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
             DepotCount::Unknown => 0,
         };
     }
-    let gold = bank(panel).unwrap_or(u64::MAX).min(999_999_999_999);
+    let gold = bank(panel).unwrap_or(u64::MAX).min(MOST_GOLD);
     u32::try_from(gold / row.price).map_or(maximum, |units| units.min(maximum))
 }

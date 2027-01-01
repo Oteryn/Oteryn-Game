@@ -276,14 +276,15 @@ fn a_category_without_classes_switches_the_class_box_off() -> TestResult {
             })
         };
         assert!(!off(&mut live.client.app), "every category");
+        // "Rings" stands before "Weapons: Axes".
         for (row, category, reply, plain) in [
             (
-                2,
+                1,
                 "Rings",
                 page(ware(FIRE_SWORD, "Life Ring", "Rings", 0)),
                 true,
             ),
-            (1, "Axes", axe(), false),
+            (2, "Axes", axe(), false),
         ] {
             live.client
                 .click_scrolled(category, |app| list_row(app, "market.categories", row))?;
@@ -398,5 +399,97 @@ fn own_offers_and_history_show_every_page_in_two_tables() -> TestResult {
             assert!(!live.says("85,000"), "an own offer stays in the history");
         }
         Ok(())
+    })
+}
+
+/// `t_market.lua`, `configureList`: the names of Tibia, the weapon categories one below the
+/// other, and the weapons of all of them in the last row.
+#[test]
+fn the_categories_have_tibias_names_and_the_last_row_lists_every_weapon() -> TestResult {
+    scenario(|| {
+        let mut live = Live::opened_by(SIZES[1], "shell.market", &[CAPABILITY_MARKET_V1], &[])?;
+        let page = |page, has_next, items| Reply::Catalogue {
+            items,
+            categories: [
+                "Ammunition",
+                "Armour",
+                "Axes",
+                "Headwear",
+                "Swords",
+                "Unclassified",
+            ]
+            .map(String::from)
+            .to_vec(),
+            page,
+            has_next,
+        };
+        let armour = || ware(3357, "Plate Armor", "Armour", 0);
+        answers(
+            &mut live,
+            "the catalogue",
+            &catalogue(Filter::default()),
+            &page(0, false, vec![armour()]),
+        )?;
+        live.shows("Plate Armor")?;
+        let rows: Vec<String> = (0..8)
+            .map_while(|row| {
+                let cell = list_row(&mut live.client.app, "market.categories", row)?;
+                let world = live.client.app.world();
+                let children = world.get::<Children>(cell)?;
+                children
+                    .iter()
+                    .find_map(|child| Some(world.get::<Text>(child)?.0.clone()))
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "All",
+                "Armors",
+                "Helmets and Hats",
+                "Weapons: Ammo",
+                "Weapons: Axes",
+                "Weapons: Swords",
+                "Weapons: All",
+            ]
+        );
+
+        live.client
+            .click_scrolled("every weapon", |app| list_row(app, "market.categories", 6))?;
+        let mut full: Vec<Ware> = (1..32)
+            .map(|number| ware(5000 + number, "Plate Armor", "Armour", 0))
+            .collect();
+        full.push(ware(AXE, "Battle Axe", "Axes", 0));
+        answers(
+            &mut live,
+            "the whole catalogue",
+            &catalogue(Filter::default()),
+            &page(0, true, full),
+        )?;
+        // One weapon does not fill the list, so the next page follows by itself.
+        answers(
+            &mut live,
+            "the next page",
+            &Query::Catalogue {
+                filter: Filter::default(),
+                page: 1,
+            },
+            &page(1, false, vec![ware(FIRE_SWORD, "Fire Sword", "Swords", 30)]),
+        )?;
+        live.client.wait("both weapons", |app| {
+            hovers(app, "3x Battle Axe") && hovers(app, "3x Fire Sword")
+        })?;
+        assert!(!hovers(&mut live.client.app, "3x Plate Armor"));
+
+        live.client
+            .click_scrolled("every item", |app| list_row(app, "market.categories", 0))?;
+        answers(
+            &mut live,
+            "the catalogue again",
+            &catalogue(Filter::default()),
+            &page(0, false, vec![armour()]),
+        )?;
+        live.client
+            .wait("the armour", |app| hovers(app, "3x Plate Armor"))
     })
 }

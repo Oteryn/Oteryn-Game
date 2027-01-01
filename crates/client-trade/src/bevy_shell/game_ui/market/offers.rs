@@ -399,6 +399,10 @@ fn validate(
             i128::from(gross) + i128::from(fee)
         }
     });
+    let beyond = shown.is_some()
+        && price.is_some_and(|price| {
+            u128::from(price) * u128::from(state.create_amount) > u128::from(state::MOST_GOLD)
+        });
     // With none in the depot the amount stays at zero, so there is no complete offer to check.
     let none_owned = shown.as_ref().is_some_and(|panel| {
         price.is_some()
@@ -433,18 +437,10 @@ fn validate(
     for (kind, mut text) in &mut preview {
         let number = |value: Option<u64>| super::super::shared::grouped(value.unwrap_or(0));
         let next = match kind {
-            Preview::Gross => number(gross),
+            Preview::Gross | Preview::Total if beyond => super::widgets::term("TOO LARGE").into(),
+            Preview::Gross => signed(gross.unwrap_or(0).into()),
             Preview::Fee => number(charge),
-            Preview::Total => {
-                let sum = sum.unwrap_or(0);
-                let digits =
-                    super::super::shared::grouped(u64::try_from(sum.unsigned_abs()).unwrap_or(0));
-                if sum < 0 {
-                    format!("-{digits}")
-                } else {
-                    digits
-                }
-            }
+            Preview::Total => signed(sum.unwrap_or(0)),
             Preview::Hint => hint.unwrap_or_default().into(),
             Preview::Warning => shown
                 .as_ref()
@@ -483,6 +479,16 @@ fn validate(
                 .try_insert(InteractionDisabled)
                 .try_remove::<source::Waiting>();
         }
+    }
+}
+
+/// A sum with its sign, as `convertGold` of OTClient's `game_market` writes it.
+fn signed(sum: i128) -> String {
+    let digits = super::super::shared::grouped(u64::try_from(sum.unsigned_abs()).unwrap_or(0));
+    match sum.signum() {
+        1 => format!("+{digits}"),
+        -1 => format!("-{digits}"),
+        _ => digits,
     }
 }
 

@@ -22,6 +22,10 @@ pub struct ItemArtwork {
     pub show_count: bool,
 }
 
+/// The item definition of an [`ItemArtwork`] that gets the frame of its value.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub struct ItemValue(pub u32);
+
 pub type IconSources<'a> = AnyOf<(&'a ItemIcon, &'a ItemArtwork)>;
 
 #[derive(Component)]
@@ -55,7 +59,13 @@ pub fn item_appearances(
     skins: Res<Skins>,
     owner: Option<NonSend<HostOwner>>,
     cache: Option<Res<super::super::scene::SceneCache>>,
-    mut icons: Query<(Entity, IconSources, &mut ImageNode, Option<&RenderedItem>)>,
+    mut icons: Query<(
+        Entity,
+        IconSources,
+        &mut ImageNode,
+        Option<&RenderedItem>,
+        Option<&ItemValue>,
+    )>,
 ) {
     let scene = owner
         .as_ref()
@@ -70,7 +80,7 @@ pub fn item_appearances(
             .filter(|_| style != 0)
             .map(|play| (style, play.link.loot_prices()))
     });
-    for (entity, (item, artwork), mut image, previous) in &mut icons {
+    for (entity, (item, artwork), mut image, previous, valued) in &mut icons {
         let artwork = match (item, artwork) {
             (Some(item), _) => ItemArtwork {
                 key: (item.0.appearance_id, item.0.count.get(), item.0.sub_type),
@@ -81,7 +91,10 @@ pub fn item_appearances(
         };
         let (appearance_id, count, _) = artwork.key;
         let loot_border = loot.as_ref().and_then(|(style, prices)| {
-            let value = prices.get(&item?.0.item_definition_ref.get())?;
+            let definition = item
+                .map(|item| item.0.item_definition_ref.get())
+                .or(valued.map(|item| item.0))?;
+            let value = prices.get(&definition)?;
             let rgb = match value {
                 1_000_000.. => [255, 255, 0],
                 100_000.. => [192, 0, 255],

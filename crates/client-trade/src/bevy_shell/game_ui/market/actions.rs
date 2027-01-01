@@ -127,26 +127,35 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             }
             return changed;
         }
-        Kind::Search => search_for(play, &panel, &mut filter, search),
+        Kind::Search => {
+            state.all_weapons = false;
+            search_for(play, &panel, &mut filter, search);
+        }
         Kind::ClearSearch => {
             filter.search.clear();
             state.search_epoch += 1;
         }
         Kind::Category(index) => {
-            filter.category = match index.checked_sub(1) {
-                None => None,
-                Some(index) => {
-                    let Some(category) = state.categories.get(index) else {
-                        return false;
-                    };
-                    Some(category.clone())
-                }
-            };
+            if index >= state.category_rows() {
+                return false;
+            }
+            filter.category = index
+                .checked_sub(1)
+                .and_then(|index| state.categories.get(index))
+                .cloned();
+            let weapons = index > state.categories.len();
+            if state.all_weapons != weapons {
+                state.all_weapons = weapons;
+                // The same pages can answer both rows, and the list still starts at its top.
+                state.items_epoch += 1;
+            }
             filter.search.clear();
             filter.forge_class = None;
             filter.forge_tier = None;
             state.search_epoch += 1;
-            drop_hands(play, &panel, &filter);
+            if !state.all_weapons {
+                drop_hands(play, &panel, &filter);
+            }
         }
         Kind::Depot(only) => filter.depot_only = only,
         Kind::Class(option) => filter.forge_class = option_value(option),
@@ -201,6 +210,7 @@ pub(super) fn typed(owner: &HostOwner, state: &mut State, action: Action, search
         .want
         .clone()
         .unwrap_or_else(|| panel.details.filter.clone());
+    state.all_weapons = false;
     search_for(play, &panel, &mut filter, search);
     if filter.valid() {
         state.asked_items = None;
@@ -254,6 +264,7 @@ fn look_up(play: &ActivePlay, state: &mut State, panel: &MarketPanel, filter: Fi
         return false;
     }
     state.asked_items = None;
+    state.wanted = 0;
     state.changed = true;
     if busy(panel) {
         state.want = Some(filter);
