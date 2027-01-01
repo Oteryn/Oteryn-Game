@@ -301,7 +301,8 @@ fn arrow_sheet(local: &LocalArt, [on, off]: [Art; 2], mirrored: bool) -> Option<
     let size = [ARROW, 3 * ARROW];
     let mut sheet = local.sheet(size, &[part(on, 0, 0), part(on, 1, 1), part(off, 2, 0)])?;
     if mirrored {
-        for row in sheet.data.as_mut()?.chunks_exact_mut((ARROW * 4) as usize) {
+        const ROW: usize = (ARROW * 4) as usize;
+        for row in sheet.data.as_mut()?.as_chunks_mut::<ROW>().0 {
             row.as_chunks_mut::<4>().0.reverse();
         }
     }
