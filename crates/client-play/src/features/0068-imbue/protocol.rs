@@ -189,8 +189,13 @@ pub(in crate::play) fn equipment_inspection_result(
 ) {
     let scope = super::input::tracker::scope(mailbox);
     mailbox.imbue.equipment.reconcile(scope);
+    let aside = mailbox.imbue.equipment.aside.take().is_some();
     if mailbox.world_input_blocked() {
         mailbox.imbue.equipment.pending = None;
+        return;
+    }
+    if aside {
+        mailbox.imbue.equipment.accept(response);
         return;
     }
     if matches!(mailbox.discovery.inspection.last_request,

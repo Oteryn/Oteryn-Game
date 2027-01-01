@@ -241,6 +241,7 @@ impl Mailbox {
         self.boss_rewards.pending = Default::default();
         self.discovery.loot.pending = Default::default();
         self.discovery.inspection.pending = Default::default();
+        self.imbue.equipment.aside = None;
         self.discovery.inspection.invalidate_catalogue();
         if !owned.contains(&ExchangeSlot::CyclopediaMap) {
             self.properties.cyclopedia_map.region_atlas = None;

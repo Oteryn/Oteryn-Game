@@ -22,6 +22,7 @@ pub struct Timer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GearRecord {
     pub name: String,
+    pub tier: u8,
     pub timers: Vec<Timer>,
     pub empty: Vec<String>,
     pub ended: Vec<String>,
@@ -30,6 +31,9 @@ pub struct GearRecord {
 pub struct EquipmentTracker {
     pub available: bool,
     pub pending: Option<ItemHandle>,
+    /// The item that was asked for beside an open item inspection: its answer is only for the
+    /// tracker and must not change what the inspection shows.
+    pub aside: Option<ItemHandle>,
     pub scope: Vec<GearScope>,
     pub records: BTreeMap<ItemHandle, GearRecord>,
     pub feedback: Option<&'static str>,
@@ -61,7 +65,11 @@ impl EquipmentTracker {
         self.next_due = None;
     }
     pub fn next(&mut self, now: Instant) -> Option<ItemHandle> {
-        if !self.available || self.pending.is_some() || self.next_due.is_some_and(|at| now < at) {
+        if !self.available
+            || self.pending.is_some()
+            || self.aside.is_some()
+            || self.next_due.is_some_and(|at| now < at)
+        {
             return None;
         }
         let handle = self.scope.get(self.cursor)?.handle;
@@ -128,6 +136,7 @@ impl EquipmentTracker {
             handle,
             GearRecord {
                 name: item.name.clone(),
+                tier: item.tier,
                 timers,
                 empty,
                 ended,
