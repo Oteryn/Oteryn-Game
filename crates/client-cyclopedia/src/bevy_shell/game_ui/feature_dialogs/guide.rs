@@ -1,143 +1,110 @@
-//! Offline guide browsing; reading progress is local to the current session.
+//! The Compendium as in Tibia: the categories in a row on top, the tree of their articles on the
+//! left and the chosen article on the right. What was chosen lasts for the session.
+use super::super::parts::{self, LocalPicture, Picture};
 use super::*;
-use crate::bevy_shell::ui::sheet;
-use oteryn_client_ui::{lfmt, localization::tr};
+use crate::{
+    bevy_shell::{gameplay_dialogs::popup::context_caption as localized, ui::sheet},
+    web_links::WebLink,
+};
+use bevy::{
+    input_focus::tab_navigation::TabIndex,
+    picking::hover::Hovered,
+    ui_widgets::{Button, ScrollArea},
+};
+use oteryn_client_ui::{
+    localization::{Language, current},
+    tutorial_notices::NoticePanel,
+};
 use oteryn_client_ui_bevy as source;
 
-const CATEGORIES: [&str; 6] = [
-    "Player Guide",
-    "Major Updates",
-    "Client Features",
-    "Useful Info",
-    "Support",
-    "News",
-];
-const NEWS: usize = 5;
-const ARTICLES: &[(usize, &str, &str)] = &[
-    (
-        1,
-        "Daily rewards",
-        "After the Winter Update, collecting at a reward shrine grants the day's rewards in one step. Open Daily Rewards to inspect each day's free and Premium rewards and your recent collections.",
-    ),
-    (
-        2,
-        "Outfit editor",
-        "Choose Outfit in the control buttons to change your appearance. Select a look, choose its available addons and colours, then press OK to apply it.",
-    ),
-    (
-        3,
-        "Event calendar",
-        "Open News on the login screen and choose Calendar. Previous month and Next month browse the events published by the operator.",
-    ),
-    (
-        4,
-        "Support tickets",
-        "Open the support tickets page to contact the operator about an account or game issue. For an in-game bug report, use Ctrl+Z and describe how to reproduce the issue.",
-    ),
-    (
-        1,
-        "Weapon Proficiency",
-        "The Summer Update 2025 introduced weapon proficiency. Choose Weapon Proficiency from the control buttons to inspect progress with your weapons.",
-    ),
-    (
-        2,
-        "Battle List",
-        "The Battle List shows nearby creatures. Use its filters to narrow the list and select a creature to attack.",
-    ),
-    (
-        3,
-        "The Store",
-        "Open Store in the sidebar to see the current catalogue and prices. Select a product to inspect its offer before confirming a purchase.",
-    ),
-    (
-        4,
-        "Bug Reporting",
-        "Press Ctrl+Z to report a bug. Include the action you took, what happened, and what you expected to happen.",
-    ),
-];
+mod articles;
+use articles::{Block, CATEGORIES, NEWS, articles, words};
 
-pub const TOPICS: [(&str, &str); 5] = [
-    ("Notices", ""),
-    (
-        "Movement",
-        "Use arrow keys or click a reachable map tile to move. Right-click a creature or object to see available actions.",
-    ),
-    (
-        "Combat",
-        "Select a creature in Battle to attack. Choose attack, balanced or defensive stance and stand or chase. Monitor health, mana and conditions, and keep healing supplies ready.",
-    ),
-    (
-        "Inventory",
-        "Select an equipment or container item to inspect its actions. Drag items to move them; choose an amount for stacks. Inventory changes require server confirmation.",
-    ),
-    (
-        "Quests and help",
-        "Open Journal with Ctrl+J to browse quests and missions. Use Spellbook to browse spells. Open Options to configure the client. Ctrl+Z opens a bug report; include steps to reproduce the problem.",
-    ),
-];
+const QUESTION: LocalPicture = LocalPicture::whole("images/icon-questionmark.png", 8, 21);
 
-#[derive(Resource, Default)]
+/// What the right side shows, line by line.
+#[derive(Clone, Debug, PartialEq)]
+enum Part {
+    Title(String),
+    Heading(String),
+    Text(String),
+    Item(String),
+    Picture(&'static str),
+    Link(WebLink, String),
+}
+
+#[derive(Resource)]
 pub struct State {
     generation: u64,
-    selected: usize,
-    pub read: u8,
-    pub category: usize,
+    category: usize,
     article: Option<usize>,
+    /// The groups whose articles the list shows, each by its first article.
+    open: Vec<usize>,
+    /// The category and language of the list on the screen.
+    list: Option<(usize, Language)>,
+    /// The article on the screen.
+    shown: Option<(usize, Option<usize>)>,
+    page: Vec<Part>,
+}
+impl Default for State {
+    fn default() -> Self {
+        let mut state = Self {
+            generation: 0,
+            category: 0,
+            article: None,
+            open: Vec::new(),
+            list: None,
+            shown: None,
+            page: Vec::new(),
+        };
+        state.show_category(0);
+        state
+    }
 }
 impl State {
-    pub(super) fn session(&mut self, generation: u64) {
+    /// Another character begins at the first article again.
+    fn session(&mut self, generation: u64) {
         if self.generation != generation {
-            *self = Self {
-                generation,
-                ..default()
-            };
+            self.generation = generation;
+            self.show_category(0);
         }
     }
-    fn select(&mut self, topic: usize) {
-        if topic < TOPICS.len() {
-            self.selected = topic;
-            if topic > 0 {
-                self.read |= 1 << topic;
-            }
-        }
+    /// A category opens on its first article.
+    fn show_category(&mut self, category: usize) {
+        self.category = category;
+        self.article = articles(Language::En)
+            .iter()
+            .position(|article| article.category == category);
+        self.open = self.article.into_iter().collect();
     }
-    /// The operator's published news in place of an article of the guide.
-    pub(super) fn shows_news(&self) -> bool {
-        self.category == NEWS
-    }
-    pub fn text(&self, panel: &oteryn_client_ui::tutorial_notices::NoticePanel) -> String {
-        if self.category > 0 {
-            let category = tr(CATEGORIES[self.category]);
-            return if let Some(index) = self.article {
-                let (_, title, body) = ARTICLES[index];
-                format!("{category}\n\n{}\n\n{}", tr(title), tr(body))
-            } else {
-                format!(
-                    "{category}\n\n{}",
-                    oteryn_client_ui::tr!("Choose an article.")
-                )
-            };
-        }
-        let (title, body) = TOPICS[self.selected];
-        let content = if self.selected == 0 {
-            oteryn_client_ui::tutorial_notices::panel_text(panel)
+    /// An open group closes; a closed one opens on its first article.
+    fn turn_group(&mut self, first: usize) {
+        if self.open.contains(&first) {
+            self.open.retain(|open| *open != first);
         } else {
-            format!("{}\n\n{}", tr(title), tr(body))
-        };
-        let progress = lfmt!(
-            "Guide — {} / 4 topics read this session",
-            self.read.count_ones()
-        );
-        format!("{progress}\n\n{content}")
+            self.open.push(first);
+            self.article = Some(first);
+        }
     }
 }
+
 #[derive(Component)]
-pub struct Topic(pub usize);
-#[derive(Component, Clone, Copy)]
+pub(super) struct ArticleList;
+/// The side with the text of the chosen article.
+#[derive(Component)]
+pub struct ArticlePage;
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Browse {
     Category(usize),
+    Group(usize),
     Article(usize),
-    SupportLink,
+    Link(WebLink),
+}
+/// Shows its node while the group is open, or while it is closed.
+#[derive(Component)]
+pub(super) struct WhileGroup {
+    first: usize,
+    open: bool,
 }
 
 pub fn browse(
@@ -157,40 +124,154 @@ pub fn browse(
     }
     state.session(owner.generation());
     match controls.get(event.entity) {
-        Ok(Browse::Category(category)) => {
-            state.category = *category;
-            // A category opens on its first article.
-            state.article = ARTICLES.iter().position(|article| article.0 == *category);
-        }
-        Ok(Browse::Article(index)) if ARTICLES[*index].0 == state.category => {
-            state.article = Some(*index)
-        }
-        Ok(Browse::SupportLink)
-            if state
-                .article
-                .is_some_and(|index| ARTICLES[index].1 == "Support tickets") =>
-        {
-            owner.open_web_link(crate::web_links::WebLink::SupportTickets)
-        }
-        _ => return,
+        Ok(Browse::Category(category)) => state.show_category(*category),
+        Ok(Browse::Group(first)) => state.turn_group(*first),
+        Ok(Browse::Article(index)) => state.article = Some(*index),
+        Ok(Browse::Link(link)) => owner.open_web_link(*link),
+        Err(_) => {}
     }
-    state.set_changed();
 }
 
-type IndexFilter = Or<(With<Browse>, With<Topic>)>;
-pub(super) fn project_index(
-    state: Res<State>,
-    mut controls: Query<(&mut Node, Option<&Browse>, Has<Topic>), IndexFilter>,
+/// The published entries, each under its own heading, and the events of today and tomorrow.
+fn news(owner: &HostOwner) -> Vec<Part> {
+    let mut parts = vec![Part::Title(words("News").to_owned())];
+    let entries = owner.bulletin.entries();
+    if entries.is_empty() {
+        parts.push(Part::Text(
+            localized("No news published.", "Brak aktualności.").to_owned(),
+        ));
+    }
+    for entry in entries {
+        parts.push(Part::Heading(entry.title.clone()));
+        parts.extend(paragraphs(&entry.body));
+    }
+    let days = [
+        localized("Today", "Dzisiaj"),
+        localized("Tomorrow", "Jutro"),
+    ];
+    let coming = owner.bulletin.coming_days(std::time::SystemTime::now());
+    for (name, (date, events)) in days.into_iter().zip(coming) {
+        parts.push(Part::Heading(format!("{name} ({date})")));
+        if events.is_empty() {
+            let none = localized("No events published.", "Brak zaplanowanych wydarzeń.");
+            parts.push(Part::Text(none.to_owned()));
+        }
+        for event in events {
+            parts.push(Part::Item(format!("{}: {}", event.title, event.body)));
+        }
+    }
+    parts
+}
+
+fn paragraphs(text: &str) -> impl Iterator<Item = Part> + '_ {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| Part::Text(line.to_owned()))
+}
+
+fn page(state: &State, owner: &HostOwner, notices: &NoticePanel) -> Vec<Part> {
+    if state.category == NEWS {
+        return news(owner);
+    }
+    let Some(article) = state
+        .article
+        .and_then(|index| articles(current()).get(index))
+    else {
+        return Vec::new();
+    };
+    let mut parts = vec![Part::Title(words(article.title).to_owned())];
+    for block in &article.blocks {
+        match *block {
+            Block::Text(text) => parts.push(Part::Text(words(text).to_owned())),
+            Block::Heading(text) => parts.push(Part::Heading(words(text).to_owned())),
+            Block::Item(text) => parts.push(Part::Item(words(text).to_owned())),
+            Block::Picture(key) => parts.push(Part::Picture(key)),
+            Block::Link(link, caption) => parts.push(Part::Link(link, words(caption).to_owned())),
+            Block::Notices => {
+                let text = oteryn_client_ui::tutorial_notices::panel_text(notices);
+                parts.extend(paragraphs(&text));
+            }
+        }
+    }
+    parts
+}
+
+/// Draws the list and the article anew when they are not the ones on the screen.
+pub(super) fn project(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    lists: Query<Entity, With<ArticleList>>,
+    mut pages: Query<(Entity, &mut ScrollPosition), With<ArticlePage>>,
 ) {
-    for (mut node, control, topic) in &mut controls {
-        let visible = match control {
-            Some(Browse::Article(id)) => ARTICLES[*id].0 == state.category,
-            Some(Browse::SupportLink) => state
-                .article
-                .is_some_and(|index| ARTICLES[index].1 == "Support tickets"),
-            _ => !topic || state.category == 0,
+    state.session(owner.generation());
+    let Some(notices) = owner
+        .play
+        .as_ref()
+        .map(|play| play.link.notices_panel())
+        .filter(|panel| panel.open)
+    else {
+        return;
+    };
+    let (Ok(list), Ok((target, mut scroll))) = (lists.single(), pages.single_mut()) else {
+        return;
+    };
+    let wanted = (state.category, current());
+    if state.list != Some(wanted) {
+        state.list = Some(wanted);
+        commands.entity(list).despawn_related::<Children>();
+        draw_list(&mut commands, &skins, list, &state);
+    }
+    let shown = Some((state.category, state.article));
+    if state.shown != shown {
+        state.shown = shown;
+        *scroll = ScrollPosition::default();
+    }
+    let page = page(&state, &owner, &notices);
+    if state.page != page {
+        commands.entity(target).despawn_related::<Children>();
+        for part in &page {
+            draw_part(&mut commands, &skins, target, part);
+        }
+        state.page = page;
+    }
+}
+
+/// Marks the chosen category and article and folds the closed groups.
+pub(super) fn project_tree(
+    mut commands: Commands,
+    state: Res<State>,
+    buttons: Query<(Entity, &Browse, Has<Checked>)>,
+    mut folded: Query<(&WhileGroup, &mut Node)>,
+) {
+    for (entity, browse, checked) in &buttons {
+        let chosen = match browse {
+            Browse::Category(category) => *category == state.category,
+            Browse::Article(index) => state.article == Some(*index),
+            Browse::Group(_) | Browse::Link(_) => false,
         };
-        let display = if visible {
+        if chosen == checked {
+            continue;
+        }
+        let row = matches!(browse, Browse::Article(_));
+        if chosen {
+            commands.entity(entity).try_insert(Checked);
+        } else {
+            commands.entity(entity).try_remove::<Checked>();
+        }
+        if row {
+            let look = if chosen {
+                "guide.row.chosen"
+            } else {
+                "guide.row"
+            };
+            commands.entity(entity).try_insert(sheet::background(look));
+        }
+    }
+    for (group, mut node) in &mut folded {
+        let display = if state.open.contains(&group.first) == group.open {
             Display::Flex
         } else {
             Display::None
@@ -201,311 +282,173 @@ pub(super) fn project_index(
     }
 }
 
-pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
-    commands
-        .entity(parent)
-        .try_insert(sheet::background("guide.body"))
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.row_gap = px(2.);
-            node.padding = UiRect::all(px(5.));
-        });
-    // The enclosing dialog builder also serves death notices. Limit this skin to the guide.
-    commands.queue(move |world: &mut World| {
-        let Some(panel) = world.get::<ChildOf>(parent).map(ChildOf::parent) else {
-            return;
-        };
-        world
-            .entity_mut(panel)
-            .insert(sheet::background("guide.panel"));
-        if let Some(mut node) = world.get_mut::<Node>(panel) {
-            node.width = px(352.);
-            node.padding = UiRect {
-                top: px(20.),
-                ..UiRect::all(px(5.))
-            };
-            node.row_gap = px(5.);
+fn draw_list(commands: &mut Commands, skins: &Skins, list: Entity, state: &State) {
+    let mut group: Option<(&str, usize)> = None;
+    for (index, article) in articles(current()).iter().enumerate() {
+        if article.category != state.category {
+            continue;
         }
-        let body = world
-            .get::<Children>(parent)
-            .and_then(|children| children.first().copied());
-        if let Some(body) = body
-            && world.get::<super::notices::NoticeText>(body).is_some()
-        {
-            if let Some(mut font) = world.get_mut::<TextFont>(body) {
-                font.font_size = bevy::text::FontSize::Px(11.);
+        if article.group.is_empty() {
+            group = None;
+        } else if group.is_none_or(|(name, _)| name != article.group) {
+            group = Some((article.group, index));
+            let heading = row(commands, skins, list, "guide.group", article.group);
+            commands.entity(heading).try_insert(Browse::Group(index));
+            for open in [true, false] {
+                let holder = commands
+                    .spawn((
+                        WhileGroup { first: index, open },
+                        sheet::named("guide.arrow"),
+                        Pickable::IGNORE,
+                        ChildOf(heading),
+                    ))
+                    .id();
+                parts::arrow(commands, holder, !open);
             }
-            world.entity_mut(body).insert((
-                sheet::text_color("notices.text"),
-                sheet::named("notices.text"),
-            ));
         }
-    });
-    let controls = CATEGORIES
-        .iter()
-        .enumerate()
-        .map(|(index, title)| (*title, Browse::Category(index)))
-        .chain(
-            ARTICLES
-                .iter()
-                .enumerate()
-                .map(|(index, (_, title, _))| (*title, Browse::Article(index))),
-        )
-        .chain([("Open support tickets", Browse::SupportLink)]);
-    for (title, control) in controls {
-        let button = commands
-            .spawn((source::button(skins.buttons.clone(), 180.), control))
-            .observe(browse)
-            .id();
-        let caption = commands
-            .spawn(source::button_caption(tr(title), skins.font.clone()))
-            .id();
-        commands
-            .entity(button)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.width = percent(100.);
-                node.height = px(20.);
-                node.flex_shrink = 0.;
-            });
-        commands
-            .entity(caption)
-            .entry::<TextFont>()
-            .and_modify(|mut font| font.font_size = bevy::text::FontSize::Px(11.));
-        commands.entity(button).add_child(caption);
-        commands.entity(parent).add_child(button);
-    }
-    for (index, (title, _)) in TOPICS.iter().enumerate() {
-        let button = commands
-            .spawn((source::button(skins.buttons.clone(), 180.), Topic(index)))
-            .observe(select)
-            .id();
-        let caption = commands
-            .spawn(source::button_caption(tr(title), skins.font.clone()))
-            .id();
-        commands
-            .entity(button)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.width = percent(100.);
-                node.height = px(20.);
-                node.flex_shrink = 0.;
-            });
-        commands
-            .entity(caption)
-            .entry::<TextFont>()
-            .and_modify(|mut font| font.font_size = bevy::text::FontSize::Px(11.));
-        commands.entity(button).add_child(caption);
-        commands.entity(parent).add_child(button);
+        let entry = row(commands, skins, list, "guide.row", article.title);
+        commands.entity(entry).try_insert(Browse::Article(index));
+        if let Some((_, first)) = group {
+            commands
+                .entity(entry)
+                .try_insert(WhileGroup { first, open: true });
+        }
     }
 }
-fn select(
-    event: On<Activate>,
-    topics: Query<&Topic>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-) {
-    if guard.allows(event.entity)
-        && let Some(play) = &owner.play
-        && !play.link.server_modal_active()
-        && play.link.notices_panel().open
-        && let Ok(topic) = topics.get(event.entity)
-    {
-        state.session(owner.generation());
-        if state.category == 0 {
-            state.select(topic.0);
+
+fn row(
+    commands: &mut Commands,
+    skins: &Skins,
+    list: Entity,
+    look: &'static str,
+    caption: &'static str,
+) -> Entity {
+    let row = commands
+        .spawn((
+            Button,
+            Hovered::default(),
+            TabIndex(0),
+            sheet::named(look),
+            sheet::background(look),
+            ChildOf(list),
+        ))
+        .observe(browse)
+        .id();
+    commands
+        .spawn((
+            source::text(words(caption), source::font(skins.font.clone(), false)),
+            sheet::named("guide.row.caption"),
+            ChildOf(row),
+        ))
+        .try_insert((TextLayout::default(), sheet::text_color(look)));
+    row
+}
+
+fn draw_part(commands: &mut Commands, skins: &Skins, page: Entity, part: &Part) {
+    let (look, text) = match part {
+        Part::Title(text) => ("guide.title", text),
+        Part::Heading(text) => ("guide.heading", text),
+        Part::Text(text) => ("guide.text", text),
+        Part::Item(text) => {
+            let line = commands
+                .spawn((sheet::named("guide.item"), Pickable::IGNORE, ChildOf(page)))
+                .id();
+            commands.spawn((
+                sheet::named("guide.item.dot"),
+                sheet::background("guide.item.dot"),
+                Pickable::IGNORE,
+                ChildOf(line),
+            ));
+            write(commands, skins, line, "guide.item.text", text);
+            return;
         }
+        Part::Picture(key) => {
+            let holder = commands
+                .spawn((
+                    sheet::named("guide.picture"),
+                    Pickable::IGNORE,
+                    ChildOf(page),
+                ))
+                .id();
+            parts::picture(commands, skins, holder, &Picture::Art(key, ""), 22.);
+            return;
+        }
+        Part::Link(link, caption) => {
+            let button = commands
+                .spawn((
+                    source::button(skins.buttons.clone(), 180.),
+                    Browse::Link(*link),
+                    ChildOf(page),
+                ))
+                .observe(browse)
+                .id();
+            commands.spawn((
+                source::button_caption(caption, skins.font.clone()),
+                ChildOf(button),
+            ));
+            return;
+        }
+    };
+    write(commands, skins, page, look, text);
+}
+
+fn write(commands: &mut Commands, skins: &Skins, parent: Entity, look: &'static str, text: &str) {
+    commands
+        .spawn((
+            source::text(text, source::font(skins.font.clone(), false)),
+            sheet::named(look),
+            ChildOf(parent),
+        ))
+        .try_insert((TextLayout::default(), sheet::text_color(look)));
+}
+
+/// Builds the window's inside: the categories, and under them the empty list and page.
+pub fn setup(commands: &mut Commands, skins: &Skins, window: Entity) {
+    let top = commands
+        .spawn((sheet::named("guide.categories"), ChildOf(window)))
+        .id();
+    for (index, (title, picture)) in CATEGORIES.into_iter().enumerate() {
+        let button = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 140.),
+                Browse::Category(index),
+                ChildOf(top),
+            ))
+            .try_insert(sheet::named("guide.category"))
+            .observe(browse)
+            .id();
+        let picture = if picture.is_empty() {
+            Picture::Local(QUESTION, Box::new(Picture::Unknown))
+        } else {
+            Picture::Art(picture, "")
+        };
+        parts::picture(commands, skins, button, &picture, 22.);
+        commands.spawn((
+            source::button_caption(words(title), skins.font.clone()),
+            ChildOf(button),
+        ));
     }
+    let columns = commands
+        .spawn((sheet::named("guide.columns"), ChildOf(window)))
+        .id();
+    commands.spawn((
+        ScrollArea,
+        ArticleList,
+        sheet::named("guide.list"),
+        sheet::background("guide.list"),
+        sheet::border_color("guide.list"),
+        ChildOf(columns),
+    ));
+    commands.spawn((
+        ScrollArea,
+        ArticlePage,
+        sheet::named("guide.article"),
+        sheet::background("guide.article"),
+        sheet::border_color("guide.article"),
+        ChildOf(columns),
+    ));
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn guide_app() -> Result<App, Box<dyn std::error::Error>> {
-        use crate::play::{PlayView, play_channel};
-        let (link, _, _) = play_channel();
-        link.notices_set_open(true);
-        let mut host = HostOwner::new(None)?;
-        host.play = Some(crate::bevy_shell::owner::ActivePlay {
-            view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
-            link,
-        });
-        let mut app = App::new();
-        app.insert_non_send(host)
-            .insert_resource(Skins {
-                buttons: source::ButtonImages {
-                    up: Handle::default(),
-                    down: Handle::default(),
-                },
-                checked: Handle::default(),
-                unchecked: Handle::default(),
-                frame: Handle::default(),
-                inset: Handle::default(),
-                font: Handle::default(),
-            })
-            .init_resource::<State>()
-            .edit_schedule(Startup, |schedule| {
-                schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
-            })
-            .add_systems(Startup, super::super::notices::setup)
-            .add_systems(Update, project_index);
-        app.update();
-        for mut node in app
-            .world_mut()
-            .query_filtered::<&mut Node, With<super::super::notices::NoticeOverlay>>()
-            .iter_mut(app.world_mut())
-        {
-            node.display = Display::Flex;
-        }
-        Ok(app)
-    }
-
-    #[test]
-    fn guide_renders_localized_buttons_progress_and_articles()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use oteryn_client_ui::localization::{Language, with_language};
-
-        with_language(Language::Pl, || {
-            let mut app = guide_app()?;
-            app.init_resource::<InputFocus>()
-                .add_systems(Update, super::super::notices::project.before(project_index));
-            for (caption, expected) in [
-                (
-                    "Walka",
-                    "Przewodnik — przeczytano tematów: 1 / 4\n\nWalka\n\nWybierz stworzenie",
-                ),
-                (
-                    "Funkcje klienta",
-                    "Funkcje klienta\n\nEdytor stroju\n\nWybierz Strój",
-                ),
-                (
-                    "Lista walki",
-                    "Funkcje klienta\n\nLista walki\n\nLista walki pokazuje",
-                ),
-            ] {
-                let button = app
-                    .world_mut()
-                    .query::<(&Text, &ChildOf)>()
-                    .iter(app.world())
-                    .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
-                    .ok_or_else(|| format!("missing localized guide button {caption}"))?;
-                app.world_mut().trigger(Activate { entity: button });
-                app.update();
-                let text = app
-                    .world_mut()
-                    .query_filtered::<&Text, With<super::super::notices::NoticeText>>()
-                    .single(app.world())?;
-                assert!(text.0.contains(expected), "{}", text.0);
-            }
-            Ok(())
-        })
-    }
-
-    #[test]
-    fn guide_categories_open_articles_and_the_support_destination()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut app = guide_app()?;
-        for (category, article) in [
-            ("Major Updates", "Daily rewards"),
-            ("Client Features", "Outfit editor"),
-            ("Useful Info", "Event calendar"),
-            ("Support", "Support tickets"),
-        ] {
-            for caption in [category, article] {
-                let entity = app
-                    .world_mut()
-                    .query::<(&Text, &ChildOf)>()
-                    .iter(app.world())
-                    .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
-                    .ok_or_else(|| format!("missing guide button {caption}"))?;
-                app.world_mut().trigger(Activate { entity });
-                app.update();
-            }
-            assert!(
-                app.world()
-                    .resource::<State>()
-                    .text(&Default::default())
-                    .contains(article)
-            );
-        }
-        let link = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| {
-                (text.0 == "Open support tickets").then_some(parent.parent())
-            })
-            .ok_or("support link")?;
-        app.world_mut().trigger(Activate { entity: link });
-        assert!(
-            app.world()
-                .non_send::<HostOwner>()
-                .login
-                .form
-                .message()
-                .contains("connection settings")
-        );
-        let folder = tempfile::tempdir()?;
-        let origin = "https://support.example.test";
-        let mut config = crate::reentry::Reentry::device_test_config(folder.path().into(), origin)?;
-        let (sent, received) = std::sync::mpsc::channel();
-        config.open_browser = std::sync::Arc::new(move |uri| sent.send(uri.to_owned()).is_ok());
-        assert!(
-            app.world_mut()
-                .non_send_mut::<HostOwner>()
-                .configure_test_web_link(config)
-        );
-        // In play the page is that of the Platform the player signed in to.
-        app.world_mut().non_send_mut::<HostOwner>().phase =
-            crate::bevy_shell::owner::Phase::Playing;
-        app.world_mut().trigger(Activate { entity: link });
-        let destination = received.recv_timeout(std::time::Duration::from_secs(3))?;
-        assert!(
-            destination.starts_with(origin) && destination.ends_with("/support/tickets"),
-            "{destination}"
-        );
-        Ok(())
-    }
-    #[test]
-    fn compendium_buttons_browse_real_guide_and_preserve_notices()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut app = guide_app()?;
-        let button = app
-            .world_mut()
-            .query::<(Entity, &Topic)>()
-            .iter(app.world())
-            .find_map(|(entity, topic)| (topic.0 == 2).then_some(entity))
-            .ok_or("missing guide topic button")?;
-        app.world_mut().trigger(Activate { entity: button });
-        let state = app.world().resource::<State>();
-        assert_eq!(state.selected, 2);
-        assert_eq!(state.read.count_ones(), 1);
-        assert!(
-            state
-                .text(&Default::default())
-                .contains("balanced or defensive")
-        );
-        Ok(())
-    }
-    #[test]
-    fn guide_browses_topics_tracks_unique_reads_and_resets_on_session_change() {
-        let mut state = State::default();
-        state.session(1);
-        state.select(2);
-        state.select(2);
-        assert_eq!(state.read.count_ones(), 1);
-        assert!(
-            state
-                .text(&Default::default())
-                .contains("balanced or defensive")
-        );
-        state.select(3);
-        assert_eq!(state.read.count_ones(), 2);
-        state.session(1);
-        assert_eq!(state.selected, 3);
-        state.session(2);
-        assert_eq!(state.read, 0);
-        assert_eq!(state.selected, 0);
-    }
-}
+#[path = "guide/tests.rs"]
+mod tests;

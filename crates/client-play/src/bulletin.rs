@@ -43,6 +43,25 @@ impl Browser {
     pub fn news(&self) -> String {
         self.feed.news_text()
     }
+    /// The published news, one by one.
+    pub fn entries(&self) -> &[Article] {
+        &self.feed.news
+    }
+    /// The dates of today and tomorrow with their events.
+    pub fn coming_days(&self, now: std::time::SystemTime) -> [(String, Vec<&Article>); 2] {
+        [0, 1].map(|offset| {
+            let date = utc_date(now, offset);
+            let events = self
+                .feed
+                .events
+                .iter()
+                .filter(|event| (event.year, event.month, event.day) == date)
+                .map(|event| &event.article)
+                .collect();
+            let (year, month, day) = date;
+            (format!("{year:04}-{month:02}-{day:02} UTC"), events)
+        })
+    }
     pub fn admission_news(&self, now: std::time::SystemTime) -> String {
         self.daily_news(
             now,
