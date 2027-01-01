@@ -417,3 +417,18 @@ fn the_feedback_line_has_the_height_of_its_text() -> TestResult {
     assert!(heights(&mut app, "")?[0].abs() < 0.01);
     Ok(())
 }
+
+#[test]
+fn a_category_has_its_original_icon_and_a_page_below_it_has_none() {
+    use crate::bevy_shell::game_ui::art::own_icons::CENTRED;
+    let first = Page::CATEGORIES.iter().filter_map(|pages| pages.first());
+    for page in first.chain(&[Page::Basic, Page::Help]) {
+        let key = icon_key(*page);
+        assert!(
+            CENTRED.iter().any(|(known, ..)| Some(*known) == key),
+            "{page:?}"
+        );
+    }
+    assert!(icon_key(Page::GeneralHotkeys).is_none());
+    assert!(icon_key(Page::Shortcuts).is_none());
+}
