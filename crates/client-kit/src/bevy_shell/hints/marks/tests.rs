@@ -2,8 +2,15 @@ use super::*;
 
 #[test]
 fn the_yellow_breathes_once_a_second() {
-    for (at, strength) in [(0, 0.6), (250, 0.35), (500, 0.1), (750, 0.35), (1000, 0.6)] {
-        assert!((glow(at) - strength).abs() < 1e-6, "{at} ms");
+    // 0.6, 0.35 and 0.1 of the original, for a mix of light.
+    for (at, strength) in [
+        (0, 0.4416),
+        (250, 0.1864),
+        (500, 0.0251),
+        (750, 0.1864),
+        (1000, 0.4416),
+    ] {
+        assert!((glow(at) - strength).abs() < 1e-3, "{at} ms");
     }
 }
 

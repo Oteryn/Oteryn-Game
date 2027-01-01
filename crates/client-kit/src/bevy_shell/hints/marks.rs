@@ -171,8 +171,11 @@ pub fn follow(mut marks: Query<(&Middle, &mut UiGlobalTransform)>) {
 }
 
 /// How strong the yellow of the lit thing is (`Thing::updatedMarkedColor`).
+/// The original mixes colours as they are stored. Here the GPU mixes them as light, where the
+/// same share of yellow hides a dark outfit, so the share is lowered to look the same.
 fn glow(milliseconds: u128) -> f32 {
-    0.1 + (milliseconds % 1000).abs_diff(500) as f32 / 1000.
+    let stored = 0.1 + (milliseconds % 1000).abs_diff(500) as f32 / 1000.;
+    stored.powf(1.6)
 }
 
 type Crosshairs<'w, 's> = Query<
