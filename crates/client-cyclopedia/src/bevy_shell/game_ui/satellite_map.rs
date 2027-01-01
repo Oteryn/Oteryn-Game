@@ -1,5 +1,8 @@
 //! Explored-world overview. Ctrl+Alt+Z opens at the player; Alt with the arrows pans it.
-use super::super::{owner::HostOwner, ui::Skins};
+use super::super::{
+    owner::HostOwner,
+    ui::{Skins, window_tree},
+};
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::prelude::*;
@@ -14,7 +17,7 @@ pub struct State {
     pub open: bool,
     pub panel: Option<Entity>,
     generation: u64,
-    rendered: Option<(i32, i32, i16, i32, bool, u64)>,
+    rendered: Option<(i32, i32, i16, i32, bool, u64, u64)>,
 }
 impl State {
     pub fn at(own: (i32, i32, i16)) -> Self {
@@ -69,6 +72,17 @@ pub enum Action {
     Up,
     Down,
 }
+/// The actions of `window_tree::SATELLITE_MAP`.
+fn action(name: &str) -> Option<Action> {
+    match name {
+        "close" => Some(Action::Close),
+        "zoom_in" => Some(Action::In),
+        "zoom_out" => Some(Action::Out),
+        "floor_up" => Some(Action::Up),
+        "floor_down" => Some(Action::Down),
+        _ => None,
+    }
+}
 pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);
 }
@@ -100,6 +114,7 @@ fn project(
     skins: Res<Skins>,
     mut state: ResMut<State>,
     guard: super::modal::ModalGuard,
+    live: Option<Res<window_tree::Live>>,
 ) {
     let requested = owner.take_satellite_request();
     if owner.take_window_request(crate::bevy_shell::controls::WindowRequest::Close("map")) {
@@ -174,6 +189,7 @@ fn project(
         }
     });
     play.view.satellite_player().hash(&mut hash);
+    let (edited, tree) = window_tree::SATELLITE_MAP.tree(live.as_deref());
     let rendered = (
         state.x,
         state.y,
@@ -181,6 +197,7 @@ fn project(
         state.scale,
         state.open,
         hash.finish(),
+        edited,
     );
     if state.rendered == Some(rendered) {
         return;
@@ -189,71 +206,37 @@ fn project(
     if let Some(panel) = state.panel.take() {
         commands.entity(panel).despawn();
     }
-    let root = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(180.),
-                top: px(80.),
-                width: px(500.),
-                padding: UiRect::all(px(10.)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
-            GlobalZIndex(20),
-            super::GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("satellite_map"),
-        ))
-        .id();
-    let title = commands
-        .spawn(source::text(
-            format!(
-                "{} {} — {}",
-                caption("Satellite — floor", "Mapa z satelity — piętro"),
-                state.floor,
-                caption("Alt+arrows pan", "Alt+strzałki przesuwają")
-            ),
-            source::font(skins.font.clone(), false),
-        ))
-        .id();
-    commands.entity(root).add_child(title);
-    let bar = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            ..default()
-        })
-        .id();
-    commands.entity(root).add_child(bar);
-    for (label, action) in [
-        (caption("Close", "Zamknij"), Action::Close),
-        ("+", Action::In),
-        ("-", Action::Out),
-        (caption("Floor up", "Piętro wyżej"), Action::Up),
-        (caption("Floor down", "Piętro niżej"), Action::Down),
-    ] {
-        let button = commands
-            .spawn((source::button(skins.buttons.clone(), 90.), action))
-            .observe(buttons)
-            .id();
-        let text = commands
-            .spawn(source::text(label, source::font(skins.font.clone(), false)))
-            .id();
-        commands.entity(button).add_child(text);
-        commands.entity(bar).add_child(button);
+    let built = window_tree::build(&mut commands, &skins, tree);
+    let root = built.root;
+    commands.entity(root).try_insert((
+        GlobalZIndex(20),
+        super::GameModal,
+        crate::bevy_shell::ui::window_layout::WindowLayer("satellite_map"),
+    ));
+    commands
+        .entity(built.slot("title").entity)
+        .try_insert(Text::new(format!(
+            "{} {} — {}",
+            caption("Satellite — floor", "Mapa z satelity — piętro"),
+            state.floor,
+            caption("Alt+arrows pan", "Alt+strzałki przesuwają")
+        )));
+    for &(button, name) in &built.buttons {
+        if let Some(action) = action(name) {
+            commands.entity(button).try_insert(action).observe(buttons);
+        }
     }
-    let canvas = commands
-        .spawn((
-            Node {
-                width: px(480.),
-                height: px(360.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
-        ))
-        .id();
-    commands.entity(root).add_child(canvas);
+    // `State::point` places the cells in exactly this size.
+    let canvas = built.slot("map").entity;
+    commands.entity(canvas).try_insert((
+        Node {
+            width: px(480.),
+            height: px(360.),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        BackgroundColor(Color::BLACK),
+    ));
     play.view.satellite_map(|cells, markers| {
         for (&(floor, x, y), &color) in state.visible_cells(cells) {
             if let Some((left, top)) = state.point(x, y, floor) {
@@ -371,4 +354,12 @@ pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Op
         ));
     }
     Some(color)
+}
+
+#[cfg(test)]
+#[test]
+fn every_action_of_the_window_file_is_known() {
+    for name in window_tree::SATELLITE_MAP.actions {
+        assert!(action(name).is_some(), "{name}");
+    }
 }
