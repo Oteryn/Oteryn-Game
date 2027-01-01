@@ -313,7 +313,10 @@ pub fn hover(
         )
     });
     // `setStaticSquare` takes the colour of the row.
-    if assets.1.get(&*material).is_some_and(|old| old.color != color)
+    if assets
+        .1
+        .get(&*material)
+        .is_some_and(|old| old.color != color)
         && let Some(mut material) = assets.1.get_mut(&*material)
     {
         material.color = color;

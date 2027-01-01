@@ -115,7 +115,7 @@ fn an_added_list_opens_a_window_with_its_own_title_rows_and_order() -> TestResul
         assert_eq!(windows(&mut client.app), [named(0, "Battle List")]);
         open_list(&mut client)?;
         client.wait("two windows", |app| {
-            windows(app) == [named(0, "Battle List"), named(1, "List 1")]
+            windows(app) == [named(0, "Battle List"), named(1, "Battle List")]
         })?;
         client.wait("the rows of both windows", |app| {
             let first = targets(app, 0);
@@ -207,8 +207,8 @@ fn closing_an_added_window_removes_its_list_and_the_first_one_only_hides() -> Te
             windows(app)
                 == [
                     named(0, "Battle List"),
-                    named(1, "List 1"),
-                    named(2, "List 2"),
+                    named(1, "Battle List"),
+                    named(2, "Battle List"),
                 ]
         })?;
         client
@@ -220,15 +220,21 @@ fn closing_an_added_window_removes_its_list_and_the_first_one_only_hides() -> Te
             client.app.update();
         }
 
+        open_menu(&mut client, 2)?;
+        client.choose("Sort Descending by Name")?;
+        client.wait("the order of the third window", |app| {
+            lists(app)[2].sort == BattleSort::NameDescending
+        })?;
+
         close(&mut client, Widget::BattleExtra(1))?;
         client.wait("two windows", |app| {
-            windows(app) == [named(0, "Battle List"), named(1, "List 2")]
+            windows(app) == [named(0, "Battle List"), named(1, "Battle List")]
         })?;
-        let names: Vec<String> = lists(&client.app)
+        let left: Vec<BattleSort> = lists(&client.app)
             .into_iter()
-            .map(|list| list.name)
+            .map(|list| list.sort)
             .collect();
-        assert_eq!(names, ["Nearby", "List 2"]);
+        assert_eq!(left, [BattleSort::Appearance, BattleSort::NameDescending]);
         assert_eq!(
             client
                 .app
@@ -242,7 +248,7 @@ fn closing_an_added_window_removes_its_list_and_the_first_one_only_hides() -> Te
 
         close(&mut client, Widget::BattleList)?;
         client.wait("the second window alone", |app| {
-            windows(app) == [named(1, "List 2")]
+            windows(app) == [named(1, "Battle List")]
         })?;
         assert_eq!(lists(&client.app).len(), 2, "the first list is only hidden");
         Ok(())
@@ -261,7 +267,7 @@ fn a_list_added_in_polish_has_a_polish_name() -> TestResult {
             client.choose("Otwórz dodatkową listę walki")?;
             client.wait("one more list", |app| lists(app).len() == before + 1)?;
             client.wait("the Polish name", |app| {
-                windows(app).contains(&named(1, "Lista 1"))
+                windows(app).contains(&named(1, "Lista walki"))
             })?;
             let world = client.app.world_mut();
             let said = world

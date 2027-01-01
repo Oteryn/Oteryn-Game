@@ -197,7 +197,10 @@ fn update(
                     if pending_text::editing(text) {
                         continue;
                     }
-                    if failed.as_ref().is_some_and(|all| all.contains(dialog.field)) {
+                    if failed
+                        .as_ref()
+                        .is_some_and(|all| all.contains(dialog.field))
+                    {
                         dialog.answer = None;
                         pending_text::paste_failed(link);
                         continue;

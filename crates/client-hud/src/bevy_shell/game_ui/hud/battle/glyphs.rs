@@ -6,7 +6,9 @@ use bevy::{
     image::ImageSampler,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use oteryn_client_assets::tibia_graphics::{GUILD_ICONS, ICON_PX, SHIELD_ICONS, SKULL_ICONS, TibiaGraphics};
+use oteryn_client_assets::tibia_graphics::{
+    GUILD_ICONS, ICON_PX, SHIELD_ICONS, SKULL_ICONS, TibiaGraphics,
+};
 use oteryn_client_runtime::party_skull::PartyIcon;
 use std::sync::Arc;
 
@@ -37,11 +39,9 @@ pub(super) fn emblem(commands: &mut Commands, actor: EntityRef) -> Entity {
             EmblemSlot(actor),
             ImageNode::default(),
             sheet::styled_as(
-                "battle.mark",
+                "battle.emblem",
                 Node {
                     display: Display::None,
-                    width: px(ICON_PX as f32),
-                    height: px(ICON_PX as f32),
                     ..default()
                 },
             ),
@@ -313,8 +313,7 @@ fn emblem_fallback(value: u8) -> Vec<u8> {
     {
         for x in (0..8).filter(|x| bits & (128 >> x) != 0) {
             let offset = ((y + 1) * ICON_PX + x + 1) * 4;
-            pixels[offset..offset + 4]
-                .copy_from_slice(&[r * 51, g * 51, b * 51, 255]);
+            pixels[offset..offset + 4].copy_from_slice(&[r * 51, g * 51, b * 51, 255]);
         }
     }
     pixels

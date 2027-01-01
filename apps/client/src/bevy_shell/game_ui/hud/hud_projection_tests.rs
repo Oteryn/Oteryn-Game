@@ -217,37 +217,32 @@ fn parity_a_battle_chord_and_stacked_row_preserve_exact_target() -> TestResult {
 }
 
 #[test]
-fn edit_lists_button_opens_the_battle_list_editor_form() -> TestResult {
+fn edit_name_asks_for_the_name_of_the_list() -> TestResult {
     let (mut app, _, _) = app()?;
-    let menu = app
-        .world_mut()
-        .query::<(Entity, &HudAction)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| {
-            matches!(action.command, Command::BattleMenu).then_some(entity)
-        })
-        .ok_or("battle list menu button")?;
-    app.world_mut().trigger(Activate { entity: menu });
-    app.update();
-    let button = app
-        .world_mut()
-        .query::<(Entity, &HudAction)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| {
-            matches!(action.command, Command::BattleListEditor).then_some(entity)
-        })
-        .ok_or("edit lists button")?;
-    app.world_mut().trigger(Activate { entity: button });
+    for wanted in [true, false] {
+        let button = app
+            .world_mut()
+            .query::<(Entity, &HudAction)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| {
+                match action.command {
+                    Command::BattleMenu => wanted,
+                    Command::BattleListRename => !wanted,
+                    _ => false,
+                }
+                .then_some(entity)
+            })
+            .ok_or("the button of the battle list")?;
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+    }
     let owner = app.world().non_send::<HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
-    let form = crate::play::FeatureForm::all()
-        .iter()
-        .copied()
-        .find(|form| form.title(link) == "Battle lists")
-        .ok_or("battle list form")?;
-    let view = link.feature_form_view(form);
-    assert!(view.open);
-    assert_eq!(view.fields.first().map(String::as_str), Some("Nearby"));
+    assert_eq!(
+        link.battle_list_naming().as_deref(),
+        Some(""),
+        "a list without a name of its own starts from nothing"
+    );
     Ok(())
 }
 

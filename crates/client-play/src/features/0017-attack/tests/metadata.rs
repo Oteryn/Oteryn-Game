@@ -296,8 +296,7 @@ fn confirmed_party_summons_are_excluded_only_from_lists_that_hide_them()
 }
 
 #[test]
-fn battle_editor_independently_hides_each_profession() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::play::FeatureForm;
+fn a_battle_list_independently_hides_each_profession() -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut commands, outbox) = play_channel();
     let rows: Vec<_> = (1_u8..=5)
         .map(|family| WorldSpatialEntity {
@@ -322,19 +321,14 @@ fn battle_editor_independently_hides_each_profession() -> Result<(), Box<dyn std
         .collect();
     outbox.battle_publish(None, Some(7), &rows);
     outbox.battle_metadata_initialize(true);
-    link.battle_list_editor_open();
-    let form = FeatureForm::all()
-        .iter()
-        .copied()
-        .find(|form| form.title(&link) == "Battle lists")
-        .ok_or("list editor")?;
     for (index, name) in ["sorcerer", "druid", "paladin", "knight", "monk"]
         .iter()
         .enumerate()
     {
-        let mut values = link.feature_form_view(form).fields;
-        values[8] = (*name).to_owned();
-        link.feature_form_submit(form, 0, values);
+        let mut lists = vec![serde_json::from_value(
+            serde_json::json!({"hidden_vocations": [index + 1]}),
+        )?];
+        link.sync_battle_lists(&mut lists, 0);
         if index == 0 {
             let _ = link.filtered_battle_rows(0);
             let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()?

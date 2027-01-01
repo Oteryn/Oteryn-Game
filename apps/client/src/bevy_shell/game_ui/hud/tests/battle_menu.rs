@@ -1,7 +1,11 @@
 //! The menus of the battle list under the mouse in the whole client.
 use super::{batch11_filters::client, *};
 use crate::bevy_shell::{
-    click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{
+        Client, SIZES, TestResult,
+        player_keys::{PlayerKey, button_captioned},
+        scenario,
+    },
     game_ui::{GameRegions, hud_panes::BattlePage},
 };
 use crate::play::feature_0017_attack::view::BattleSort;
@@ -105,7 +109,7 @@ fn a_right_click_on_a_list_names_clears_and_closes_that_list() -> TestResult {
         header_menu(&mut client)?;
         client.choose("Open secondary battle list")?;
         client.wait("two lists", |app| lists(app).len() == 2)?;
-        assert_eq!(lists(&client.app)[1].0, "List 1");
+        assert_eq!(lists(&client.app)[1].0, "Battle List");
 
         // The menu belongs to the list under the pointer, whichever is active.
         let second = |app: &mut App| {
@@ -133,13 +137,14 @@ fn a_right_click_on_a_list_names_clears_and_closes_that_list() -> TestResult {
             ]
         );
         client.choose("Edit Name")?;
-        client.wait("the editor of the second list", |app| {
-            button_captioned(app, "Clear configurations").is_some()
+        client.wait("the question for the name of the second list", |app| {
+            button_captioned(app, "Ok").is_some()
         })?;
-        client.option_press("Close", |app| button_captioned(app, "Close"))?;
-        client.wait("the editor closed", |app| {
-            button_captioned(app, "Save list").is_none()
+        client.player_key(PlayerKey::ESCAPE)?;
+        client.wait("the question closed", |app| {
+            button_captioned(app, "Ok").is_none()
         })?;
+        assert_eq!(lists(&client.app)[1].0, "Battle List");
         client.scroll_sidebar_to("the second list", second)?;
         client.player_right_click("the second list", second)?;
         client.choose("Close Battle List")?;

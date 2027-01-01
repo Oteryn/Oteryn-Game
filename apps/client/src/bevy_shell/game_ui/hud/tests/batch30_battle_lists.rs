@@ -1,167 +1,150 @@
-//! The battle list editor: what its buttons save, and the values it refuses.
+//! The names of the battle lists and what the menus save (`BattleListInstance` of
+//! game_battle/battle.lua).
 use super::{batch11_filters::client, *};
 use crate::{
-    bevy_shell::click_harness::{
-        Client, SIZES, TestResult, player_keys::button_captioned, scenario,
+    bevy_shell::{
+        click_harness::{
+            Client, SIZES, TestResult,
+            player_keys::{PlayerKey, button_captioned},
+            scenario,
+        },
+        game_ui::hud_panes::{BattleTitle, OfList, Side, SidebarWidgets},
     },
-    bevy_shell::game_ui::GameModal,
-    play::feature_0017_attack::view::{BattleListPreferences, BattleSort},
+    play::feature_0017_attack::view::BattleListPreferences,
 };
+use bevy::{input_focus::InputFocus, text::EditableText};
 
-const REFUSED: &str = "Enter HP from 0 to 100, yes or no, and one of the listed words";
+fn names(app: &App) -> Vec<String> {
+    saved(app).into_iter().map(|list| list.name).collect()
+}
 
 fn saved(app: &App) -> Vec<BattleListPreferences> {
     let owner = app.world().non_send::<HostOwner>();
     owner.settings.preferences.battle_lists.clone()
 }
 
-fn command_button(app: &mut App, wanted: impl Fn(&Command) -> bool) -> Option<Entity> {
+fn menu(app: &mut App, list: usize) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query::<(Entity, &HudAction)>()
+        .query::<(Entity, &HudAction, &OfList)>()
         .iter(world)
-        .find_map(|(entity, action)| wanted(&action.command).then_some(entity))
+        .find_map(|(entity, action, of)| {
+            (of.0 == list && matches!(action.command, Command::BattleMenu)).then_some(entity)
+        })
 }
 
-/// The field below this label.
-fn field(app: &mut App, label: &str) -> Option<Entity> {
+fn choose(client: &mut Client, list: usize, entry: &str) -> TestResult {
+    client.scroll_sidebar_to("the list menu", |app| menu(app, list))?;
+    client.click("the list menu", |app| menu(app, list))?;
+    client.choose(entry)
+}
+
+fn field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
-    let (label, parent) = world
-        .query::<(Entity, &Text, &ChildOf)>()
+    world
+        .query::<&super::super::battle::rename::NameDialog>()
         .iter(world)
-        .find_map(|(entity, text, parent)| {
-            (text.0 == label).then_some((entity, parent.parent()))
-        })?;
-    let children = world.get::<Children>(parent)?;
-    let place = children.iter().position(|child| child == label)?;
-    children.get(place + 1).copied()
+        .next()
+        .map(|dialog| dialog.field)
 }
 
-fn fill(client: &mut Client, label: &str, text: &str) -> TestResult {
-    client.option_type(label, |app| field(app, label), text)
+/// Opens the question for the name of this list and waits until the field takes the keys.
+fn ask(client: &mut Client, list: usize) -> TestResult<String> {
+    choose(client, list, "Edit Name")?;
+    client.wait("the field with the focus", |app| {
+        let field = field(app);
+        field.is_some() && app.world().resource::<InputFocus>().get() == field
+    })?;
+    let field = field(&mut client.app).ok_or("field")?;
+    let text = client.app.world().get::<EditableText>(field);
+    Ok(text.ok_or("text")?.value().to_string())
 }
 
-fn press(client: &mut Client, caption: &str) -> TestResult {
-    client.option_press(caption, |app| button_captioned(app, caption))
+fn title(app: &mut App, list: usize) -> Option<String> {
+    let world = app.world_mut();
+    world
+        .query::<(&BattleTitle, &Text)>()
+        .iter(world)
+        .find_map(|(title, text)| (title.0 == list).then(|| text.0.clone()))
 }
 
-/// Waits until the editor shows this part. The battle list behind it repeats the feedback, out of
-/// the pointer's reach.
-fn reads(client: &mut Client, part: &str) -> TestResult {
-    client.option_reach(part, |app| {
-        let world = app.world_mut();
-        let texts: Vec<Entity> = world
-            .query::<(Entity, &Text, &ComputedNode, &InheritedVisibility)>()
-            .iter(world)
-            .filter(|(_, text, node, visibility)| {
-                text.0.contains(part) && visibility.get() && node.size().cmpgt(Vec2::ZERO).all()
-            })
-            .map(|(entity, ..)| entity)
-            .collect();
-        texts.into_iter().find(|text| {
-            let mut current = Some(*text);
-            while let Some(entity) = current {
-                if world.get::<GameModal>(entity).is_some() {
-                    return true;
-                }
-                current = world.get::<ChildOf>(entity).map(ChildOf::parent);
-            }
-            false
-        })
-    })
-}
-
-/// Waits until the preferences hold these lists.
-fn holds(client: &mut Client, wanted: &[BattleListPreferences]) -> TestResult {
-    let mut last = Vec::new();
-    client
-        .wait("the saved battle lists", |app| {
-            last = saved(app);
-            last == wanted
-        })
-        .map_err(|error| format!("{error}: {last:?} for {wanted:?}").into())
-}
-
-fn list(name: &str) -> BattleListPreferences {
-    BattleListPreferences {
-        name: name.into(),
-        ..Default::default()
-    }
+fn closed(client: &mut Client) -> TestResult {
+    client.wait("the question closed", |app| field(app).is_none())
 }
 
 #[test]
-fn the_battle_list_editor_saves_adds_clears_and_removes_only_the_active_list() -> TestResult {
+fn a_list_takes_any_name_and_an_empty_one_gives_the_first_name_back() -> TestResult {
     scenario(|| {
         let mut client = client(SIZES[1])?;
-        let first = saved(&client.app);
-        assert_eq!(first.len(), 1);
-        client.click("the list menu", |app| {
-            command_button(app, |command| matches!(command, Command::BattleMenu))
+        client
+            .app
+            .world_mut()
+            .resource_mut::<SidebarWidgets>()
+            .set_sidebar(Side::Left, true);
+        choose(&mut client, 0, "Open secondary battle list")?;
+        client.wait("the second list", |app| names(app).len() == 2)?;
+        client.wait("its title", |app| {
+            title(app, 1).as_deref() == Some("Battle List")
         })?;
-        client.click_scrolled("Edit Lists", |app| {
-            command_button(app, |command| matches!(command, Command::BattleListEditor))
+
+        // Two lists may share a name, which Enter and Ok save.
+        for list in [0, 1] {
+            assert_eq!(ask(&mut client, list)?, "");
+            client.option_type("the name", field, "Łowy")?;
+            if list == 0 {
+                client.player_key(PlayerKey::ENTER)?;
+            } else {
+                client.click("Ok", |app| button_captioned(app, "Ok"))?;
+            }
+            closed(&mut client)?;
+            client.wait("the new title", |app| {
+                title(app, list).as_deref() == Some("Łowy")
+            })?;
+        }
+        assert_eq!(names(&client.app), ["Łowy", "Łowy"]);
+
+        // Cancel and Escape keep the name.
+        for cancel in [true, false] {
+            assert_eq!(ask(&mut client, 1)?, "Łowy");
+            client.option_type("the name", field, "Smoki")?;
+            if cancel {
+                client.click("Cancel", |app| button_captioned(app, "Cancel"))?;
+            } else {
+                client.player_key(PlayerKey::ESCAPE)?;
+            }
+            closed(&mut client)?;
+            assert_eq!(names(&client.app), ["Łowy", "Łowy"]);
+        }
+
+        ask(&mut client, 1)?;
+        client.option_type("the name", field, " ")?;
+        client.click("Ok", |app| button_captioned(app, "Ok"))?;
+        closed(&mut client)?;
+        client.wait("the first title again", |app| {
+            title(app, 1).as_deref() == Some("Battle List")
         })?;
-        press(&mut client, "Remove list")?;
-        reads(&mut client, "Keep at least one battle list")?;
+        assert_eq!(names(&client.app), ["Łowy", "Battle List"]);
+        Ok(())
+    })
+}
 
-        press(&mut client, "Add list")?;
-        let mut wanted = first.clone();
-        wanted.push(list("List 1"));
-        holds(&mut client, &wanted)?;
-        reads(&mut client, "• List 1")?;
-
-        for (label, value) in [
-            ("List name", "Hunt"),
-            ("Name filter", "dragon"),
-            ("Maximum HP %", "all"),
-            ("Players (yes/no)", "no"),
-            (
-                "Order (appearance, newest, nearest, farthest, name, name-desc, low, high, identity)",
-                "low",
-            ),
-            ("Hide NPCs (yes/no)", "yes"),
-        ] {
-            fill(&mut client, label, value)?;
+#[test]
+fn four_lists_are_the_most_a_player_can_open() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1])?;
+        for count in 2..=4 {
+            choose(&mut client, 0, "Open secondary battle list")?;
+            client.wait("one more list", |app| names(app).len() == count)?;
         }
-        press(&mut client, "Save list")?;
-        reads(&mut client, REFUSED)?;
-        assert_eq!(saved(&client.app), wanted, "a refused value saves nothing");
-
-        fill(&mut client, "Maximum HP %", "60")?;
-        press(&mut client, "Save list")?;
-        wanted[1] = BattleListPreferences {
-            search: "dragon".into(),
-            max_health: 60,
-            players: false,
-            sort: BattleSort::HealthAscending,
-            hide_npcs: true,
-            ..list("Hunt")
-        };
-        holds(&mut client, &wanted)?;
-        reads(&mut client, "• Hunt")?;
-
-        press(&mut client, "Clear configurations")?;
-        wanted[1] = BattleListPreferences {
-            sort: BattleSort::Name,
-            ..list("List 1")
-        };
-        holds(&mut client, &wanted)?;
-
-        for name in ["List 2", "List 3"] {
-            press(&mut client, "Add list")?;
-            wanted.push(list(name));
-            holds(&mut client, &wanted)?;
-        }
-        press(&mut client, "Add list")?;
-        reads(&mut client, "At most four battle lists")?;
-        assert_eq!(saved(&client.app), wanted);
-
-        while wanted.len() > 1 {
-            press(&mut client, "Remove list")?;
-            wanted.pop();
-            holds(&mut client, &wanted)?;
-        }
-        assert_eq!(wanted, first);
+        choose(&mut client, 0, "Open secondary battle list")?;
+        client.wait("the refusal", |app| {
+            let world = app.world_mut();
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == "At most four battle lists")
+        })?;
+        assert_eq!(names(&client.app).len(), 4);
         Ok(())
     })
 }

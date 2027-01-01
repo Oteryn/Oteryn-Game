@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{SIZES, TestResult, scenario},
     game_ui::hud_panes::{BattlePage, OfList, Side, SidebarWidgets},
 };
 
@@ -81,17 +81,10 @@ fn a_filter_of_the_second_battle_list_leaves_the_first_list_alone() -> TestResul
         client.click("the list menu", |app| {
             command_button(app, |command| matches!(command, Command::BattleMenu))
         })?;
-        client.click_scrolled("Edit Lists", |app| {
-            command_button(app, |command| matches!(command, Command::BattleListEditor))
-        })?;
-        client.option_press("Add list", |app| button_captioned(app, "Add list"))?;
+        client.choose("Open secondary battle list")?;
         client.wait("the second list", |app| {
             let owner = app.world().non_send::<HostOwner>();
             owner.settings.preferences.battle_lists.len() == 2
-        })?;
-        client.option_press("Close", |app| button_captioned(app, "Close"))?;
-        client.wait("the editor closed", |app| {
-            button_captioned(app, "Add list").is_none()
         })?;
 
         let all = without(&[]);

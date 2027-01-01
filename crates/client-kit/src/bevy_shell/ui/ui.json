@@ -1038,6 +1038,7 @@
   "wheel.workshop.mod": {"padding": [4, 4, 4, 4], "flow": "column", "shrink": 0, "margin": [1, 1, 1, 1], "overflow": "clip", "justify": "space_between", "align": "center"},
   "battle.filters.line": {"bottom": 0, "background": [39, 39, 39, 255], "position": "absolute", "width": "100%"},
   "battle.filters.picture": {"background": [73, 73, 72, 255], "overflow": "clip", "justify": "center", "align": "center", "shrink": 0},
+  "battle.emblem": {"width": 11, "height": 11, "margin": [1, 2, 0, 0], "shrink": 0},
   "battle.mark": {"margin": [1, 2, 0, 0], "shrink": 0},
   "battle.row": {"margin": [0, 0, 5, 0], "overflow": "clip", "width": "100%", "shrink": 0},
   "battle.row.frame": {"border": [1, 1, 1, 1], "shrink": 0},

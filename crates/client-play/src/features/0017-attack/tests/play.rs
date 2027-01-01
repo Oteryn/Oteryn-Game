@@ -611,32 +611,50 @@ impl crate::play::Outbox {
 }
 
 #[test]
-fn secondary_battle_list_clears_only_its_own_configuration()
+fn a_cleared_secondary_list_starts_again_and_leaves_the_first_alone()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::play::feature_0115_mail::view::form::FeatureForm;
     let (link, _commands, _outbox) = play_channel();
-    link.battle_list_editor_open();
-    let form = *FeatureForm::all()
-        .iter()
-        .find(|f| f.title(&link) == "Battle lists")
-        .ok_or("battle form")?;
-    let original = link.battle_list_preferences();
-    link.feature_form_submit(form, 1, vec![]);
-    let mut values = link.feature_form_view(form).fields;
-    values[1] = "dragon".into();
-    link.feature_form_submit(form, 0, values);
-    let action = link
-        .feature_form_view(form)
-        .buttons
-        .iter()
-        .position(|b| *b == "Clear configurations")
-        .ok_or("clear list action")?;
-    link.feature_form_submit(form, action, vec![]);
-    let lists = link.battle_list_preferences();
-    assert_eq!(lists.len(), 2);
-    assert_eq!(lists[0], original[0]);
-    assert!(lists[1].search.is_empty());
+    link.battle_list_add();
+    let mut lists = link.battle_list_preferences();
+    let fresh = lists[1].clone();
+    for list in &mut lists {
+        list.name = "Hunt".into();
+        list.search = "dragon".into();
+        list.filters_collapsed = true;
+    }
+    lock(&link.mailbox)
+        .battle_lists
+        .preferences
+        .clone_from(&lists);
+    link.battle_list_clear(0);
+    assert_eq!(
+        link.battle_list_preferences(),
+        lists,
+        "the first list has no such entry"
+    );
+    link.battle_list_clear(1);
+    assert_eq!(link.battle_list_preferences(), [lists[0].clone(), fresh]);
     Ok(())
+}
+
+#[test]
+fn a_battle_list_name_is_cut_and_an_empty_one_is_reset() {
+    let (link, _commands, _outbox) = play_channel();
+    for (answer, name) in [
+        (Some("  Żółte smoki  ".to_owned()), "Żółte smoki".to_owned()),
+        (None, "Żółte smoki".to_owned()),
+        (Some("ż".repeat(300)), "ż".repeat(255)),
+        (Some("  ".to_owned()), "Battle List".to_owned()),
+    ] {
+        link.battle_list_name_edit();
+        assert!(link.battle_list_naming().is_some());
+        link.battle_list_named(answer.as_deref());
+        assert!(link.battle_list_naming().is_none());
+        assert_eq!(link.battle_list_preferences()[0].name, name);
+    }
+    // An answer nobody asked for changes nothing.
+    link.battle_list_named(Some("Hunt"));
+    assert_eq!(link.battle_list_preferences()[0].name, "Battle List");
 }
 
 #[test]
@@ -645,9 +663,16 @@ fn battle_rows_follow_camera_edges_without_a_new_entity_snapshot() {
         ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
     };
     let (link, _commands, outbox) = play_channel();
-    let center = ActorPosition { x: 100, y: 100, floor: 7 };
+    let center = ActorPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
     let actor = |id, kind, x, y| WorldSpatialEntity {
-        entity: EntityRef { identity: [id; 16], generation: 1 },
+        entity: EntityRef {
+            identity: [id; 16],
+            generation: 1,
+        },
         kind,
         position: ActorPosition { x, y, ..center },
         detail: EntityDetail::Actor {
@@ -664,9 +689,15 @@ fn battle_rows_follow_camera_edges_without_a_new_entity_snapshot() {
     lock(&link.mailbox).wire.observe_wire(center);
     outbox.battle_publish(None, Some(7), &[npc, enemy, nearby]);
     assert_eq!(link.filtered_battle_rows(0), [npc, nearby]);
-    lock(&link.mailbox).wire.observe_wire(ActorPosition { x: 101, y: 99, ..center });
+    lock(&link.mailbox).wire.observe_wire(ActorPosition {
+        x: 101,
+        y: 99,
+        ..center
+    });
     assert_eq!(link.filtered_battle_rows(0), [enemy, nearby]);
-    lock(&link.mailbox).wire.observe_wire(ActorPosition { floor: 6, ..center });
+    lock(&link.mailbox)
+        .wire
+        .observe_wire(ActorPosition { floor: 6, ..center });
     assert!(link.filtered_battle_rows(0).is_empty());
 }
 
@@ -752,7 +783,9 @@ impl crate::play::Outbox {
         summon: oteryn_session::EntityRef,
         unknown_guild: oteryn_session::EntityRef,
     ) {
-        use oteryn_client_runtime::{cui3::battle_metadata::PlayerMetadata, party_skull::PartyIcon};
+        use oteryn_client_runtime::{
+            cui3::battle_metadata::PlayerMetadata, party_skull::PartyIcon,
+        };
         use oteryn_session::EntityKind;
 
         let mut mailbox = crate::play::mailbox::lock(&self.0);
