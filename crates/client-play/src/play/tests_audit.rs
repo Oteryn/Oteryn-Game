@@ -286,7 +286,7 @@ fn heartbeat_timeout_disconnects_and_old_generation_reply_is_not_reused() -> Res
         ));
         assert!(matches!(
             old.service_liveness(Duration::from_secs(1)).await,
-            Err(SessionError::SessionUnusable)
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut
         ));
 
         let (fresh, mut peer) = wire_admission(2, &[6], None).await?;
