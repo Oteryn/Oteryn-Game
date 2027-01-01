@@ -39,8 +39,9 @@ pub struct EditorState {
     pub pending: Option<Pending>,
     /// The multiaction being composed: spells and objects collect here until it is saved.
     pub multi: Option<Vec<BarAction>>,
-    /// The buttons dropped into the multiaction, which become empty once it is saved.
-    taken: Vec<usize>,
+    /// The button that filled each place of the multiaction; it becomes empty once its actions are
+    /// saved there. A place behind the end of this list was filled by no button.
+    taken: Vec<Option<usize>>,
     /// The place of the multiaction that the player drags.
     held: Option<usize>,
     /// The spell picked in the spell window.
@@ -524,6 +525,9 @@ fn activate(
                 draft.remove(*index);
                 let message = assign::multi_message(draft);
                 state.message = message;
+                if *index < state.taken.len() {
+                    state.taken.remove(*index);
+                }
             }
             return;
         }
@@ -598,6 +602,9 @@ fn commit(
     if closes && message == SAVED {
         state.close();
     }
+    // "Clear" empties the places; an action added later comes from no button.
+    let places = state.multi.as_ref().map_or(0, Vec::len);
+    state.taken.truncate(places);
     state.message = message;
 }
 
