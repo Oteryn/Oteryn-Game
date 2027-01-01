@@ -13,7 +13,7 @@ use crate::{
     bevy_shell::{automation::Controls, owner::ActivePlay},
 };
 use bevy::prelude::*;
-use oteryn_client_ui::world_interaction::menu::Target;
+use oteryn_client_ui::{localization::tr, world_interaction::menu::Target};
 use oteryn_renderer::TileCoord;
 use oteryn_session::{ActorPosition, EntityRef, ItemEntry};
 use std::{
@@ -43,6 +43,9 @@ const CLOSES: usize = 5;
 const HOLD: Duration = Duration::from_millis(200);
 /// So many places beside a far thing are tried.
 const PLACES: usize = 3;
+
+/// What the client says when a spell is refused in a protection zone.
+const PROTECTED: &str = "This action is not permitted in a protection zone.";
 
 /// The checks in their order, each with the reason when it had nothing to do.
 const CHECKS: [(&str, &str); 6] = [
@@ -451,10 +454,9 @@ impl Probes {
             }
         }
         let answer = run.before.answer(&after);
-        // The client's own English line, also when the screen shows it in another language.
         if matches!(run.job, Job::Button(_))
             && !answer.is_empty()
-            && eyes.play.view.combat_answer().contains("protection zone")
+            && eyes.play.view.combat_answer() == tr(PROTECTED)
         {
             self.protected = Some(own);
         }
