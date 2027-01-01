@@ -7,7 +7,7 @@ use bevy::{
 };
 use std::{collections::HashMap, path::Path};
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub struct Icons(pub HashMap<String, (Handle<Image>, u8)>);
 impl Icons {
     #[cfg(any(test, feature = "test-support"))]
@@ -117,7 +117,7 @@ const EQUIPMENT_BUTTONS: &[(&str, &str)] = &[
     ("blessings", "button_blessings_grey"),
 ];
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub struct MapStrips {
     pub time: Option<Handle<Image>>,
     pub floors: Option<Handle<Image>>,
@@ -219,6 +219,29 @@ fn portable_skills_cover_the_live_families() {
     }
 }
 
+/// The icons and strips without the player's own pictures.
+#[derive(Resource, Default)]
+pub(super) struct Base {
+    icons: Icons,
+    strips: MapStrips,
+}
+impl Base {
+    /// The player's own pictures come before those of the icon root, and the ones that the icon
+    /// map names for a slot come first.
+    pub(super) fn with_own(
+        &self,
+        local: &mut LocalArt,
+        images: &mut Assets<Image>,
+    ) -> (Icons, MapStrips) {
+        let (mut icons, mut strips) = (self.icons.clone(), self.strips.clone());
+        super::own_icons::fill(local, images, &mut icons, &mut strips);
+        for (key, picture) in local.slots(images) {
+            icons.set(&key, picture, 0);
+        }
+        (icons, strips)
+    }
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     mut images: Option<ResMut<Assets<Image>>>,
@@ -227,15 +250,18 @@ pub(super) fn setup(
     let Some(images) = images.as_deref_mut() else {
         return;
     };
-    let (mut icons, mut strips) = std::env::var_os("OTERYN_UI_ICON_ROOT")
+    let (icons, strips) = std::env::var_os("OTERYN_UI_ICON_ROOT")
         .and_then(|v| Path::new(&v).canonicalize().ok())
         .map(|root| installed(&root, images))
         .unwrap_or_default();
-    // The player's own pictures come before those of the icon root.
-    if let Some(mut local) = local {
-        super::own_icons::fill(&mut local, images, &mut icons, &mut strips);
-    }
-    fill_skills(&mut icons, images);
+    let mut base = Base { icons, strips };
+    fill_skills(&mut base.icons, images);
+    let (icons, strips) = match local {
+        Some(mut local) => base.with_own(&mut local, images),
+        None => (base.icons.clone(), base.strips.clone()),
+    };
+    #[cfg(feature = "live-ui")]
+    commands.insert_resource(base);
     if !icons.0.is_empty() {
         info!("Local HUD icons: {}", icons.0.len());
         commands.insert_resource(icons);

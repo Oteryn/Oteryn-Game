@@ -134,6 +134,12 @@ const GLYPHS: &[(&str, [u8; 3], Mask)] = &[
     ),
 ];
 
+/// The slots that show one of the glyphs.
+#[cfg(test)]
+pub(super) fn glyph_keys() -> impl Iterator<Item = &'static str> {
+    GLYPHS.iter().map(|(key, ..)| *key)
+}
+
 /// The strip cell a slot key names.
 fn cell(key: &str) -> Option<u8> {
     let cell = key

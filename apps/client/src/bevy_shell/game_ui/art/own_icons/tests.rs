@@ -22,6 +22,7 @@ fn arts() -> Vec<Art> {
     }
     arts.extend(SYMBOLS.iter().map(|(_, art)| *art));
     arts.extend(CENTRED.iter().map(|(.., art)| *art));
+    arts.extend(ARROWS.iter().flat_map(|(_, arts, _)| *arts));
     arts.extend([GREY[0], GREY[1], SKULL_STRIP, SHIELD_STRIP]);
     arts.extend([SKILL_STRIP, GROUP_STRIP]);
     arts.extend([TIME, FLOORS]);
@@ -54,6 +55,11 @@ fn a_full_folder_fills_every_icon_and_strip() -> TestResult {
     }
     for (key, _) in WHOLE.iter().chain(SYMBOLS) {
         assert!(icons.get(key).is_some(), "{key}");
+    }
+    for (key, ..) in ARROWS {
+        let (handle, _) = icons.get(key).ok_or(key)?;
+        let size = images.get(handle).map(Image::size);
+        assert_eq!(size, Some(UVec2::new(17, 51)), "{key}");
     }
     for (key, _) in SKILLS.iter().chain(GROUPS) {
         assert!(icons.get(key).is_some(), "{key}");

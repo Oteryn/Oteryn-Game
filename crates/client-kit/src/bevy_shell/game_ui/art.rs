@@ -6,6 +6,8 @@ use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 mod condition_art;
 mod cyclo_glyphs;
+#[cfg(any(test, feature = "live-ui"))]
+mod live_icons;
 pub mod local_icons;
 pub use local_icons::{Icons as LocalIcons, MapStrips};
 pub fn skill_icon(icons: &LocalIcons, family: u8) -> Option<&Handle<Image>> {
@@ -209,6 +211,8 @@ pub fn fixed(
 
 pub fn install(app: &mut App) {
     app.add_systems(Startup, local_icons::setup);
+    #[cfg(feature = "live-ui")]
+    live_icons::watch(app);
     app.add_systems(
         PostUpdate,
         (own_icons::fit, project)
