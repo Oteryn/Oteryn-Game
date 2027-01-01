@@ -4,7 +4,7 @@ use oteryn_client_ui::stash::{Sort, StashPanel};
 use oteryn_session::{CommandStatus, SessionError};
 
 pub(super) fn browse(panel: &StashPanel) -> Option<StashCommand> {
-    let page = if panel.reverse {
+    let page = if panel.reverse && panel.sort != Sort::Stock {
         panel
             .last_server_page
             .unwrap_or(0)
@@ -22,6 +22,7 @@ pub(super) fn browse(panel: &StashPanel) -> Option<StashCommand> {
             category: panel.category.trim().into(),
             trader: panel.trader.trim().into(),
             stock_order: panel.sort == Sort::Stock,
+            stock_ascending: panel.sort == Sort::Stock && panel.reverse,
         }),
     )
 }
