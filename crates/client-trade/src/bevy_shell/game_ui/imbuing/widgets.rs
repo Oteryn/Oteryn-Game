@@ -3,6 +3,7 @@ use super::{
     super::{item_facts, parts::HoverText},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -42,22 +43,17 @@ pub fn build(
     };
     let window = commands
         .spawn((
-            Name::new("imbuing.window"),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(super::super::otui::IMBUING[0]),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect {
-                    top: px(29.),
-                    bottom: px(16.),
-                    left: px(16.),
-                    right: px(16.),
+            sheet::styled(
+                "imbuing.window",
+                Node {
+                    width: px(super::super::otui::IMBUING[0]),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(window);
@@ -79,16 +75,18 @@ pub fn build(
     let body = commands
         .spawn((
             ScrollArea,
-            Node {
-                // The page gives the window its height until the player sizes it.
-                height: px(height - layout::AROUND),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.body",
+                Node {
+                    // The page gives the window its height until the player sizes it.
+                    height: px(height - layout::AROUND),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(window).add_child(body);
@@ -190,15 +188,15 @@ pub fn build(
                 (panel, &item_label(item, marker)),
                 !panel.pending,
             );
-            commands.entity(entry).try_insert(Node {
-                width: percent(100.),
-                min_height: px(36.),
-                flex_shrink: 0.,
-                padding: px(1.).all(),
-                column_gap: px(6.),
-                align_items: AlignItems::Center,
-                ..default()
-            });
+            commands.entity(entry).try_insert(sheet::styled(
+                "imbuing.item_row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ));
             item_picture(commands, entry, item);
         }
     } else if let Some(model) = &panel.window {
@@ -256,14 +254,14 @@ pub fn build(
                 });
             let tiers_row = commands
                 .spawn((
-                    Name::new("imbuing.levels"),
-                    Node {
-                        height: px(37.),
-                        flex_shrink: 0.,
-                        justify_content: JustifyContent::Center,
-                        column_gap: px(10.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "imbuing.levels",
+                        Node {
+                            flex_shrink: 0.,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                    ),
                     ChildOf(quality),
                 ))
                 .id();
@@ -347,14 +345,16 @@ pub fn build(
         );
         let requirements = commands
             .spawn((
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    column_gap: px(5.),
-                    align_items: AlignItems::Start,
-                    ..default()
-                },
+                sheet::styled(
+                    "imbuing.requirements",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        align_items: AlignItems::Start,
+                        ..default()
+                    },
+                ),
                 ChildOf(req),
             ))
             .id();
@@ -462,12 +462,14 @@ pub fn build(
         } else {
             let actions = commands
                 .spawn((
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        column_gap: px(5.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "imbuing.actions",
+                        Node {
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ),
                     ChildOf(buttons),
                 ))
                 .id();
@@ -698,37 +700,38 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("imbuing", role),
-            Node {
-                // One slot stands where the original has it; more of them grow to the left.
-                min_width: px(if role == 0 { 132. } else { 0. }),
-                margin: if role == 0 {
-                    UiRect::left(Val::Auto)
-                } else {
-                    UiRect::ZERO
+            sheet::styled(
+                "imbuing.column",
+                Node {
+                    // One slot stands where the original has it; more of them grow to the left.
+                    min_width: px(if role == 0 { 132. } else { 0. }),
+                    margin: if role == 0 {
+                        UiRect::left(Val::Auto)
+                    } else {
+                        UiRect::ZERO
+                    },
+                    height: if role == 9 { px(21.) } else { Val::Auto },
+                    width: match role {
+                        7 => px(261.),
+                        8 => px(394.),
+                        _ => Val::Auto,
+                    },
+                    flex_grow: if matches!(role, 0 | 7 | 8 | 9) {
+                        0.
+                    } else {
+                        1.
+                    },
+                    flex_shrink: 0.,
+                    flex_basis: if matches!(role, 0 | 7 | 8 | 9) {
+                        Val::Auto
+                    } else {
+                        px(0.)
+                    },
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                height: if role == 9 { px(21.) } else { Val::Auto },
-                width: match role {
-                    7 => px(261.),
-                    8 => px(394.),
-                    _ => Val::Auto,
-                },
-                flex_grow: if matches!(role, 0 | 7 | 8 | 9) {
-                    0.
-                } else {
-                    1.
-                },
-                flex_shrink: 0.,
-                flex_basis: if matches!(role, 0 | 7 | 8 | 9) {
-                    Val::Auto
-                } else {
-                    px(0.)
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                column_gap: px(5.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);
@@ -767,23 +770,25 @@ fn button(
     let row = height < 30.;
     let entity = commands
         .spawn((source::button(skins.buttons.clone(), 220.), control))
-        .try_insert(Node {
-            width,
-            min_height: px(height),
-            flex_shrink: 0.,
-            padding: px(3.).all(),
-            justify_content: if row {
-                JustifyContent::Default
-            } else {
-                JustifyContent::Center
+        .try_insert(sheet::styled(
+            "imbuing.button",
+            Node {
+                width,
+                min_height: px(height),
+                flex_shrink: 0.,
+                justify_content: if row {
+                    JustifyContent::Default
+                } else {
+                    JustifyContent::Center
+                },
+                align_items: if row {
+                    AlignItems::Default
+                } else {
+                    AlignItems::Center
+                },
+                ..default()
             },
-            align_items: if row {
-                AlignItems::Default
-            } else {
-                AlignItems::Center
-            },
-            ..default()
-        })
+        ))
         .observe(activate)
         .id();
     if !enabled {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::shared::thousands;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::imbuement_details::Material;
 
 /// The height of the window before an item is chosen.
@@ -26,15 +27,17 @@ pub(super) fn chosen_item(
     let label = item_label(item, "");
     let name = commands
         .spawn((
-            Node {
-                height: px(66.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                justify_content: JustifyContent::FlexEnd,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.chosen.name",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    justify_content: JustifyContent::FlexEnd,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -54,13 +57,14 @@ pub(super) fn chosen_item(
     commands.entity(name).add_child(name_text);
     let place = commands
         .spawn((
-            Node {
-                height: px(66.),
-                margin: UiRect::axes(px(15.), px(0.)),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.chosen.picture",
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -100,14 +104,16 @@ fn field(
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             HoverText(hover),
-            Node {
-                width: px(width),
-                height: px(20.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.field",
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .add_child(text)
@@ -137,12 +143,14 @@ pub(super) fn price(
 pub(super) fn action(commands: &mut Commands, parent: Entity) -> Entity {
     commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.action",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -164,14 +172,15 @@ pub(super) fn material(
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             HoverText(hover.clone()),
-            Node {
-                width: px(66.),
-                height: px(66.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.material",
+                Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             ChildOf(column),
         ))
         .id();
@@ -319,30 +328,34 @@ pub(super) fn group(
     commands.entity(parent).add_child(outer);
     let header = commands
         .spawn((
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 56)),
-            Node {
-                height: px(16.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::background("imbuing.group.title"),
+            sheet::styled(
+                "imbuing.group.title",
+                Node {
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .with_child(source::text(title, source::font(skins.font.clone(), false)))
         .id();
     let content = commands
-        .spawn(Node {
-            flex_grow: 1.,
-            min_height: px(0.),
-            padding: UiRect {
-                left: px(side),
-                right: px(side),
-                top: px(top),
-                bottom: px(4.),
+        .spawn(sheet::styled(
+            "imbuing.group.content",
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                padding: UiRect {
+                    left: px(side),
+                    right: px(side),
+                    top: px(top),
+                    bottom: px(4.),
+                },
+                ..default()
             },
-            column_gap: px(5.),
-            ..default()
-        })
+        ))
         .id();
     commands.entity(outer).add_children(&[header, content]);
     content
@@ -351,15 +364,16 @@ pub(super) fn group(
 pub(super) fn blocked(commands: &mut Commands, parent: Entity, height: f32) {
     let panel = commands
         .spawn((
-            Name::new("blockedPanels"),
             bevel(),
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 68)),
-            Node {
-                height: px(height),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::background("blockedPanels"),
+            sheet::styled(
+                "blockedPanels",
+                Node {
+                    height: px(height),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(panel);
@@ -374,42 +388,41 @@ pub(super) fn footer(
 ) -> Entity {
     let line = commands
         .spawn((
-            Name::new("bottomSep"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
-            BackgroundColor(Color::srgb_u8(31, 31, 31)),
-            BorderColor::all(Color::srgb_u8(98, 98, 98)),
+            sheet::background("bottomSep"),
+            sheet::border_color("bottomSep"),
+            sheet::styled(
+                "bottomSep",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+        ))
+        .id();
+    let bar = commands
+        .spawn(sheet::styled(
+            "imbuing.footer",
             Node {
-                height: px(2.),
-                border: UiRect::bottom(px(1.)),
                 flex_shrink: 0.,
                 ..default()
             },
         ))
         .id();
-    let bar = commands
-        .spawn(Node {
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            ..default()
-        })
-        .id();
     commands.entity(parent).add_children(&[line, bar]);
     // The session sends no total: this is the gold that the client sees carried.
     let balance = commands
         .spawn((
-            Name::new("gold"),
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 128)),
+            sheet::background("gold"),
             bevel(),
-            Node {
-                width: px(104.),
-                height: px(20.),
-                border: px(1.).all(),
-                padding: UiRect::horizontal(px(4.)),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::End,
-                ..default()
-            },
+            sheet::styled(
+                "gold",
+                Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::End,
+                    ..default()
+                },
+            ),
         ))
         .with_child(source::text(
             carried.map_or_else(
@@ -434,15 +447,17 @@ pub(super) fn footer(
     let status = commands
         .spawn((
             ScrollArea,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                padding: px(3.).vertical(),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.status",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             ChildOf(bar),
         ))
         .id();
@@ -577,16 +592,15 @@ pub(super) fn picker(
             } else {
                 bevel()
             },
-            Node {
-                width: px(96.),
-                height: px(64.),
-                border: px(1.).all(),
-                flex_shrink: 0.,
-                align_items: AlignItems::End,
-                justify_content: JustifyContent::Center,
-                padding: UiRect::bottom(px(3.)),
-                ..default()
-            },
+            sheet::styled(
+                id,
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::End,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(activate)
         .with_child(source::text(
