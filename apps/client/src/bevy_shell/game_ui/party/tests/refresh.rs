@@ -109,3 +109,21 @@ fn the_players_filter_hides_members_without_combat_rows() -> Result {
     assert!(control_entity(&mut app, |kind| matches!(kind, Kind::Member(2))).is_err());
     Ok(())
 }
+
+#[test]
+fn an_action_of_the_player_does_not_resize_the_party_window() -> Result {
+    let (mut app, mut commands, outbox) = app()?;
+    let labels = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&Text>().iter(world).count()
+    };
+    let before = labels(&mut app);
+    click(&mut app, |kind| matches!(kind, Kind::Leave))?;
+    app.update();
+    assert!(panel(&app)?.busy());
+    assert_eq!(labels(&mut app), before);
+    let leave = control_entity(&mut app, |kind| matches!(kind, Kind::Leave))?;
+    assert!(app.world().get::<InteractionDisabled>(leave).is_some());
+    command(&outbox, &mut commands)?;
+    Ok(())
+}

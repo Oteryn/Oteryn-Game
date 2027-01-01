@@ -145,7 +145,12 @@ fn messages(
             oteryn_client_ui::tr!("Store unavailable in this session"),
         );
     }
-    if panel.pending || panel.gift.pending.is_some() {
+    // The products that are already shown stay as tall while the server is asked.
+    let shown = state.page != Page::Products
+        || panel.browser.page.is_some()
+        || panel.catalogue.is_some()
+        || panel.home_banners.is_some();
+    if (panel.pending || panel.gift.pending.is_some()) && !shown {
         label(
             commands,
             skin,

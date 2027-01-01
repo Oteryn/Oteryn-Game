@@ -788,3 +788,20 @@ fn the_order_menu_starts_closed_and_goes_with_its_window() -> TestResult {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn a_question_on_its_way_adds_no_line_to_a_tracker_with_rows() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bestiary_tracker")?;
+    command(&mut commands)?;
+    let tracked = tracker(false, &[("oteryn:creature.rat", 3)]);
+    reply(&mut app, &outbox, &tracked)?;
+    let before = window_texts(&mut app, false);
+    request(&app, false, Intent::Add, "oteryn:creature.wolf")?;
+    command(&mut commands)?;
+    app.update();
+    assert_eq!(window_texts(&mut app, false), before);
+    reply(&mut app, &outbox, &tracked)?;
+    assert_eq!(window_texts(&mut app, false), before);
+    Ok(())
+}

@@ -119,7 +119,8 @@ pub(super) fn state_lines(
             ),
         );
     }
-    if panel.pending {
+    // The wall that is already shown stays as tall while the server is asked.
+    if panel.pending && panel.wall.is_none() {
         label(
             commands,
             skin,
@@ -127,7 +128,9 @@ pub(super) fn state_lines(
             local("Waiting for the server…", "Oczekiwanie na serwer…"),
         );
     }
-    if let Some(feedback) = panel.feedback {
+    if let Some(feedback) = panel.feedback
+        && (panel.wall.is_none() || !crate::bevy_shell::game_ui::shared::says_waiting(feedback))
+    {
         label(commands, skin, parent, feedback);
     }
     if let Some(access) = panel.access {

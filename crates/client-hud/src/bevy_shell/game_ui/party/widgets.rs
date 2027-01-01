@@ -361,7 +361,7 @@ pub(super) fn build(
             tr!("Refresh to load the current party."),
         );
     }
-    if pending {
+    if pending && panel.state.is_none() {
         label(commands, skin, root, tr!("Waiting for the server…"));
     }
     if let Some(feedback) = panel.feedback {

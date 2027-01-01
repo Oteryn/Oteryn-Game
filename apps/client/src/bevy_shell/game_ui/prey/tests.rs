@@ -2,6 +2,7 @@ use super::*;
 
 mod batch16_clicks;
 mod batch23_tracker;
+mod calm;
 mod feedback;
 mod pictures;
 mod reroll_deadlines;

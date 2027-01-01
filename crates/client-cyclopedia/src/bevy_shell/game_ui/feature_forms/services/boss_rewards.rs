@@ -1,5 +1,6 @@
 //! The window of the boss rewards: the bosses whose rewards wait, and the items of the shown one.
 use super::{widgets::Body, *};
+use crate::bevy_shell::game_ui::shared::says_waiting;
 use oteryn_client_ui::{
     boss_encounter::boss_label, boss_rewards::BossRewardsPanel, house::format_ownership_date,
 };
@@ -22,13 +23,13 @@ pub(super) fn body(body: &mut Body) {
     let row = body.row(body.panel);
     body.labelled(row, DEATH, 220.);
     body.buttons(row, &[BROWSE]);
-    body.line(body.panel, 0);
+    body.status(body.panel, 0);
     body.list(body.panel, REWARDS, &[0.], 166.);
     let row = body.row(body.panel);
     body.buttons(row, &[1, 2, 3]);
     // Without a further page the form has no such button, and nothing is drawn.
     body.button(row, NEXT);
-    body.line(body.panel, 1);
+    body.status(body.panel, 1);
     body.footer(&[]);
 }
 
@@ -84,7 +85,7 @@ fn status(panel: &BossRewardsPanel) -> String {
     if panel.next_ordinal().is_some() {
         lines.push(tr!("More rewards available\n").trim().to_owned());
     }
-    if panel.pending {
+    if panel.pending && lines.is_empty() && panel.feedback.is_none() {
         lines.push(tr!("Waiting for the server").to_owned());
     }
     lines.extend(panel.feedback.map(str::to_owned));
@@ -143,13 +144,7 @@ pub(super) fn content(link: &PlayLink) -> Content {
         }
     });
     Content {
-        lines: vec![
-            shown,
-            [list_status(&bosses), &status(&panel)]
-                .join("\n")
-                .trim()
-                .to_owned(),
-        ],
+        lines: vec![shown, answer(list_status(&bosses), &status(&panel))],
         lists: vec![
             Rows {
                 usage: Usage::Fills(DEATH),
@@ -159,4 +154,33 @@ pub(super) fn content(link: &PlayLink) -> Content {
             rewards(&panel),
         ],
     }
+}
+
+/// The answer about the list above the one about the rewards; a waiting text stands alone.
+fn answer(list: &str, rewards: &str) -> String {
+    let list = if rewards.is_empty() || !says_waiting(list) {
+        list
+    } else {
+        ""
+    };
+    [list, rewards].join("\n").trim().to_owned()
+}
+
+#[cfg(test)]
+#[test]
+fn a_question_about_the_boss_rewards_adds_no_line() {
+    let waiting = tr!("Waiting for the server");
+    assert_eq!(answer(waiting, ""), waiting);
+    assert_eq!(
+        answer(waiting, "Moved 1. 2 remaining."),
+        "Moved 1. 2 remaining."
+    );
+    assert_eq!(answer("Refused", "Moved 1."), "Refused\nMoved 1.");
+    let mut panel = BossRewardsPanel {
+        pending: true,
+        ..Default::default()
+    };
+    assert_eq!(status(&panel), waiting);
+    panel.feedback = Some("Refused");
+    assert_eq!(status(&panel), "Refused");
 }

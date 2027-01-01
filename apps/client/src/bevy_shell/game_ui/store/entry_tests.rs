@@ -534,3 +534,16 @@ fn store_abandoned_browse_drops_pending_query() -> ResultTest {
     }
     Ok(())
 }
+
+#[test]
+fn products_asked_for_again_say_nothing_below_the_list() -> ResultTest {
+    let (mut app, mut rx, _) = fixture(250)?;
+    click(&mut app, Kind::Sort(1))?;
+    assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+    app.update();
+    assert!(link(&app)?.store_panel().pending);
+    let shown = text(&mut app);
+    assert!(shown.contains("Test product"), "{shown}");
+    assert!(!shown.contains("Waiting for the server"), "{shown}");
+    Ok(())
+}

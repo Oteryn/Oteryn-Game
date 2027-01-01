@@ -28,14 +28,14 @@ pub(super) fn move_out(body: &mut Body) {
     }
     body.buttons(row, &[1]);
     body.line(body.panel, 0);
-    body.line(body.panel, 1);
+    body.status(body.panel, 1);
     body.footer(&[0, 2]);
 }
 
 pub(super) fn transfer(body: &mut Body) {
     houses(body);
     body.line(body.panel, 0);
-    body.line(body.panel, 1);
+    body.status(body.panel, 1);
     body.footer(&[0, 1]);
 }
 

@@ -553,3 +553,28 @@ fn reward_wall_previews_both_tiers_without_collecting() -> TestResult {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn a_question_does_not_resize_the_reward_wall() -> TestResult {
+    let (mut app, _, outbox) = fixture()?;
+    outbox.bevy_reward_wall(panel());
+    app.update();
+    let lines = |app: &mut App| {
+        let mut lines: Vec<String> = texts(app).lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let before = lines(&mut app);
+    let mut asked = panel();
+    asked.pending = true;
+    asked.feedback = Some(oteryn_client_ui::tr!("Waiting for the server"));
+    outbox.bevy_reward_wall(asked.clone());
+    app.update();
+    assert_eq!(lines(&mut app), before);
+    asked.pending = false;
+    asked.feedback = Some("Refused");
+    outbox.bevy_reward_wall(asked);
+    app.update();
+    assert!(texts(&mut app).contains("Refused"));
+    Ok(())
+}

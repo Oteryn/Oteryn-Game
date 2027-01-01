@@ -4,7 +4,7 @@ pub(super) use super::terms::term;
 use super::{
     super::{
         parts::{self, Combo, HoverText, SearchSpec},
-        shared::grouped,
+        shared::{grouped, says_waiting},
     },
     tables::Table,
     *,
@@ -123,19 +123,28 @@ fn messages(commands: &mut Commands, skin: &Skins, root: Entity, panel: &MarketP
             "Market is unavailable in this session",
         );
     }
+    for answer in answers(panel, panel.book_definition().is_some()) {
+        label(commands, skin, root, answer);
+    }
+}
+
+/// What the server said last. The offers that are already `listed` stay as tall while it is
+/// asked, so only an empty page says that it waits.
+fn answers(panel: &MarketPanel, listed: bool) -> Vec<&'static str> {
     let mut shown = Vec::new();
     for feedback in [panel.details.feedback, panel.feedback, panel.funds_feedback]
         .into_iter()
         .flatten()
+        .filter(|feedback| !listed || !says_waiting(feedback))
     {
         if !shown.contains(&feedback) {
-            label(commands, skin, root, feedback);
             shown.push(feedback);
         }
     }
-    if panel.trade_pending() && shown.is_empty() {
-        label(commands, skin, root, "Waiting for the server…");
+    if panel.trade_pending() && shown.is_empty() && !listed {
+        shown.push("Waiting for the server…");
     }
+    shown
 }
 
 fn footer(
@@ -944,4 +953,18 @@ pub(super) fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
     } else {
         commands.entity(entity).try_insert(InteractionDisabled);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_question_adds_no_line_below_the_listed_offers() {
+    let waiting = oteryn_client_ui::tr!("Waiting for the server");
+    let mut panel = MarketPanel {
+        feedback: Some(waiting),
+        ..Default::default()
+    };
+    assert_eq!(answers(&panel, false), [waiting]);
+    assert!(answers(&panel, true).is_empty());
+    panel.feedback = Some("Refused");
+    assert_eq!(answers(&panel, true), ["Refused"]);
 }

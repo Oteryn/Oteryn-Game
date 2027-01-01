@@ -21,6 +21,8 @@ const ROW: f32 = 18.;
 /// The height of a row with a large picture.
 const CARD: f32 = 52.;
 const GAP: f32 = 5.;
+/// The height of one line of text.
+const STATUS: f32 = 14.;
 
 /// The window under construction.
 pub struct Body<'a, 'w, 's> {
@@ -153,6 +155,17 @@ impl Body<'_, '_, '_> {
     pub fn line(&mut self, parent: Entity, line: usize) {
         let text = self.text(parent, "");
         self.commands.entity(text).try_insert(Line(line));
+    }
+
+    /// The answer of the server. Its row stays while it is empty, so that a question on its way
+    /// and its answer do not resize the window.
+    pub fn status(&mut self, parent: Entity, line: usize) {
+        let text = self.text(parent, "");
+        self.commands
+            .entity(text)
+            .try_insert(Line(line))
+            .entry::<Node>()
+            .and_modify(|mut node| node.min_height = px(STATUS));
     }
 
     /// A session text that scrolls inside this height.

@@ -79,6 +79,7 @@ fn project(
     mut timers: Query<&mut Text, With<Timers>>,
     sidebar: Option<Res<super::Sidebar>>,
     nodes: Query<&Node>,
+    docked: Query<&Children>,
     grids: Query<Entity, With<dock::Grid>>,
 ) {
     let play = owner
@@ -146,7 +147,13 @@ fn project(
         state.snapshot = snapshot;
         return;
     }
-    if let Some(root) = state.root.take() {
+    let old = state.root.take();
+    // A window drawn again stays where it stands among the sidebar's windows.
+    let place = pane
+        .and_then(|pane| docked.get(pane).ok())
+        .and_then(|windows| windows.iter().position(|window| Some(window) == old))
+        .unwrap_or_default();
+    if let Some(root) = old {
         commands.entity(root).despawn();
     }
     state.rows = rows;
@@ -164,6 +171,9 @@ fn project(
             hidden,
             &state,
         ));
+        if let (Some(pane), Some(root)) = (pane, state.root) {
+            commands.entity(pane).insert_children(place, &[root]);
+        }
     }
 }
 #[allow(clippy::too_many_arguments)] // The builder takes the exact snapshot values that key a rebuild.
@@ -210,9 +220,6 @@ fn build(
             },
         ))
         .id();
-    if let Some(pane) = state.pane {
-        commands.entity(pane).insert_children(0, &[root]);
-    }
     dock::header(commands, skins, root, generation, serial, state.fold);
     let menu = commands
         .spawn(sheet::styled(

@@ -373,6 +373,14 @@ fn confirmed_response_is_rendered_and_refresh_reuses_the_existing_request_once()
     app.world_mut().trigger(Activate { entity: refresh });
     assert!(commands.try_recv().is_err());
     assert!(link.inspection_panel().pending);
+    app.update();
+    let sorted = |text: &str| {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let asked = visible(&mut app);
+    assert_eq!(sorted(&asked), sorted(&text), "the shown item stays");
     Ok(())
 }
 #[test]

@@ -492,3 +492,53 @@ fn highscores_submit_before_the_world_list_keeps_the_picks() -> TestResult {
     assert_eq!(Draft::of(&p), draft);
     Ok(())
 }
+
+#[test]
+fn a_page_on_its_way_does_not_shorten_the_highscores_table() -> TestResult {
+    use bevy::ecs::system::RunSystemOnce;
+    let texts = |pending| -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        let mut world = World::new();
+        let frame = world.spawn(Node::default()).id();
+        let mut shown = panel();
+        shown.pending = pending;
+        let skins = Skins {
+            buttons: source::ButtonImages {
+                up: Handle::default(),
+                down: Handle::default(),
+            },
+            checked: Handle::default(),
+            unchecked: Handle::default(),
+            frame: Handle::default(),
+            inset: Handle::default(),
+            font: Handle::default(),
+        };
+        let action = Action {
+            generation: 1,
+            revision: 1,
+            kind: Kind::Close,
+        };
+        world
+            .run_system_once(move |mut commands: Commands| {
+                widgets::body(
+                    &mut commands,
+                    &skins,
+                    frame,
+                    action,
+                    &shown,
+                    &shown,
+                    &[],
+                    None,
+                    60_000,
+                    0.,
+                );
+            })
+            .map_err(|error| format!("{error:?}"))?;
+        let mut texts: Vec<_> = (world.query::<&Text>().iter(&world))
+            .map(|text| text.0.clone())
+            .collect();
+        texts.sort();
+        Ok(texts)
+    };
+    assert_eq!(texts(true)?, texts(false)?);
+    Ok(())
+}

@@ -133,7 +133,11 @@ pub(super) fn filtered(
     let search = search.trim().to_lowercase();
     let mut rows = Vec::new();
     if tab == Tab::Soulseals {
-        entry(&mut rows, &panel.fights.feedback, None);
+        // A question on its way does not move the fights that are already listed.
+        let waiting = crate::bevy_shell::game_ui::shared::says_waiting(&panel.fights.feedback);
+        if !waiting || panel.fights.reply.is_none() {
+            entry(&mut rows, &panel.fights.feedback, None);
+        }
         let Some(reply) = &panel.fights.reply else {
             entry(&mut rows, tr!("Refresh to load Soulseal fights"), None);
             return rows;

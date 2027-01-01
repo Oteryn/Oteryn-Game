@@ -436,7 +436,8 @@ pub fn build(
             "Stash is unavailable in this session",
         );
     }
-    if panel.pending && panel.asks != oteryn_client_ui::stash::Asks::More {
+    // The list that is already shown stays where it is.
+    if panel.pending && panel.rows.is_empty() {
         label(commands, skins, status_parent, "Waiting for the server…");
     }
     if let Some(feedback) = &panel.feedback {

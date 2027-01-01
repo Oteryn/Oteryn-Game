@@ -16,6 +16,17 @@ pub fn grouped(value: u64) -> String {
     out
 }
 
+/// Whether a stored answer says only that the server has not answered yet. It keeps the
+/// language it was stored in. A window with content leaves it out, so that it stays as tall.
+pub fn says_waiting(text: &str) -> bool {
+    use oteryn_client_ui::localization::{Language, translate};
+    Language::ALL.into_iter().any(|language| {
+        ["Waiting for the server", "Waiting for the server…"]
+            .into_iter()
+            .any(|source| text == translate(language, source))
+    })
+}
+
 /// Each word starts with a capital letter, as `(%l)(%w*)` replaces it.
 pub fn title(name: &str) -> String {
     let mut inside = false;
@@ -177,4 +188,19 @@ impl PreyTracker {
     pub fn toggle(&mut self, generation: u64) {
         self.visible = (self.visible != Some(generation)).then_some(generation);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_waiting_text_says_waiting_in_every_language() {
+    use oteryn_client_ui::localization::{Language, translate};
+    for language in Language::ALL {
+        assert!(says_waiting(translate(language, "Waiting for the server")));
+        assert!(says_waiting(translate(language, "Waiting for the server…")));
+        assert!(!says_waiting(translate(
+            language,
+            "The server refused the action"
+        )));
+    }
+    assert!(!says_waiting(""));
 }

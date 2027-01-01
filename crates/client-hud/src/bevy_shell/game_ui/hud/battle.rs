@@ -555,10 +555,7 @@ pub fn project(
     } else {
         ""
     };
-    let mut feedback_text = match (combat_feedback, pvp_feedback) {
-        (line, "") | ("", line) => Cow::Borrowed(line),
-        (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
-    };
+    let mut feedback_text = answers(combat_feedback, pvp_feedback);
     let icon_query_error = play.link.party_icon_query_error();
     let metadata_error = panel
         .metadata
@@ -753,4 +750,29 @@ pub fn request_pvp(link: &crate::play::PlayLink, secure: Option<bool>, expert: O
         // The target may have changed between the click and the mode request.
         link.request_context_combat(target, true);
     }
+}
+
+/// What the server answered to the combat buttons. The list leaves out the line for a question
+/// on its way, which would move the next list twice.
+fn answers<'a>(combat: &'a str, expert: &'a str) -> Cow<'a, str> {
+    let [combat, expert] = [combat, expert].map(|line| {
+        if crate::bevy_shell::game_ui::shared::says_waiting(line) {
+            ""
+        } else {
+            line
+        }
+    });
+    match (combat, expert) {
+        (line, "") | ("", line) => Cow::Borrowed(line),
+        (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_question_on_its_way_adds_no_line_to_the_battle_list() {
+    let waiting = oteryn_client_ui::tr!("Waiting for the server");
+    assert_eq!(answers(waiting, waiting), "");
+    assert_eq!(answers(waiting, "Refused"), "Refused");
+    assert_eq!(answers("Refused", "Invalid"), "Refused\nInvalid");
 }

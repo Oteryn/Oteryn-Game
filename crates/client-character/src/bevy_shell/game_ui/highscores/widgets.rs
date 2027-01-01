@@ -339,7 +339,7 @@ pub(super) fn body(
             ),
         );
     }
-    if panel.pending {
+    if panel.pending && panel.reply.is_none() {
         label(commands, skin, results, local("Loading…", "Wczytywanie…"));
     }
     if let Some(reply) = &panel.reply {

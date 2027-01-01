@@ -568,6 +568,15 @@ fn project(
         if *tool == Tool::Input && panel.display.visible(Section::InputSources) {
             text.push_str(tr!("\r\nSources"));
         }
+        // The report keeps its lines until the answer to a refresh is there.
+        let waiting = match tool {
+            Tool::Party => panel.party_pending && !panel.party.is_empty(),
+            Tool::Bosses => displayed
+                .0
+                .as_ref()
+                .is_some_and(|page| page.pending && page.snapshot.is_some()),
+            _ => false,
+        };
         let text = text.replace("\r\n", "\n");
         if !windows
             .iter()
@@ -652,7 +661,8 @@ fn project(
         let level = (*tool == Tool::Xp)
             .then(|| play.link.skills_widget().level_progress)
             .flatten();
-        if window.text != text
+        let held = waiting && !window.text.is_empty();
+        if (window.text != text && !held)
             || window.summary.polish != Some(polish)
             || window.summary.level != level
         {

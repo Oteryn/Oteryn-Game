@@ -127,7 +127,8 @@ pub fn project(
         copy_result.to_owned()
     } else if let Some(feedback) = &panel.feedback {
         feedback.clone()
-    } else if panel.pending {
+    } else if panel.pending && snapshot.is_err() {
+        // A line that comes and goes with every refresh would move the list.
         "Updating…".to_owned()
     } else {
         snapshot.as_ref().err().copied().unwrap_or("").to_owned()

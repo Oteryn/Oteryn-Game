@@ -3,6 +3,7 @@ use super::{
     super::{
         cyclopedia_frame::comma,
         parts::{Combo, HoverText},
+        shared::says_waiting,
     },
     captions::feedback,
     *,
@@ -222,6 +223,7 @@ fn notice(state: &State) -> String {
     if !["Atlas updated", updated].contains(&panel.feedback.as_str())
         && !panel.feedback.is_empty()
         && panel.feedback != state.notice
+        && !says_waiting(&panel.feedback)
     {
         lines.push(feedback(&panel.feedback).to_owned());
     }
@@ -243,4 +245,14 @@ fn notice(state: &State) -> String {
         }
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+#[test]
+fn a_question_on_its_way_adds_no_line_to_the_map_notice() {
+    let mut state = State::default();
+    state.panel.feedback = oteryn_client_ui::tr!("Waiting for the server").into();
+    assert_eq!(notice(&state), "");
+    state.panel.feedback = "Invalid atlas reply".into();
+    assert!(!notice(&state).is_empty(), "a refusal stays");
 }

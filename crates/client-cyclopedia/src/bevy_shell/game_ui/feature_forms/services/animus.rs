@@ -24,16 +24,6 @@ pub(super) fn content(link: &PlayLink) -> Content {
             ..default()
         };
     }
-    let mut lines = if panel.loaded {
-        counts(&panel)
-    } else {
-        Vec::new()
-    };
-    if panel.pending.is_some() {
-        lines.push(tr!("Loading...\r\n").into());
-    }
-    lines.extend(panel.error.map(str::to_owned));
-    let lines: Vec<&str> = lines.iter().map(|line| line.trim()).collect();
     let rows = panel.keys.iter().filter(|_| panel.loaded).map(|key| Row {
         id: key.clone(),
         cells: vec![species_name(key).map_or_else(|| creature_label(key), str::to_owned)],
@@ -41,12 +31,27 @@ pub(super) fn content(link: &PlayLink) -> Content {
         ..default()
     });
     Content {
-        lines: vec![lines.join("\n")],
+        lines: vec![summary(&panel)],
         lists: vec![Rows {
             rows: rows.collect(),
             ..default()
         }],
     }
+}
+
+/// The counts of the shown page; the next page on its way adds no line to them.
+fn summary(panel: &AnimusPanel) -> String {
+    let mut lines = if panel.loaded {
+        counts(panel)
+    } else {
+        Vec::new()
+    };
+    if panel.pending.is_some() && !panel.loaded {
+        lines.push(tr!("Loading...\r\n").into());
+    }
+    lines.extend(panel.error.map(str::to_owned));
+    let lines: Vec<&str> = lines.iter().map(|line| line.trim()).collect();
+    lines.join("\n")
 }
 
 /// How many species the player has completed, which of them this page shows and their bonus.
@@ -76,4 +81,22 @@ fn counts(panel: &AnimusPanel) -> Vec<String> {
         });
     }
     lines
+}
+
+#[cfg(test)]
+#[test]
+fn the_next_page_on_its_way_adds_no_line_to_the_animus_window() {
+    use oteryn_client_ui::animus_mastery::{Intent, request};
+    let mut panel = AnimusPanel {
+        selected: true,
+        total: 1,
+        keys: vec!["oteryn:creature.rat".into()],
+        loaded: true,
+        ..Default::default()
+    };
+    let before = summary(&panel);
+    assert!(request(&mut panel, Intent::Refresh).is_some());
+    assert_eq!(summary(&panel), before);
+    panel.loaded = false;
+    assert!(!summary(&panel).is_empty(), "the first page is awaited");
 }

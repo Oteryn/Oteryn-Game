@@ -151,6 +151,21 @@ fn hovering_stash_rows_inspects_the_displayed_handle_once() -> TestResult {
     Ok(())
 }
 #[test]
+fn a_stash_with_rows_stays_as_tall_while_it_is_read_again() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    let texts = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&Text>().iter(world).count()
+    };
+    let before = texts(&mut app);
+    refresh_key(&mut app)?;
+    app.update();
+    let play = app.world().non_send::<HostOwner>().play.as_ref();
+    assert!(play.ok_or("play")?.link.stash_panel().pending);
+    assert_eq!(texts(&mut app), before);
+    Ok(())
+}
+#[test]
 fn stash_keyboard_refresh_restores_quote_on_the_same_hovered_row() -> TestResult {
     use bevy::picking::hover::Hovered;
     let (mut app, mut commands, outbox) = fixture()?;

@@ -78,6 +78,7 @@ pub fn build(
     let body = commands
         .spawn((
             ScrollArea,
+            crate::bevy_shell::game_ui::dialog::RememberScroll("imbuing", BODY),
             sheet::styled(
                 "imbuing.body",
                 Node {
@@ -698,6 +699,8 @@ fn material_name(key: &str) -> &str {
     }
     NAMES.get(key).map_or(key, String::as_str)
 }
+/// The scroll role of the whole page, apart from the roles of its columns.
+const BODY: u32 = u32::MAX;
 fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
     let entity = commands
         .spawn((

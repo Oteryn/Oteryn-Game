@@ -233,7 +233,8 @@ pub(super) fn project(
     if let Some(feedback) = panel.feedback {
         label(&mut commands, &skin, details, feedback);
     }
-    if panel.pending.is_some() {
+    // The slots stay while the server is asked; their buttons wait.
+    if panel.pending.is_some() && panel.confirmed.is_none() {
         label(
             &mut commands,
             &skin,
@@ -481,6 +482,10 @@ pub(super) fn project(
                 let root = commands
                     .spawn((
                         bevy::ui_widgets::ScrollArea,
+                        crate::bevy_shell::game_ui::dialog::RememberScroll(
+                            "prey.actions",
+                            id.into(),
+                        ),
                         sheet::styled(
                             format!("prey.actions.{id}"),
                             Node {
@@ -615,6 +620,10 @@ pub(super) fn project(
                         .spawn((
                             Name::new(format!("prey.grid.{id}")),
                             bevy::ui_widgets::ScrollArea,
+                            crate::bevy_shell::game_ui::dialog::RememberScroll(
+                                "prey.grid",
+                                id.into(),
+                            ),
                             sheet::styled_as(
                                 "prey.grid",
                                 Node {

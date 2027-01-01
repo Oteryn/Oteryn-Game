@@ -112,6 +112,10 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     assert!(!text.iter().any(|t| t.contains("test-00")));
     click(&mut app, Kind::Next)?;
     assert_eq!(request(&outbox, &mut rx)?, [130, 24, 0]);
+    assert!(
+        !(texts(&mut app).iter()).any(|t| t == "Waiting for the server…"),
+        "the listed summary stays where it is"
+    );
     click(&mut app, Kind::Next)?;
     assert!(rx.try_recv().is_err());
     reply(

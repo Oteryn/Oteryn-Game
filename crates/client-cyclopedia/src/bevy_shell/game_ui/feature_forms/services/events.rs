@@ -8,7 +8,7 @@ const WIDTH: f32 = 450.;
 pub(super) fn raids(body: &mut Body) {
     body.width(WIDTH);
     body.log(body.panel, 0, 120.);
-    body.line(body.panel, 1);
+    body.status(body.panel, 1);
     // The switch of the announcements exists only where the session has them.
     if body.layout.buttons.len() > 1 {
         let row = body.row(body.panel);
@@ -40,17 +40,20 @@ pub fn world(body: &mut Body) {
 }
 
 pub(super) fn world_content(link: &PlayLink) -> Content {
-    let panel = link.world_event_panel();
-    let shown = panel.selected && !panel.pending && panel.feedback.is_none();
-    let lines = match panel.state.as_ref().filter(|_| shown) {
-        Some(state) => vec![if state.active {
-            announcement(&state.announcement)
-        } else {
-            tr!("No active world event").to_owned()
-        }],
-        None => vec![world_event::panel_text(&panel)],
-    };
-    Content { lines, ..default() }
+    Content {
+        lines: vec![world_text(&link.world_event_panel())],
+        ..default()
+    }
+}
+
+fn world_text(panel: &world_event::WorldEventPanel) -> String {
+    // The last state stays while the server is asked again.
+    let shown = panel.selected && panel.feedback.is_none();
+    match panel.state.as_ref().filter(|_| shown) {
+        Some(state) if state.active => announcement(&state.announcement),
+        Some(_) => tr!("No active world event").to_owned(),
+        None => world_event::panel_text(panel),
+    }
 }
 
 /// The one announcement of the server in the player's language; others stay as they came.
@@ -75,8 +78,14 @@ pub(super) fn boost(body: &mut Body) {
     body.footer(&[0]);
 }
 
+/// The pictures of the day stay while the server is asked again.
+fn calm(mut panel: daily_boost::DailyBoostPanel) -> daily_boost::DailyBoostPanel {
+    panel.pending &= panel.boost.is_none();
+    panel
+}
+
 pub(super) fn boost_content(link: &PlayLink) -> Content {
-    let panel = link.daily_boost_panel();
+    let panel = calm(link.daily_boost_panel());
     let cards = daily_boost::spotlight_cards(&panel);
     let status = if cards.is_empty() {
         daily_boost::panel_text(&panel)
@@ -96,4 +105,43 @@ pub(super) fn boost_content(link: &PlayLink) -> Content {
             ..default()
         }],
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_last_world_event_stays_while_the_server_is_asked_again() {
+    let mut panel = world_event::WorldEventPanel {
+        selected: true,
+        state: Some(oteryn_client_runtime::world_event::WorldEventState {
+            reset_epoch: 1,
+            active: true,
+            announcement: "Rats everywhere".into(),
+        }),
+        ..Default::default()
+    };
+    assert_eq!(world_text(&panel), "Rats everywhere");
+    panel.pending = true;
+    assert_eq!(world_text(&panel), "Rats everywhere");
+    panel.pending = false;
+    panel.feedback = Some("Refused");
+    assert_eq!(world_text(&panel), world_event::panel_text(&panel));
+}
+
+#[cfg(test)]
+#[test]
+fn the_boosted_creatures_stay_while_the_server_is_asked_again() {
+    let mut panel = daily_boost::DailyBoostPanel {
+        selected: true,
+        pending: true,
+        ..Default::default()
+    };
+    assert!(calm(panel.clone()).pending, "nothing to show yet");
+    panel.boost = Some(oteryn_client_runtime::cui3::daily_boost::DailyBoostView {
+        reset_epoch: 1,
+        creature_key: "creature.rat".into(),
+        boss_key: "creature.orc_warlord".into(),
+    });
+    assert_eq!(daily_boost::spotlight_cards(&calm(panel.clone())).len(), 2);
+    panel.feedback = Some("Refused");
+    assert!(daily_boost::spotlight_cards(&calm(panel)).is_empty());
 }

@@ -378,7 +378,15 @@ fn manage_page(
             width,
         );
     }
-    let leader_feedback = note(commands, skins, fields);
+    // The row of the answer is there before the answer, so that Publish does not move the page.
+    let leader_feedback = label(commands, skins, fields, "");
+    commands
+        .entity(leader_feedback)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.min_height = px(14.);
+            node.flex_shrink = 0.;
+        });
     let actions = row(commands, form);
     commands
         .entity(actions)
@@ -786,7 +794,9 @@ impl Widgets {
                 button.project(commands, key, kind, caption, enabled);
             }
         }
-        show_note(commands, self.leader_feedback, &leader.feedback);
+        commands
+            .entity(self.leader_feedback)
+            .try_insert(Text::new(&leader.feedback));
 
         self.close
             .project(commands, key, Kind::Close, tr!("Close"), true);
