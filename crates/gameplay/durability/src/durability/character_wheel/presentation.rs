@@ -7,17 +7,23 @@ use oteryn_gameplay_progression::atelier::AtelierState;
 pub struct WheelPointBudget {
     pub available: u32,
     pub unlock_points: u32,
+    pub promotion_scrolls: u32,
+    pub task_board: u32,
+    pub pilgrimage: u32,
 }
 fn compose_budget(
     level: u32,
-    earned: u32,
+    task_board: u32,
+    promotion_scrolls: u32,
     pilgrimage: bool,
     pilgrimage_points: u32,
     grade_iv: u32,
 ) -> std::result::Result<WheelPointBudget, DurabilityError> {
+    let pilgrimage = if pilgrimage { pilgrimage_points } else { 0 };
     let unlock_points = available_points(level)
-        .checked_add(earned)
-        .and_then(|v| v.checked_add(if pilgrimage { pilgrimage_points } else { 0 }))
+        .checked_add(task_board)
+        .and_then(|v| v.checked_add(promotion_scrolls))
+        .and_then(|v| v.checked_add(pilgrimage))
         .ok_or(DurabilityError::InvalidStoredState)?;
     let available = unlock_points
         .checked_add(grade_iv)
@@ -25,6 +31,9 @@ fn compose_budget(
     Ok(WheelPointBudget {
         available,
         unlock_points,
+        promotion_scrolls,
+        task_board,
+        pilgrimage,
     })
 }
 pub(super) async fn read_budget(
@@ -46,10 +55,7 @@ pub(super) async fn read_budget(
     let task =
         super::super::task_board::read_promotion_points_in_transaction(tx, character).await?;
     let scrolls = super::super::item_use::promotion_scroll::read_points(tx, character).await?;
-    let earned = task
-        .checked_add(scrolls)
-        .ok_or(DurabilityError::InvalidStoredState)?;
-    compose_budget(level, earned, pilgrimage, pilgrimage_points, grade_iv)
+    compose_budget(level, task, scrolls, pilgrimage, pilgrimage_points, grade_iv)
 }
 #[derive(Clone, Debug)]
 pub struct WheelPresentationRead {
@@ -187,14 +193,17 @@ mod tests {
     fn wheel_presentation_budget_keeps_task_pilgrimage_and_grade_iv_distinct()
     -> std::result::Result<(), DurabilityError> {
         assert_eq!(
-            compose_budget(100, 9, true, 10, 4)?,
+            compose_budget(100, 5, 4, true, 10, 4)?,
             WheelPointBudget {
                 unlock_points: 69,
-                available: 73
+                available: 73,
+                promotion_scrolls: 4,
+                task_board: 5,
+                pilgrimage: 10,
             }
         );
-        assert_eq!(compose_budget(100, 9, false, 10, 4)?.unlock_points, 59);
-        assert!(compose_budget(u32::MAX, u32::MAX, true, 10, 4).is_err());
+        assert_eq!(compose_budget(100, 5, 4, false, 10, 4)?.unlock_points, 59);
+        assert!(compose_budget(u32::MAX, u32::MAX, 0, true, 10, 4).is_err());
         Ok(())
     }
 }
