@@ -21,6 +21,24 @@ fn notices_are_bounded_and_server_save_is_separate() {
     assert!(!text.contains("unavailable"));
 }
 #[test]
+fn a_line_keeps_the_number_of_its_hint() {
+    let mut pushed = NoticePanel::default();
+    for id in 1..=33 {
+        pushed.hint(id, format!("Hint {id}"));
+    }
+    pushed.apply(Notice::Tutorial("A line without a number".into()));
+    let mut panel = NoticePanel::default();
+    for (id, text) in pushed.take_hints() {
+        panel.hint(id, text);
+    }
+    assert!(pushed.tutorial.is_empty() && pushed.tutorial_ids.is_empty());
+    let hints: Vec<_> = panel.hints().collect();
+    assert_eq!(hints.len(), 32);
+    assert_eq!(hints.first(), Some(&(3, "Hint 3")));
+    assert_eq!(hints.get(30), Some(&(33, "Hint 33")));
+    assert_eq!(hints.last(), Some(&(0, "A line without a number")));
+}
+#[test]
 fn notice_shortcut_requires_exact_modifiers_and_fresh_press()
 -> Result<(), Box<dyn std::error::Error>> {
     let code = KeyCode::new(17)?;

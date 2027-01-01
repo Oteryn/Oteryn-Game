@@ -52,12 +52,8 @@ impl Outbox {
         mailbox.check_server_messages();
         let notices = std::mem::take(&mut mailbox.pushed.achievements);
         mailbox.reduce_achievement_notices(notices);
-        for text in std::mem::take(&mut mailbox.pushed.notices.tutorial) {
-            mailbox
-                .notices
-                .apply(oteryn_client_runtime::tutorial_notices::Notice::Tutorial(
-                    text,
-                ));
+        for (id, text) in mailbox.pushed.notices.take_hints() {
+            mailbox.notices.hint(id, text);
         }
         if let Some(minutes) = mailbox.pushed.notices.save_minutes.take() {
             mailbox
