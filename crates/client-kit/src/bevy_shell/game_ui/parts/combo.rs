@@ -1,6 +1,7 @@
 //! The combo box of OTClient's corelib/ui/uicombobox.lua: opens on the press, the wheel over it
 //! changes the option, Escape or a press outside closes the menu.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{local_art::skin::Dress, ui::window_layout::wheel_zooms};
 use bevy::{
     ecs::system::SystemParam,
@@ -143,15 +144,17 @@ impl Opener<'_, '_> {
             .id();
         let frame = commands
             .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(at.x),
-                    top: px(top),
-                    width: px(size.x),
-                    height: px(height),
-                    border: px(1.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "part.combo.menu",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(at.x),
+                        top: px(top),
+                        width: px(size.x),
+                        height: px(height),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(style::MENU),
                 style::sunken(),
                 ChildOf(menu),
@@ -181,15 +184,16 @@ impl Opener<'_, '_> {
                     Button,
                     Hovered::default(),
                     TabIndex(0),
-                    Node {
-                        height: px(ENTRY - 2.),
-                        margin: px(1.).all(),
-                        padding: px(4.).horizontal(),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "part.combo.entry",
+                        Node {
+                            height: px(ENTRY - 2.),
+                            flex_shrink: 0.,
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ),
                     BackgroundColor(Color::NONE),
                     ChildOf(entries),
                 ))

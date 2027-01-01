@@ -1,6 +1,7 @@
 //! Progress bar, scroll bar and the small arrow drawn from fixed UI pixels.
 use super::*;
 use crate::bevy_shell::local_art::{Art, skin::Dress};
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
 
 /// The live state of a progress bar; change it to move the bar.
@@ -50,16 +51,17 @@ pub fn progress(
                 fill,
                 label,
             },
-            Node {
-                width: percent(100.),
-                height: px(16.),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "part.progress",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             BackgroundColor(style::EDGE_DARK),
             style::sunken(),
             ChildOf(parent),
@@ -110,14 +112,15 @@ pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
                 orientation: ControlOrientation::Vertical,
                 min_thumb_length: 12.,
             },
-            Node {
-                width: px(12.),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(37, 37, 37)),
-            BorderColor::all(Color::srgb_u8(21, 21, 21)),
+            sheet::styled(
+                "part.scrollbar",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background("part.scrollbar"),
+            sheet::border_color("part.scrollbar"),
         ))
         .with_child((
             ScrollbarThumb {

@@ -1,6 +1,7 @@
 //! A list or a grid that draws only the cells in view, for thousands of rows.
 //! A fixed pool of cells moves with the scroll position; `FillCell` asks for their content.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input::{ButtonState, keyboard::KeyboardInput},
     input_focus::{FocusedInput, tab_navigation::TabIndex},
@@ -142,14 +143,15 @@ pub fn list(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
                 pressed: None,
             },
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "part.list",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            ),
             BackgroundColor(style::GROUND),
             style::sunken(),
             ChildOf(parent),

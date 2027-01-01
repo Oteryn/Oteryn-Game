@@ -1,5 +1,6 @@
 //! The live search field and the check box.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::{EditableText, TextCursorStyle},
@@ -52,13 +53,14 @@ pub fn field(skins: &Skins, text: &str, width: Val, max: usize) -> impl Bundle +
         TextLayout::no_wrap(),
         TextCursorStyle::default(),
         TabIndex(0),
-        Node {
-            width,
-            height: px(20.),
-            flex_shrink: 0.,
-            padding: UiRect::axes(px(4.), px(3.)),
-            ..default()
-        },
+        sheet::styled(
+            "part.field",
+            Node {
+                width,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         source::frame(skins.inset.clone(), [1.; 4]),
     )
 }
@@ -66,13 +68,14 @@ pub fn field(skins: &Skins, text: &str, width: Val, max: usize) -> impl Bundle +
 /// A search field; the text arrives as `ValueChange<String>` while the player types.
 pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: SearchSpec) -> Entity {
     let place = if spec.clear {
-        let line = Node {
-            width: spec.width,
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(2.),
-            ..default()
-        };
+        let line = sheet::styled(
+            "part.field.line",
+            Node {
+                width: spec.width,
+                flex_shrink: 0.,
+                ..default()
+            },
+        );
         commands.spawn((line, ChildOf(parent))).id()
     } else {
         parent

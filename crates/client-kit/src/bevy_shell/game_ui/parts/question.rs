@@ -1,5 +1,6 @@
 //! The Yes/No box of OTClient's corelib/ui/uimessagebox.lua: Enter is Yes, Escape is No.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input::{ButtonState, keyboard::KeyboardInput},
     input_focus::tab_navigation::TabIndex,
@@ -62,19 +63,13 @@ pub fn ask(
     let panel = commands
         .spawn((
             super::super::dialog_frame(skins.frame.clone()),
-            Node {
-                min_width: px(246.),
-                max_width: px(480.),
-                padding: UiRect {
-                    left: px(15.),
-                    right: px(15.),
-                    top: px(32.),
-                    bottom: px(12.),
+            sheet::styled(
+                "question.panel",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            ),
             ChildOf(question),
         ))
         .id();
@@ -86,13 +81,14 @@ pub fn ask(
         ))
         .try_insert(TextLayout::default());
     commands.spawn((
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            border: UiRect::vertical(px(1.)),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "question.groove",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         style::sunken(),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(panel),
@@ -100,13 +96,15 @@ pub fn ask(
     // OTClient anchors the first button, Yes, to the right edge.
     let holder = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::FlexEnd,
-                column_gap: px(10.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "question.buttons",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::FlexEnd,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();

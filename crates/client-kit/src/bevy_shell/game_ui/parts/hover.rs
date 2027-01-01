@@ -1,5 +1,6 @@
 //! One hover text for every part, over all dialogs (OTClient corelib/ui/tooltip.lua).
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, ui::ComputedStackIndex, window::PrimaryWindow};
 use std::time::Duration;
 
@@ -103,14 +104,13 @@ pub(super) fn present(
         commands
             .spawn((
                 HoverRoot(label.clone()),
-                Name::new("Hover text"),
-                Node {
-                    position_type: PositionType::Absolute,
-                    border: px(1.).all(),
-                    padding: UiRect::axes(px(5.), px(3.)),
-                    max_width: px(400.),
-                    ..default()
-                },
+                sheet::styled(
+                    "Hover text",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(ground),
                 BorderColor::all(edge),
                 style::HINT_LAYER,
