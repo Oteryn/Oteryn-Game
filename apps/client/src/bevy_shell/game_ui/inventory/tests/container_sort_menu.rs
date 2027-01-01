@@ -296,7 +296,7 @@ fn the_choices_of_the_menu_come_back_at_the_next_login_of_the_character() -> Tes
         rows.retain(|row| row.contains("[x]"));
         Ok(rows)
     };
-    scenario(|| {
+    scenario(move || {
         let mut client = client(SIZES[1], false)?;
         login(&mut client, 3)?;
         for row in ["Move Nested Containers", "Sort Containers First"] {

@@ -613,7 +613,7 @@ fn control_click_cases(cases: &[(bool, bool, bool)]) -> Result<(), Box<dyn std::
         tile.items[0].appearance_id = multi.try_into()?;
         let at = TileCoord::new(tile.position.x, tile.position.y);
         world.set_live_map(&map)?;
-        let mut observer = battle_list_creature(oteryn_session::EntityDetail::Actor {
+        let mut observer = battle_list::battle_list_creature(oteryn_session::EntityDetail::Actor {
             direction: StepDirection::South,
             appearance_ref: 1,
             health_percent: 100,

@@ -1,6 +1,6 @@
 //! What the help signs of the Task Board explain, in the words of the Tibia client.
 use crate::bevy_shell::{game_ui::shared::grouped, gameplay_dialogs::popup::context_caption};
-use oteryn_client_ui::{localization::tr, task_board::task_board::full::Weekly};
+use oteryn_client_ui::task_board::task_board::full::Weekly;
 
 /// The setup of the bounties: the difficulties, the lists and the tokens.
 pub(super) fn bounties() -> &'static str {
