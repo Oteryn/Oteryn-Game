@@ -270,7 +270,14 @@ fn the_corner_of_the_options_window_stretches_it_and_its_page() -> TestResult {
     scenario(|| {
         let mut client = opened(&[])?;
         let before = places(&mut client, ["options.panel", "options.page_frame"])?;
-        let grip = |app: &mut App| named(app, "window.resize.se");
+        let grip = |app: &mut App| {
+            let panel = named(app, "options.panel")?;
+            let world = app.world();
+            world.get::<Children>(panel)?.iter().find(|child| {
+                let name = world.get::<Name>(*child);
+                name.is_some_and(|name| name.as_str() == "window.resize.se")
+            })
+        };
         let to = before[0].max - Vec2::new(66., 56.);
         client.hold_drag_to(("the corner", grip), to)?;
         client.drop_held()?;
