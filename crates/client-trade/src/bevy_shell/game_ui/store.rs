@@ -11,6 +11,7 @@ mod widgets;
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
+    dialog::{Controls, hold},
     modal::ModalGuard,
 };
 use crate::bevy_shell::ui::sheet;
@@ -129,6 +130,8 @@ pub struct Confirmation {
 pub struct State {
     pub key: Option<Key>,
     seen: Option<Snapshot>,
+    /// What the window shows of `seen`.
+    drawn: Option<Snapshot>,
     pub root: Option<Entity>,
     body: Option<Entity>,
     pub page: Page,
@@ -216,7 +219,7 @@ pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (keyboard, project).chain())
+        .add_systems(Update, (keyboard, project, widgets::wait).chain())
         .add_systems(
             PostUpdate,
             (actions::finish, extensions::name_feedback)
@@ -244,6 +247,43 @@ fn setup(mut commands: Commands) {
             },
         ),
     ));
+}
+/// The snapshot as the window shows it. A question on its way changes nothing around products that
+/// are already there; `widgets::wait` stops the buttons. A purchase, a gift and a new name have
+/// boxes that say how far they are.
+fn displayed(state: &State, snapshot: &Snapshot) -> Snapshot {
+    let mut shown = snapshot.clone();
+    let store = &mut shown.store;
+    store.token_balance_refresh = false;
+    store.balance_refresh = false;
+    if state.page == Page::Products
+        && state.dialog == Dialog::None
+        && state.renaming.is_none()
+        && state.gifting.is_none()
+        && store.browser.page.is_some()
+        && store.confirmed_purchase.is_none()
+    {
+        store.pending = false;
+        store.pending_action = 0;
+        store.background = false;
+        store.home_banners_pending = false;
+        store.inbox_query_pending = None;
+        store.retained_feedback = None;
+        store.browser = std::mem::take(&mut store.browser).without_pending();
+        shown.history.pending = false;
+    }
+    shown
+}
+/// The balances are read again only after the current request completes.
+fn reread(owner: &HostOwner, store: &StorePanel) {
+    let Some(play) = owner.play.as_ref().filter(|_| !store.pending) else {
+        return;
+    };
+    if store.token_balance_refresh {
+        play.link.store_refresh_tokens();
+    } else if store.balance_refresh && store.gift.pending.is_none() {
+        play.link.store_reload_page();
+    }
 }
 // Projection jointly owns the hierarchy, snapshot and focus invalidation.
 #[allow(clippy::too_many_arguments)]
@@ -307,7 +347,13 @@ fn project(
     }
     let generation = owner.generation();
     let same_session = state.key.is_some_and(|key| key.generation == generation);
-    if same_session && state.seen.as_ref() == Some(&snapshot) && !state.dirty {
+    let drawn = displayed(&state, &snapshot);
+    if same_session && state.drawn.as_ref() == Some(&drawn) && !state.dirty {
+        if state.seen.as_ref() != Some(&snapshot) {
+            reread(&owner, &snapshot.store);
+            // The controls act on what the server said last.
+            state.seen = Some(snapshot);
+        }
         return;
     }
     if !same_session {
@@ -323,7 +369,7 @@ fn project(
                 state.fields[field.0] = text.value().to_string();
             }
         }
-        if state.seen.as_ref() != Some(&snapshot) {
+        if state.drawn.as_ref() != Some(&drawn) {
             state.confirmation = None;
         }
     }
@@ -395,21 +441,10 @@ fn project(
         root,
         key,
         &state,
-        &snapshot,
+        &drawn,
     ));
-    // Refresh negotiated token balance only after the current store request completes.
-    if snapshot.store.token_balance_refresh
-        && !snapshot.store.pending
-        && let Some(play) = &owner.play
-    {
-        play.link.store_refresh_tokens();
-    } else if snapshot.store.balance_refresh
-        && !snapshot.store.pending
-        && snapshot.store.gift.pending.is_none()
-        && let Some(play) = &owner.play
-    {
-        play.link.store_reload_page();
-    }
+    reread(&owner, &snapshot.store);
+    state.drawn = Some(drawn);
     state.seen = Some(snapshot);
 }
 fn activate(
