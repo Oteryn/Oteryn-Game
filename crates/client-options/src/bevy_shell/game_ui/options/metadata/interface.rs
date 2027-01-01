@@ -1,5 +1,5 @@
 use super::*;
-pub(super) const MAIN: [Row; 16] = [
+pub(super) const MAIN: [Row; 19] = [
     Row {
         id: "interface.animated_cursor",
         label: "Animate Game Cursor",
@@ -82,6 +82,30 @@ pub(super) const MAIN: [Row; 16] = [
         200,
         u16,
         interface_scale
+    ),
+    number!(
+        "interface.creature_scale",
+        "Creature Information Scale (%)",
+        50,
+        200,
+        u16,
+        creature_info_scale
+    ),
+    number!(
+        "interface.speech_scale",
+        "Speech Scale (%)",
+        50,
+        200,
+        u16,
+        speech_scale
+    ),
+    number!(
+        "interface.value_scale",
+        "Damage and Healing Scale (%)",
+        50,
+        200,
+        u16,
+        value_scale
     ),
     check!(
         "interface.crosshair",

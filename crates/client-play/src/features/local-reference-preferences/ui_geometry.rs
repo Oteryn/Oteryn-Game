@@ -27,6 +27,13 @@ impl super::ReferencePreferences {
         self.visible_panels.iter().any(|visible| visible == id)
     }
 
+    /// The size of the names, bars and marks of the creatures, in percent.
+    #[must_use]
+    pub fn creature_scale(&self) -> u16 {
+        let scale = u32::from(self.interface_scale) * u32::from(self.creature_info_scale) / 100;
+        scale.clamp(1, 200) as u16
+    }
+
     pub fn scaled_hud_bounds(&self) -> [u16; 4] {
         self.hud_bounds
             .map(|value| (u32::from(value) * u32::from(self.interface_scale) / 100) as u16)

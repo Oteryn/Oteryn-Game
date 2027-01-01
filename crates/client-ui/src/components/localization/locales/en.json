@@ -2057,5 +2057,8 @@
  "Crosshair Picture": "Crosshair Picture",
  "Full Frame": "Full Frame",
  "Animated": "Animated",
- "Floor Fading (ms)": "Floor Fading (ms)"
+ "Floor Fading (ms)": "Floor Fading (ms)",
+ "Creature Information Scale (%)": "Creature Information Scale (%)",
+ "Speech Scale (%)": "Speech Scale (%)",
+ "Damage and Healing Scale (%)": "Damage and Healing Scale (%)"
 }

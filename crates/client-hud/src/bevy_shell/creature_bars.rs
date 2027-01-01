@@ -137,7 +137,7 @@ fn project(
         };
         let offset = ((size - scene_size) * 0.5).floor();
         let scale = windows.single().map_or(1., Window::scale_factor);
-        let ui_scale = f32::from(owner.settings.preferences.interface_scale) / 100.;
+        let ui_scale = f32::from(owner.settings.preferences.creature_scale()) / 100.;
         for bar in play.view.creature_health_bars() {
             let prefs = &owner.settings.preferences;
             let vitals = bar.own.then(|| play.link.actor_vitals()).flatten();

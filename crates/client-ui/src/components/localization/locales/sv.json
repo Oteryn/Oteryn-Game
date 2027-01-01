@@ -2057,5 +2057,8 @@
  "Crosshair Picture": "Hårkorsets utseende",
  "Full Frame": "Hel ram",
  "Animated": "Animerat",
- "Floor Fading (ms)": "Våningarnas uttoning (ms)"
+ "Floor Fading (ms)": "Våningarnas uttoning (ms)",
+ "Creature Information Scale (%)": "Skala för varelseinformation (%)",
+ "Speech Scale (%)": "Skala för tal (%)",
+ "Damage and Healing Scale (%)": "Skala för skada och läkning (%)"
 }

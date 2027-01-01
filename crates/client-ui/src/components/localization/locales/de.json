@@ -2057,5 +2057,8 @@
  "Crosshair Picture": "Fadenkreuzbild",
  "Full Frame": "Voller Rahmen",
  "Animated": "Animiert",
- "Floor Fading (ms)": "Ausblenden der Ebenen (ms)"
+ "Floor Fading (ms)": "Ausblenden der Ebenen (ms)",
+ "Creature Information Scale (%)": "Größe der Kreaturinformationen (%)",
+ "Speech Scale (%)": "Größe der Sprechtexte (%)",
+ "Damage and Healing Scale (%)": "Größe der Schadens- und Heilungszahlen (%)"
 }

@@ -89,6 +89,7 @@ impl PlayView {
         #[cfg(bevy_shell)]
         self.sync_own_bar_rows();
         let game_window = self.preferences().game_window;
+        let value_scale = self.preferences().value_scale;
         let opacity = self.preferences().effect_opacity;
         let boss_opacity = self.preferences().boss_area_opacity;
         let world = self.local.world();
@@ -119,7 +120,7 @@ impl PlayView {
             .filter(|entity| entity.motion.is_some() || entity.kind == oteryn_session::EntityKind::Npc)
             .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
             .collect();
-        let label = f32::from(self.preferences().interface_scale) / 100.;
+        let label = f32::from(self.preferences().creature_scale()) / 100.;
         let own_bar = self.scene.information(None, self.own, label, 0.).bar;
         actor_options.own_bar = [own_bar[0], own_bar[1] + 3. * label * f32::from(self.scene.own_bar_rows)];
         actor_options.bars = self
@@ -249,18 +250,20 @@ impl PlayView {
                     let [x, y] = view.tile_to_screen(tile);
                     let ([dx, dy], alpha) = numbers::frame(age);
                     let center = x + dx;
+                    let scale = f32::from(value_scale) / 100.;
+                    let row = 12.0 * scale;
                     let line = lines.entry((position.x, position.y)).or_insert(0_u32);
-                    let top = y + dy - 12.0 * *line as f32;
+                    let top = y + dy - row * *line as f32;
                     *line += 1 + u32::from(secondary.is_some()) + u32::from(perfect_shot);
                     let start = batch.len();
-                    number(batch, view, atlas, font, [center, top], primary)?;
+                    number(batch, view, atlas, font, [center, top, scale], primary)?;
                     if let Some(value) = secondary {
-                        number(batch, view, atlas, font, [center, top - 12.0], value)?;
+                        number(batch, view, atlas, font, [center, top - row, scale], value)?;
                     }
                     if perfect_shot {
-                        let above = top - 12.0 * (1 + u32::from(secondary.is_some())) as f32;
+                        let above = top - row * (1 + u32::from(secondary.is_some())) as f32;
                         let marker = tr!("Perfect Shot");
-                        visual::label(batch, view, atlas, font, [center, above], marker, primary.color)?;
+                        visual::label(batch, view, atlas, font, [center, above, scale], marker, primary.color)?;
                     }
                     if alpha < 100 && batch.len() > start {
                         batch.lighting.set_opacity(start..batch.len(), alpha)?;

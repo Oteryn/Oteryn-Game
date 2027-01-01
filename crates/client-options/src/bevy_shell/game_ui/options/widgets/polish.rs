@@ -202,6 +202,9 @@ pub fn caption(source: &'static str) -> &'static str {
         "Show Tooltips" => "Pokaż podpowiedzi",
         "Tooltip Delay (ms)" => "Opóźnienie podpowiedzi (ms)",
         "Interface Scale (%)" => "Skala interfejsu (%)",
+        "Creature Information Scale (%)" => "Skala nazw i pasków stworzeń (%)",
+        "Speech Scale (%)" => "Skala wypowiedzi (%)",
+        "Damage and Healing Scale (%)" => "Skala obrażeń i leczenia (%)",
         "Show Crosshair Cursor" => "Używaj celownika jako kursora",
         "Open Incoming Private Messages in New Tabs" => {
             "Otwieraj wiadomości prywatne w nowych kartach"

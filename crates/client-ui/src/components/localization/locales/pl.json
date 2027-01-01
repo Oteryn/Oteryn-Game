@@ -2057,5 +2057,8 @@
  "Crosshair Picture": "Wygląd celownika",
  "Full Frame": "Pełna ramka",
  "Animated": "Animowany",
- "Floor Fading (ms)": "Zanikanie pięter (ms)"
+ "Floor Fading (ms)": "Zanikanie pięter (ms)",
+ "Creature Information Scale (%)": "Skala nazw i pasków stworzeń (%)",
+ "Speech Scale (%)": "Skala wypowiedzi (%)",
+ "Damage and Healing Scale (%)": "Skala obrażeń i leczenia (%)"
 }

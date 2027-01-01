@@ -2057,5 +2057,8 @@
  "Crosshair Picture": "Aspecto de la mira",
  "Full Frame": "Marco completo",
  "Animated": "Animada",
- "Floor Fading (ms)": "Desvanecimiento de pisos (ms)"
+ "Floor Fading (ms)": "Desvanecimiento de pisos (ms)",
+ "Creature Information Scale (%)": "Escala de la información de criaturas (%)",
+ "Speech Scale (%)": "Escala de los mensajes hablados (%)",
+ "Damage and Healing Scale (%)": "Escala de daño y curación (%)"
 }

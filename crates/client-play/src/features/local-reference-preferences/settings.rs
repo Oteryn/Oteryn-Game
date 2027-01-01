@@ -336,6 +336,15 @@ pub struct ReferencePreferences {
     pub hud_names: [bool; 3],
     #[serde(default = "default_scale")]
     pub interface_scale: u16,
+    /// The names, bars and marks of the creatures, in percent of the interface scale.
+    #[serde(default = "default_scale")]
+    pub creature_info_scale: u16,
+    /// The speech over the map, in percent.
+    #[serde(default = "default_scale")]
+    pub speech_scale: u16,
+    /// The damage, healing and experience numbers over the map, in percent.
+    #[serde(default = "default_scale")]
+    pub value_scale: u16,
     #[serde(default = "enabled")]
     pub cursor_crosshair: bool,
     /// The picture of the crosshair: the corners, the full frame or the moving corners.
@@ -525,6 +534,9 @@ impl Default for ReferencePreferences {
             arc_size: 3,
             hud_names: default_hud_names(),
             interface_scale: 100,
+            creature_info_scale: 100,
+            speech_scale: 100,
+            value_scale: 100,
             cursor_crosshair: true,
             crosshair_style: 0,
             rotation_modifier: default_rotation_modifier(),

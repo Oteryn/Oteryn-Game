@@ -59,7 +59,7 @@ impl PlayView {
         &mut self,
     ) -> Result<(), oteryn_renderer::BatchError> {
         self.scene
-            .set_label_scale(self.preferences().interface_scale);
+            .set_label_scale(self.preferences().creature_scale());
         self.scene.set_tile_px(
             self.preferences()
                 .graphics
