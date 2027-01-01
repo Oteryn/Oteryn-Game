@@ -5546,6 +5546,7 @@ dependencies = [
  "bevy",
  "bevy_tasks",
  "fs2",
+ "jiff 0.2.41",
  "oteryn-client-assets",
  "oteryn-client-domain",
  "oteryn-client-kit",

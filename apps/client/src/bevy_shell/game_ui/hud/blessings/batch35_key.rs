@@ -1,17 +1,25 @@
 //! The Blessings key shows the panel of the inventory widget, and the widget's button closes it.
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{SIZES, TestResult, options_page::named, scenario},
     game_ui::{
         art::ArtSlot,
-        live_client_tests::batch17_script::{Answer, Played},
+        live_client_tests::{
+            batch17_script::{Answer, Played},
+            layout::place,
+        },
     },
 };
 use bevy::prelude::*;
 
-const ANKH: &str = "Ankh — blessing details";
+const HISTORY: &str = "blessings.history.toggle";
 
 fn shown(app: &mut App) -> bool {
-    button_captioned(app, ANKH).is_some()
+    named(app, HISTORY).is_some_and(|button| {
+        app.world()
+            .get::<InheritedVisibility>(button)
+            .is_some_and(|seen| seen.get())
+            && place(app.world(), button).is_some_and(|place| place.width() > 0.)
+    })
 }
 
 #[test]
