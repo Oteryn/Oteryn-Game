@@ -178,7 +178,20 @@ fn keeps_its_place(app: &mut App) -> TestResult {
     let play = Live::play(app).ok_or("play")?;
     play.link.imbue_tracker_toggle_group(0);
     app.update();
-    let (new, _, again) = window(app).ok_or("the tracker drawn again")?;
+    let (new, _, again) = match window(app) {
+        Some(found) => found,
+        None => {
+            let world = app.world_mut();
+            let names = (world.query::<(Entity, &Name, Option<&ChildOf>)>())
+                .iter(world)
+                .filter(|(_, name, _)| name.as_str().starts_with("imbuement_tracker"))
+                .map(|(entity, name, parent)| format!("{entity} {name} {parent:?}"))
+                .collect::<Vec<_>>();
+            let children = world.get::<Children>(pane).map(|all| all.to_vec());
+            let open = Live::play(app).map(|play| play.link.imbue_panel().tracker_open);
+            return Err(format!("old {old} pane {pane} {children:?} {names:?} {open:?}").into());
+        }
+    };
     assert_ne!(old, new, "the window was drawn again");
     assert_eq!(again, place);
     Ok(())
