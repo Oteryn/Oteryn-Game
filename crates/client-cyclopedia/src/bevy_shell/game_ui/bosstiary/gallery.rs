@@ -5,6 +5,7 @@ use super::{
     model::{Card, Gallery},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 
 /// `StarBase` and `FilterBase`.
 pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &View) {
@@ -13,26 +14,26 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
         commands,
         skins,
         line,
-        Node {
-            width: px(164.),
-            height: px(68.),
-            padding: UiRect::axes(px(12.), px(4.)),
-            justify_content: JustifyContent::SpaceBetween,
-            ..column(0.)
-        },
+        sheet::styled(
+            "bosstiary.legend",
+            Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..column(0.)
+            },
+        ),
     );
     legend(commands, skins, base);
     let base = framed(
         commands,
         skins,
         line,
-        Node {
-            width: px(499.),
-            height: px(68.),
-            padding: UiRect::axes(px(10.), px(4.)),
-            justify_content: JustifyContent::SpaceBetween,
-            ..column(0.)
-        },
+        sheet::styled(
+            "bosstiary.filter",
+            Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..column(0.)
+            },
+        ),
     );
     commands
         .entity(base)
@@ -134,17 +135,17 @@ pub fn cards(
         commands,
         skins,
         page.main,
-        Node {
-            width: percent(100.),
-            height: px(2. * otui::BOSS_CARD_H + 5. + 10.),
-            padding: px(5.).all(),
-            flex_wrap: FlexWrap::Wrap,
-            align_content: AlignContent::Start,
-            column_gap: px(5.),
-            row_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.cards",
+            Node {
+                width: percent(100.),
+                height: px(2. * otui::BOSS_CARD_H + 5. + 10.),
+                flex_wrap: FlexWrap::Wrap,
+                align_content: AlignContent::Start,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(area)
@@ -163,11 +164,13 @@ pub fn cards(
     let place = node(
         commands,
         page.pager,
-        Node {
-            width: px(50.),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.page",
+            Node {
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     let value = format!("{} / {}", gallery.page + 1, gallery.pages);
     label(commands, skins, place, value, GREY);
@@ -187,12 +190,14 @@ fn card(commands: &mut Commands, skins: &Skins, area: Entity, generation: u64, s
         commands,
         skins,
         area,
-        Node {
-            width: px(otui::BOSS_CARD_W),
-            height: px(otui::BOSS_CARD_H),
-            padding: UiRect::axes(px(6.), px(2.)),
-            ..column(0.)
-        },
+        sheet::styled(
+            "bosstiary.card",
+            Node {
+                width: px(otui::BOSS_CARD_W),
+                height: px(otui::BOSS_CARD_H),
+                ..column(0.)
+            },
+        ),
     );
     commands
         .entity(card)
@@ -206,38 +211,43 @@ fn card(commands: &mut Commands, skins: &Skins, area: Entity, generation: u64, s
     let line = node(
         commands,
         card,
-        Node {
-            width: percent(100.),
-            height: px(82.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.card.picture",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     parts::picture(commands, skins, line, &boss.picture(), 64.);
     let corner = node(
         commands,
         line,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(6.),
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.card.type",
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+        ),
     );
     type_icon(commands, skins, corner, boss.category);
     let line = node(
         commands,
         card,
-        Node {
-            width: percent(100.),
-            height: px(18.),
-            justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.card.track",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let kills = caption("Total Kills", "Zabójstwa");
     label(commands, skins, line, kills, GREY);

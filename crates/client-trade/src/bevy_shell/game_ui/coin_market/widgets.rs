@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
@@ -32,15 +33,15 @@ pub(super) fn build(
                 order: 6,
                 modal: true,
             },
-            Node {
-                width: px(850.),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: px(24.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            sheet::styled(
+                "coin_market.panel",
+                Node {
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(frame);
@@ -48,12 +49,14 @@ pub(super) fn build(
     let body = commands
         .spawn((
             ScrollArea,
-            Node {
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
+            sheet::styled(
+                "coin_market.body",
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(frame).add_child(body);
@@ -102,12 +105,13 @@ pub(super) fn build(
         commands.entity(body).add_child(field);
     }
     let buttons = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(5.),
-            row_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "coin_market.buttons",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(body).add_child(buttons);
     for (action, caption) in [

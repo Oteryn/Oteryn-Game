@@ -7,6 +7,7 @@ use super::{
     widgets::{button, button_node, enable},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::lfmt;
 
 /// The coins of the Store page read last, and whether the shop for more can be opened.
@@ -43,14 +44,15 @@ pub(super) fn draw(
     let known = purse.coins.map(|(all, moving)| moving.unwrap_or(all));
     let field = commands
         .spawn((
-            Name::new("market.coins"),
-            Node {
-                justify_content: JustifyContent::FlexEnd,
-                column_gap: px(3.),
-                ..button_node(110.)
-            },
-            BackgroundColor(Color::srgb_u8(0x26, 0x26, 0x26)),
-            BorderColor::all(Color::srgb_u8(0x1a, 0x1a, 0x1a)),
+            sheet::styled(
+                "market.coins",
+                Node {
+                    justify_content: JustifyContent::FlexEnd,
+                    ..button_node(110.)
+                },
+            ),
+            sheet::background("market.coins"),
+            sheet::border_color("market.coins"),
             ChildOf(footer),
         ))
         .id();

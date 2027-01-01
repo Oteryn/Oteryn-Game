@@ -5,6 +5,7 @@ use super::{
     shell::{SHORT, button, group, label},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::tab_navigation::TabGroup, ui::Checked, ui_widgets::ValueChange};
 use oteryn_client_ui_bevy as source;
 
@@ -242,19 +243,14 @@ fn open(
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(625.),
-                min_height: px(height),
-                padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(28.),
-                    bottom: px(12.),
+            sheet::styled(
+                "wheel.preset",
+                Node {
+                    min_height: px(height),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -272,11 +268,13 @@ fn open(
             let row = group(
                 commands,
                 frame,
-                Node {
-                    width: percent(100.),
-                    column_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "wheel.preset.code",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             );
             search(
                 commands,
@@ -336,23 +334,27 @@ fn open(
     let foot = group(
         commands,
         frame,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            align_items: AlignItems::End,
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.preset.footer",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                align_items: AlignItems::End,
+                ..default()
+            },
+        ),
     );
     let part = |commands: &mut Commands, flex_grow| {
         group(
             commands,
             foot,
-            Node {
-                flex_grow,
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.preset.footer.part",
+                Node {
+                    flex_grow,
+                    ..default()
+                },
+            ),
         )
     };
     let hint = part(commands, 1.);
@@ -486,12 +488,14 @@ pub fn row(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut comman
         let part = group(
             &mut commands,
             event.cell,
-            Node {
-                width: px(width),
-                padding: px(3.).horizontal(),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.preset.cell",
+                Node {
+                    width: px(width),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         );
         commands.entity(part).try_insert(Pickable::IGNORE);
         let line = label(&mut commands, &skins, part, text, None);

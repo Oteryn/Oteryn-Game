@@ -1,5 +1,6 @@
 //! The communication window: ignored and allowed players.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 pub fn communication_caption(label: &'static str) -> &'static str {
     use oteryn_client_ui::localization::{Language, current};
@@ -228,12 +229,14 @@ pub(super) fn build_communication(
                     communication_caption(label),
                     source::font(skin.font.clone(), false),
                 ),
-                Node {
-                    height: px(12.),
-                    margin: UiRect::top(px(top)),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "communication.heading",
+                    Node {
+                        margin: UiRect::top(px(top)),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
             .id();
@@ -257,40 +260,44 @@ pub(super) fn build_communication(
         ),
     ] {
         let column = commands
-            .spawn(Node {
-                width: px(264.),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "communication.column",
+                Node {
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(columns).add_child(column);
         checkbox(commands, column, 6 + index, toggle, 0.);
         heading(commands, column, title, 11.);
         let outer = commands
-            .spawn(Node {
-                width: percent(100.),
-                height: px(114.),
-                margin: UiRect::top(px(7.)),
-                flex_shrink: 0.,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "communication.list.frame",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
             .id();
         let list = commands
             .spawn((
                 ScrollArea,
-                BackgroundColor(Color::srgb_u8(54, 54, 54)),
-                BorderColor::all(Color::srgb_u8(35, 35, 35)),
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    margin: UiRect::right(px(super::super::otui::SCROLL_W)),
-                    border: px(1.).all(),
-                    padding: px(1.).all(),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::background("communication.list"),
+                sheet::border_color("communication.list"),
+                sheet::styled(
+                    "communication.list",
+                    Node {
+                        flex_grow: 1.,
+                        min_width: px(0.),
+                        margin: UiRect::right(px(super::super::otui::SCROLL_W)),
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let names = commands
@@ -329,21 +336,20 @@ pub(super) fn build_communication(
                 TextColor(source::TEXT_COLOR),
                 TextLayout::default(),
                 TextCursorStyle::default(),
-                BackgroundColor(Color::srgb_u8(57, 57, 57)),
+                sheet::background("communication.name"),
                 BorderColor {
                     top: Color::srgb_u8(31, 31, 31),
                     left: Color::srgb_u8(31, 31, 31),
                     right: Color::srgb_u8(113, 113, 113),
                     bottom: Color::srgb_u8(113, 113, 113),
                 },
-                Node {
-                    width: px(158.),
-                    min_width: px(0.),
-                    height: px(16.),
-                    border: px(1.).all(),
-                    padding: px(1.).horizontal(),
-                    ..default()
-                },
+                sheet::styled(
+                    "communication.name",
+                    Node {
+                        min_width: px(0.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(controls).add_child(field);
@@ -360,14 +366,16 @@ pub(super) fn build_communication(
     let status = commands
         .spawn((
             ScrollArea,
-            Node {
-                height: px(28.),
-                overflow: Overflow::scroll_y(),
-                flex_shrink: 0.,
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "communication.status",
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    flex_shrink: 0.,
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let extra = commands
@@ -386,12 +394,14 @@ pub(super) fn build_communication(
     commands.entity(content).add_child(status);
     let rule = commands
         .spawn((
-            Node {
-                height: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            sheet::styled(
+                "communication.groove",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background("communication.groove"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
         .id();

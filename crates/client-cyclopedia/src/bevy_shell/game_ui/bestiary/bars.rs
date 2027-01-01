@@ -2,6 +2,7 @@
 //! (`Cyclopedia.SetBestiaryProgress`).
 use super::*;
 use crate::bevy_shell::local_art::skin::Dress;
+use crate::bevy_shell::ui::sheet;
 
 const DONE: Color = Color::srgb_u8(0, 170, 32);
 pub(in crate::bevy_shell::game_ui) const RUNNING: Color = Color::srgb_u8(163, 111, 0);
@@ -28,11 +29,13 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
 ) -> Entity {
     let row = commands
         .spawn((
-            Node {
-                column_gap: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "bestiary.kills",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -42,14 +45,16 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
         let bar = commands
             .spawn((
                 KillBar,
-                Node {
-                    width: px(size.x),
-                    height: px(size.y),
-                    padding: px(1.).all(),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-                BackgroundColor(Color::srgb_u8(20, 20, 20)),
+                sheet::styled(
+                    "bestiary.kills.bar",
+                    Node {
+                        width: px(size.x),
+                        height: px(size.y),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
+                sheet::background("bestiary.kills.bar"),
                 HoverText(format!(" {kills} / {goal} {fully}")),
                 ChildOf(row),
             ))

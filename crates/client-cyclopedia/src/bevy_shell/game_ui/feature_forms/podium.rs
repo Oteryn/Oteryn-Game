@@ -1,6 +1,7 @@
 //! The house podium's artwork preview: once the server resolves a Preview request, the podium
 //! window shows the composed outfit, mount or creature graphic between its controls.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_0150_house_podium::view::{TITLE, preview_assets::Assets as Artwork};
 use oteryn_client_runtime::cui3::house_podium::preview::Artwork as Resolved;
 
@@ -102,11 +103,7 @@ pub(super) fn project(
                     .spawn((
                         PodiumImage,
                         ImageNode::new(handle),
-                        Node {
-                            width: px(128.),
-                            height: px(128.),
-                            ..default()
-                        },
+                        sheet::styled("podium.picture", Node::default()),
                     ))
                     .id();
                 commands.entity(panel).add_child(picture);

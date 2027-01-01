@@ -4,6 +4,7 @@ use super::{
     state::{SIDES, limit, total},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ValueChange;
 use oteryn_client_ui::market::{details::DepotCount, market::MarketRow};
 
@@ -179,13 +180,14 @@ fn fill(
             if let Some(name) = name {
                 commands.spawn((
                     crate::bevy_shell::ui::ArtSlot::MarketCategory(name.clone()),
-                    Node {
-                        width: px(14.),
-                        height: px(14.),
-                        flex_shrink: 0.,
-                        display: Display::None,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "market.category.icon",
+                        Node {
+                            flex_shrink: 0.,
+                            display: Display::None,
+                            ..default()
+                        },
+                    ),
                     Pickable::IGNORE,
                     ChildOf(event.cell),
                 ));

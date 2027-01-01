@@ -1,5 +1,6 @@
 use super::otui;
 use crate::bevy_shell::owner::BossTab;
+use crate::bevy_shell::ui::sheet;
 // Shared subject selector for the live Cyclopedia windows.
 use super::{
     feature_dialogs::houses::HouseWindow,
@@ -441,20 +442,21 @@ pub(super) fn strip_icon(
             bevy::picking::hover::Hovered::default(),
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            Node {
-                width: px(if selected {
-                    otui::CYCLO_SELECTED
-                } else {
-                    otui::CYCLO_CELL_W
-                }),
-                column_gap: px(5.),
-                height: px(otui::CYCLO_CELL_H),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border: UiRect::all(px(1.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.strip.tab",
+                Node {
+                    width: px(if selected {
+                        otui::CYCLO_SELECTED
+                    } else {
+                        otui::CYCLO_CELL_W
+                    }),
+                    height: px(otui::CYCLO_CELL_H),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BorderColor::all(Color::srgb_u8(33, 33, 33)),
             BackgroundColor(Color::srgb_u8(65, 65, 65)),
         ))
@@ -475,11 +477,13 @@ pub(super) fn strip_icon(
                     to.caption(current()),
                     source::font(skin.font.clone(), false),
                 ),
-                Node {
-                    max_width: px(158.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia.strip.label",
+                    Node {
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
             ))
             .try_insert(TextColor(Color::srgb_u8(251, 218, 141)));
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     ui::window_layout::{Scaled, window},
     window_drag::DraggableDialog,
@@ -47,20 +48,18 @@ pub fn build(
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             window(
                 "npc",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(20.),
-                    top: px(60.),
-                    max_width: percent(96.),
-                    max_height: percent(90.),
-                    padding: UiRect {
-                        top: px(29.),
-                        bottom: px(12.),
-                        ..px(16.).all()
+                sheet::layout(
+                    "npc-shop.dialog",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(20.),
+                        top: px(60.),
+                        max_width: percent(96.),
+                        max_height: percent(90.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                ),
             ),
         ))
         .id();
@@ -77,32 +76,35 @@ pub fn build(
         .id();
     let details = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(7.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.details",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(content),
         ))
         .id();
     let talk = commands
         .spawn((
-            Name::new("npc-shop.talk"),
             ScrollArea,
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                padding: px(5.).all(),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.talk",
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(details),
         ))
         .id();
@@ -117,33 +119,34 @@ pub fn build(
     // The line between the talk and the trade goes with the trade.
     let trade = commands
         .spawn((
-            Node {
-                margin: UiRect::left(px(11.)),
-                padding: UiRect::left(px(10.)),
-                border: UiRect::left(px(2.)),
-                flex_shrink: 0.,
-                display: Display::None,
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(40, 40, 40)),
+            sheet::styled(
+                "npc-shop.trade-pane",
+                Node {
+                    flex_shrink: 0.,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            sheet::border_color("npc-shop.trade-pane"),
             ChildOf(content),
         ))
         .id();
     let goods = commands
         .spawn((
-            Name::new("npc-shop.trade"),
             Scaled {
                 width: Some(frame::TRADE),
                 ..default()
             },
-            Node {
-                width: px(frame::TRADE),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                min_height: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.trade",
+                Node {
+                    width: px(frame::TRADE),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    min_height: px(0.),
+                    ..default()
+                },
+            ),
             ChildOf(trade),
         ))
         .id();
@@ -174,18 +177,19 @@ pub fn build(
     }
     let rows = commands
         .spawn((
-            Name::new("npc-shop.goods"),
             ScrollArea,
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                min_height: px(60.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.goods",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             ChildOf(goods),
         ))
         .id();
@@ -293,14 +297,16 @@ fn column(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
     let rest = width == Val::Auto;
     commands
         .spawn((
-            Node {
-                width: if rest { px(0.) } else { width },
-                flex_grow: if rest { 1. } else { 0. },
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.column",
+                Node {
+                    width: if rest { px(0.) } else { width },
+                    flex_grow: if rest { 1. } else { 0. },
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -318,14 +324,15 @@ fn slot(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: px(34.),
-                height: px(34.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.slot",
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -352,11 +359,7 @@ pub(super) fn artwork(
             color: Color::NONE,
             ..default()
         },
-        Node {
-            width: px(32.),
-            height: px(32.),
-            ..default()
-        },
+        sheet::styled("npc-shop.artwork", Node::default()),
         Pickable::IGNORE,
         ChildOf(parent),
     ));
@@ -382,19 +385,20 @@ pub fn rows(
                     kind: Kind::Select(*quote),
                 },
                 TabIndex(0),
-                Name::new("npc-shop.offer"),
                 Scaled {
                     min_height: Some(35.),
                     ..default()
                 },
-                Node {
-                    width: percent(100.),
-                    min_height: px(35.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    column_gap: px(3.),
-                    ..default()
-                },
+                sheet::styled(
+                    "npc-shop.offer",
+                    Node {
+                        width: percent(100.),
+                        min_height: px(35.),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if selection == Some(*quote) {
                     Color::srgb_u8(88, 88, 88)
                 } else {
@@ -462,12 +466,14 @@ pub fn rows(
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "npc-shop.row",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(row);
     row
@@ -500,15 +506,17 @@ pub fn action(
             source::button(skin.buttons.clone(), width),
             Action { generation, kind },
         ))
-        .try_insert(Node {
-            width: px(width),
-            max_width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
+        .try_insert(sheet::styled(
+            "npc-shop.action",
+            Node {
+                width: px(width),
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
         .observe(activate)
         .id();
     let caption = commands

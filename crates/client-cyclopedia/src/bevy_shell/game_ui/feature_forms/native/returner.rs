@@ -1,6 +1,7 @@
 //! The gift for a player who comes back after a long time.
 use super::*;
 use crate::bevy_shell::local_art::skin::ButtonColor;
+use crate::bevy_shell::ui::sheet;
 
 pub(super) static WINDOW: Window = Window {
     width: 400.,
@@ -37,14 +38,15 @@ fn build(body: &mut Body, page: Entity) {
         .and_modify(|mut node| node.flex_wrap = FlexWrap::NoWrap);
     let slot = body.node(
         line,
-        Node {
-            width: px(68.),
-            height: px(68.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "returner.reward",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     body.commands
         .entity(slot)

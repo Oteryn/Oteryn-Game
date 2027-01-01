@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::window_drag::DraggableDialog;
 use bevy::{
     asset::RenderAssetUsages,
@@ -26,20 +27,15 @@ pub fn panel(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(520.),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+            sheet::styled(
+                "server_dialog.window",
+                Node {
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(panel);
@@ -50,15 +46,17 @@ pub fn panel(
     let content = commands
         .spawn((
             ScrollArea,
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_shrink: 1.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "server_dialog.content",
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_shrink: 1.,
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(panel).add_child(content);
@@ -130,11 +128,13 @@ pub fn panel(
         let frame = commands
             .spawn((
                 source::frame(skin.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    min_height: px(26.),
-                    ..default()
-                },
+                sheet::styled(
+                    "server_dialog.input",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let mut editable = EditableText::new(server_modal_input::initial_text(input));
@@ -160,12 +160,13 @@ pub fn panel(
                 TextLayout::default(),
                 TextCursorStyle::default(),
                 TabIndex(0),
-                Node {
-                    width: percent(100.),
-                    min_height: px(26.),
-                    padding: px(4.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "server_dialog.field",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(frame).add_child(field);
@@ -209,14 +210,15 @@ pub fn panel(
         .id();
     commands.entity(panel).add_child(feedback);
     let footer = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            justify_content: JustifyContent::End,
-            column_gap: px(5.),
-            row_gap: px(4.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "server_dialog.buttons",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(footer);
     for (id, label) in &dialog.buttons {
@@ -247,15 +249,17 @@ fn action(
             source::button(skin.buttons.clone(), width),
             Action { key, kind },
         ))
-        .try_insert(Node {
-            width: px(width),
-            max_width: percent(100.),
-            min_height: px(20.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .try_insert(sheet::styled(
+            "server_dialog.button",
+            Node {
+                width: px(width),
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .observe(activate)
         .observe(choice_double_click)
         .id();

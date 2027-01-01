@@ -7,6 +7,7 @@ use super::{
     wording::{grouped, perk},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, ui::Checked};
 use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry as Entry;
 use oteryn_client_ui::weapon_proficiency::mastery_target;
@@ -16,8 +17,6 @@ const LEVELS: usize = 7;
 const COLUMN: f32 = RIGHT / LEVELS as f32;
 const PERKS: f32 = 354.;
 const EDGE: Color = Color::srgb_u8(96, 96, 96);
-const GROUND: Color = Color::srgb_u8(64, 64, 64);
-const REACHED: Color = Color::srgb_u8(86, 86, 78);
 const BAR: Color = Color::srgb_u8(54, 112, 60);
 const LOCK: Color = Color::srgb_u8(128, 128, 128);
 /// Over the picture of a perk that is not picked.
@@ -50,27 +49,29 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
     let stars = group(
         commands,
         parent,
-        Node {
-            width: px(RIGHT),
-            flex_shrink: 0.,
-            height: px(39.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            margin: UiRect::bottom(px(5.)),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.levels",
+            Node {
+                width: px(RIGHT),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let area = boxed(
         commands,
         skins,
         parent,
-        Node {
-            width: px(RIGHT),
-            height: px(PERKS),
-            flex_shrink: 0.,
-            margin: UiRect::bottom(px(5.)),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.perks",
+            Node {
+                width: px(RIGHT),
+                height: px(PERKS),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let layer = |commands: &mut Commands, height: Val| {
         group(
@@ -95,12 +96,14 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
     let details = group(
         commands,
         parent,
-        Node {
-            width: px(RIGHT),
-            height: px(77.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.details",
+            Node {
+                width: px(RIGHT),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(details)
@@ -175,24 +178,29 @@ impl Tree {
             for share in fills {
                 let column = commands
                     .spawn((
-                        Node {
-                            width: px(COLUMN),
-                            height: percent(100.),
-                            border: px(1.).right(),
-                            ..default()
-                        },
-                        BackgroundColor(GROUND),
-                        BorderColor::all(EDGE),
+                        sheet::styled(
+                            "proficiency.level",
+                            Node {
+                                width: px(COLUMN),
+                                height: percent(100.),
+                                ..default()
+                            },
+                        ),
+                        sheet::background("proficiency.level"),
+                        sheet::border_color("proficiency.level"),
                         ChildOf(place),
                     ))
                     .id();
                 commands.spawn((
-                    Node {
-                        width: percent(*share as f32),
-                        height: percent(100.),
-                        ..default()
-                    },
-                    BackgroundColor(REACHED),
+                    sheet::styled(
+                        "proficiency.level.reached",
+                        Node {
+                            width: percent(*share as f32),
+                            height: percent(100.),
+                            ..default()
+                        },
+                    ),
+                    sheet::background("proficiency.level.reached"),
                     ChildOf(column),
                 ));
             }
@@ -232,16 +240,18 @@ impl Tree {
 /// The undivided field right of the last level of a weapon with fewer levels than columns.
 fn rest(commands: &mut Commands, parent: Entity, border: UiRect) {
     commands.spawn((
-        Name::new("proficiency.rest"),
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            height: percent(100.),
-            border,
-            ..default()
-        },
-        BackgroundColor(GROUND),
-        BorderColor::all(EDGE),
+        sheet::styled(
+            "proficiency.rest",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                height: percent(100.),
+                border,
+                ..default()
+            },
+        ),
+        sheet::background("proficiency.rest"),
+        sheet::border_color("proficiency.rest"),
         ChildOf(parent),
     ));
 }
@@ -250,23 +260,27 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
     let row = group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.bars",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     for (index, goal) in progress.goals.iter().enumerate() {
         let cell = group(
             commands,
             row,
-            Node {
-                width: px(COLUMN),
-                height: px(20.),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.bar",
+                Node {
+                    width: px(COLUMN),
+                    ..default()
+                },
+            ),
         );
         let color = if progress.experience >= *goal {
             metal(progress.mastered)
@@ -452,18 +466,20 @@ fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
     }
     let panel = commands
         .spawn((
-            Node {
-                width: px(COLUMN),
-                height: percent(100.),
-                border,
-                padding: px(3.).all(),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(GROUND),
-            BorderColor::all(EDGE),
+            sheet::styled(
+                "proficiency.detail",
+                Node {
+                    width: px(COLUMN),
+                    height: percent(100.),
+                    border,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
+            sheet::background("proficiency.detail"),
+            sheet::border_color("proficiency.detail"),
             ChildOf(parent),
         ))
         .id();
@@ -481,14 +497,17 @@ fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
 fn warning(commands: &mut Commands, skins: &Skins, parent: Entity) {
     let strip = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(255, 152, 84)),
+            sheet::styled(
+                "proficiency.warning",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("proficiency.warning"),
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),
         ))

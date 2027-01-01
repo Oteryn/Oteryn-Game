@@ -8,6 +8,7 @@ pub mod refresh;
 pub mod shortcut;
 pub mod state;
 mod tables;
+mod terms;
 pub mod widgets;
 use super::{
     super::{

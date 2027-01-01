@@ -13,6 +13,7 @@ use super::{
     modal::ModalGuard,
     parts::{FillCell, List, Picture, picture},
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
@@ -212,10 +213,7 @@ fn fill_category(
     if let Some(name) = state.categories.get(event.index) {
         commands.spawn((
             source::text(name.clone(), source::font(skins.font.clone(), false)),
-            Node {
-                margin: UiRect::left(px(3.)),
-                ..default()
-            },
+            sheet::styled("cyclopedia.items.category", Node::default()),
             ChildOf(event.cell),
         ));
     }
@@ -246,10 +244,7 @@ fn fill_item(
     commands
         .spawn((
             source::text(name.clone(), source::font(skins.font.clone(), false)),
-            Node {
-                margin: UiRect::left(px(4.)),
-                ..default()
-            },
+            sheet::styled("cyclopedia.items.item", Node::default()),
             ChildOf(event.cell),
         ))
         .try_insert(TextColor(if tracked {

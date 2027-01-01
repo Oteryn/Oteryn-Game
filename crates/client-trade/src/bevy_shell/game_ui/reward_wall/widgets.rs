@@ -4,6 +4,7 @@ use super::super::{
 };
 use super::*;
 use crate::bevy_shell::local_art::skin::ButtonColor;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -70,24 +71,25 @@ pub(super) fn build(
         .id();
     let window = commands
         .spawn((
-            Name::new("reward_wall.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(super::super::otui::REWARDWALL[0]),
-                height: px(super::super::otui::REWARDWALL[1]),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect {
-                    top: px(29.),
-                    bottom: px(16.),
-                    left: px(otui::REWARD_PADDING),
-                    right: px(otui::REWARD_PADDING),
+            sheet::styled(
+                "reward_wall.window",
+                Node {
+                    width: px(super::super::otui::REWARDWALL[0]),
+                    height: px(super::super::otui::REWARDWALL[1]),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    padding: UiRect {
+                        top: px(29.),
+                        bottom: px(16.),
+                        left: px(otui::REWARD_PADDING),
+                        right: px(otui::REWARD_PADDING),
+                    },
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(window);
@@ -101,29 +103,33 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("reward_wall", 0),
-            Node {
-                width: percent(100.),
-                flex_basis: px(0.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.scroll",
+                Node {
+                    width: percent(100.),
+                    flex_basis: px(0.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(window).add_child(scroll);
     // The days and the texts at the left, the streak in a narrow column at the right.
     let columns = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.columns",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             ChildOf(scroll),
         ))
         .id();
@@ -623,15 +629,16 @@ fn tier_text(tier: Tier) -> String {
 }
 fn controls(commands: &mut Commands, parent: Entity, justify_content: JustifyContent) -> Entity {
     let entity = commands
-        .spawn(Node {
-            width: percent(100.),
-            column_gap: px(5.),
-            row_gap: px(4.),
-            flex_wrap: FlexWrap::Wrap,
-            justify_content,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "reward_wall.controls",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                justify_content,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -679,13 +686,13 @@ fn reward_pictures(commands: &mut Commands, skin: &Skins, parent: Entity, tier: 
     let corner = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(4.),
-                right: px(4.),
-                column_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.detail.pictures",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -723,14 +730,15 @@ fn section(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let group = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(px(3.), px(4.)),
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.section",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(group);

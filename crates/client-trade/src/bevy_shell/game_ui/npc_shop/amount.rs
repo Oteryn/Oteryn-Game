@@ -1,5 +1,6 @@
 //! The quantity slider and step buttons edit the same amount field used by Buy and Sell.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     ui::InteractionDisabled,
@@ -68,15 +69,16 @@ pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
             Slider::default(),
             SliderRange::new(1., 1.),
             SliderValue(1.),
-            Name::new("npc-shop.quantity-slider"),
             InteractionDisabled,
             TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                height: px(12.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.quantity-slider",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         ))
         .observe(slide)
         .id();
@@ -89,25 +91,29 @@ pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
     let travel = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(8.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.quantity-travel",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let thumb = commands
         .spawn((
             SliderThumb,
             source::frame(skin.buttons.up.clone(), [1.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(8.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "npc-shop.quantity-thumb",
+                Node {
+                    position_type: PositionType::Absolute,
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(travel).add_child(thumb);

@@ -5,6 +5,7 @@ use super::{
     shell::{DIM, group, label},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::tab_navigation::TabIndex, picking::hover::Hovered, ui_widgets::Button};
 use oteryn_client_ui_bevy as source;
 
@@ -45,17 +46,18 @@ pub(super) fn frames(commands: &mut Commands, draw: &Draw, parent: Entity, vesse
                 Hovered::default(),
                 HoverText(vessel.hint.clone()),
                 Control(Kind::Vessel(slot)),
-                Node {
-                    flex_grow: mods,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    padding: UiRect::top(px(12.)),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(18.),
-                    ..default()
-                },
+                sheet::styled(
+                    "wheel.vessel",
+                    Node {
+                        flex_grow: mods,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        height: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(parent),
             ))
             .observe(activate)
@@ -96,13 +98,14 @@ pub(super) fn tiles(
     let row = group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(3.),
-            row_gap: px(3.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.vessel.tiles",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ),
     );
     let size = if vessels.len() > 8 { 26. } else { 30. };
     for (slot, ((quality, open, selected, hint), gem)) in vessels.iter().zip(held).enumerate() {
@@ -132,12 +135,13 @@ pub(super) fn tiles(
             let mark = group(
                 commands,
                 entity,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(6.),
-                    top: px(6.),
-                    ..default()
-                },
+                sheet::styled(
+                    "wheel.vessel.mark",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
             );
             commands.entity(mark).try_insert(Pickable::IGNORE);
             let color = if *open { ACTIVE } else { CLOSED };

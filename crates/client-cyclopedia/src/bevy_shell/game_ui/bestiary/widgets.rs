@@ -1,5 +1,6 @@
 //! The window of both pages and the small widgets they share.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::input_focus::tab_navigation::TabIndex;
 
 /// The parts of the window that stay while its pages change.
@@ -14,7 +15,7 @@ pub struct Shell {
 pub const GREY: Color = Color::srgb_u8(192, 192, 192);
 pub const RED: Color = Color::srgb_u8(211, 60, 60);
 
-pub fn node(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+pub fn node(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     commands
         .spawn((node, Pickable::IGNORE, ChildOf(parent)))
         .id()
@@ -37,7 +38,12 @@ pub fn column(gap: f32) -> Node {
 }
 
 /// A sunken field of the window.
-pub fn framed(commands: &mut Commands, skins: &Skins, parent: Entity, layout: Node) -> Entity {
+pub fn framed(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    layout: impl Bundle,
+) -> Entity {
     let id = node(commands, parent, layout);
     commands
         .entity(id)
@@ -148,15 +154,17 @@ pub fn heading(commands: &mut Commands, skins: &Skins, parent: Entity, value: &s
     let line = node(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(16.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.heading",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     label(commands, skins, line, value, GREY);
 }
@@ -236,16 +244,17 @@ pub(super) fn shell(
     let bottom = node(
         commands,
         window,
-        Node {
-            // The charms have no pages and no search.
-            display: if charms { Display::None } else { Display::Flex },
-            width: percent(100.),
-            height: px(20.),
-            margin: UiRect::top(px(5.)),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::End,
-            ..row(5.)
-        },
+        sheet::styled(
+            "bestiary.paging",
+            Node {
+                // The charms have no pages and no search.
+                display: if charms { Display::None } else { Display::Flex },
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::End,
+                ..row(5.)
+            },
+        ),
     );
     commands
         .entity(bottom)
@@ -253,14 +262,16 @@ pub(super) fn shell(
     let pager = node(
         commands,
         bottom,
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: px(20.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.pager",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     if !charms {
         let field = parts::search(

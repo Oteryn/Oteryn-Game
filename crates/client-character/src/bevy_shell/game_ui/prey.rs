@@ -5,6 +5,7 @@ use super::{
     parts::{self, LocalPicture, Picture, Symbol, picture},
 };
 use crate::bevy_shell::local_art::{Art, skin::ButtonColor};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     text::EditableText,
@@ -557,29 +558,30 @@ pub fn button(
                 kind,
             },
         ))
-        .try_insert(Node {
-            width: px(width),
-            max_width: percent(100.),
-            min_width: px(0.),
-            min_height: px(if portrait {
-                36.
-            } else if footer {
-                20.
-            } else {
-                21.
-            }),
-            padding: if footer {
-                px(2.).all()
-            } else {
-                UiRect::axes(px(5.), px(3.))
+        .try_insert(sheet::styled(
+            "prey.button",
+            Node {
+                width: px(width),
+                max_width: percent(100.),
+                min_width: px(0.),
+                min_height: px(if portrait {
+                    36.
+                } else if footer {
+                    20.
+                } else {
+                    21.
+                }),
+                padding: if footer {
+                    px(2.).all()
+                } else {
+                    UiRect::axes(px(5.), px(3.))
+                },
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
             },
-            border: px(1.).all(),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            column_gap: px(3.),
-            ..default()
-        })
+        ))
         .observe(activate)
         .id();
     if disabled {

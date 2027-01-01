@@ -1,6 +1,7 @@
 //! What the window says beside its slots: the tab bar, the fields under the pictured actions, the
 //! wildcard field of the footer and the box that explains what the pointer is on.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::parts::HoverText, gameplay_dialogs::popup::context_caption};
 use oteryn_client_ui::prey::prey::Slot;
 
@@ -15,16 +16,17 @@ pub(super) struct Description;
 pub(super) fn tab_bar(commands: &mut Commands, skin: &Skins, parent: Entity) {
     let bar = commands
         .spawn((
-            Name::new("prey.tab"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(36.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "prey.tab",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -181,13 +183,15 @@ pub(super) fn priced(
 ) {
     let column = commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "prey.priced",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id();
@@ -212,16 +216,16 @@ fn field(commands: &mut Commands, skin: &Skins, parent: Entity, width: f32) -> E
     commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: px(width),
-                height: px(20.),
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(4.), px(1.)),
-                column_gap: px(2.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::FlexEnd,
-                ..default()
-            },
+            sheet::styled(
+                "prey.field",
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id()

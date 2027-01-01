@@ -1,5 +1,6 @@
 //! Small pieces shared by the pages of the Character tab.
 use super::Skins;
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, text::LineBreak};
 use oteryn_client_ui_bevy as source;
 
@@ -23,19 +24,21 @@ pub(super) struct Draw<'a, 'w, 's> {
     pub skins: &'a Skins,
 }
 impl Draw<'_, '_, '_> {
-    pub fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    pub fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
     pub fn column(&mut self, parent: Entity, width: Val) -> Entity {
         self.node(
             parent,
-            Node {
-                width,
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::layout(
+                "cyclopedia.column",
+                Node {
+                    width,
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         )
     }
     pub fn text(&mut self, parent: Entity, value: impl Into<String>, ink: Color) -> Entity {
@@ -57,14 +60,16 @@ impl Draw<'_, '_, '_> {
     ) -> Entity {
         let row = self.node(
             parent,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(6.),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.pair",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         );
         self.text(row, label, label_ink());
         self.text(row, value, ink);
@@ -90,15 +95,16 @@ impl Draw<'_, '_, '_> {
     pub fn table_row(&mut self, parent: Entity, index: usize, height: Val) -> Entity {
         let row = self.node(
             parent,
-            Node {
-                width: percent(100.),
-                min_height: height,
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(4.), px(2.)),
-                column_gap: px(6.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.table.row",
+                Node {
+                    width: percent(100.),
+                    min_height: height,
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         );
         self.commands
             .entity(row)

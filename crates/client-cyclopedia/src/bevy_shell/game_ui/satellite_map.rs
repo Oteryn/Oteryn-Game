@@ -4,6 +4,7 @@ use super::super::{
     ui::{Skins, window_tree},
 };
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::prelude::*;
 use oteryn_client_ui_bevy as source;
@@ -299,14 +300,16 @@ pub(super) fn spawn_local_marker(
         .spawn((
             ChildOf(canvas),
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(left),
-                top: px(top),
-                align_items: AlignItems::Center,
-                column_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "satellite_map.marker",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(left),
+                    top: px(top),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let (label, color) = marker_icon(commands, row, id).map_or_else(

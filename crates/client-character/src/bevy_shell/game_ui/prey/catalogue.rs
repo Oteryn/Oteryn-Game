@@ -5,6 +5,7 @@ use crate::bevy_shell::game_ui::{
     species::{SPECIES, species},
     window_focus::KeepFocus,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::Button;
 
 const MARK: Color = Color::srgb(0.345, 0.345, 0.345);
@@ -29,13 +30,15 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
     let mut editor = EditableText::new(search);
     editor.max_characters = Some(256);
     let line = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            column_gap: px(2.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "prey.search.line",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     let field = commands
         .spawn((
@@ -43,31 +46,33 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
             TextInput,
             editor,
             KeepFocus("prey.search"),
-            Name::new(format!("prey.wildcard.creature.{slot}")),
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                min_width: px(0.),
-                min_height: px(21.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                format!("prey.wildcard.creature.{slot}"),
+                Node {
+                    min_width: px(0.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     crate::bevy_shell::game_ui::parts::clear_button(commands, skin, line, field);
     let picture = commands
         .spawn((
             Shown::Picture,
-            Node {
-                width: px(48.),
-                height: px(48.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "prey.wildcard.picture",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let results = commands

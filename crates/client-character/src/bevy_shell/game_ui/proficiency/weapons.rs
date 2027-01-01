@@ -7,6 +7,7 @@ use super::{
     wording::grouped,
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry as Entry;
 use oteryn_client_ui::weapon_proficiency::{mastery_target, progress_level};
 
@@ -54,17 +55,17 @@ pub(super) fn build(
         commands,
         skins,
         parent,
-        Node {
-            width: px(LEFT),
-            height: px(153.),
-            margin: UiRect::bottom(px(5.)),
-            flex_shrink: 0.,
-            padding: px(1.).all(),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.item",
+            Node {
+                width: px(LEFT),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     commands
         .entity(item)
@@ -72,15 +73,15 @@ pub(super) fn build(
     let pages = group(
         commands,
         parent,
-        Node {
-            display: Display::None,
-            width: percent(100.),
-            height: px(25.),
-            margin: UiRect::bottom(px(5.)),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.pages",
+            Node {
+                display: Display::None,
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(pages)
@@ -89,13 +90,14 @@ pub(super) fn build(
         group(
             commands,
             parent,
-            Node {
-                width: percent(100.),
-                height: px(20.),
-                flex_shrink: 0.,
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.filters",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         )
     };
     let line = row(commands);
@@ -235,15 +237,17 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
     // The name is the caption of the box.
     let head = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(17.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::styled(
+                "proficiency.item.title",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("proficiency.item.title"),
             ChildOf(parent),
         ))
         .id();
@@ -257,15 +261,15 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
     let plate = group(
         commands,
         parent,
-        Node {
-            width: px(190.),
-            height: px(84.),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            row_gap: px(6.),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.item.plate",
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     let ground = boxed(
         commands,
@@ -292,18 +296,12 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
     let line = group(
         commands,
         plate,
-        Node {
-            height: px(12.),
-            ..default()
-        },
+        sheet::styled("proficiency.item.line", Node::default()),
     );
     let row = group(
         commands,
         line,
-        Node {
-            column_gap: px(4.),
-            ..default()
-        },
+        sheet::styled("proficiency.item.stars", Node::default()),
     );
     for _ in 0..item.stars {
         star(commands, row, 12., metal(item.mastered));
@@ -361,14 +359,15 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     );
     let stars = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                bottom: px(1.),
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.cell.stars",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             ZIndex(3),
             bevy::picking::Pickable::IGNORE,
             ChildOf(frame),

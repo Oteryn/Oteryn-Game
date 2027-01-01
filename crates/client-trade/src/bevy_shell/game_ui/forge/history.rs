@@ -4,6 +4,7 @@ use super::{
     wording::{action, details},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui_bevy as source;
 
 const ROWS: usize = 9;
@@ -41,15 +42,17 @@ fn cell(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
     group(
         commands,
         parent,
-        Node {
-            width: px(width),
-            height: percent(100.),
-            flex_shrink: 0.,
-            padding: px(4.).horizontal(),
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "forge.history.cell",
+            Node {
+                width: px(width),
+                height: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     )
 }
 
@@ -72,16 +75,17 @@ impl View {
         self.table.show(commands, next, |commands, shown| {
             let table = commands
                 .spawn((
-                    Name::new("forge.history"),
                     source::frame(skins.inset.clone(), [1.; 4]),
-                    Node {
-                        width: percent(100.),
-                        height: px(TABLE),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
-                        padding: px(1.).all(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "forge.history",
+                        Node {
+                            width: percent(100.),
+                            height: px(TABLE),
+                            flex_shrink: 0.,
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    ),
                     ChildOf(holder),
                 ))
                 .id();
@@ -158,23 +162,22 @@ impl View {
             let bar = group(
                 commands,
                 holder,
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "forge.history.pages",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             );
             let side = |commands: &mut Commands| {
                 group(
                     commands,
                     bar,
-                    Node {
-                        width: px(100.),
-                        ..default()
-                    },
+                    sheet::styled("forge.history.side", Node::default()),
                 )
             };
             let left = side(commands);

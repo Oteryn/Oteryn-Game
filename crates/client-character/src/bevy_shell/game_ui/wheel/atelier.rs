@@ -7,6 +7,7 @@ use super::{
     shell::{DIM, SHORT, boxed, button, group, label, scrolling},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::tab_navigation::TabIndex, ui_widgets::ValueChange};
 
 /// One gem of the grid.
@@ -168,36 +169,40 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let column = group(
         commands,
         page,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let head = group(
         commands,
         column,
-        Node {
-            height: px(20.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.title",
+            Node {
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     label(commands, skins, head, tr!("Vessels"), None);
     let vessels = group(
         commands,
         column,
-        Node {
-            height: px(114.),
-            margin: UiRect::new(px(5.), px(5.), px(4.), px(5.)),
-            column_gap: px(2.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.vessels",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(vessels)
@@ -205,41 +210,46 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let lower = group(
         commands,
         column,
-        Node {
-            width: percent(100.),
-            height: px(LOWER),
-            column_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.lower",
+            Node {
+                width: percent(100.),
+                height: px(LOWER),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let size = Vec2::new(SIDE, LOWER);
     let details = boxed(commands, skins, lower, tr!("Gem"), size);
     let middle = group(
         commands,
         lower,
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            height: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.middle",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let unrevealed = boxed(commands, skins, lower, tr!("Gem Revelation"), size);
     let bar = group(
         commands,
         middle,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.bar",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let filter = &draw.state.gems;
     label(commands, skins, bar, tr!("Type to search"), Some(DIM));
@@ -264,16 +274,17 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     commands.entity(field).observe(locked);
     let holder = commands
         .spawn((
-            Name::new("wheel.gems"),
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                padding: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.gems",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(middle),
         ))
         .id();
@@ -511,15 +522,16 @@ fn reveal(
     let block = group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(110.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(4.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.reveal",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     picture(commands, skins, block, &draw.gem(quality), 32.);
     let count_text = count.map_or("?".to_owned(), wording::grouped);
@@ -674,14 +686,15 @@ fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details,
     let block = group(
         commands,
         area,
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2.),
-            padding: UiRect::bottom(px(5.)),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.mod",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let grade = wording::GRADES[usize::from(line.grade)];
     let name = commands
@@ -768,17 +781,19 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     let frame = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(CELL.x - 5.),
-                height: px(CELL.y - 5.),
-                margin: px(1.).all(),
-                padding: UiRect::new(px(4.), px(4.), px(10.), px(5.)),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.atelier.gem",
+                Node {
+                    width: px(CELL.x - 5.),
+                    height: px(CELL.y - 5.),
+                    margin: px(1.).all(),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(event.cell),
         ))
@@ -818,27 +833,29 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         let line = label(&mut commands, &skins, frame, tr!("In vessel"), Some(DIM));
         commands.entity(line).try_insert((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(4.),
-                top: px(4.),
-                max_width: px(56.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.atelier.held",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
         ));
     }
     let row = group(
         &mut commands,
         frame,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            column_gap: px(5.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::End,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.gem.mods",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::End,
+                ..default()
+            },
+        ),
     );
     commands.entity(row).try_insert(Pickable::IGNORE);
     let modifiers = wording::modifiers(gem);

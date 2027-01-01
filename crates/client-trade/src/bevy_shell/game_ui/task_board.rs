@@ -11,6 +11,7 @@ use super::{
     parts::{LocalPicture, Picture, picture},
     window_focus::{DefaultButton, KeepFocus},
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui_widgets::Activate};
 use layout::{Card, Line, Place};
 use oteryn_client_ui::localization::tr;
@@ -345,16 +346,15 @@ fn widget(
                     kind,
                 },
             ))
-            .try_insert(Node {
-                min_width: px(100.),
-                min_height: px(22.),
-                border: px(1.).all(),
-                padding: px(10.).horizontal(),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            .try_insert(sheet::styled(
+                "task_board.button",
+                Node {
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .observe(activate)
             .id();
         let caption = commands

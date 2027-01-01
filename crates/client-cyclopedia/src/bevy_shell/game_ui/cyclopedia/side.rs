@@ -5,6 +5,7 @@ use super::{
     widgets::{Scene, localized, sized_button, tab_caption},
 };
 use crate::bevy_shell::game_ui::parts::{LocalPicture, Picture, arrow, picture};
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui::Checked};
 use oteryn_client_ui_bevy as source;
 
@@ -110,16 +111,17 @@ pub(super) fn column(
 ) {
     let column = draw.node(
         parent,
-        Node {
-            width: px(164.),
-            height: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(5.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.tabs",
+            Node {
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     draw.commands
         .entity(column)
@@ -127,17 +129,18 @@ pub(super) fn column(
     header(draw, column, control, panel, scene);
     let list = draw.node(
         column,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            padding: px(7.).all(),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(5.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.menu",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     draw.commands
         .entity(list)
@@ -216,12 +219,14 @@ fn category(
 ) {
     let frame = draw.node(
         parent,
-        Node {
-            width: px(WIDTH),
-            height: px(20.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.menu.entry",
+            Node {
+                width: px(WIDTH),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let skins = draw.skins;
     let has_icon = *icon != Picture::None;
@@ -251,14 +256,13 @@ fn category(
     if let Some(right) = mark {
         let space = draw.node(
             button,
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(2.),
-                top: px(0.),
-                width: px(18.),
-                height: px(18.),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.menu.arrow",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
         );
         draw.commands.entity(space).try_insert(Pickable::IGNORE);
         arrow(draw.commands, space, right);

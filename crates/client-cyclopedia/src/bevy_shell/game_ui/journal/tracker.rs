@@ -148,22 +148,20 @@ fn project(
                     Window { index, generation },
                     BackgroundColor(Color::srgb_u8(65, 65, 65)),
                     crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        right: px(10. + (index % 4) as f32 * 32.),
-                        top: px(68. + index as f32 * 32.),
-                        width: px(176.),
-                        max_width: percent(94.),
-                        row_gap: px(2.),
-                        max_height: percent(75.),
-                        overflow: Overflow::clip(),
-                        flex_direction: FlexDirection::Column,
-                        padding: UiRect {
-                            top: px(19.),
-                            ..px(4.).all()
+                    sheet::layout(
+                        "quest_tracker.window",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            right: px(10. + (index % 4) as f32 * 32.),
+                            top: px(68. + index as f32 * 32.),
+                            width: px(176.),
+                            max_width: percent(94.),
+                            max_height: percent(75.),
+                            overflow: Overflow::clip(),
+                            flex_direction: FlexDirection::Column,
+                            ..default()
                         },
-                        ..default()
-                    },
+                    ),
                 ))
                 .observe(window_menu(generation))
                 .id();
@@ -373,12 +371,15 @@ fn project(
             let heading = commands.spawn(source::text(title, small_font())).id();
             commands.entity(heading).try_insert((
                 TextLayout::default(),
-                TextColor(Color::srgb_u8(247, 247, 247)),
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::text_color("quest_tracker.line"),
+                sheet::styled(
+                    "quest_tracker.line",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ));
             commands.entity(body).add_child(heading);
             for mission in &line.missions {

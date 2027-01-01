@@ -5,6 +5,7 @@ use super::{
     wording::{CORE, DUST, GOLD, Slot, action, bonus},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 
 /// When the picture changes; at `DONE` the outcome is told, and later a lost item vanishes.
 const STEPS: [u64; 6] = [1500, 2250, 3000, 3750, 4500, 5500];
@@ -182,11 +183,7 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
             let holder = group(
                 commands,
                 items,
-                Node {
-                    width: px(66.),
-                    height: px(66.),
-                    ..default()
-                },
+                sheet::styled("forge.result.picture", Node::default()),
             );
             if slot.is_some() {
                 place(commands, skins, holder, slot, 64., None);
@@ -241,14 +238,16 @@ pub(super) fn row(commands: &mut Commands, body: Entity, height: f32) -> Entity 
     group(
         commands,
         body,
-        Node {
-            width: percent(100.),
-            height: px(height),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            column_gap: px(8.),
-            ..default()
-        },
+        sheet::styled(
+            "forge.result.row",
+            Node {
+                width: percent(100.),
+                height: px(height),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     )
 }

@@ -5,6 +5,7 @@ use super::super::{
     offers,
 };
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ValueChange;
 use oteryn_client_runtime::cui3::store::{
     StoreOffer,
@@ -47,17 +48,16 @@ pub(super) fn categories(
     let ready = free(panel);
     let left = commands
         .spawn((
-            Name::new("store.categories"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: px(180.),
-                flex_shrink: 0.,
-                min_height: px(0.),
-                padding: px(7.).all(),
-                row_gap: px(5.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "store.categories",
+                Node {
+                    flex_shrink: 0.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -98,25 +98,26 @@ pub(super) fn categories(
             ready,
             selected,
         );
-        commands.entity(entity).try_insert(Node {
-            display: if !child || open.contains(&category.parent.as_str()) {
-                Display::Flex
-            } else {
-                Display::None
-            },
-            width: px(if child { wide - 14. } else { wide }),
-            height: px(if child { 20. } else { 22. }),
-            margin: UiRect {
-                left: px(if child { 13. } else { 0. }),
-                top: px(if child || index == 0 { 0. } else { 10. }),
+        commands.entity(entity).try_insert(sheet::styled(
+            "store.category",
+            Node {
+                display: if !child || open.contains(&category.parent.as_str()) {
+                    Display::Flex
+                } else {
+                    Display::None
+                },
+                width: px(if child { wide - 14. } else { wide }),
+                height: px(if child { 20. } else { 22. }),
+                margin: UiRect {
+                    left: px(if child { 13. } else { 0. }),
+                    top: px(if child || index == 0 { 0. } else { 10. }),
+                    ..default()
+                },
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
                 ..default()
             },
-            // The symbol stands before the title.
-            padding: UiRect::left(px(25.)),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        });
+        ));
         let folded = !open.contains(&category.key.as_str())
             && state
                 .categories
@@ -239,19 +240,19 @@ fn price(
     let place = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                min_width: px(100.),
-                height: px(20.),
-                flex_shrink: 0.,
-                padding: px(4.).horizontal(),
-                justify_content: if right {
-                    JustifyContent::End
-                } else {
-                    JustifyContent::Center
+            sheet::styled(
+                "store.price",
+                Node {
+                    flex_shrink: 0.,
+                    justify_content: if right {
+                        JustifyContent::End
+                    } else {
+                        JustifyContent::Center
+                    },
+                    align_items: AlignItems::Center,
+                    ..default()
                 },
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -265,13 +266,15 @@ fn price(
 fn prices(commands: &mut Commands, text: Entity) -> Entity {
     commands
         .spawn((
-            Node {
-                margin: UiRect::top(Val::Auto),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::End,
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "store.prices",
+                Node {
+                    margin: UiRect::top(Val::Auto),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::End,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(text),
         ))
@@ -289,29 +292,31 @@ pub(super) fn home(
     }
     let recent = commands
         .spawn((
-            Name::new("store.recent"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                padding: UiRect::new(px(7.), px(7.), px(2.), px(7.)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "store.recent",
+                Node {
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
     let head = commands
         .spawn((
-            Node {
-                height: px(17.),
-                margin: UiRect::new(px(-5.), px(-5.), px(0.), px(3.)),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::styled(
+                "store.recent.title",
+                Node {
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("store.recent.title"),
             ChildOf(recent),
         ))
         .id();
@@ -365,15 +370,16 @@ pub(super) fn home(
 fn sunken(commands: &mut Commands, skin: &Skins, parent: Entity, name: &'static str) -> Entity {
     commands
         .spawn((
-            Name::new(name),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                padding: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                name,
+                Node {
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -381,32 +387,34 @@ fn sunken(commands: &mut Commands, skin: &Skins, parent: Entity, name: &'static 
 fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banners) {
     let area = commands
         .spawn((
-            Name::new("store.banner"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(200.),
-                padding: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "store.banner",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     let image = commands
         .spawn((
             ImageNode::default(),
-            Node {
-                display: Display::None,
-                width: px(547.),
-                aspect_ratio: Some(3.),
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "store.banner.picture",
+                Node {
+                    display: Display::None,
+                    aspect_ratio: Some(3.),
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(area),
         ))
         .id();
@@ -425,18 +433,19 @@ fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banne
                 ZIndex(1),
                 ChildOf(area),
             ))
-            .try_insert(Node {
-                position_type: PositionType::Absolute,
-                left: if forward { Val::Auto } else { px(16.) },
-                right: if forward { px(16.) } else { Val::Auto },
-                top: percent(50.),
-                margin: UiRect::top(px(-14.5)),
-                width: px(16.),
-                height: px(29.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            .try_insert(sheet::styled(
+                "store.banner.step",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: if forward { Val::Auto } else { px(16.) },
+                    right: if forward { px(16.) } else { Val::Auto },
+                    top: percent(50.),
+                    margin: UiRect::top(px(-14.5)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .observe(step_banner)
             .id();
         let (sign, file) = if forward {
@@ -489,25 +498,26 @@ pub(super) fn products(
     // The way through the pages stands over the list, the order over the details.
     let top = commands
         .spawn((
-            Name::new("store.order"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                height: px(26.),
-                flex_shrink: 0.,
-                padding: px(3.).all(),
-                column_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "store.order",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
     let turn = commands
         .spawn((
-            Node {
-                min_width: px(257.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "store.pages",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(top),
         ))
         .id();
@@ -529,27 +539,29 @@ pub(super) fn products(
     }
     let content = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                column_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "store.products.content",
+                Node {
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
     let left = commands
         .spawn((
-            Name::new("store.products"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: px(260.),
-                flex_shrink: 0.,
-                min_height: px(0.),
-                padding: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "store.products",
+                Node {
+                    flex_shrink: 0.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(content),
         ))
         .id();
@@ -673,27 +685,31 @@ fn details(
     let (_, name) = offers::stack(&offer.title);
     let title = label(commands, skin, root, name);
     commands.entity(title).try_insert((
-        TextColor(Color::WHITE),
+        sheet::text_color("store.details.title"),
         TextLayout::justify(Justify::Center),
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "store.details.title",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     ));
     let artwork = product.map(|product| product.artwork).unwrap_or_default();
     let part = |commands: &mut Commands, parent, grow, direction| {
         commands
             .spawn((
-                Node {
-                    flex_grow: grow,
-                    min_width: px(0.),
-                    flex_shrink: 0.,
-                    flex_direction: direction,
-                    column_gap: px(5.),
-                    row_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "store.details.part",
+                    Node {
+                        flex_grow: grow,
+                        min_width: px(0.),
+                        flex_shrink: 0.,
+                        flex_direction: direction,
+                        ..default()
+                    },
+                ),
                 ChildOf(parent),
             ))
             .id()
@@ -760,13 +776,15 @@ fn amount(
     };
     let cell = commands
         .spawn((
-            Node {
-                flex_shrink: 0.,
-                row_gap: px(2.),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Stretch,
-                ..default()
-            },
+            sheet::styled(
+                "store.details.amount",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Stretch,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();

@@ -3,6 +3,7 @@
 //! The session owns every value; this window shows the most recently opened form, keeps
 //! typed text until the session's own values change, and submits through the form.
 use super::{GameModal, modal::ModalGuard};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use crate::play::{FeatureForm, FormView};
 use bevy::{
@@ -426,42 +427,44 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(if let Some(native) = native {
-                    native.width
-                } else if title == "Communication lists" {
-                    super::otui::COMMUNICATION[0]
-                } else {
-                    560.
-                }),
-                height: if title == "Communication lists" {
-                    px(super::otui::COMMUNICATION[1])
-                } else {
-                    Val::Auto
+            sheet::styled(
+                "feature_form.window",
+                Node {
+                    width: px(if let Some(native) = native {
+                        native.width
+                    } else if title == "Communication lists" {
+                        super::otui::COMMUNICATION[0]
+                    } else {
+                        560.
+                    }),
+                    height: if title == "Communication lists" {
+                        px(super::otui::COMMUNICATION[1])
+                    } else {
+                        Val::Auto
+                    },
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    padding: if native.is_some() {
+                        native::PADDING
+                    } else if communication {
+                        UiRect {
+                            top: px(29.),
+                            bottom: px(15.),
+                            left: px(15.),
+                            right: px(15.),
+                        }
+                    } else {
+                        UiRect {
+                            top: px(24.),
+                            bottom: px(10.),
+                            left: px(12.),
+                            right: px(12.),
+                        }
+                    },
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: if native.is_some() {
-                    native::PADDING
-                } else if communication {
-                    UiRect {
-                        top: px(29.),
-                        bottom: px(15.),
-                        left: px(15.),
-                        right: px(15.),
-                    }
-                } else {
-                    UiRect {
-                        top: px(24.),
-                        bottom: px(10.),
-                        left: px(12.),
-                        right: px(12.),
-                    }
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -487,14 +490,16 @@ fn build(
     let (root, panel) = match layout.host {
         Host::TitlesTab(parent) => {
             let panel = commands
-                .spawn(Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(5.),
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "feature_form.page",
+                    Node {
+                        width: percent(100.),
+                        flex_grow: 1.,
+                        min_height: px(0.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(parent).add_child(panel);
             (panel, panel)
@@ -519,15 +524,17 @@ fn build(
     let content = commands
         .spawn((
             ScrollArea,
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_shrink: 1.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "feature_form.content",
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_shrink: 1.,
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(panel).add_child(content);
@@ -600,24 +607,26 @@ fn build(
                 TextColor(source::TEXT_COLOR),
                 TextLayout::default(),
                 TextCursorStyle::default(),
-                Node {
-                    width: percent(100.),
-                    min_height: px(26.),
-                    padding: px(4.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "feature_form.field",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
             ))
             .id();
         commands.entity(content).add_child(field);
     }
     let footer = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(5.),
-            row_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "feature_form.buttons",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(footer);
     let actions = layout
@@ -776,8 +785,8 @@ fn hireling_preview(
         let entity = commands
             .spawn((
                 preview,
-                Name::new("hireling.outfit-preview"),
                 ImageNode::new(image),
+                Name::new("hireling.outfit-preview"),
                 Node {
                     width: px(96.),
                     height: px(96.),

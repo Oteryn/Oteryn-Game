@@ -9,6 +9,7 @@ use super::{
     wording::{CORE, DUST, GOLD, Slot, grouped},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{ui::Checked, ui_widgets::ValueChange};
 use std::{cmp::Reverse, collections::BTreeMap};
 
@@ -226,16 +227,18 @@ fn unknown(commands: &mut Commands, skins: &Skins, parent: Entity, size: f32) ->
 /// The pictures of a button that cannot be pressed are faint.
 pub(super) fn faint(commands: &mut Commands, button: Entity) {
     commands.spawn((
-        Name::new("forge.faint"),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(0.),
-            width: percent(100.),
-            height: percent(100.),
-            ..default()
-        },
-        BackgroundColor(Color::srgba_u8(75, 75, 75, 170)),
+        sheet::styled(
+            "forge.faint",
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                top: px(0.),
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        ),
+        sheet::background("forge.faint"),
         bevy::picking::Pickable::IGNORE,
         ZIndex(4),
         ChildOf(button),
@@ -246,13 +249,15 @@ fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (En
     let holder = group(
         commands,
         parent,
-        Node {
-            width: px(165.),
-            height: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "forge.grid",
+            Node {
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let stacks = offered(draw.state, draw.panel, role);
     let spec = ListSpec {
@@ -276,16 +281,18 @@ fn column(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
     group(
         commands,
         parent,
-        Node {
-            width: px(width),
-            height: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            row_gap: px(2.),
-            ..default()
-        },
+        sheet::styled(
+            "forge.pair.column",
+            Node {
+                width: px(width),
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     )
 }
 
@@ -305,12 +312,14 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     let arrows = group(
         commands,
         centre,
-        Node {
-            flex_grow: 1.,
-            align_items: AlignItems::Center,
-            column_gap: px(6.),
-            ..default()
-        },
+        sheet::styled(
+            "forge.arrows",
+            Node {
+                flex_grow: 1.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     for _ in 0..3 {
         pointer(commands, arrows);
@@ -360,12 +369,14 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     let needs = group(
         commands,
         lower,
-        Node {
-            height: percent(100.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "forge.needs",
+            Node {
+                height: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let options = (fusion && !converging).then(|| {
         let options = column(commands, lower, 136.);
@@ -674,12 +685,11 @@ impl View {
                 let option = group(
                     commands,
                     holder,
-                    Node {
+                    sheet::styled("forge.option", Node {
                         width: percent(100.),
                         flex_direction: FlexDirection::Column,
-                        row_gap: px(2.),
                         ..default()
-                    },
+                    }),
                 );
                 hint(commands, option, about);
                 let line = |commands: &mut Commands| {

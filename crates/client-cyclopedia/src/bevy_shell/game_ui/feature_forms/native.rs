@@ -4,6 +4,7 @@
 use super::super::parts::{self, Cells, FillCell, HoverText, List, ListSpec, Picture};
 use super::*;
 use crate::bevy_shell::local_art::{controls::RadioMark, skin::Dress};
+use crate::bevy_shell::ui::sheet;
 use crate::play::{PlayLink, PlayView};
 use bevy::{
     ui::Checked,
@@ -390,14 +391,15 @@ fn fill_row(
     };
     let line = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                padding: px(4.).horizontal(),
-                column_gap: px(6.),
-                ..default()
-            },
+            sheet::styled(
+                "native_form.row",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(event.cell),
         ))
@@ -574,21 +576,23 @@ pub(super) fn build(mut body: Body, page: Entity, panel: Entity) {
 }
 
 impl Body<'_, '_, '_> {
-    pub fn node(&mut self, parent: Entity, node: Node) -> Entity {
+    pub fn node(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         self.commands.spawn((node, ChildOf(parent))).id()
     }
 
     pub fn row(&mut self, parent: Entity, gap: f32) -> Entity {
         self.node(
             parent,
-            Node {
-                column_gap: px(gap),
-                row_gap: px(5.),
-                align_items: AlignItems::Center,
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::layout(
+                "native_form.line",
+                Node {
+                    column_gap: px(gap),
+                    align_items: AlignItems::Center,
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         )
     }
 
@@ -596,16 +600,18 @@ impl Body<'_, '_, '_> {
     pub fn column(&mut self, parent: Entity, width: f32, indent: f32) -> Entity {
         self.node(
             parent,
-            Node {
-                width: if width > 0. { px(width) } else { Val::Auto },
-                flex_grow: if width > 0. { 0. } else { 1. },
-                flex_shrink: if width > 0. { 0. } else { 1. },
-                min_width: px(0.),
-                margin: UiRect::left(px(indent)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::layout(
+                "native_form.column",
+                Node {
+                    width: if width > 0. { px(width) } else { Val::Auto },
+                    flex_grow: if width > 0. { 0. } else { 1. },
+                    flex_shrink: if width > 0. { 0. } else { 1. },
+                    min_width: px(0.),
+                    margin: UiRect::left(px(indent)),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         )
     }
 
@@ -791,13 +797,14 @@ impl Body<'_, '_, '_> {
                 TextColor(source::TEXT_COLOR),
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
-                Node {
-                    width,
-                    height: px(20.),
-                    flex_shrink: 0.,
-                    padding: UiRect::axes(px(4.), px(3.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "native_form.field",
+                    Node {
+                        width,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 source::frame(self.skin.inset.clone(), [1.; 4]),
                 ChildOf(parent),
             ))
@@ -898,13 +905,15 @@ impl Body<'_, '_, '_> {
 
     pub fn rule(&mut self, parent: Entity) {
         self.commands.spawn((
-            Node {
-                width: percent(100.),
-                height: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            sheet::styled(
+                "native_form.groove",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background("native_form.groove"),
             Dress::Groove,
             ChildOf(parent),
         ));

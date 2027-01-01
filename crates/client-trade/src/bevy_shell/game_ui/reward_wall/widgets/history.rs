@@ -1,14 +1,13 @@
 //! The collected rewards as OTClient's table of `game_rewardwall`: the date, the streak and what
 //! happened.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::daily_reward::{daily_reward::details::Receipt, reset_date};
 
 const HEAD: f32 = 16.;
 const ROW: f32 = 30.;
 const DATE: f32 = 100.;
 const STREAK: f32 = 54.;
-/// The line between two captions.
-const SHADE: Color = Color::srgb_u8(112, 112, 112);
 
 pub(super) fn history(
     commands: &mut Commands,
@@ -28,15 +27,16 @@ pub(super) fn history(
     label(commands, skin, body, title);
     let table = commands
         .spawn((
-            Name::new("reward_wall.history"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.history",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(body),
         ))
         .id();
@@ -103,18 +103,20 @@ fn line(
         };
         let field = commands
             .spawn((
-                BorderColor::all(SHADE),
-                Node {
-                    flex_basis: width,
-                    flex_grow: grow,
-                    flex_shrink: 0.,
-                    min_width: px(0.),
-                    padding: px(4.).horizontal(),
-                    border: UiRect::left(px(if index > 0 { 1. } else { 0. })),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::border_color("reward_wall.history.cell"),
+                sheet::styled(
+                    "reward_wall.history.cell",
+                    Node {
+                        flex_basis: width,
+                        flex_grow: grow,
+                        flex_shrink: 0.,
+                        min_width: px(0.),
+                        border: UiRect::left(px(if index > 0 { 1. } else { 0. })),
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(line),
             ))
             .id();

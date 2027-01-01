@@ -1,5 +1,6 @@
 //! The pages in the Cyclopedia window, and the parts of a page that stay while its content changes.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use parts::LocalPicture;
 
 /// The open page. `main` and `pager` are drawn from the page's model.
@@ -66,17 +67,17 @@ fn letter(
 ) -> Entity {
     let id = commands
         .spawn((
-            Node {
-                width: px(13.),
-                height: px(13.),
-                border: px(1.).all(),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.letter",
+                Node {
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BorderColor::all(ink),
-            BackgroundColor(Color::srgb_u8(36, 36, 36)),
+            sheet::background("bosstiary.letter"),
             HoverText(hover.into()),
             ChildOf(parent),
         ))
@@ -98,12 +99,13 @@ pub(super) fn type_icon(commands: &mut Commands, skins: &Skins, parent: Entity, 
     );
     let place = commands
         .spawn((
-            Node {
-                width: px(13.),
-                height: px(13.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.type",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             HoverText(hover.into()),
             ChildOf(parent),
         ))
@@ -236,15 +238,17 @@ pub fn page(
             Window,
             bevy::ui_widgets::ScrollArea,
             super::super::dialog::RememberScroll("bosstiary", tab as u32),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.content",
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_grow: 1.,
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(content),
         ))
         .id();
@@ -262,34 +266,37 @@ pub fn page(
     let bottom = node(
         commands,
         content,
-        Node {
-            // Only the list of all bosses has pages and a search.
-            display: if tab == BossTab::Catalogue {
-                Display::Flex
-            } else {
-                Display::None
+        sheet::styled(
+            "bosstiary.footer",
+            Node {
+                // Only the list of all bosses has pages and a search.
+                display: if tab == BossTab::Catalogue {
+                    Display::Flex
+                } else {
+                    Display::None
+                },
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::End,
+                ..default()
             },
-            width: percent(100.),
-            height: px(20.),
-            margin: UiRect::top(px(5.)),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::End,
-            ..default()
-        },
+        ),
     );
     let pager = node(
         commands,
         bottom,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            width: percent(100.),
-            height: px(20.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.pager",
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     let main = match tab {
         BossTab::Catalogue => {
@@ -369,12 +376,14 @@ pub(super) fn legend(commands: &mut Commands, skins: &Skins, parent: Entity) {
         let marks = node(
             commands,
             line,
-            Node {
-                width: px(50.),
-                justify_content: JustifyContent::End,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "bosstiary.legend.stars",
+                Node {
+                    justify_content: JustifyContent::End,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         stars(commands, skins, marks, stage, true);
         label(commands, skins, line, text, ink);

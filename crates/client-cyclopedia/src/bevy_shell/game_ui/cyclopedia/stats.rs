@@ -5,6 +5,7 @@ use super::{
     hints, purchases, rows,
     widgets::{Scene, localized, sized_button},
 };
+use crate::bevy_shell::ui::sheet;
 use crate::{
     bevy_shell::game_ui::{
         art::skill_icon,
@@ -206,21 +207,20 @@ pub(super) fn general(
     let facts = scene.facts;
     let columns = draw.node(
         parent,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            column_gap: px(4.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.general",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let left = half(draw, columns);
     crate::bevy_shell::game_ui::parts::mark(
         draw.commands,
         columns,
-        Node {
-            width: px(1.),
-            ..default()
-        },
+        sheet::layout("cyclopedia.divider", Node::default()),
         grey(20),
     );
     let right = half(draw, columns);
@@ -397,24 +397,26 @@ fn skill(
     // The icon stands beside the bar.
     let row = draw.node(
         right,
-        Node {
-            width: percent(100.),
-            height: px(9.),
-            margin: UiRect::top(px(2. - LINE_GAP)),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.skill.bar",
+            Node {
+                width: percent(100.),
+                margin: UiRect::top(px(2. - LINE_GAP)),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let icon = draw.node(
         row,
-        Node {
-            width: px(9.),
-            height: px(9.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.skill.icon",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     if let Some(image) = scene
         .icons

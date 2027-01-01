@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{local_art::controls::Sign, ui::window_layout::ContentMenu};
 use bevy::{
     input_focus::tab_navigation::TabIndex,
@@ -40,37 +41,41 @@ pub fn build(
         .id();
     commands.entity(transcript_parent).add_child(transcript);
     let controls = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "npc.controls",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(controls);
     let row = commands
         .spawn((
-            Name::new("npc.keywords"),
             ScrollArea,
-            Node {
-                width: percent(100.),
-                height: px(35.),
-                column_gap: px(5.),
-                overflow: Overflow::scroll_x(),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "npc.keywords",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_x(),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(controls),
         ))
         .id();
     let keywords = commands
         .spawn((
-            Node {
-                column_gap: px(5.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "npc.keyword_list",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id();
@@ -89,28 +94,29 @@ pub fn build(
     // The words and the chat mode share one line at the bottom, as in the original.
     let input = commands
         .spawn((
-            Name::new("npc.input"),
-            Node {
-                width: percent(100.),
-                height: px(16.),
-                column_gap: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "npc.input",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(controls),
         ))
         .id();
     let frame = commands
         .spawn((
-            Name::new("npc.words"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: px(16.),
-                ..default()
-            },
+            sheet::styled(
+                "npc.words",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    ..default()
+                },
+            ),
             ChildOf(input),
         ))
         .id();
@@ -126,12 +132,13 @@ pub fn build(
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                height: px(16.),
-                padding: UiRect::axes(px(4.), px(1.)),
-                ..default()
-            },
+            sheet::styled(
+                "npc.message",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(frame).add_child(message);
@@ -163,12 +170,13 @@ pub fn build(
     let progress = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
         .try_insert((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(180.),
-                top: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "npc.progress",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -279,15 +287,15 @@ fn word_button(
     word: &str,
 ) -> Entity {
     let entity = button(commands, skin, parent, control, word, 35.);
-    commands.entity(entity).try_insert(Node {
-        min_width: px(35.),
-        height: px(35.),
-        padding: UiRect::horizontal(px(5.)),
-        flex_shrink: 0.,
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        ..default()
-    });
+    commands.entity(entity).try_insert(sheet::styled(
+        "npc.word_button",
+        Node {
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    ));
     entity
 }
 pub fn button(

@@ -6,6 +6,7 @@ use crate::bevy_shell::game_ui::{
     parts::{Cells, ListSpec, SearchSpec, check_box, combo, list, search},
     spell_art,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_0287_actor_spell_catalog::view::SPELLBOOK_GROUPS;
 use bevy::{input_focus::tab_navigation::TabGroup, text::LineBreak, ui_widgets::ScrollArea};
 use std::time::Duration;
@@ -19,7 +20,7 @@ fn grey(value: u8) -> Color {
     Color::srgb_u8(value, value, value)
 }
 
-fn node(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+fn node(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     commands.spawn((node, ChildOf(parent))).id()
 }
 
@@ -41,16 +42,18 @@ fn section(commands: &mut Commands, skin: &Skins, parent: Entity, title: &str) -
     let area = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                padding: px(5.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(GAP),
-                ..default()
-            },
+            sheet::styled(
+                "archive.section",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(GAP),
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -125,14 +128,16 @@ pub fn build(
     let content = node(
         commands,
         window.body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            column_gap: px(10.),
-            ..default()
-        },
+        sheet::styled(
+            "archive.content",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let column = |width: Val, grow: f32| Node {
         width,
@@ -201,18 +206,19 @@ pub fn build(
     let shown = section(commands, skin, right, "Spell / Rune Information");
     let details = commands
         .spawn((
-            Name::new("archive.details"),
             ScrollArea,
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                padding: px(12.).all(),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "archive.details",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(shown),
         ))
         .id();
@@ -300,14 +306,16 @@ pub(super) fn row(commands: &mut Commands, skin: &Skins, cell: Entity, name: &st
     let area = node(
         commands,
         cell,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            padding: UiRect::left(px(5.)),
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "archive.spell",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     commands.entity(area).try_insert(Pickable::IGNORE);
     commands
@@ -344,39 +352,42 @@ pub(super) fn detail(
     let head = node(
         commands,
         area,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            column_gap: px(10.),
-            margin: UiRect::bottom(px(12.)),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "archive.detail.head",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     if let Some(cell) = detail.icon {
         commands.spawn((
-            Name::new("archive.icon"),
             spell_art::image(assets, cell),
-            Node {
-                width: px(32.),
-                height: px(32.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "archive.icon",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(head),
         ));
     }
     let names = node(
         commands,
         head,
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2.),
-            ..default()
-        },
+        sheet::styled(
+            "archive.detail.names",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     text(commands, skin, names, &detail.name, 246);
     if !detail.words.is_empty() {
@@ -386,13 +397,14 @@ pub(super) fn detail(
         let row = node(
             commands,
             area,
-            Node {
-                width: percent(100.),
-                min_height: px(18.),
-                flex_shrink: 0.,
-                margin: UiRect::bottom(px(4.)),
-                ..default()
-            },
+            sheet::styled(
+                "archive.detail.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         let caption = text(
             commands,
@@ -401,11 +413,13 @@ pub(super) fn detail(
             &format!("{}:", labels::caption(title)),
             144,
         );
-        commands.entity(caption).try_insert(Node {
-            width: px(110.),
-            flex_shrink: 0.,
-            ..default()
-        });
+        commands.entity(caption).try_insert(sheet::styled(
+            "archive.detail.caption",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ));
         let value = text(commands, skin, row, value, 192);
         commands.entity(value).try_insert(Node {
             flex_grow: 1.,
@@ -416,11 +430,13 @@ pub(super) fn detail(
     }
     if !detail.note.is_empty() {
         let note = text(commands, skin, area, &detail.note, 192);
-        commands.entity(note).try_insert(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            margin: UiRect::top(px(8.)),
-            ..default()
-        });
+        commands.entity(note).try_insert(sheet::styled(
+            "archive.detail.note",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ));
     }
 }

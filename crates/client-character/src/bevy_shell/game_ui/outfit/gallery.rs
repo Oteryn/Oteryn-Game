@@ -1,5 +1,6 @@
 //! Local preview controls for the signed-in character's gallery.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::cyclopedia_character::gallery::Kind as EntryKind;
 use oteryn_client_ui::cyclopedia_character::{Gallery as GalleryModel, Intent as GalleryIntent};
 
@@ -31,12 +32,13 @@ impl Gallery {
         {
             let label = commands
                 .spawn(source::button_caption(title, skin.font.clone()))
-                .try_insert(Node {
-                    position_type: PositionType::Absolute,
-                    top: px(70.),
-                    left: px(98.),
-                    ..default()
-                })
+                .try_insert(sheet::styled(
+                    "outfit.preview.title",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(picture).add_child(label);
         }

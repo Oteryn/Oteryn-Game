@@ -1,5 +1,6 @@
 //! Preference and Soulseal controls reuse the retained Task Board and fight owners.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 #[derive(Clone, PartialEq, Eq)]
 pub enum Action {
     Preferred(u8, String),
@@ -357,13 +358,14 @@ pub(super) fn search_controls(
     let bar = |commands: &mut Commands| {
         commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    margin: px(5.).bottom(),
-                    column_gap: px(8.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "task_board.search.bar",
+                    Node {
+                        width: percent(100.),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(head),
             ))
             .id()
@@ -374,11 +376,7 @@ pub(super) fn search_controls(
     let border = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(240.),
-                padding: px(3.).all(),
-                ..default()
-            },
+            sheet::styled("task_board.search.frame", Node::default()),
             ChildOf(controls),
         ))
         .id();
@@ -392,11 +390,13 @@ pub(super) fn search_controls(
         source::font(skins.font.clone(), false),
         TextColor(source::TEXT_COLOR),
         bevy::input_focus::tab_navigation::TabIndex(0),
-        Node {
-            height: px(16.),
-            width: percent(100.),
-            ..default()
-        },
+        sheet::styled(
+            "task_board.search.field",
+            Node {
+                width: percent(100.),
+                ..default()
+            },
+        ),
         ChildOf(border),
     ));
     if state.tab == Tab::Soulseals {

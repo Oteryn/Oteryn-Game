@@ -3,6 +3,7 @@ use super::super::{
     parts::{self, HoverText},
 };
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::imbue::equipment_tracker::Timer;
 use oteryn_session::ItemEntry;
 
@@ -85,14 +86,15 @@ fn initials(name: &str) -> String {
 pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, rows: &[Row]) {
     for row in rows {
         let line = commands
-            .spawn(Node {
-                width: percent(100.),
-                height: px(37.),
-                flex_shrink: 0.,
-                column_gap: px(3.),
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "imbuement_tracker.line",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(parent).add_child(line);
         let mut previous = 0;
@@ -107,16 +109,17 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
             let cell = commands
                 .spawn((
                     source::frame(skins.inset.clone(), [1.; 4]),
-                    Node {
-                        width: px(34.),
-                        margin: UiRect::left(px(37. * gap as f32)),
-                        flex_direction: FlexDirection::Column,
-                        height: px(34.),
-                        flex_shrink: 0.,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "imbuement_tracker.cell",
+                        Node {
+                            margin: UiRect::left(px(37. * gap as f32)),
+                            flex_direction: FlexDirection::Column,
+                            flex_shrink: 0.,
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands.entity(line).add_child(cell);
@@ -132,11 +135,7 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                             color: Color::NONE,
                             ..default()
                         },
-                        Node {
-                            width: px(32.),
-                            height: px(32.),
-                            ..default()
-                        },
+                        sheet::styled("imbuement_tracker.icon", Node::default()),
                         Pickable::IGNORE,
                     ))
                     .id();
@@ -190,15 +189,16 @@ pub(super) fn header(
 ) {
     let header = commands
         .spawn((
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
-            Node {
-                width: percent(100.),
-                height: px(16.),
-                column_gap: px(1.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::background("imbuement_tracker.header"),
+            sheet::styled(
+                "imbuement_tracker.header",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(header);

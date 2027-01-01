@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use model::task_board::full::WeeklyResults;
 
 #[derive(Component, Clone, PartialEq, Eq)]
@@ -63,17 +64,14 @@ pub(super) fn project(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(320.),
-                max_width: percent(96.),
-                padding: UiRect {
-                    top: px(29.),
-                    ..px(16.).all()
+            sheet::styled(
+                "task_board.results",
+                Node {
+                    max_width: percent(96.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            ),
             ChildOf(root),
         ))
         .id();

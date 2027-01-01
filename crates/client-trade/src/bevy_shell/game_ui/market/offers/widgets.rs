@@ -4,6 +4,7 @@ use super::super::{
     widgets::{button as navigation, button_node, gap, label, line, separator, spaced, term},
 };
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::{EditableTextFilter, TextCursorStyle},
@@ -67,15 +68,16 @@ pub(in super::super) fn browse(
                     commands
                         .entity(entity)
                         .try_insert((
-                            Name::new(NAMES[2][side]),
                             Quantity::Accept(side),
                             // The total stands beside the slider.
-                            Node {
-                                width: percent(100.),
-                                align_items: AlignItems::Center,
-                                column_gap: px(15.),
-                                ..default()
-                            },
+                            sheet::styled(
+                                NAMES[2][side],
+                                Node {
+                                    width: percent(100.),
+                                    align_items: AlignItems::Center,
+                                    ..default()
+                                },
+                            ),
                         ))
                         .observe(change_amount);
                     entity
@@ -240,26 +242,29 @@ fn form(
     let sell = selling(state);
     let form = commands
         .spawn((
-            Name::new("market.create"),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "market.create",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     label(commands, skin, form, "Create Offer:");
     let area = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(15.),
-                ..default()
-            },
+            sheet::styled(
+                "market.create.columns",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(form),
         ))
         .id();
@@ -421,13 +426,15 @@ fn form(
 fn part(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
     commands
         .spawn((
-            Node {
-                width,
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "market.create.part",
+                Node {
+                    width,
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -494,7 +501,6 @@ fn price(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     commands
         .spawn((
             Price,
-            Name::new("market.create.price"),
             TextInput,
             text,
             EditableTextFilter::new(|letter| letter.is_ascii_digit()),
@@ -503,11 +509,7 @@ fn price(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                height: px(16.),
-                padding: UiRect::axes(px(4.), px(1.)),
-                ..fixed(150.)
-            },
+            sheet::styled("market.create.price", fixed(150.)),
             source::frame(skin.inset.clone(), [1.; 4]),
             ChildOf(parent),
         ))

@@ -5,6 +5,7 @@ use super::{
     modal::ModalGuard,
     restore_outfit_draft as restore_draft,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::appearance::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
@@ -159,7 +160,7 @@ fn mark_selected(commands: &mut Commands, entity: Entity) {
         .entry::<Node>()
         .and_modify(|mut node| node.border = UiRect::all(px(1.)));
 }
-fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+fn group(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     let child = commands.spawn(node).id();
     commands.entity(parent).add_child(child);
     child
@@ -169,14 +170,19 @@ fn heading(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let bar = group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            height: px(17.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        (
+            sheet::styled(
+                "outfit.heading",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("outfit.heading"),
+        ),
     );
     let text = commands
         .spawn(source::text(
@@ -185,10 +191,7 @@ fn heading(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
         ))
         .try_insert(TextColor(Color::srgb_u8(177, 177, 177)))
         .id();
-    commands
-        .entity(bar)
-        .try_insert(BackgroundColor(Color::srgba_u8(0, 0, 0, 55)))
-        .add_child(text);
+    commands.entity(bar).add_child(text);
 }
 
 type ProjectQueries<'w, 's> = (
@@ -299,24 +302,20 @@ fn project(
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("outfit"),
             GlobalZIndex(175),
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(15.),
-                top: percent(8.),
-                width: px(super::otui::OUTFIT[0]),
-                height: px(super::otui::OUTFIT[1]),
-                max_height: percent(96.),
-                row_gap: px(4.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(36.),
-                    bottom: px(16.),
+            sheet::styled(
+                "outfit.window",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(15.),
+                    top: percent(8.),
+                    width: px(super::otui::OUTFIT[0]),
+                    height: px(super::otui::OUTFIT[1]),
+                    max_height: percent(96.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                ..default()
-            },
+            ),
             bevy::ui_widgets::ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("outfit", 0),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
@@ -325,83 +324,78 @@ fn project(
     let title = group(
         &mut commands,
         root,
-        Node {
-            position_type: PositionType::Absolute,
-            top: px(2.),
-            left: px(3.),
-            right: px(3.),
-            height: px(21.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-    );
-    commands
-        .entity(title)
-        .try_insert((
+        (
+            sheet::styled(
+                "outfit.title",
+                Node {
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             source::DialogCaption,
             Pickable::IGNORE,
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
-        ))
-        .with_child(source::text(
-            caption("Customise Character"),
-            source::font(skin.font.clone(), false),
-        ));
+            sheet::background("outfit.title"),
+        ),
+    );
+    commands.entity(title).with_child(source::text(
+        caption("Customise Character"),
+        source::font(skin.font.clone(), false),
+    ));
     let body = group(
         &mut commands,
         root,
-        Node {
-            height: px(487.),
-            flex_shrink: 0.,
-            column_gap: px(4.),
-            ..default()
-        },
+        sheet::styled(
+            "outfit.body",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let left = group(
         &mut commands,
         body,
-        Node {
-            width: px(469.),
-            row_gap: px(4.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "outfit.left",
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let top = layout::panel(&mut commands, &skin, left, "Preview", 469., 220., true);
     let controls = group(
         &mut commands,
         top,
-        Node {
-            width: px(118.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "outfit.controls",
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let scene = group(
         &mut commands,
         top,
-        Node {
-            width: px(335.),
-            height: px(189.),
-            overflow: Overflow::clip(),
-            border: px(1.).all(),
-            ..default()
-        },
+        (
+            sheet::styled(
+                "outfit.preview",
+                Node {
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
+            sheet::border_color("outfit.preview"),
+            sheet::background("outfit.preview"),
+        ),
     );
-    commands.entity(scene).try_insert((
-        Name::new("outfit.preview"),
-        BorderColor::all(Color::srgb_u8(34, 34, 34)),
-        BackgroundColor(Color::srgb_u8(72, 72, 72)),
-    ));
     let bottom = group(
         &mut commands,
         left,
-        Node {
-            height: px(263.),
-            column_gap: px(4.),
-            ..default()
-        },
+        sheet::styled("outfit.bottom", Node::default()),
     );
     let settings = layout::panel(&mut commands, &skin, bottom, "Configure", 130., 263., false);
     let appearance = layout::panel(
@@ -420,12 +414,13 @@ fn project(
     let right = group(
         &mut commands,
         body,
-        Node {
-            width: px(230.),
-            row_gap: px(4.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "outfit.right",
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let filter = layout::panel(&mut commands, &skin, right, "Filter", 230., 50., true);
     layout::checkbox(
@@ -448,29 +443,26 @@ fn project(
     let list = group(
         &mut commands,
         right,
-        Node {
-            height: px(433.),
-            border: px(1.).all(),
-            ..default()
-        },
+        (
+            sheet::styled("outfit.catalogue", Node::default()),
+            sheet::border_color("outfit.catalogue"),
+            sheet::background("outfit.catalogue"),
+        ),
     );
-    commands.entity(list).try_insert((
-        Name::new("outfit.catalogue"),
-        BorderColor::all(Color::srgb_u8(34, 34, 34)),
-        BackgroundColor(Color::srgb_u8(72, 72, 72)),
-    ));
     let catalogue_area = group(
         &mut commands,
         list,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            margin: UiRect::right(px(super::otui::SCROLL_W)),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2.),
-            overflow: Overflow::scroll_y(),
-            ..default()
-        },
+        sheet::styled(
+            "outfit.catalogue.rows",
+            Node {
+                flex_grow: 1.,
+                min_width: px(0.),
+                margin: UiRect::right(px(super::otui::SCROLL_W)),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ),
     );
     commands.entity(catalogue_area).try_insert((
         bevy::ui_widgets::ScrollArea,
@@ -493,18 +485,21 @@ fn project(
     let tabs = group(
         &mut commands,
         appearance,
-        Node {
-            height: px(if state.familiar.enabled { 90. } else { 86. }),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(if state.familiar.enabled { 1. } else { 2. }),
-            padding: px(if state.familiar.enabled { 3. } else { 4. }).all(),
-            ..default()
-        },
+        (
+            sheet::styled(
+                "outfit.tabs",
+                Node {
+                    height: px(if state.familiar.enabled { 90. } else { 86. }),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(if state.familiar.enabled { 1. } else { 2. }),
+                    padding: px(if state.familiar.enabled { 3. } else { 4. }).all(),
+                    ..default()
+                },
+            ),
+            sheet::background("outfit.tabs"),
+        ),
     );
-    commands
-        .entity(tabs)
-        .try_insert(BackgroundColor(Color::srgb_u8(72, 72, 72)));
     let current_outfit = labels
         .get(panel.fields[0].as_str())
         .cloned()
@@ -553,17 +548,17 @@ fn project(
         let value_cell = commands
             .spawn((
                 Pickable::IGNORE,
-                BackgroundColor(Color::srgb_u8(72, 72, 72)),
-                BorderColor::all(Color::srgb_u8(39, 39, 39)),
-                Node {
-                    width: px(213.),
-                    height: px(18.),
-                    border: px(1.).all(),
-                    overflow: Overflow::clip(),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::background("outfit.value"),
+                sheet::border_color("outfit.value"),
+                sheet::styled(
+                    "outfit.value",
+                    Node {
+                        overflow: Overflow::clip(),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
             ))
             .with_child(source::text(
                 value.to_owned(),
@@ -622,12 +617,14 @@ fn project(
         let parts = group(
             &mut commands,
             appearance,
-            Node {
-                justify_content: JustifyContent::Center,
-                column_gap: px(0.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "outfit.parts",
+                Node {
+                    justify_content: JustifyContent::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         let part = state.colour_part;
         for (index, label) in PARTS.iter().enumerate() {
@@ -653,15 +650,16 @@ fn project(
         let palette = group(
             &mut commands,
             appearance,
-            Node {
-                display: Display::Grid,
-                grid_template_columns: RepeatedGridTrack::px(19, 15.),
-                column_gap: px(2.),
-                row_gap: px(2.),
-                align_self: AlignSelf::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "outfit.palette",
+                Node {
+                    display: Display::Grid,
+                    grid_template_columns: RepeatedGridTrack::px(19, 15.),
+                    align_self: AlignSelf::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         for (index, rgb) in catalogue.palette.iter().enumerate() {
             let cell = commands
@@ -672,12 +670,7 @@ fn project(
                         generation,
                         kind: Kind::Colour(part, index),
                     },
-                    Node {
-                        width: px(15.),
-                        height: px(15.),
-                        border: UiRect::all(px(2.)),
-                        ..default()
-                    },
+                    sheet::layout("outfit.palette.cell", Node::default()),
                     BorderColor::all(if selected == Some(index) {
                         Color::WHITE
                     } else {
@@ -785,16 +778,16 @@ fn project(
         let picture = commands
             .spawn((
                 ImageNode::new(handle),
-                Node {
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Start,
-                    position_type: PositionType::Absolute,
-                    left: px(7.),
-                    top: px(-63.),
-                    width: px(192.),
-                    height: px(192.),
-                    ..default()
-                },
+                sheet::styled(
+                    "outfit.preview.picture",
+                    Node {
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Start,
+                        position_type: PositionType::Absolute,
+                        top: px(-63.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         state.gallery.attach_title(&mut commands, &skin, picture);
@@ -854,32 +847,33 @@ fn project(
             true,
         );
     }
-    let separator = group(
+    group(
         &mut commands,
         root,
-        Node {
-            height: px(2.),
-            flex_shrink: 0.,
-            border: UiRect::bottom(px(1.)),
-            margin: UiRect::bottom(px(6.)),
-            ..default()
-        },
+        (
+            sheet::styled(
+                "outfit.separator",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::border_color("outfit.separator"),
+            sheet::background("outfit.separator"),
+            crate::bevy_shell::local_art::skin::Dress::Groove,
+        ),
     );
-    commands.entity(separator).try_insert((
-        BorderColor::all(Color::srgb_u8(112, 112, 112)),
-        BackgroundColor(Color::srgb_u8(31, 31, 31)),
-        crate::bevy_shell::local_art::skin::Dress::Groove,
-    ));
     let footer = group(
         &mut commands,
         root,
-        Node {
-            column_gap: px(4.),
-            height: px(20.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "outfit.footer",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let preview = commands
         .spawn(source::button_caption(

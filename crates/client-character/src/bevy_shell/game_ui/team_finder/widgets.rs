@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
@@ -128,20 +129,16 @@ pub(super) fn build(
     let dialog = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            Name::new("team_finder.window"),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(753.),
-                height: px(543.),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect {
-                    top: px(29.),
-                    ..px(16.).all()
+            sheet::styled(
+                "team_finder.window",
+                Node {
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(dialog);
@@ -194,24 +191,28 @@ fn join_page(
     // The keyboard reaches the name first; Tibia draws the level left of it.
     let halves = commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::RowReverse,
-                justify_content: JustifyContent::SpaceBetween,
-                column_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.halves",
+                Node {
+                    flex_direction: FlexDirection::RowReverse,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
             ChildOf(filter),
         ))
         .id();
     let [right, left] = std::array::from_fn(|_| {
         commands
             .spawn((
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::SpaceBetween,
-                    row_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "team_finder.half",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..default()
+                    },
+                ),
                 ChildOf(halves),
             ))
             .id()
@@ -233,12 +234,13 @@ fn join_page(
     right_caption(commands, skins, line, || tr!("Activity"), 94.);
     let boxes = commands
         .spawn((
-            Node {
-                width: px(170.),
-                flex_wrap: FlexWrap::Wrap,
-                row_gap: px(1.),
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.boxes",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             ChildOf(line),
         ))
         .id();
@@ -248,19 +250,17 @@ fn join_page(
     let (list, status) = result_list(commands, skins, page, "team_finder.teams", &TEAMS);
     let info = commands
         .spawn((
-            Name::new("team_finder.info"),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                min_height: px(50.),
-                margin: UiRect::top(px(5.)),
-                padding: px(7.).all(),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.info",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(page),
         ))
         .id();
@@ -304,28 +304,32 @@ fn manage_page(
     });
     let halves = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.manage.halves",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    ..default()
+                },
+            ),
             ChildOf(page),
         ))
         .id();
     let [left, right] = std::array::from_fn(|_| {
         commands
             .spawn((
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "team_finder.manage.half",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        min_height: px(0.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 ChildOf(halves),
             ))
             .id()
@@ -336,15 +340,17 @@ fn manage_page(
     let fields = commands
         .spawn((
             ScrollArea,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.fields",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(form),
         ))
         .id();
@@ -469,15 +475,16 @@ fn page_root(commands: &mut Commands, dialog: Entity, tab: Tab, name: &'static s
     commands
         .spawn((
             tab,
-            Name::new(name),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                name,
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(dialog),
         ))
         .id()
