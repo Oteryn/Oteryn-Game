@@ -516,6 +516,7 @@ mod access;
 mod batch17_claim;
 mod batch28_remote;
 mod batch40_history;
+mod explained;
 mod pictures;
 
 #[test]

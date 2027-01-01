@@ -11,11 +11,7 @@ impl Outbox {
             ..Default::default()
         };
     }
-    pub fn premium_game_result(
-        &self,
-        command: &FeatureCommand,
-        result: &GatedCommandResult,
-    ) {
+    pub fn premium_game_result(&self, command: &FeatureCommand, result: &GatedCommandResult) {
         lock(&self.0).premium_game.apply(command, result);
     }
 }
@@ -29,14 +25,34 @@ impl PlayLink {
         let view = &lock(&self.mailbox).premium_game.view;
         (view.feedback.clone(), view.facts())
     }
+    /// Whether the own account is Premium, once known; a window that shows it asks again every
+    /// 30 seconds.
+    #[cfg(bevy_shell)]
+    pub fn premium_watch(&self) -> Option<bool> {
+        let (premium, ask) = {
+            let panel = &lock(&self.mailbox).premium_game;
+            let ask = panel
+                .started
+                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30));
+            (panel.view.current_premium(), ask && !panel.pending)
+        };
+        if ask {
+            self.premium_overview_refresh();
+        }
+        premium
+    }
     pub fn premium_overview_refresh(&self) {
         submit(&mut lock(&self.mailbox), &self.commands);
     }
     pub fn premium_overview_open(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Premium, &self.commands, |mailbox, commands| {
-            submit(mailbox, commands);
-        });
+        mailbox.open_panel_read(
+            crate::play::activity_scope::PanelRead::Premium,
+            &self.commands,
+            |mailbox, commands| {
+                submit(mailbox, commands);
+            },
+        );
     }
 }
 
@@ -51,7 +67,9 @@ fn submit(
     }
 }
 
-pub(in crate::play) fn premium_form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
+pub(in crate::play) fn premium_form(
+    _link: &PlayLink,
+) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
     Form {
         title: "Oteryn Premium overview",

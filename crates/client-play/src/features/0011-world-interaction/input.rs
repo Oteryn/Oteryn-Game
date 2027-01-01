@@ -19,10 +19,10 @@ impl PlayView {
 
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Action, Command};
-use oteryn_client_ui::world_interaction::menu::Menu;
 /// How near an NPC the server lets the player talk to it.
 #[cfg(bevy_shell)]
 use oteryn_client_ui::npc_dialogue::npc_service::TALK_RANGE_TILES as TALK_RANGE;
+use oteryn_client_ui::world_interaction::menu::Menu;
 
 /// The map data does not tell which object is a bed. As in the reference, a bed is used with "Use",
 /// which sends the same command, so no tile gets an entry of its own for it.
@@ -313,6 +313,34 @@ impl PlayView {
                 oteryn_client_ui::imbue::Intent::Refresh,
             );
             mailbox.imbue.open = true;
+            mailbox.world_context.feedback = None;
+            mailbox.world_context.feedback_at = None;
+            return true;
+        }
+        // A reward shrine opens the Reward Wall, which asks the server for it by itself.
+        if matches!(action, Action::Use | Action::Open)
+            && matches!(
+                menu.target,
+                oteryn_client_runtime::world_interaction::Target::Object(_)
+            )
+            && let Some(tile) = menu.tile
+            && self
+                .own()
+                .x
+                .abs_diff(tile.x)
+                .max(self.own().y.abs_diff(tile.y))
+                <= 1
+            && let Some(crate::play::GroundItem::Map { item, .. }) = self.scene.item_target_at(tile)
+            && crate::play::feature_0182_daily_reward::input::is_reward_shrine(item.appearance_id)
+            && mailbox.daily_reward.selected
+            && !mailbox.world_input_blocked()
+        {
+            crate::play::feature_0182_daily_reward::input::enqueue(
+                &mut mailbox,
+                &link.commands,
+                oteryn_client_ui::daily_reward::Intent::Refresh,
+            );
+            mailbox.daily_reward.open = true;
             mailbox.world_context.feedback = None;
             mailbox.world_context.feedback_at = None;
             return true;
