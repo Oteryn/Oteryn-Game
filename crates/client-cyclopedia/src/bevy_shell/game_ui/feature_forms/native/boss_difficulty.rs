@@ -1,6 +1,7 @@
 //! The difficulty of the next fight against one boss.
 use super::*;
 use crate::bevy_shell::local_art::{Art, skin::ButtonColor};
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::boss_difficulty::{MAX_DIFFICULTY, Reply, boss_maximum};
 use oteryn_client_ui::{boss_difficulty::panel_text, boss_encounter::boss_label};
 
@@ -96,23 +97,25 @@ fn build(body: &mut Body, page: Entity) {
     body.rule(left);
     let stage = body.node(
         left,
-        Node {
-            height: px(150.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "boss_difficulty.stage",
+            Node {
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     body.commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: px(0.),
-            left: percent(50.),
-            margin: UiRect::left(px(-69.)),
-            width: px(138.),
-            height: px(144.),
-            ..default()
-        },
+        sheet::styled(
+            "boss_difficulty.podium",
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(0.),
+                left: percent(50.),
+                ..default()
+            },
+        ),
         Dress::Back(PODIUM),
         Pickable::IGNORE,
         ChildOf(stage),
@@ -153,15 +156,16 @@ fn build(body: &mut Body, page: Entity) {
     body.status(answer, 100.);
     let fight = body.node(
         right,
-        Node {
-            width: px(206.),
-            height: px(87.),
-            align_self: AlignSelf::Center,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "boss_difficulty.fight",
+            Node {
+                align_self: AlignSelf::Center,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     body.commands.entity(fight).try_insert(Dress::Back(START));
     if let Some(start) = body.button(fight, Some(2)) {

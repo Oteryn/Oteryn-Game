@@ -1,5 +1,6 @@
 //! Offline guide browsing; reading progress is local to the current session.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::{lfmt, localization::tr};
 use oteryn_client_ui_bevy as source;
 
@@ -235,13 +236,15 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
                 font.font_size = bevy::text::FontSize::Px(11.);
             }
             world.entity_mut(body).insert((
-                TextColor(Color::srgb_u8(212, 212, 212)),
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    margin: UiRect::bottom(px(5.)),
-                    ..default()
-                },
+                sheet::text_color("notices.text"),
+                sheet::styled(
+                    "notices.text",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ));
         }
     });

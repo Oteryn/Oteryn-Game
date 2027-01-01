@@ -1,5 +1,6 @@
 //! The Outfit Memorial: golden and token outfits, and the talk with the NPC who gives them.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::appearance::MemorialPanel;
 use parts::LocalPicture;
 
@@ -83,13 +84,15 @@ fn build(body: &mut Body, page: Entity) {
     let left = body.panel(columns, 172., "");
     let stage = body.node(
         left,
-        Node {
-            height: px(112.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "memorial.stage",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     body.commands
         .entity(stage)

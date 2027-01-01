@@ -1,6 +1,7 @@
 //! Lists of what the account has: achievements, punishments and Premium. The line below a list
 //! describes the picked row.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::premium_overview::State as Premium;
 use oteryn_client_ui::sanction_record::{notes, rows as sanction_rows};
 
@@ -127,13 +128,15 @@ fn build_achievements(body: &mut Body, page: Entity) {
     body.list(page, 194., Cells::Rows(16.), rows);
     let place = body.node(
         page,
-        Node {
-            width: percent(100.),
-            height: px(28.),
-            flex_shrink: 0.,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "achievements.answer",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     body.live(place, 1);
     let line = body.row(page, 5.);

@@ -4,6 +4,7 @@ use crate::bevy_shell::game_ui::{
     GameRegions,
     art::{self, ArtSlot, LocalIcons, skill_icon},
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, text::FontSize};
 use oteryn_client_ui::localization::tr;
 use oteryn_client_ui_bevy as source;
@@ -137,16 +138,18 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
             Banner,
             bevy::ui_widgets::Button,
             Pickable::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(10.),
-                left: percent(50.),
-                margin: UiRect::left(px(-WIDTH / 2.)),
-                width: px(WIDTH),
-                height: px(HEIGHT),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "banner.place",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(50.),
+                    margin: UiRect::left(px(-WIDTH / 2.)),
+                    width: px(WIDTH),
+                    height: px(HEIGHT),
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             GlobalZIndex(31),
         ))
         .observe(super::click)
@@ -158,15 +161,17 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
         .spawn((
             Paper,
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                height: percent(100.),
-                border: UiRect::all(px(2.)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 41, 30)),
-            BorderColor::all(Color::srgb_u8(125, 98, 62)),
+            sheet::styled(
+                "banner.paper",
+                Node {
+                    position_type: PositionType::Absolute,
+                    height: percent(100.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
+            sheet::background("banner.paper"),
+            sheet::border_color("banner.paper"),
         ))
         .id();
     commands.entity(banner).add_child(paper);

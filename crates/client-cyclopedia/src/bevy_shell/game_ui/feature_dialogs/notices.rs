@@ -1,5 +1,6 @@
 //! Notifications retain the core expiry/preferences; death follows authoritative vitals.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::window_drag::DraggableDialog;
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
@@ -65,13 +66,15 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             Banner,
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(72.),
-                left: percent(20.),
-                max_width: percent(55.),
-                ..default()
-            },
+            sheet::styled(
+                "notices.banner",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(20.),
+                    max_width: percent(55.),
+                    ..default()
+                },
+            ),
             GlobalZIndex(30),
         ))
         .try_insert(TextLayout::default());
@@ -83,14 +86,16 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
     let scroll = commands
         .spawn((
             ScrollArea,
-            Node {
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                min_height: px(0.),
-                max_height: px(380.),
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "notices.scroll",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    min_height: px(0.),
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let text = commands
@@ -111,16 +116,19 @@ fn overlay<C: Component>(commands: &mut Commands, z: i32, marker: C) -> Entity {
             marker,
             GameModal,
             GlobalZIndex(z),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0., 0., 0., 0.4)),
+            sheet::styled(
+                "notices.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            sheet::background("notices.overlay"),
         ))
         .id()
 }
@@ -133,20 +141,15 @@ fn notice_panel(commands: &mut Commands, skins: &Skins, overlay: Entity, title: 
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(500.),
-                max_width: percent(95.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(26.),
-                    bottom: px(12.),
-                    left: px(12.),
-                    right: px(12.),
+            sheet::styled(
+                "notices.window",
+                Node {
+                    max_width: percent(95.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            ),
         ))
         .id();
     source::dialog_caption(commands, panel, title, skins.font.clone());

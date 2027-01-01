@@ -2,6 +2,7 @@
 use super::super::podium::Stage;
 use super::*;
 use crate::bevy_shell::local_art::controls::ButtonArt;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::house_podium::{Listing, direction_label};
 
 pub(super) static WINDOW: Window = Window {
@@ -240,14 +241,15 @@ fn build(body: &mut Body, page: Entity) {
     );
     let stage = body.node(
         middle,
-        Node {
-            width: px(320.),
-            height: px(192.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "podium.stage",
+            Node {
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     body.commands
         .entity(stage)

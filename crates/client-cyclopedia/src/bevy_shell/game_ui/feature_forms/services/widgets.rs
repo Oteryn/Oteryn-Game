@@ -1,5 +1,6 @@
 //! The pieces of the native bodies, in the look of the parts of the large windows.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 /// The number of a list or selector in the window's content.
 #[derive(Component, Clone, Copy, Debug)]
@@ -84,12 +85,14 @@ impl Body<'_, '_, '_> {
     pub fn columns<const N: usize>(&mut self, shares: [f32; N]) -> [Entity; N] {
         let row = self.node(
             self.panel,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "service.columns",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         shares.map(|share| {
             self.node(
@@ -148,13 +151,15 @@ impl Body<'_, '_, '_> {
         let frame = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    height: px(height),
-                    flex_shrink: 0.,
-                    padding: px(3.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "service.log",
+                    Node {
+                        width: percent(100.),
+                        height: px(height),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 source::frame(self.skin.inset.clone(), [1.; 4]),
                 ChildOf(parent),
             ))
@@ -255,13 +260,14 @@ impl Body<'_, '_, '_> {
             TextColor(source::TEXT_COLOR),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
-            Node {
-                width,
-                height: px(20.),
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(4.), px(3.)),
-                ..default()
-            },
+            sheet::styled(
+                "service.field",
+                Node {
+                    width,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             source::frame(self.skin.inset.clone(), [1.; 4]),
             ChildOf(parent),
         ));
@@ -314,15 +320,16 @@ impl Body<'_, '_, '_> {
     pub fn portrait(&mut self, parent: Entity) {
         self.commands.spawn((
             Portrait,
-            Node {
-                width: px(98.),
-                height: px(98.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "service.portrait",
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             source::frame(self.skin.inset.clone(), [1.; 4]),
             ChildOf(parent),
         ));
@@ -331,13 +338,15 @@ impl Body<'_, '_, '_> {
     /// The groove between two parts of the window.
     pub fn rule(&mut self) {
         self.commands.spawn((
-            Node {
-                width: percent(100.),
-                height: px(2.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            sheet::styled(
+                "service.groove",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background("service.groove"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
             ChildOf(self.panel),
         ));
@@ -361,16 +370,18 @@ pub fn cell(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str, 
     let rest = width == 0.;
     let column = commands
         .spawn((
-            Node {
-                width: if rest { Val::Auto } else { px(width) },
-                flex_grow: if rest { 1. } else { 0. },
-                flex_basis: if rest { px(0.) } else { Val::Auto },
-                flex_shrink: if rest { 1. } else { 0. },
-                min_width: px(0.),
-                padding: px(3.).horizontal(),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "service.cell",
+                Node {
+                    width: if rest { Val::Auto } else { px(width) },
+                    flex_grow: if rest { 1. } else { 0. },
+                    flex_basis: if rest { px(0.) } else { Val::Auto },
+                    flex_shrink: if rest { 1. } else { 0. },
+                    min_width: px(0.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
