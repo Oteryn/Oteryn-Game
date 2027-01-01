@@ -1,6 +1,7 @@
 //! The player's own pictures on the Task Board.
 use super::*;
 use crate::bevy_shell::game_ui::parts;
+use crate::bevy_shell::ui::sheet;
 
 const fn board(file: &'static str, width: u32, height: u32) -> LocalPicture {
     LocalPicture::whole(file, width, height)
@@ -77,13 +78,15 @@ pub(super) fn beside(
     };
     let line = commands
         .spawn((
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(3.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "task_board.beside",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
