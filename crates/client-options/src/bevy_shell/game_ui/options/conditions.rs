@@ -108,8 +108,8 @@ fn line(
                     display: Display::Grid,
                     grid_template_columns: vec![
                         GridTrack::flex(1.),
-                        GridTrack::px(104.),
-                        GridTrack::px(104.),
+                        GridTrack::px(112.),
+                        GridTrack::px(112.),
                         GridTrack::px(30.),
                         GridTrack::px(34.),
                     ],

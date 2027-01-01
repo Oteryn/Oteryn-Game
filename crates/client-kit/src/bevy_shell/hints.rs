@@ -24,6 +24,10 @@ impl Hint {
     }
 }
 
+/// A part whose tooltip also shows while the player has tooltips turned off.
+#[derive(Component)]
+pub struct HintAlways;
+
 #[derive(Component)]
 pub struct HintRoot;
 #[derive(Component)]
@@ -147,7 +151,8 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
                     ..default()
                 },
             ),
-            GlobalZIndex(120),
+            // Above every window; the options stand at 205 over the entry screens.
+            GlobalZIndex(250),
             Pickable::IGNORE,
         ))
         .id();

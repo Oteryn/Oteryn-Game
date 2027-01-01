@@ -1,16 +1,13 @@
-//! Expandable explanations remain in the scrolling page, beside their controls.
+//! The round sign at the end of a row; its tooltip explains the option.
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{
+    hints::{Hint, HintAlways},
+    ui::sheet,
+};
 
-#[derive(Component)]
-struct Help(Entity);
-
-pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: Entity) -> Entity {
-    let Some(explanation) = field.help() else {
-        return editor;
-    };
-    let container = commands.spawn(sheet::named("options.help")).id();
-    let line = commands
+/// A line with an editor or a caption and the sign at its right end.
+fn line(commands: &mut Commands) -> Entity {
+    commands
         .spawn(sheet::styled(
             "options.help.line",
             Node {
@@ -19,48 +16,46 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
                 ..default()
             },
         ))
-        .id();
-    let detail = commands
-        .spawn((
-            Name::new(format!("{}.help.text", field.id)),
-            source::text(
-                localized(explanation),
-                source::font(skins.font.clone(), false),
-            ),
-            sheet::styled_as(
-                "options.help.text",
-                Node {
-                    display: Display::None,
-                    ..default()
-                },
-            ),
-        ))
-        .try_insert(TextLayout::default())
-        .id();
-    let button = sign(commands, &format!("{}.help", field.id));
-    commands
-        .entity(button)
-        .try_insert(Help(detail))
-        .observe(activate);
-    commands.entity(line).add_children(&[editor, button]);
-    commands.entity(container).add_children(&[line, detail]);
-    container
+        .id()
 }
 
-/// The round sign at the right end of a row, 12 pixels wide, with an "i" in it.
-fn sign(commands: &mut Commands, id: &str) -> Entity {
+pub(super) fn wrap(commands: &mut Commands, id: &str, editor: Entity) -> Entity {
+    let line = line(commands);
+    let sign = sign(commands, id, Val::ZERO);
+    commands.entity(line).add_children(&[editor, sign]);
+    line
+}
+
+/// The caption of a list that is no row, with its sign.
+pub(in super::super) fn heading(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    text: &str,
+    id: &str,
+) {
+    let line = line(commands);
+    section::label(commands, line, skins, text);
+    let sign = sign(commands, id, Val::ZERO);
+    commands.entity(line).add_child(sign);
+    commands.entity(parent).add_child(line);
+}
+
+/// A sign of 12 pixels with an "i" in it, `gap` away from what stands on its left.
+pub(in super::super) fn sign(commands: &mut Commands, id: &str, gap: Val) -> Entity {
     let ink = Color::srgb_u8(192, 192, 192);
     let sign = commands
         .spawn((
-            bevy::ui_widgets::Button,
             bevy::picking::hover::Hovered::default(),
-            TabIndex(0),
-            Control::Help,
-            Name::new(id.to_owned()),
+            Hint(localized(metadata::help(id)).to_owned()),
+            HintAlways,
+            Name::new(format!("{id}.help")),
             sheet::styled_as(
                 "options.help.sign",
                 Node {
                     border_radius: BorderRadius::MAX,
+                    align_self: AlignSelf::Center,
+                    margin: UiRect::left(gap),
                     ..default()
                 },
             ),
@@ -84,33 +79,4 @@ fn sign(commands: &mut Commands, id: &str) -> Entity {
         ));
     }
     sign
-}
-
-fn activate(
-    event: On<bevy::ui_widgets::Activate>,
-    targets: Query<&Help>,
-    nodes: Query<&Node>,
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
-    mut commands: Commands,
-) {
-    if !guard.allows(event.entity)
-        || owner.preferences_draft().is_none()
-        || top_server_dialog(&owner)
-    {
-        return;
-    }
-    let Ok(target) = targets.get(event.entity) else {
-        return;
-    };
-    let Ok(node) = nodes.get(target.0) else {
-        return;
-    };
-    let mut node = node.clone();
-    node.display = if node.display == Display::None {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    commands.entity(target.0).try_insert(node);
 }

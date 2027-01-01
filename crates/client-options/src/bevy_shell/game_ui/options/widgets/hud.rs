@@ -82,7 +82,7 @@ fn compact_check(
             .entity(entity)
             .try_insert(bevy::ui::InteractionDisabled);
     }
-    entity
+    help::wrap(commands, row.id, entity)
 }
 
 pub(super) fn build(
@@ -131,7 +131,7 @@ pub(super) fn build(
                     compact_check(commands, skins, checks, draft, row, index > 0)
                 } else {
                     let look = rows::Look {
-                        choice: 128.,
+                        choice: 111.,
                         // All sliders of the column are as long as the longest caption leaves.
                         travel: 92.,
                         ..default()

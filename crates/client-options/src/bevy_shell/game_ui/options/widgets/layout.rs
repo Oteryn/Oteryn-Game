@@ -185,7 +185,7 @@ impl PageView<'_, '_, '_> {
             ),
             ChildOf(line),
         ));
-        for (row, &(name, width)) in fields.iter().zip(names) {
+        for (at, (row, &(name, width))) in fields.iter().zip(names).enumerate() {
             let original = name;
             let name = localized(name);
             let item = checkbox(
@@ -211,6 +211,13 @@ impl PageView<'_, '_, '_> {
                     .try_insert(bevy::ui::InteractionDisabled);
             }
             self.commands.entity(line).add_child(item);
+            // Boxes with the same explanation share the sign after the last of them.
+            let next = fields.get(at + 1);
+            if next.is_none_or(|next| next.help() != row.help()) {
+                let gap = if next.is_none() { Val::Auto } else { Val::ZERO };
+                let sign = help::sign(self.commands, row.id, gap);
+                self.commands.entity(line).add_child(sign);
+            }
         }
     }
     fn bars(&mut self, fields: &[Row]) {

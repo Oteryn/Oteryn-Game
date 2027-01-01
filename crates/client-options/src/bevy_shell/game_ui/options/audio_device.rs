@@ -19,7 +19,13 @@ pub fn build(
     skins: &Skins,
     draft: &crate::play::ReferencePreferences,
 ) {
-    section::label(commands, parent, skins, "Audio Output Device");
+    widgets::help::heading(
+        commands,
+        parent,
+        skins,
+        "Audio Output Device",
+        "sound.device",
+    );
     let bar = section::bar(commands, parent);
     add_choices(commands, bar, skins, &draft.audio_device, vec![]);
     let task = bevy_tasks::IoTaskPool::get().spawn(async { crate::play::audio_device_names() });

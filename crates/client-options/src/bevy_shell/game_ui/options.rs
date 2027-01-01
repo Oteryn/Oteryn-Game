@@ -82,7 +82,6 @@ pub enum Control {
     Step(&'static str, bool),
     Choice(&'static str),
     Select(&'static str, usize),
-    Help,
     Reset,
     Apply,
     Ok,

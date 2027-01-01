@@ -29,7 +29,13 @@ pub fn build(
     skins: &Skins,
     draft: &crate::play::ReferencePreferences,
 ) {
-    section::label(commands, parent, skins, tr!("Skill Order"));
+    widgets::help::heading(
+        commands,
+        parent,
+        skins,
+        tr!("Skill Order"),
+        "hud.skill_order",
+    );
     for (index, family) in families(draft).into_iter().enumerate() {
         let bar = commands
             .spawn((

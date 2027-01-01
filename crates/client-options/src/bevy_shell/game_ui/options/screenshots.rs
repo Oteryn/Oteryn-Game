@@ -15,10 +15,13 @@ pub fn build(
     skins: &Skins,
     draft: &crate::play::ReferencePreferences,
 ) {
-    let label = commands.spawn(source::text(
+    widgets::help::heading(
+        commands,
+        parent,
+        skins,
         "F12 saves a BMP of the window. Folder: absolute path, or empty for the default Oteryn/screenshots folder. Then click Use folder.",
-        source::font(skins.font.clone(), false),
-    )).try_insert((TextLayout::default(), crate::bevy_shell::ui::sheet::named("options.label"))).id();
+        "screenshots.folder",
+    );
     let field = commands
         .spawn((
             Folder(draft.screenshots.effective().directory),
@@ -54,9 +57,7 @@ pub fn build(
         .spawn(source::button_caption("Use folder", skins.font.clone()))
         .id();
     commands.entity(button).add_child(caption);
-    commands
-        .entity(parent)
-        .add_children(&[label, field, button]);
+    commands.entity(parent).add_children(&[field, button]);
     section::label(
         commands,
         parent,
