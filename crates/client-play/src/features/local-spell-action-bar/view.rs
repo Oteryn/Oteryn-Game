@@ -293,7 +293,8 @@ fn slot_timer<'a>(
 ) -> Option<&'a oteryn_client_ui::spell_action_bar::CooldownIcon> {
     use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
     let entries = mailbox.spell_catalog.catalog.entries();
-    let (id, groups) = match mailbox.bar_actions.saved.0.get(&slot) {
+    let saved = mailbox.bar_actions.saved.0.get(&slot);
+    let (id, groups) = match saved.map(|action| assignments::shown_action(mailbox, action)) {
         Some(BarAction::Spell { name, words, .. }) => {
             let entry = ArchiveBindings::matching_spell(name, words, entries)?;
             (entry.cast_index, entry.cooldown_groups.as_slice())
@@ -371,7 +372,7 @@ impl crate::play::PlayLink {
             .0
             .iter()
             .filter_map(|(&slot, action)| {
-                let (definition, subtype) = match action {
+                let (definition, subtype) = match assignments::shown_action(&mailbox, action) {
                     BarAction::Use {
                         definition,
                         sub_type,
@@ -400,6 +401,15 @@ impl crate::play::PlayLink {
             .collect()
     }
 
+    /// The picture of a spell in the sheet of all spells.
+    #[cfg(bevy_shell)]
+    pub fn spell_cell(&self, cast_index: u32) -> Option<u8> {
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        let entries = mailbox.spell_catalog.catalog.entries();
+        let entry = entries.iter().find(|entry| entry.cast_index == cast_index)?;
+        crate::spell::catalogue_icon_cell(entry)
+    }
+
     #[cfg(bevy_shell)]
     pub fn slot_spell_cells(&self) -> Vec<(usize, u8)> {
         use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
@@ -410,7 +420,9 @@ impl crate::play::PlayLink {
         (1..=oteryn_client_runtime::spell::ACTION_BAR_SLOTS)
             .filter_map(|index| {
                 let slot = index - 1;
-                let cell = match mailbox.bar_actions.saved.0.get(&slot) {
+                let saved = mailbox.bar_actions.saved.0.get(&slot);
+                let shown = saved.map(|action| assignments::shown_action(&mailbox, action));
+                let cell = match shown {
                     Some(BarAction::Spell { name, words, .. }) => {
                         catalogue_icon_cell(ArchiveBindings::matching_spell(name, words, entries)?)
                     }
@@ -612,26 +624,9 @@ fn cooldown_bar_icons(
         &mailbox.spell_catalog.catalog,
         now,
     );
-    for icon in &mut icons {
-        if !icon.group {
-            if let Some(info) = mailbox.spell_catalog.info.get(&icon.id) {
-                icon.tooltip = oteryn_client_ui::server_info::spell_text(info);
-            }
-        } else {
-            let mut durations: Vec<_> = mailbox
-                .spell_catalog
-                .info
-                .values()
-                .flat_map(|s| s.group_cooldowns_ms.iter())
-                .filter(|(id, _)| *id == icon.id)
-                .map(|(_, ms)| *ms)
-                .collect();
-            durations.sort_unstable();
-            durations.dedup();
-            if !durations.is_empty() {
-                icon.tooltip = format!("Base durations (ms): {durations:?}");
-            }
-        }
+    for icon in icons.iter_mut().filter(|icon| !icon.group) {
+        let info = mailbox.spell_catalog.info.get(&icon.id);
+        icon.cooldown_ms = info.map(|info| info.cooldown_ms);
     }
     icons
 }

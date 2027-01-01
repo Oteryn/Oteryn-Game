@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Default)]
 pub(in crate::play) struct ItemNames {
     /// `None` keeps an item the server gave no name for, so it is not asked again.
-    known: BTreeMap<u32, Option<String>>,
+    pub(in crate::play) known: BTreeMap<u32, Option<String>>,
     pub(in crate::play) pending: Option<u32>,
 }
 

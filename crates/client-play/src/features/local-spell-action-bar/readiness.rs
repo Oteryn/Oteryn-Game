@@ -23,6 +23,21 @@ fn blocked_aim(mailbox: &Mailbox, action: &BarAction) -> bool {
     }
 }
 
+/// The action of a multiaction that its button shows: the first one a press would do, else the
+/// one that is ready soonest, else the first. Any other action shows itself.
+pub(in crate::play) fn shown_action<'a>(mailbox: &Mailbox, action: &'a BarAction) -> &'a BarAction {
+    let BarAction::Multi { actions } = action else {
+        return action;
+    };
+    actions
+        .iter()
+        .filter_map(|action| Some((remaining_ms(mailbox, action, true)?, action)))
+        .min_by_key(|(remaining, _)| *remaining)
+        .map(|(_, action)| action)
+        .or(actions.first())
+        .unwrap_or(action)
+}
+
 pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
     remaining_ms(mailbox, action, preview) == Some(0)
 }
@@ -64,7 +79,8 @@ pub(super) fn remaining_ms(mailbox: &Mailbox, action: &BarAction, preview: bool)
             ..
         } => {
             if item_source(mailbox, *definition, *sub_type).is_none()
-                || mailbox.world_context.pending
+                // A picture keeps still while the server answers the last use.
+                || (mailbox.world_context.pending && !preview)
             {
                 return None;
             }

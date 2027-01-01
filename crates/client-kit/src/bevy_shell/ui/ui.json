@@ -1565,6 +1565,7 @@
   "action_bar.dragged.icon": {"position": "absolute"},
   "action_editor.overlay": {"height": "100%", "justify": "center", "width": "100%", "position": "absolute", "align": "center"},
   "cooldown.cell": {"justify": "center", "align": "center", "shrink": 0, "background": [31, 31, 31, 255]},
+  "cooldown.line": {"width": 2, "height": 22, "margin": [0, 2, 0, 2], "border": [0, 1, 0, 0], "background": [33, 33, 32, 255], "border_color": [95, 95, 93, 255], "shrink": 0},
   "Cooldown remaining": {"position": "absolute", "width": "100%", "height": "100%"},
   "action_bar.arrow.sheet": {"right": -1, "left": -1, "top": -1, "position": "absolute", "bottom": -1},
   "action_editor.check": {"width": "100%"},

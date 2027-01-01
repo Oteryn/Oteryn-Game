@@ -279,7 +279,20 @@ fn rune_shortcut_shows_cooldown_and_multiaction_previews_fallback()
 -> Result<(), Box<dyn std::error::Error>> {
     on_rune_scenario_stack(|| {
         let (link, _, outbox, _) = rune_fixture(false)?;
+        #[cfg(bevy_shell)]
+        let pictured = || {
+            let items = link.slot_items();
+            items.into_iter().map(|(slot, _)| slot).collect::<Vec<_>>()
+        };
+        // The button of several actions shows the one that a press would do.
+        #[cfg(bevy_shell)]
+        assert_eq!(pictured(), [0, 1]);
         let now = rune_cooldown(&outbox, true);
+        #[cfg(bevy_shell)]
+        {
+            assert_eq!(pictured(), [1], "the spell is next, not the rune");
+            assert_eq!(link.slot_cooldown_fills()[0], 0, "the spell is ready");
+        }
         let labels = link.spell_slot_labels_at(now);
         assert_eq!(labels[1].lines().last(), Some("60000 ms"));
         assert_eq!(labels[0], "1: Next 2/2: Spell");
@@ -710,10 +723,48 @@ fn the_slot_hint_tells_the_cooldown_of_a_spell_and_a_rune() -> Result<(), Box<dy
         let rune = link.slot_hint(1, 50, "", false);
         assert!(rune.starts_with("Action Button 1.02\n"), "{rune}");
         assert!(rune.contains("\n Cooldown:  2s\n"), "{rune}");
+        assert!(rune.contains("Use item"), "{rune}");
+        let item = {
+            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+            let Some(BarAction::Use { definition, .. }) = mailbox.bar_actions.saved.0.get(&1)
+            else {
+                return Err("the rune's action".into());
+            };
+            definition.get()
+        };
+        let name = Some("sudden death rune".to_owned());
+        crate::play::mailbox::lock(&link.mailbox)
+            .item_names
+            .known
+            .insert(item, name);
+        let rune = link.slot_hint(1, 50, "", false);
+        assert!(rune.contains("Use sudden death rune"), "{rune}");
         let spell = link.slot_hint(3, 50, "", false);
         assert!(spell.contains("\n Cooldown:  1.5s\n"), "{spell}");
         let polish = link.slot_hint(3, 50, "", true);
         assert!(polish.contains("\n Odnowienie:  1,5s\n"), "{polish}");
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_carried_rune_is_grey_for_a_character_that_cannot_use_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, _commands, outbox, _) = rune_fixture(false)?;
+        assert!(!link.slot_uses()[1].grey);
+        let mut entries = crate::play::mailbox::lock(&link.mailbox)
+            .spell_catalog
+            .catalog
+            .entries()
+            .to_vec();
+        for entry in &mut entries {
+            entry.available = false;
+        }
+        let catalog = oteryn_session::spell_catalog::encode_catalog(&entries);
+        outbox.spell_catalog_initialize(true, Some(catalog.map_err(|e| format!("{e:?}"))?))?;
+        assert!(link.slot_uses()[1].grey);
         Ok(())
     })
 }

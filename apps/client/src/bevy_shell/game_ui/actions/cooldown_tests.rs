@@ -110,6 +110,15 @@ fn native_cooldown_strip_keeps_groups_expires_spells_and_clears_on_disconnect() 
     assert_eq!(shares.len(), 2);
     assert!(shares.iter().all(|share| *share > 0. && *share <= 100.));
     assert!(has_image_rect(&mut app, Rect::new(20., 20., 40., 40.)));
+    // The groups, then the line, then the spells.
+    let spell = named(&mut app, "Cooldown spell 71").ok_or("spell")?;
+    let line = app
+        .world_mut()
+        .query_filtered::<Entity, With<cooldown::Line>>()
+        .single(app.world())?;
+    let strip = app.world().get::<ChildOf>(line).ok_or("strip")?.parent();
+    let order = app.world().get::<Children>(strip).ok_or("order")?.to_vec();
+    assert_eq!(order, [entity, line, spell]);
     // Confirmed replacements advance the clock without sleeps or local cast prediction.
     replace(&mut app, &outbox, 2, 50100, vec![group()])?;
     assert_eq!(named(&mut app, "Cooldown group 2"), Some(entity));

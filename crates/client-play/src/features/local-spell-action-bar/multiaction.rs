@@ -35,7 +35,7 @@ pub(super) fn activate_multi(
         .and_then(|index| Some((index, actions.into_iter().nth(index)?)))
     else {
         mailbox.spell_bar.feedback =
-            tr!("All multiaction slots are cooling down or unavailable").into();
+            tr!("You are exhausted.").into();
         return;
     };
     let next = index + 1;

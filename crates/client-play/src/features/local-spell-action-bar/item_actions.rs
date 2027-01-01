@@ -32,15 +32,14 @@ pub(super) fn use_item(
     if (mode != ItemUseMode::Use && !mailbox.world_context.use_with)
         || mailbox.world_context.pending
     {
-        mailbox.spell_bar.feedback = tr!("Item use unavailable or awaiting the server").into();
+        mailbox.spell_bar.feedback = tr!("You are exhausted.").into();
         return;
     }
     let source = item_source(mailbox, definition, sub_type).map(|item| item.handle);
     if source.is_none()
         && !definition_fallback(mailbox, definition, sub_type, mode != ItemUseMode::Use)
     {
-        mailbox.spell_bar.feedback =
-            tr!("That item is not visible in inventory or an open container").into();
+        mailbox.spell_bar.feedback = tr!("You cannot use this object.").into();
         return;
     };
     // Without a creature or a tile under the pointer the player picks the target, as OTClient's

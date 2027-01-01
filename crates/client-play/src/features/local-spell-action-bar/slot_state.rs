@@ -56,7 +56,8 @@ fn slot_spell<'a>(
 }
 
 fn slot_use(mailbox: &Mailbox, slot: usize, carried: &[oteryn_session::ItemEntry]) -> SlotUse {
-    let Some(action) = mailbox.bar_actions.saved.0.get(&slot) else {
+    let saved = mailbox.bar_actions.saved.0.get(&slot);
+    let Some(action) = saved.map(|action| super::assignments::shown_action(mailbox, action)) else {
         return SlotUse {
             grey: slot_spell(mailbox, slot, None)
                 .is_some_and(|(entry, _)| !castable(mailbox, entry)),
@@ -87,7 +88,7 @@ fn slot_use(mailbox: &Mailbox, slot: usize, carried: &[oteryn_session::ItemEntry
         grey: !carried.iter().any(|item| {
             item.item_definition_ref == definition
                 && sub_type.is_none_or(|value| item.sub_type == value)
-        }),
+        }) || rune_entry(mailbox, definition).is_some_and(|rune| !rune.available),
         equipped: matches!(action, BarAction::Equip { .. })
             && inventory
                 .equipment
@@ -111,21 +112,30 @@ pub(super) fn missing_item(
     })
 }
 
-fn item_line(mailbox: &Mailbox, action: &BarAction, pl: bool) -> Option<String> {
-    let thing = |definition: NonZeroU32| {
-        if pl {
-            format!("przedmiot {definition}")
-        } else {
-            format!("Object {definition}")
-        }
-    };
+/// The item of an action.
+fn action_item(action: &BarAction) -> Option<NonZeroU32> {
+    match action {
+        BarAction::Use { definition, .. }
+        | BarAction::Equip { definition, .. }
+        | BarAction::ToggleContainer { definition } => Some(*definition),
+        _ => None,
+    }
+}
+
+/// `named` is the name of the item, or nothing until the server tells it.
+fn item_line(
+    mailbox: &Mailbox,
+    action: &BarAction,
+    named: Option<&str>,
+    pl: bool,
+) -> Option<String> {
+    let name = named.unwrap_or(if pl { "przedmiot" } else { "item" });
     let (line, definition, sub_type) = match action {
         BarAction::Use {
             definition,
             sub_type,
             mode,
         } => {
-            let name = thing(*definition);
             let line = match (mode, pl) {
                 (ItemUseMode::Use, false) => format!("Use {name}"),
                 (ItemUseMode::SelfActor, false) => format!("Use {name} on Yourself"),
@@ -166,7 +176,7 @@ fn item_line(mailbox: &Mailbox, action: &BarAction, pl: bool) -> Option<String> 
                 String::new()
             };
             (
-                format!("{verb} {}{tier}", thing(*definition)),
+                format!("{verb} {name}{tier}"),
                 *definition,
                 None,
             )
@@ -175,7 +185,7 @@ fn item_line(mailbox: &Mailbox, action: &BarAction, pl: bool) -> Option<String> 
             format!(
                 "{} {}",
                 if pl { "Otwórz:" } else { "Use" },
-                thing(*definition)
+                name
             ),
             *definition,
             None,
@@ -217,6 +227,7 @@ fn described(
     mailbox: &Mailbox,
     slot: usize,
     action: Option<&BarAction>,
+    named: Option<&str>,
     pl: bool,
 ) -> Option<String> {
     if let Some((entry, parameter)) = slot_spell(mailbox, slot, action) {
@@ -236,7 +247,7 @@ fn described(
         ));
     }
     let action = action?;
-    if let Some(line) = item_line(mailbox, action, pl) {
+    if let Some(line) = item_line(mailbox, action, named, pl) {
         return Some(line);
     }
     Some(match action {
@@ -285,9 +296,18 @@ impl crate::play::PlayLink {
 
     /// The text beside the pointer. `row` is the number of slots of a bar, `key` the slot's key.
     pub fn slot_hint(&self, slot: usize, row: usize, key: &str, pl: bool) -> String {
+        let item = {
+            let mailbox = crate::play::mailbox::lock(&self.mailbox);
+            let action = mailbox.bar_actions.saved.0.get(&slot);
+            action.and_then(action_item)
+        };
+        let named = item.and_then(|item| {
+            let names = self.item_names_in_a_gap(&[item.get()]);
+            names.into_values().next()
+        });
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
         let action = mailbox.bar_actions.saved.0.get(&slot);
-        let described = described(&mailbox, slot, action, pl);
+        let described = described(&mailbox, slot, action, named.as_deref(), pl);
         let key = match (key.is_empty(), pl) {
             (false, _) => key,
             (true, false) => "None",

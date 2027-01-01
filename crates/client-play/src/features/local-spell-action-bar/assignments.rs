@@ -16,7 +16,7 @@ use crate::play::{
 use multiaction::activate_multi;
 pub(in crate::play) use multiaction::{bar_cast_current, open_for_paste};
 use oteryn_session::spell_catalog::SpellCatalogEntry;
-pub(super) use readiness::waits_for_answer;
+pub(super) use readiness::{shown_action, waits_for_answer};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, num::NonZeroU32, time::Instant};
 

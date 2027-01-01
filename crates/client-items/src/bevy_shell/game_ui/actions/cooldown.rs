@@ -1,7 +1,7 @@
 //! Server-observed cooldowns above the console. No timer starts on local activation.
 //! Reference: edubart/otclient dab86e610991092fe8b2471f7de55a7c986b3cd2,
 //! modules/game_cooldown/{cooldown.lua,cooldown.otui}; Global manual §3.8.
-use super::super::otui;
+use super::super::{otui, spell_art};
 use super::*;
 use crate::bevy_shell::ui::sheet;
 
@@ -30,6 +30,9 @@ struct Key(bool, u32);
 struct Remaining;
 #[derive(Component)]
 struct Caption;
+/// The line between the groups and the spells.
+#[derive(Component)]
+pub struct Line;
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Projection<'w, 's> {
@@ -41,6 +44,7 @@ pub struct Projection<'w, 's> {
     fills: Query<'w, 's, (&'static mut Node, &'static mut BackgroundGradient), With<Remaining>>,
     captions: Query<'w, 's, &'static mut Text, With<Caption>>,
     own: Option<Res<'w, super::super::art::LocalIcons>>,
+    lines: Query<'w, 's, (), With<Line>>,
 }
 
 pub fn project(
@@ -74,15 +78,20 @@ pub fn project(
     }
     for (_, key, _, mut hint) in &mut ui.icons {
         if let Some(icon) = icons.iter().find(|icon| *key == Key(icon.group, icon.id)) {
-            let mut next = cooldown_hint(icon, polish());
-            if !icon.tooltip.is_empty() {
-                next.push('\n');
-                next.push_str(&icon.tooltip);
-            }
-            Hint::show(&mut hint, next);
+            Hint::show(&mut hint, cooldown_hint(icon, polish()));
         }
     }
-    for icon in &icons {
+    if ui.lines.is_empty() {
+        commands.spawn((
+            Line,
+            sheet::named("cooldown.line"),
+            sheet::background("cooldown.line"),
+            sheet::border_color("cooldown.line"),
+            Pickable::IGNORE,
+            ChildOf(root),
+        ));
+    }
+    for (place, icon) in icons.iter().enumerate() {
         let key = Key(icon.group, icon.id);
         if let Some((_, _, children, _)) = ui
             .icons
@@ -95,7 +104,10 @@ pub fn project(
                 .any(|image| loaded_images.contains(image.image.id()));
             for child in children.iter() {
                 if let Ok(mut image) = ui.images.get_mut(child) {
-                    let next = image.rect.and_then(|_| group_rect(icon));
+                    // A spell keeps its own cell; the state picks the cell of a group.
+                    let next = image
+                        .rect
+                        .and_then(|cell| group_rect(icon).or((!icon.group).then_some(cell)));
                     let color = picture_color(icon);
                     if image.rect != next || image.color != color {
                         image.rect = next;
@@ -124,6 +136,12 @@ pub fn project(
             };
             let picture = if let Some(own) = own_picture(ui.own.as_deref(), icon) {
                 Some((own, None))
+            } else if let Some(cell) = (!icon.group)
+                .then(|| owner.play.as_ref()?.link.spell_cell(icon.id))
+                .flatten()
+            {
+                let image = spell_art::image(&assets, cell);
+                Some((image.image, image.rect))
             } else if let Some(rect) = group_rect(icon).filter(|_| has_sheet()) {
                 Some((assets.load("images/game/spells/cooldowns.png"), Some(rect)))
             } else {
@@ -132,7 +150,13 @@ pub fn project(
                     (loaded_images.add(glyph), None)
                 })
             };
-            spawn(&mut commands, &skins, picture, root, icon);
+            let cell = spawn(&mut commands, &skins, picture, icon);
+            if icon.group {
+                // The groups come first, in their order, before the line.
+                commands.entity(root).insert_children(place, &[cell]);
+            } else {
+                commands.entity(root).add_child(cell);
+            }
         }
     }
 }
@@ -163,7 +187,7 @@ fn only_a_group_takes_the_players_own_picture() {
         id: 7,
         group: true,
         label: "Focus".into(),
-        tooltip: String::new(),
+        cooldown_ms: None,
         remaining_ms: 0,
         overlay_per_mille: 0,
     };
@@ -240,17 +264,19 @@ fn group_label(label: &str, group: bool, pl: bool) -> &str {
     }
 }
 
+/// A group is only named; a spell tells its cooldown once the server told it.
 fn cooldown_hint(icon: &CooldownIcon, pl: bool) -> String {
     let name = group_label(&icon.label, icon.group, pl);
-    let secs = icon.remaining_ms as f64 / 1000.;
-    match (pl, icon.remaining_ms) {
-        (true, 0) => format!("{name} — brak aktywnego odnowienia"),
-        (true, _) => format!(
-            "{name} — pozostało {} s",
-            format!("{secs:.1}").replace('.', ",")
-        ),
-        (false, 0) => format!("{name} — no active cooldown observed"),
-        (false, _) => format!("{name} — {secs:.1}s remaining"),
+    match icon.cooldown_ms {
+        Some(whole) if !icon.group => {
+            let seconds = (whole as f64 / 1000.).to_string();
+            if pl {
+                format!("{name} (odnowienie {} s)", seconds.replace('.', ","))
+            } else {
+                format!("{name} ({seconds} sec. cooldown)")
+            }
+        }
+        _ => name.to_owned(),
     }
 }
 
@@ -259,6 +285,32 @@ fn group_translations_preserve_spell_names_and_english() {
     assert_eq!(group_label("Healing", true, true), "Leczenie");
     assert_eq!(group_label("Healing", false, true), "Healing");
     assert_eq!(group_label("Healing", true, false), "Healing");
+}
+
+#[test]
+fn a_hint_names_the_group_and_tells_the_cooldown_of_a_spell() {
+    let mut icon = CooldownIcon {
+        id: 1,
+        group: true,
+        label: "Attack".into(),
+        cooldown_ms: None,
+        remaining_ms: 700,
+        overlay_per_mille: 700,
+    };
+    assert_eq!(cooldown_hint(&icon, false), "Attack");
+    assert_eq!(cooldown_hint(&icon, true), "Atak");
+    icon.group = false;
+    icon.label = "Light Healing".into();
+    assert_eq!(cooldown_hint(&icon, false), "Light Healing");
+    icon.cooldown_ms = Some(1500);
+    assert_eq!(
+        cooldown_hint(&icon, false),
+        "Light Healing (1.5 sec. cooldown)"
+    );
+    assert_eq!(
+        cooldown_hint(&icon, true),
+        "Light Healing (odnowienie 1,5 s)"
+    );
 }
 
 fn caption(icon: &CooldownIcon, artwork: bool) -> String {
@@ -280,9 +332,8 @@ fn spawn(
     commands: &mut Commands,
     skins: &Skins,
     picture: Option<(Handle<Image>, Option<Rect>)>,
-    root: Entity,
     icon: &CooldownIcon,
-) {
+) -> Entity {
     let entity = commands
         .spawn((
             Key(icon.group, icon.id),
@@ -351,5 +402,5 @@ fn spawn(
         ))
         .id();
     commands.entity(entity).add_children(&[label, fill]);
-    commands.entity(root).add_child(entity);
+    entity
 }

@@ -208,7 +208,10 @@ impl Client {
     ) -> TestResult<(Entity, Rect)> {
         let end = Instant::now() + DEADLINE;
         let mut previous = None;
+        // A busy machine can spend the whole time on one frame, which proves no movement.
+        let mut frames = 0;
         loop {
+            frames += 1;
             self.app.update();
             let place = find(&mut self.app)
                 .ok_or_else(|| "is missing or disabled".to_owned())
@@ -218,7 +221,7 @@ impl Client {
             {
                 return Ok(place);
             }
-            if Instant::now() >= end {
+            if Instant::now() >= end && frames > 5 {
                 let fault = place.err().unwrap_or_else(|| "keeps moving".into());
                 return Err(format!("{}: {what} {fault}", self.size).into());
             }

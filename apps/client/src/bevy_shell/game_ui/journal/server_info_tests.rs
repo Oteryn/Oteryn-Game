@@ -95,7 +95,7 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
     assert!(
         link.cooldown_bar_icons()
             .iter()
-            .any(|i| i.group && i.id == 2 && i.tooltip.contains("1000"))
+            .any(|icon| icon.group && icon.id == 2 && icon.label == "Healing")
     );
     Ok(())
 }
