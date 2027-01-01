@@ -6,6 +6,7 @@ use super::{
     shell::{DIM, boxed, button, group, label, scrolling},
     *,
 };
+use crate::bevy_shell::local_art::controls::{MAXIMISE, MINIMISE};
 use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
@@ -924,11 +925,7 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
                 .entity(fold)
                 .try_insert((
                     HoverText(tr!("Switch between the lists and the summary").into()),
-                    if gains.summary {
-                        crate::bevy_shell::local_art::controls::MINIMISE
-                    } else {
-                        crate::bevy_shell::local_art::controls::MAXIMISE
-                    },
+                    [MAXIMISE, MINIMISE][usize::from(gains.summary)],
                 ))
                 .entry::<Node>()
                 .and_modify(|mut node| {
