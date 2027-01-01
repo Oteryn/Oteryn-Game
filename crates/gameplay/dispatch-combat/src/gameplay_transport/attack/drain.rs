@@ -40,6 +40,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::{Companion
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries::SwingCaller;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence::HitModifiers;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::player_block::PvpBlock;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ShotRefusal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::shared_experience::aggressive_monster;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     ActorAttack, ChannelAttackStates, WeaponFacts, creature_blow, in_protection_zone,
@@ -55,6 +56,7 @@ use oteryn_gameplay_progression::charm_effects::{
 };
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::{GameplayDecisionRoot, SemanticTimeMicros};
 use sha2::Digest;
 use std::collections::{BTreeMap, HashMap};
@@ -1954,7 +1956,14 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     if matches!(reason, swing_skip::Reason::Cooldown) {
                         due.waits();
                     } else {
-                        due.refused(reason);
+                        let empty =
+                            matches!(reason, swing_skip::Reason::Ranged(ShotRefusal::NoAmmunition));
+                        if due.refused(reason) && empty {
+                            self.states.server_messages.send_current(
+                                session,
+                                ServerMessage::StatusText("You have no ammunition.".into()),
+                            );
+                        }
                     }
                     continue;
                 }
