@@ -46,7 +46,7 @@ impl StashExchange {
         previous_order: Option<(bool, Option<u32>)>,
     ) -> Option<ExchangeRequest> {
         let (intent, filter) = stash::decode_stash_query(&command.payload).ok()?;
-        let reverse = mailbox.stash.reverse;
+        let reverse = mailbox.stash.reverse && !filter.as_ref().is_some_and(|f| f.stock_order);
         let last = mailbox.stash.last_server_page.unwrap_or(0);
         let physical = if reverse {
             last.saturating_sub(intent.page)
