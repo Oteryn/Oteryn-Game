@@ -230,13 +230,13 @@ mod tests {
     fn a_missing_folder_gets_the_built_in_shaders_and_an_edited_file_stays() -> TestResult {
         let parent = tempfile::tempdir()?;
         let folder = parent.path().join("ui");
-        client(&folder);
+        drop(client(&folder));
         for one in BUILT_IN {
             let path = folder.join("shaders").join(one.name);
             assert_eq!(std::fs::read_to_string(&path)?, one.source);
             std::fs::write(&path, "// mine")?;
         }
-        client(&folder);
+        drop(client(&folder));
         for one in BUILT_IN {
             let path = folder.join("shaders").join(one.name);
             assert_eq!(std::fs::read_to_string(&path)?, "// mine");

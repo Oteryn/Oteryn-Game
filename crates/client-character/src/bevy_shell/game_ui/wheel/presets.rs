@@ -88,7 +88,7 @@ pub(super) fn waits_for_text(state: &mut State, fields: &Query<&EditableText>) -
     let waits = dialog.typing(fields)
         || dialog
             .drafts(fields)
-            .any(|(field, text)| field.value().to_string() != text);
+            .any(|(field, text)| field.value() != text);
     dialog.accept = waits;
     waits
 }
