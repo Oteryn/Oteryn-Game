@@ -81,16 +81,25 @@ fn acted(client: &mut Client) -> Vec<String> {
 
 enum Part {
     Tile(TileCoord),
-    Region(fn(&GameRegions) -> Entity),
+    Region(fn(&World) -> Entity),
 }
 
 /// The part of the window and the beginning of its help.
 const PARTS: [(Part, &str); 5] = [
     (Part::Tile(RAT_TILE), "A creature or player:"),
     (Part::Tile(FREE_TILE), "Game window:"),
-    (Part::Region(|regions| regions.minimap), "Minimap:"),
-    (Part::Region(|regions| regions.vitals), "Status panel:"),
-    (Part::Region(|regions| regions.battle), "Combat panel:"),
+    (
+        Part::Region(|world| world.resource::<GameRegions>().minimap),
+        "Minimap:",
+    ),
+    (
+        Part::Region(|world| world.resource::<crate::bevy_shell::game_ui::StatusBar>().0),
+        "Status panel:",
+    ),
+    (
+        Part::Region(|world| world.resource::<GameRegions>().battle),
+        "Combat panel:",
+    ),
 ];
 
 #[test]
@@ -101,9 +110,7 @@ fn the_lens_explains_five_parts_and_its_click_neither_attacks_nor_walks() -> Tes
             let point = match part {
                 Part::Tile(tile) => client.tile_pixel(tile)?,
                 Part::Region(region) => {
-                    let (_, place) = client.shown(help, |app| {
-                        Some(region(app.world().resource::<GameRegions>()))
-                    })?;
+                    let (_, place) = client.shown(help, |app| Some(region(app.world())))?;
                     place.center().round()
                 }
             };

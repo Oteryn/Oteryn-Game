@@ -64,6 +64,10 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     click(&mut app, |action| {
         matches!(action, Edit::Move("shell.market", true))
     })?;
+    assert!(
+        order(app.world().non_send::<HostOwner>())
+            .ends_with(&["shell.market".to_owned(), "tibia.task_tracker".to_owned()])
+    );
     for &(id, _, _) in super::super::grid::EXTRA {
         click(
             &mut app,
@@ -80,12 +84,12 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     assert!(!expected.iter().any(|id| id == "battle"));
     assert_eq!(
         expected.iter().rev().take(2).collect::<Vec<_>>(),
-        ["tibia.friends", "tasks"]
+        ["tibia.friends", "shell.market"]
     );
     assert!(
         expected
             .windows(2)
-            .any(|pair| pair[0] == "shell.market" && pair[1] == "tasks")
+            .any(|pair| pair[0] == "tasks" && pair[1] == "shell.market")
     );
     let restored = HostOwner::new(Some(path))?;
     assert_eq!(

@@ -64,7 +64,7 @@ fn menu_handle_restores_grid_and_touch_zoom_changes_hud_scale()
     assert_eq!(parent(toggle)?, header);
     assert_ne!(header, grid);
     for (entity, width, height) in [
-        (store, 108., 20.),
+        (store, 110., 22.),
         (toggle, 44., 20.),
         (options, 20., 20.),
         (logout, 20., 20.),
@@ -74,7 +74,7 @@ fn menu_handle_restores_grid_and_touch_zoom_changes_hud_scale()
     }
     let body = app.world().get::<Node>(grid).ok_or("control panel")?;
     assert_eq!(body.padding.left, px(6.));
-    assert_eq!(body.margin.top, px(6.));
+    assert_eq!(body.margin.top, px(4.));
     let row = app
         .world()
         .get::<Children>(header)

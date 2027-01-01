@@ -204,6 +204,7 @@ fn lens_project(
 #[allow(clippy::type_complexity)]
 struct LensTargets<'w, 's> {
     regions: Res<'w, super::game_ui::GameRegions>,
+    status: Option<Res<'w, super::game_ui::StatusBar>>,
     viewport: Res<'w, super::game_ui::viewport::WorldViewport>,
     hud: Query<
         'w,
@@ -250,6 +251,7 @@ impl LensTargets<'_, '_> {
                     (self.regions.battle, "combat"),
                 ]
                 .into_iter()
+                .chain(self.status.as_ref().map(|bar| (bar.0, "resources")))
                 .find_map(|(entity, key)| hit(entity).then_some(key))
             });
         if key != Some("world") {
