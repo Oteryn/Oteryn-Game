@@ -542,20 +542,19 @@ fn dismiss_screen_messages_clears_projected_speech() -> Result<(), Box<dyn std::
     Ok(())
 }
 
-#[tokio::test]
-async fn audit_lane02_potion_use_draws_speech_in_the_world()
--> Result<(), Box<dyn std::error::Error>> {
+/// The words over the map after the character drank a potion, with the option on or off.
+async fn potion_words(shown: bool) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     use super::{HostOwner, SpeechBubbles, WorldViewport, project};
     use crate::play::{PlayView, play_channel};
     use bevy::{asset::AssetPlugin, prelude::*, window::PrimaryWindow};
     use oteryn_renderer::TileCoord;
 
     let mut owner = HostOwner::new(None)?;
+    owner.settings.preferences.game_window.potion_messages = shown;
     let (link, _, outbox) = play_channel();
-    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
-        view: PlayView::new(TileCoord::new(100, 100), 7, &[])?,
-        link,
-    });
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.set_preferences(owner.settings.preferences.clone())?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Font>()
@@ -576,13 +575,12 @@ async fn audit_lane02_potion_use_draws_speech_in_the_world()
         })
         .await?;
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text2d>()
-            .iter(app.world())
-            .any(|text| text.0 == "Aaaah..."),
-        "the committed use receipt should draw local speech"
-    );
+    let words = app
+        .world_mut()
+        .query::<&Text2d>()
+        .iter(app.world())
+        .map(|text| text.0.clone())
+        .collect();
     let owner = app.world().non_send::<HostOwner>();
     assert!(
         owner
@@ -593,5 +591,22 @@ async fn audit_lane02_potion_use_draws_speech_in_the_world()
             .take_window_notices()
             .is_empty()
     );
+    Ok(words)
+}
+
+#[tokio::test]
+async fn audit_lane02_potion_use_draws_speech_in_the_world()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert!(
+        potion_words(true).await?.contains(&"Aaaah...".to_owned()),
+        "the committed use receipt should draw local speech"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_potion_is_drunk_in_silence_without_its_option() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert!(!potion_words(false).await?.contains(&"Aaaah...".to_owned()));
     Ok(())
 }

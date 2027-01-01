@@ -2134,5 +2134,20 @@
  "Floor Fading (ms)": "Desvanecimento dos andares (ms)",
  "Creature Information Scale (%)": "Escala das informações das criaturas (%)",
  "Speech Scale (%)": "Escala das falas (%)",
- "Damage and Healing Scale (%)": "Escala de dano e cura (%)"
+ "Damage and Healing Scale (%)": "Escala de dano e cura (%)",
+ "Button Bar": "Barra de botões",
+ "Show Harmony": "Mostrar harmonia",
+ "Own Sounds": "Sons próprios",
+ "Sounds of Other Players": "Sons de outros jogadores",
+ "Sounds of Creatures": "Sons das criaturas",
+ "Attack Target": "Marcação do alvo atacado",
+ "Frame and Highlight": "Moldura e destaque",
+ "Frame Only": "Só moldura",
+ "Highlight Only": "Só destaque",
+ "No Marking": "Sem marcação",
+ "Show Potion Messages": "Mostrar mensagens de poções",
+ "Ask Before Moving Contents to Managed Containers": "Perguntar antes de mover o conteúdo para recipientes gerenciados",
+ "Make all windows, bars and texts larger or smaller. The new scale takes effect when you let go of the slider.": "Aumenta ou diminui todas as janelas, barras e textos. A nova escala vale ao soltar o controle.",
+ "Interface Scale (%)": "Escala da interface (%)",
+ "Game Window Scale (%)": "Escala da janela do jogo (%)"
 }

@@ -5,7 +5,7 @@ pub(in super::super) const LOGIN_CHOICES: [&str; 3] = [
     "misc.remember_device",
     "misc.quick_login",
 ];
-pub(super) const MAIN: [Row; 11] = [
+pub(super) const MAIN: [Row; 12] = [
     Row {
         id: "misc.character_sort_column",
         label: "Character List Sort Column",
@@ -74,6 +74,11 @@ pub(super) const MAIN: [Row; 11] = [
         "gameplay.warn_recursive_sort",
         "Warn Before Sorting Recursively",
         gameplay.warn_recursive_sort
+    ),
+    check!(
+        "gameplay.confirm_managed_move",
+        "Ask Before Moving Contents to Managed Containers",
+        gameplay.confirm_managed_move
     ),
 ];
 pub(super) const GAMEPLAY: [Row; 6] = [

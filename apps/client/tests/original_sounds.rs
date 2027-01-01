@@ -106,6 +106,7 @@ fn interface() -> Vec<UiSound> {
         UiSound::Vip,
         UiSound::VipLeft,
         UiSound::Chat,
+        UiSound::Local,
         UiSound::PartyMessage,
         UiSound::Guild,
         UiSound::Global,

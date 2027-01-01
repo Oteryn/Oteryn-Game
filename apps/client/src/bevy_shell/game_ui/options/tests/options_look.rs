@@ -83,6 +83,7 @@ fn the_pages_keep_the_order_of_the_original() -> TestResult {
                 "interface.expiry_inventory",
                 "interface.expiry_containers",
                 "interface.expiry_unused",
+                "interface.scale",
             ],
         ),
         (
@@ -104,6 +105,7 @@ fn the_pages_keep_the_order_of_the_original() -> TestResult {
                 "misc.confirm_store_purchase",
                 "gameplay.confirm_stow",
                 "gameplay.warn_recursive_sort",
+                "gameplay.confirm_managed_move",
                 "misc.stay_logged_in",
                 "misc.connection",
                 "misc.quick_login",

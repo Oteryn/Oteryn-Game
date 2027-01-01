@@ -11,6 +11,8 @@ pub enum UiSound {
     Party,
     Vip,
     Chat,
+    /// Speech near the character.
+    Local,
     PartyMessage,
     Guild,
     Global,
@@ -62,7 +64,12 @@ impl UiSound {
             Self::Party | Self::PartyMessage => 2778,
             Self::PrivateWithoutTab => 2783,
             Self::System => 2777,
-            Self::Chat | Self::Guild | Self::Global | Self::Npc | Self::Private => 2782,
+            Self::Chat
+            | Self::Local
+            | Self::Guild
+            | Self::Global
+            | Self::Npc
+            | Self::Private => 2782,
         }
     }
     /// The volume and switch the sound obeys.
@@ -106,6 +113,7 @@ impl UiSound {
             | Self::Private
             | Self::PrivateWithoutTab
             | Self::System
+            | Self::Local
             | Self::Chat => 550.0,
         }
     }
@@ -119,6 +127,7 @@ pub(in crate::play) fn observe(mailbox: &mut mailbox::Mailbox, events: &[Session
                 None
             }
             SessionEvent::ChatLine(delta) => match &delta.value {
+                ChatLine::Local { .. } => Some(UiSound::Local),
                 ChatLine::Party { .. } => Some(UiSound::PartyMessage),
                 ChatLine::Guild(_) => Some(UiSound::Guild),
                 ChatLine::Room {
@@ -204,6 +213,7 @@ impl PlayView {
                     UiSound::PartyMessage => {
                         (UiSound::Party, audio.party_messages && audio.ui_sounds[3])
                     }
+                    UiSound::Local => (UiSound::Chat, audio.local_chat && audio.ui_sounds[3]),
                     UiSound::Guild => (UiSound::Chat, audio.guild && audio.ui_sounds[3]),
                     UiSound::Global => (UiSound::Chat, audio.global && audio.ui_sounds[3]),
                     UiSound::Npc => (UiSound::Chat, audio.npc && audio.ui_sounds[3]),

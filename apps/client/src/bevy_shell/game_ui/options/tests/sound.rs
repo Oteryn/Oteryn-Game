@@ -23,6 +23,7 @@ fn sound_subchannel_checkboxes_edit_independent_preferences() -> TestResult {
             &[
                 "ui_sound.global",
                 "ui_sound.guild",
+                "ui_sound.local_chat",
                 "ui_sound.npc",
                 "ui_sound.party_messages",
                 "ui_sound.private",

@@ -229,11 +229,29 @@ pub(super) const GAME_WINDOW: [Row; 20] = [
         "Show Loot Messages",
         game_window.loot_messages
     ),
-    check!(
-        "game_window.target",
-        "Show Target Frame",
-        game_window.target_frame
-    ),
+    // `showTargetFrame` of the original: one list over the frame and the highlight.
+    Row {
+        id: "game_window.target",
+        label: "Attack Target",
+        editor: Editor::Choice {
+            values: &[
+                "Frame and Highlight",
+                "Frame Only",
+                "Highlight Only",
+                "No Marking",
+            ],
+            read: |p| match (p.game_window.target_frame, p.game_window.target_highlight) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            },
+            write: |p, v| {
+                p.game_window.target_frame = v < 2;
+                p.game_window.target_highlight = v % 2 == 0;
+            },
+        },
+    },
     check!("game_window.pvp", "Show PvP Frames", game_window.pvp_frame),
     check!(
         "game_window.loot_highlight",
@@ -276,11 +294,6 @@ pub(super) const GAME_WINDOW: [Row; 20] = [
         game_window.combat_frames
     ),
     check!(
-        "game_window.target_highlight",
-        "Highlight Attack Target",
-        game_window.target_highlight
-    ),
-    check!(
         "game_window.fit_viewport",
         "Fit Map to Game Window",
         graphics.fit_viewport
@@ -303,6 +316,11 @@ pub(super) const GAME_WINDOW: [Row; 20] = [
         "game_window.auto_reconnect",
         "Auto Reconnect After Death",
         game_window.auto_reconnect
+    ),
+    check!(
+        "game_window.potion_messages",
+        "Show Potion Messages",
+        game_window.potion_messages
     ),
 ];
 /// Three rows show only the first bar of a side, so "Show All" speaks for that one alone.

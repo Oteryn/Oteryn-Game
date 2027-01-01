@@ -112,15 +112,15 @@ pub fn install(app: &mut App) {
         )
         .add_systems(Update, audio_feedback::project.after(projection::project));
 }
-/// The scale of the interface waits for the end of the drag: the slider would move away from
-/// under the pointer.
-fn apply_edits(
-    mut owner: NonSendMut<HostOwner>,
-    state: Res<OptionsState>,
-    mouse: Option<Res<ButtonInput<MouseButton>>>,
-) {
+/// A new scale of the interface waits for the end of the drag, on every page that shows it: the
+/// slider would move away from under the pointer.
+fn apply_edits(mut owner: NonSendMut<HostOwner>, mouse: Option<Res<ButtonInput<MouseButton>>>) {
     let dragging = mouse.is_some_and(|mouse| mouse.pressed(MouseButton::Left));
-    if owner.edits_ready() && !(state.page == Page::Interface && dragging) {
+    let used = owner.settings.preferences.interface_scale;
+    let rescaled = owner
+        .preferences_draft()
+        .is_some_and(|draft| draft.interface_scale != used);
+    if owner.edits_ready() && !(rescaled && dragging) {
         owner.apply_edits();
     }
 }
@@ -241,15 +241,10 @@ pub fn activate(
             state.choice = None;
         }
         Control::Step(id, up) => {
-            let value = owner
-                .preferences_draft()
-                .and_then(|draft| Some(metadata::find(state.page, id)?.value(draft)));
-            if let Some(Value::Number(value)) = value {
-                let next = if up {
-                    value.saturating_add(1)
-                } else {
-                    value.saturating_sub(1)
-                };
+            let shown = metadata::find(state.page, id)
+                .and_then(|row| Some((row, row.value(owner.preferences_draft()?))));
+            if let Some((row, Value::Number(value))) = shown {
+                let next = row.stepped(value, up);
                 let generation = owner.generation();
                 commands::edit(&mut owner, generation, state.page, id, Value::Number(next));
             }
@@ -409,7 +404,8 @@ pub fn slide(
     let Editor::Number { min, max, .. } = row.editor else {
         return;
     };
-    let value = event.value.round().clamp(f32::from(min), f32::from(max)) as u16;
+    let step = f32::from(row.step());
+    let value = ((event.value / step).round() * step).clamp(f32::from(min), f32::from(max)) as u16;
     let generation = owner.generation();
     commands::edit(&mut owner, generation, state.page, id, Value::Number(value));
 }

@@ -135,7 +135,10 @@ pub fn project(
     state
         .texts
         .retain_visible(|name| name.is_empty() || panel.console.communication.allows(name));
-    if let Some((position, text)) = play.link.take_potion_utterance() {
+    // Words that are not shown are still taken, so they do not come up later.
+    if let Some((position, text)) = play.link.take_potion_utterance()
+        && play.view.preferences().game_window.potion_messages
+    {
         state.texts.add(
             &Speech {
                 name: String::new(),

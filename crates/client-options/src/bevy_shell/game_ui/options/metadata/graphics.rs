@@ -143,10 +143,9 @@ pub(super) const MAIN: [Row; 13] = [
         },
     },
 ];
-pub(super) const EFFECTS: [Row; 13] = [
+pub(super) const EFFECTS: [Row; 12] = [
     check!("effects.enabled", "Show Effects", show_effects),
     check!("effects.lights", "Show Lights", show_lights),
-    check!("effects.harmony", "Show Harmony Effects", show_harmony),
     check!("effects.serene", "Show Serene Effects", show_serene),
     number!(
         "effects.own_opacity",
@@ -237,6 +236,9 @@ impl Row {
             }
             "graphics.world_zoom" => {
                 "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. Choosing a scale turns off Fit Map to Game Window. This does not change interface text size."
+            }
+            "interface.scale" => {
+                "Make all windows, bars and texts larger or smaller. The new scale takes effect when you let go of the slider."
             }
             "graphics.ambient" => {
                 "Raise the minimum ambient brightness used for world lighting. Higher values brighten dark surroundings before indoor dimming is applied. Show Lights on the Effects page must be enabled."

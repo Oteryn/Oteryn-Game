@@ -622,6 +622,7 @@ mod batch19_keys_transfer;
 mod batch20_pacing;
 mod batch29_every_row;
 mod batch34_theme;
+mod complete_pages;
 mod options_look;
 mod sound;
 
@@ -908,6 +909,8 @@ fn basic_groups_use_the_same_real_controls_as_their_advanced_pages() {
             "action_bars.right_2",
             "action_bars.right_3",
             "game_window.loot_style",
+            "interface.scale",
+            "graphics.world_zoom",
             "graphics.antialiasing",
             "graphics.fullscreen",
             "sound.master",

@@ -2134,5 +2134,20 @@
  "Floor Fading (ms)": "Floor Fading (ms)",
  "Creature Information Scale (%)": "Creature Information Scale (%)",
  "Speech Scale (%)": "Speech Scale (%)",
- "Damage and Healing Scale (%)": "Damage and Healing Scale (%)"
+ "Damage and Healing Scale (%)": "Damage and Healing Scale (%)",
+ "Button Bar": "Button Bar",
+ "Show Harmony": "Show Harmony",
+ "Own Sounds": "Own Sounds",
+ "Sounds of Other Players": "Sounds of Other Players",
+ "Sounds of Creatures": "Sounds of Creatures",
+ "Attack Target": "Attack Target",
+ "Frame and Highlight": "Frame and Highlight",
+ "Frame Only": "Frame Only",
+ "Highlight Only": "Highlight Only",
+ "No Marking": "No Marking",
+ "Show Potion Messages": "Show Potion Messages",
+ "Ask Before Moving Contents to Managed Containers": "Ask Before Moving Contents to Managed Containers",
+ "Make all windows, bars and texts larger or smaller. The new scale takes effect when you let go of the slider.": "Make all windows, bars and texts larger or smaller. The new scale takes effect when you let go of the slider.",
+ "Interface Scale (%)": "Interface Scale (%)",
+ "Game Window Scale (%)": "Game Window Scale (%)"
 }

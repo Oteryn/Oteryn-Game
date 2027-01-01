@@ -128,3 +128,48 @@ fn a_managed_move_names_the_second_container_and_a_changed_one_needs_a_new_previ
         Ok(())
     })
 }
+
+/// `gameplay.confirm_managed_move` off: the quote is confirmed as it comes, and only once.
+#[test]
+fn a_managed_move_without_the_question_is_confirmed_at_once() -> TestResult {
+    scenario(|| {
+        let mut live = join(
+            SIZES[0],
+            &[
+                CAPABILITY_QUICK_LOOT_V1,
+                CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+            ],
+            vec![
+                window(4, BACKPACK, single(&[11])?)?,
+                window(5, BAG, single(&[21, 22])?)?,
+            ],
+        )?;
+        live.client
+            .app
+            .world_mut()
+            .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
+            .settings
+            .preferences
+            .gameplay
+            .confirm_managed_move = false;
+        live.client
+            .wait("the items", |app| shown(app, 5) == [21, 22])?;
+        let quote = Reply::Preview(9).encode().ok_or("no quote")?;
+        let asked = preview(&mut live)?;
+        live.reply(asked, CommandStatus::Accepted, &quote)?;
+        let (moved, payload) = live.request(COMMAND_TYPE_MANAGED_CONTAINER_MOVE)?;
+        let wanted = Request::Confirm {
+            preview: asked.try_into()?,
+        };
+        assert_eq!(payload, wanted.encode());
+        live.client.wait("the wait for the server", |app| {
+            reads(app, "Moving contents…")
+        })?;
+        assert!(!reads(&mut live.client.app, QUESTION));
+        assert_eq!(choice(&mut live.client.app, "Confirm move"), None);
+        let answer = Reply::Committed(9).encode().ok_or("no answer")?;
+        live.reply(moved, CommandStatus::Accepted, &answer)?;
+        live.client
+            .wait("the moved stacks", |app| reads(app, "Moved 9 stacks."))
+    })
+}

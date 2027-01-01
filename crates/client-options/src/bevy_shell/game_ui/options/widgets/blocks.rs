@@ -37,6 +37,13 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
                 Row("interface.expiry_containers"),
                 Row("interface.expiry_unused"),
             ],
+            // From here on these are our own rows, the scale of everything first.
+            &[
+                Row("interface.scale"),
+                Row("interface.creature_scale"),
+                Row("interface.speech_scale"),
+                Row("interface.value_scale"),
+            ],
         ],
         Page::Console => &[
             &[Row("console.information")],
@@ -52,6 +59,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
             &[Row("game_window.values")],
             &[Row("game_window.messages")],
             &[Row("game_window.private_messages")],
+            &[Row("game_window.potion_messages")],
             &[Row("game_window.own_spells")],
             &[Row("game_window.other_spells")],
             &[Row("game_window.hotkey_messages")],
@@ -64,10 +72,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
             &[Row("game_window.pvp")],
             &[Row("game_window.attack_animation")],
             &[Row("game_window.banner")],
-            &[
-                Row("game_window.target"),
-                Row("game_window.target_highlight"),
-            ],
+            &[Row("game_window.target")],
         ],
         Page::ActionBars => &[
             &[Row("action_bars.show_hotkey")],
@@ -89,6 +94,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
                 Inner("graphics.frame_limit"),
                 FrameRate,
             ],
+            &[Row("graphics.show_fps")],
         ],
         Page::Effects => &[
             &[
@@ -107,6 +113,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
             ],
         ],
         Page::Sound => &[
+            &[Row("sound.enabled")],
             &[Row("sound.master")],
             &[Row("sound.music"), Row("sound.anthem")],
             &[Row("sound.ambient")],
@@ -119,6 +126,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
         ],
         Page::BattleSounds => &[
             &[
+                Caption("Own Sounds"),
                 Row("battle_sound.own_volume"),
                 Row("battle_sound.own_spells"),
                 Inner("battle_sound.own_attacks"),
@@ -127,6 +135,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
                 Row("battle_sound.own_weapons"),
             ],
             &[
+                Caption("Sounds of Other Players"),
                 Row("battle_sound.other_volume"),
                 Row("battle_sound.other_spells"),
                 Inner("battle_sound.other_attacks"),
@@ -135,6 +144,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
                 Row("battle_sound.other_weapons"),
             ],
             &[
+                Caption("Sounds of Creatures"),
                 Row("battle_sound.creature_volume"),
                 Row("battle_sound.creature_noises"),
                 Row("battle_sound.creature_death"),
@@ -149,12 +159,13 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
             &[Row("ui_sound.party"), Row("ui_sound.vip")],
             &[
                 Row("ui_sound.chat"),
-                Inner("ui_sound.party_messages"),
-                Inner("ui_sound.guild"),
-                Inner("ui_sound.private_without_tab"),
+                Inner("ui_sound.local_chat"),
                 Inner("ui_sound.private"),
+                Inner("ui_sound.private_without_tab"),
                 Inner("ui_sound.npc"),
                 Inner("ui_sound.global"),
+                Inner("ui_sound.party_messages"),
+                Inner("ui_sound.guild"),
                 Inner("ui_sound.raid"),
                 Inner("ui_sound.system"),
             ],
@@ -163,6 +174,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
             &[Row("misc.confirm_store_purchase")],
             &[Row("gameplay.confirm_stow")],
             &[Row("gameplay.warn_recursive_sort")],
+            &[Row("gameplay.confirm_managed_move")],
             &[Row("misc.stay_logged_in")],
             &[Row("misc.connection")],
             &[Row("misc.quick_login")],
@@ -187,7 +199,6 @@ pub(super) const EVENTS: [&[&str]; 2] = [
         "screenshots.reward_chest",
         "screenshots.valuable-loot",
         "screenshots.boss",
-        "screenshots.death",
     ],
     &[
         "screenshots.pve",
@@ -199,5 +210,7 @@ pub(super) const EVENTS: [&[&str]; 2] = [
         "screenshots.record-healing",
         "screenshots.low-health",
         "screenshots.gift",
+        // Our own event, which speaks for both kinds of death.
+        "screenshots.death",
     ],
 ];

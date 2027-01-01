@@ -2134,5 +2134,20 @@
  "Floor Fading (ms)": "Våningarnas uttoning (ms)",
  "Creature Information Scale (%)": "Skala för varelseinformation (%)",
  "Speech Scale (%)": "Skala för tal (%)",
- "Damage and Healing Scale (%)": "Skala för skada och läkning (%)"
+ "Damage and Healing Scale (%)": "Skala för skada och läkning (%)",
+ "Button Bar": "Knapprad",
+ "Show Harmony": "Visa harmoni",
+ "Own Sounds": "Egna ljud",
+ "Sounds of Other Players": "Andra spelares ljud",
+ "Sounds of Creatures": "Varelsers ljud",
+ "Attack Target": "Markering av attackmål",
+ "Frame and Highlight": "Ram och markering",
+ "Frame Only": "Endast ram",
+ "Highlight Only": "Endast markering",
+ "No Marking": "Ingen markering",
+ "Show Potion Messages": "Visa dryckmeddelanden",
+ "Ask Before Moving Contents to Managed Containers": "Fråga innan innehållet flyttas till hanterade behållare",
+ "Make all windows, bars and texts larger or smaller. The new scale takes effect when you let go of the slider.": "Gör alla fönster, fält och texter större eller mindre. Den nya skalan gäller när du släpper reglaget.",
+ "Interface Scale (%)": "Gränssnittets skala (%)",
+ "Game Window Scale (%)": "Spelfönstrets skala (%)"
 }
