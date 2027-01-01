@@ -153,20 +153,64 @@ pub(super) fn caption(binding: &PreferenceBinding) -> String {
     if on_action_bar_page(binding.id) {
         return binding.label();
     }
-    let raw = binding
-        .id
+    english(binding.id)
+}
+
+/// The name of an action from its id: "0154-store-open" is "Open Store".
+fn english(id: &str) -> String {
+    let raw = id
         .split_once('-')
         .filter(|(number, _)| number.chars().all(|c| c.is_ascii_digit()))
-        .map_or(binding.id, |(_, name)| name);
-    let mut label = raw
-        .strip_prefix("paced-movement-")
-        .or_else(|| raw.strip_prefix("utility-"))
-        .unwrap_or(raw)
-        .replace('-', " ");
-    if let Some(first) = label.get_mut(..1) {
-        first.make_ascii_uppercase();
+        .map_or(id, |(_, name)| name);
+    let raw = raw
+        .strip_prefix("utility-")
+        .or_else(|| raw.strip_prefix("local-"))
+        .unwrap_or(raw);
+    let words = |text: &str| {
+        text.split('-')
+            .map(|word| match word {
+                "npc" | "vip" | "pvp" | "fps" | "hud" => word.to_uppercase(),
+                "huds" => "HUDs".into(),
+                _ => {
+                    let mut letters = word.chars();
+                    letters.next().map_or_else(String::new, |first| {
+                        first.to_uppercase().chain(letters).collect()
+                    })
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    if let Some(way) = raw.strip_prefix("paced-movement-keypad-") {
+        return format!("Go {} (Keypad)", words(way));
     }
-    label
+    if let Some(way) = raw
+        .strip_prefix("paced-movement-move-")
+        .or_else(|| raw.strip_prefix("diagonal-movement-move-"))
+    {
+        return format!("Go {}", words(way));
+    }
+    for (end, verb) in [("-open", "Open"), ("-toggle", "Show/Hide")] {
+        if let Some(name) = raw.strip_suffix(end) {
+            return format!("{verb} {}", words(name));
+        }
+    }
+    words(raw)
+}
+
+#[test]
+fn the_actions_have_names_for_the_player() {
+    for (id, name) in [
+        ("0003-npc-service-open", "Open NPC Service"),
+        ("0007-chat-default-channel", "Chat Default Channel"),
+        ("0013-paced-movement-keypad-east", "Go East (Keypad)"),
+        ("0371-diagonal-movement-move-northeast", "Go Northeast"),
+        ("0017-battle-toggle", "Show/Hide Battle"),
+        ("utility-show-prey", "Show Prey"),
+        ("local-minimap-create-mark", "Minimap Create Mark"),
+    ] {
+        assert_eq!(english(id), name);
+    }
 }
 
 fn row(commands: &mut Commands, parent: Entity, fill: Color) -> Entity {

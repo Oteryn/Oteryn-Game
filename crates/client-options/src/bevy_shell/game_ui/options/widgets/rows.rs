@@ -9,12 +9,14 @@ use bevy::ui_widgets::{Slider, SliderRange, SliderStep, SliderThumb, SliderValue
 const TRAVEL: f32 = 151.;
 const STEP: f32 = 12.;
 
-/// The least height of a row, the column of its caption and the width of a list.
+/// The least height of a row, the column of its caption, the width of a list and the longest way
+/// of a slider.
 #[derive(Clone, Copy)]
 pub(super) struct Look {
     pub height: f32,
     pub caption: Val,
     pub choice: f32,
+    pub travel: f32,
 }
 impl Default for Look {
     fn default() -> Self {
@@ -22,6 +24,7 @@ impl Default for Look {
             height: 20.,
             caption: Val::Auto,
             choice: 150.,
+            travel: TRAVEL,
         }
     }
 }
@@ -121,7 +124,7 @@ pub(super) fn number(
             GridTrack::px(STEP),
             GridTrack::minmax(
                 MinTrackSizingFunction::Px(46.),
-                MaxTrackSizingFunction::Px(TRAVEL),
+                MaxTrackSizingFunction::Px(look.travel),
             ),
             GridTrack::px(STEP),
         ],

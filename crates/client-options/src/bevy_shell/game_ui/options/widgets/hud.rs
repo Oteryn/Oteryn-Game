@@ -132,6 +132,8 @@ pub(super) fn build(
                 } else {
                     let look = rows::Look {
                         choice: 128.,
+                        // All sliders of the column are as long as the longest caption leaves.
+                        travel: 92.,
                         ..default()
                     };
                     spawn_row(commands, skins, checks, &row, draft, look)

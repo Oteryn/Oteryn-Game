@@ -141,7 +141,9 @@ pub fn build(
         let tools = commands
             .spawn(sheet::named("options.shortcuts.actions"))
             .id();
-        commands.entity(group).add_children(&[list, tools]);
+        commands.entity(group).add_child(list);
+        crate::bevy_shell::game_ui::parts::scrollbar(commands, group, list);
+        commands.entity(group).add_child(tools);
         if entries.is_empty() {
             section::label(commands, list, skins, keys::localized("None", "Brak"));
         }
