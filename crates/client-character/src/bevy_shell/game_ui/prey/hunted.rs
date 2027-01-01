@@ -79,7 +79,7 @@ pub(super) fn show(commands: &mut Commands, skin: &Skins, face: Entity, slot: &S
         face,
         &format!(
             "{} · {} +{}% · {}/10 · {time}",
-            creature_label(&slot.selected),
+            race_name(&slot.selected),
             bonus_name(slot.bonus),
             slot.percent,
             slot.grade,

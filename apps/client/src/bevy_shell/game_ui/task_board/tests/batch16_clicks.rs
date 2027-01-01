@@ -210,7 +210,7 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
                 &mut live,
                 "rotworm: 0/50 | Ordinary | Available",
                 &[
-                    "rotworm",
+                    "Rotworm",
                     "0/50 kills",
                     "Ordinary",
                     "Reward: 5000 XP",
@@ -238,9 +238,9 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
             shows_card(
                 &mut live,
                 "Active: cyclops: 0/75 | Silver | Active",
-                &["cyclops", "0/75 kills", "Silver", "In progress"],
+                &["Cyclops", "0/75 kills", "Silver", "In progress"],
             )?;
-            assert!(!live.says("dragon"), "an offer that is gone");
+            assert!(!live.says("Dragon"), "an offer that is gone");
             assert!(
                 row(&mut live.client.app, "Active: cyclops").is_none()
                     && !live.says("Claim reward"),
@@ -276,7 +276,7 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
             shows_card(
                 &mut live,
                 "minotaur: 0/60 | Ordinary | Available",
-                &["minotaur", "0/60 kills", "Select task"],
+                &["Minotaur", "0/60 kills", "Select task"],
             )?;
             live.shows("Reroll Tokens: 3 / 10")?;
             assert!(

@@ -220,14 +220,14 @@ pub(super) fn project(
                 format!(
                     "Zapłacić {} szt. złota za ponowny wybór {} na miejscu {}?",
                     quote.price_gold,
-                    creature_label(&quote.creature),
+                    race_name(&quote.creature),
                     quote.slot
                 )
             } else {
                 format!(
                     "Pay {} gold to pick {} again in slot {}?",
                     quote.price_gold,
-                    creature_label(&quote.creature),
+                    race_name(&quote.creature),
                     quote.slot
                 )
             };
@@ -383,7 +383,7 @@ pub(super) fn project(
                     .map(|(_, index)| index);
                 let chosen_name = chosen
                     .and_then(|index| slot.creatures.get(usize::from(index).checked_sub(1)?))
-                    .map(|key| creature_label(key));
+                    .map(|key| race_name(key));
                 let title = label(
                     &mut commands,
                     &skin,
@@ -564,7 +564,7 @@ pub(super) fn project(
                     commands.entity(face).add_child(grid);
                     for (index, creature) in slot.creatures.iter().enumerate() {
                         if let Ok(index) = u8::try_from(index + 1) {
-                            let name = creature_label(creature);
+                            let name = race_name(creature);
                             let candidate = commands
                                 .spawn((
                                     Name::new(format!("prey.candidate.{id}.{index}")),
@@ -792,7 +792,7 @@ fn offered_today(
         return;
     }
     for (index, offer) in panel.offered_today.iter().enumerate() {
-        let creature = creature_label(&offer.creature);
+        let creature = race_name(&offer.creature);
         if offer.occupied_slot == 0 || offer.occupied_slot == slot {
             button(
                 commands,

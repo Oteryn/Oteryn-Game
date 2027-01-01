@@ -209,21 +209,22 @@ pub(super) fn filtered(
             lfmt!(
                 "List {}: preferred {} · unwanted {}",
                 i + 1,
-                model::creature_name(&list.preferred),
-                model::creature_name(&list.unwanted)
+                race_name(&list.preferred),
+                race_name(&list.unwanted)
             ),
             (slot != shown).then_some(Kind::List(slot)),
         );
         if slot != shown {
             continue;
         }
-        for race in choices.iter().filter(|key| {
-            key.is_empty() || model::creature_name(key).to_lowercase().contains(&search)
-        }) {
+        for race in choices
+            .iter()
+            .filter(|key| key.is_empty() || race_name(key).to_lowercase().contains(&search))
+        {
             let label = if race.is_empty() {
                 tr!("Clear (10 bounty points)").into()
             } else {
-                model::creature_name(race)
+                race_name(race)
             };
             if race != &list.preferred {
                 choice(
@@ -242,7 +243,7 @@ pub(super) fn filtered(
         }
         // The board only names the creatures on it; the server takes every other one by name.
         if let Some(race) = named_creature(&search).filter(|race| !choices.contains(race)) {
-            let label = model::creature_name(&race);
+            let label = race_name(&race);
             choice(
                 &mut rows,
                 lfmt!("Preferred by exact name: {}", label),
@@ -263,7 +264,7 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
             let (race, cost) = if race.is_empty() {
                 (tr!("none").into(), tr!("Clearing costs 10 bounty points."))
             } else {
-                (model::creature_name(race), tr!("No assignment cost."))
+                (race_name(race), tr!("No assignment cost."))
             };
             let list = slot + 1;
             let question = if matches!(action, Action::Preferred(..)) {

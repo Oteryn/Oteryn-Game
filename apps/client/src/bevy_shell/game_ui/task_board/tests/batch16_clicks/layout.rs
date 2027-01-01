@@ -51,7 +51,7 @@ fn the_board_has_a_tab_strip_cards_in_rows_and_a_footer_with_close() -> TestResu
             shows_card(
                 &mut live,
                 "dragon: 0/150 | Gold | Available",
-                &["dragon", "0/150 kills", "Gold"],
+                &["Dragon", "0/150 kills", "Gold"],
             )?;
             let app = &mut live.client.app;
             let page = only::<Page>(app)?;

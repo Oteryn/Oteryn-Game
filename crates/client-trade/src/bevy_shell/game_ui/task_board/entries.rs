@@ -87,7 +87,7 @@ fn bounty_card(
         lines.push(Line::marked(dust, Mark::after(pictures::DUST)));
     }
     Card {
-        title: model::creature_name(&offer.race),
+        title: race_name(&offer.race),
         picture: Picture::Creature(offer.race.clone()),
         lines,
         button,
@@ -251,7 +251,11 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
             lines.push(tr!("Bestiary complete").into());
         }
         let card = Card {
-            title: name.clone(),
+            title: if any {
+                name.clone()
+            } else {
+                race_name(&task.race)
+            },
             picture: if any {
                 Picture::Local(pictures::ANY_CREATURE, Box::new(Picture::Unknown))
             } else {

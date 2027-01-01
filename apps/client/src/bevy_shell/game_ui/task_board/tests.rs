@@ -601,7 +601,7 @@ fn preference_search_filters_choices_while_typing() -> Result<(), Box<dyn std::e
         .iter(app.world())
         .map(|t| t.0.clone())
         .collect();
-    assert!(rows.iter().any(|r| r == "Preferred: rat"));
+    assert!(rows.iter().any(|r| r == "Preferred: Rat"));
     assert!(!rows.iter().any(|r| r.contains("monster0")));
     Ok(())
 }

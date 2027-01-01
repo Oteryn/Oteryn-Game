@@ -45,7 +45,7 @@ impl TaskBoardPanel {
     }
 
     pub fn feedback(&self) -> Option<&'static str> {
-        if self.pending {
+        if self.pending && !self.quiet {
             return Some(tr!("Waiting for the server"));
         }
         Some(match self.status {

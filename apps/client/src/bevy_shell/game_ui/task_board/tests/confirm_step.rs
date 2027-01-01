@@ -176,7 +176,7 @@ fn a_creature_that_is_not_on_the_board_is_chosen_by_its_name() -> TestResult {
         .insert(bevy::text::EditableText::new("Mooh'Tah Warrior"));
     app.update();
     app.update();
-    click_caption(&mut app, "Unwanted by exact name: mooh tah warrior")?;
+    click_caption(&mut app, "Unwanted by exact name: Mooh'Tah Warrior")?;
     click_caption(&mut app, "Confirm")?;
     let PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("preference command".into());

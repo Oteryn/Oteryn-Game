@@ -34,26 +34,37 @@ impl PlayLink {
     }
 }
 
+#[cfg(bevy_shell)]
+impl PlayLink {
+    /// Reads the board again while its window is open.
+    pub fn task_board_poll(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if let Some(command) = oteryn_client_ui::task_board::quiet_request(&mut mailbox.task_board)
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
+        {
+            mailbox.task_board.pending = false;
+            mailbox.task_board.status = TaskBoardStatus::SessionEnded;
+        }
+    }
+}
+
 pub(super) fn submit_full(
     mailbox: &mut crate::play::mailbox::Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
     intent: oteryn_client_ui::task_board::FullIntent,
 ) {
-        let command = match intent {
-            oteryn_client_ui::task_board::FullIntent::Elite(enabled) => {
-                oteryn_client_ui::task_board_weekly_results::set_elite(
-                    &mut mailbox.task_board,
-                    enabled,
-                )
-            }
-            intent => oteryn_client_ui::task_board::full_request(&mut mailbox.task_board, intent),
-        };
-        if let Some(command) = command
-            && commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            mailbox.task_board.pending = false;
-            mailbox.task_board.status = TaskBoardStatus::SessionEnded;
+    let command = match intent {
+        oteryn_client_ui::task_board::FullIntent::Elite(enabled) => {
+            oteryn_client_ui::task_board_weekly_results::set_elite(&mut mailbox.task_board, enabled)
         }
+        intent => oteryn_client_ui::task_board::full_request(&mut mailbox.task_board, intent),
+    };
+    if let Some(command) = command
+        && commands.send(PlayCommand::Feature(command)).is_err()
+    {
+        mailbox.task_board.pending = false;
+        mailbox.task_board.status = TaskBoardStatus::SessionEnded;
+    }
 }
 
 pub(in crate::play) fn enqueue_talisman(

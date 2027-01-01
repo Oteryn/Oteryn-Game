@@ -188,7 +188,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
         portraits::attach_sized(commands, line, &slot.selected, 26.);
         format!(
             "{}\n{} +{}%\n{:02}:{:02}",
-            creature_label(&slot.selected),
+            race_name(&slot.selected),
             bonus_name(slot.bonus),
             slot.percent,
             slot.hunting_seconds / 3600,

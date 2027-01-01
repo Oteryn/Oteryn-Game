@@ -13,14 +13,14 @@ use bevy::{
     ui::InteractionDisabled,
     ui_widgets::{Activate, TextInput},
 };
-use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
+use oteryn_client_ui::prey::{Intent, PreyPanel};
 use oteryn_client_ui_bevy as source;
 use std::time::{Duration, Instant};
 mod catalogue;
 pub mod describe;
 pub mod hunted;
 pub mod tracker;
-use super::{portraits, shared::PreyTracker};
+use super::{portraits, shared::PreyTracker, species::race_name};
 pub mod view;
 use view::project;
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +118,13 @@ pub struct State {
     pub search: String,
 }
 impl State {
+    /// A question or a list of creatures is open in the window.
+    pub fn choosing(&self) -> bool {
+        self.confirmation.is_some()
+            || self.wildcard.is_some()
+            || self.candidate.is_some()
+            || self.picker.is_some()
+    }
     fn close_picker(&mut self) -> bool {
         self.picked = None;
         self.search.clear();
@@ -154,8 +161,13 @@ pub fn install(app: &mut App) {
 /// already there; `wait` stops the buttons.
 fn displayed(panel: &PreyPanel) -> PreyPanel {
     let mut shown = panel.clone();
-    if shown.confirmed.is_some() {
+    shown.quiet = false;
+    if let Some(reply) = &mut shown.confirmed {
         shown.pending = None;
+        // The window shows whole minutes, so a running hunt draws it again once a minute.
+        for slot in &mut reply.slots {
+            slot.hunting_seconds -= slot.hunting_seconds % 60;
+        }
     }
     shown
 }
@@ -216,7 +228,7 @@ fn polish() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
-fn bonus_name(bonus: u8) -> &'static str {
+pub(super) fn bonus_name(bonus: u8) -> &'static str {
     [
         local("None", "Brak"),
         local("Damage", "Obrażenia"),

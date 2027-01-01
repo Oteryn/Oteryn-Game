@@ -76,7 +76,17 @@ pub fn request(panel: &mut PreyPanel, intent: Intent) -> Option<prey::Request> {
     panel.confirmation = None;
     panel.feedback = None;
     panel.pending = Some(request.clone());
+    panel.quiet = false;
     Some(request)
+}
+
+/// Reads the slots again for an open window: what the last answer said stays readable.
+pub fn quiet_request(panel: &mut PreyPanel) -> Option<prey::Request> {
+    let said = panel.feedback;
+    let asked = request(panel, Intent::Refresh)?;
+    panel.feedback = said;
+    panel.quiet = true;
+    Some(asked)
 }
 
 fn status_text(status: u8) -> Option<&'static str> {
@@ -104,6 +114,7 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
     }
     panel.pending = None;
     panel.confirmation = None;
+    let said = std::mem::take(&mut panel.quiet).then_some(panel.feedback);
     let detailed_refusal = (!response.payload.is_empty()
         && response.status == CommandStatus::Rejected)
         || (response.status == CommandStatus::DuplicateReplay
@@ -135,6 +146,9 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
             "The server refused this action; refresh the list before trying again."
         ))
     };
+    if let Some(said) = said {
+        panel.feedback = said;
+    }
     let current = match &response.current {
         Some(bytes) => prey::decode_reply(bytes).ok(),
         None if matches!(

@@ -10,6 +10,7 @@ use super::{
     dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
     parts::{LocalPicture, Picture, picture},
+    species::race_name,
     window_focus::{DefaultButton, KeepFocus},
 };
 use crate::bevy_shell::ui::sheet;
@@ -233,6 +234,7 @@ fn displayed(panel: &TaskBoardPanel, before: Option<&TaskBoardPanel>) -> TaskBoa
     shown.weekly_checked = false;
     shown.weekly_results_open = false;
     shown.weekly_results_seen = None;
+    shown.quiet = false;
     shown.fights.received_at = None;
     shown.fights.selected = None;
     if shown.weekly.is_some() {
@@ -245,6 +247,21 @@ fn displayed(panel: &TaskBoardPanel, before: Option<&TaskBoardPanel>) -> TaskBoa
         }
     }
     shown
+}
+/// The same board apart from the kills and what they earned, which an open question outlives.
+fn same_tasks(before: Option<&TaskBoardPanel>, after: Option<&TaskBoardPanel>) -> bool {
+    let still = |panel: &TaskBoardPanel| {
+        let mut panel = panel.clone();
+        if let Some(reply) = &mut panel.weekly {
+            reply.bounty.current = 0;
+            reply.weekly.kill_experience = 0;
+            for task in &mut reply.weekly.kills {
+                task.current = 0;
+            }
+        }
+        panel
+    };
+    before.map(still) == after.map(still)
 }
 /// The buttons that ask the server wait for its last answer.
 fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
@@ -370,7 +387,7 @@ fn project(
     if sealed(&panel) && !sealed(&state.seen) {
         state.tab = Tab::Soulseals;
     }
-    if state.drawn != drawn {
+    if !same_tasks(state.drawn.as_ref(), drawn.as_ref()) {
         state.shop_selection = None;
         state.delivery = None;
         state.extra = None;

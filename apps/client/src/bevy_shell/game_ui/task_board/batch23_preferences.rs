@@ -145,7 +145,7 @@ fn assign(
 
 #[test]
 fn setting_the_first_creature_list_leaves_the_second_one_alone() -> TestResult {
-    const SECOND: &str = "preferred wolf · unwanted bear";
+    const SECOND: &str = "preferred Wolf · unwanted Bear";
     scenario(|| {
         encode_reply(&board()).map_err(|error| format!("{error:?}"))?;
         for size in SIZES {
@@ -170,19 +170,19 @@ fn setting_the_first_creature_list_leaves_the_second_one_alone() -> TestResult {
 
             assign(
                 &mut live,
-                "Set preferred for list 1 to rat? No assignment cost.",
+                "Set preferred for list 1 to Rat? No assignment cost.",
                 |action| matches!(action, extras::Action::Preferred(0, race) if race == RAT),
             )?;
             live.until("the preferred rat", |app| {
-                lists(app, "preferred rat · unwanted ", SECOND)
+                lists(app, "preferred Rat · unwanted ", SECOND)
             })?;
             assign(
                 &mut live,
-                "Set unwanted for list 1 to bear? No assignment cost.",
+                "Set unwanted for list 1 to Bear? No assignment cost.",
                 |action| matches!(action, extras::Action::Unwanted(0, race) if race == BEAR),
             )?;
             live.until("the unwanted bear", |app| {
-                lists(app, "preferred rat · unwanted bear", SECOND)
+                lists(app, "preferred Rat · unwanted Bear", SECOND)
             })?;
 
             assign(
@@ -195,7 +195,7 @@ fn setting_the_first_creature_list_leaves_the_second_one_alone() -> TestResult {
                     text == "The server refused: insufficient points, tokens, or rule resources"
                 })
                 .is_some()
-                    && lists(app, "preferred rat · unwanted bear", SECOND)
+                    && lists(app, "preferred Rat · unwanted Bear", SECOND)
             })?;
             assert_eq!(
                 changes(&live)?,
