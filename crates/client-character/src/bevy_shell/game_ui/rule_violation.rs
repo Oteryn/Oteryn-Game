@@ -526,7 +526,7 @@ fn activate(
         }
     }
 }
-#[allow(clippy::too_many_arguments)] // Fields, controls, colours and status of one form are separate queries.
+
 /// What the report still needs before it can be sent.
 fn missing(panel: &Panel) -> Option<&'static str> {
     if panel.pending || !panel.feedback.is_empty() || !panel.summary.is_empty() {
@@ -545,6 +545,7 @@ fn missing(panel: &Panel) -> Option<&'static str> {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Fields, controls, colours and status of one form are separate queries.
 pub fn sync(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
