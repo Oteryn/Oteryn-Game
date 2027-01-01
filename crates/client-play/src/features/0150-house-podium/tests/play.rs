@@ -538,3 +538,30 @@ impl crate::play::Outbox {
         podium.flagged = flagged;
     }
 }
+
+#[test]
+fn the_list_of_podiums_starts_again_after_the_furniture_window() -> Result<(), Error> {
+    use oteryn_client_ui::house_podium::Listing;
+    let (link, mut commands, _outbox) = play_channel();
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        let properties = &mut mailbox.properties;
+        properties.house_furniture_wrap.selected = true;
+        properties.house_furniture_wrap.open = true;
+        properties.house_podium.open = true;
+        properties.house_podium.listing = Listing::Reading;
+        properties.house_podium.podiums = vec![([1; 16], "podium".into())];
+    }
+    link.pump_podium_list();
+    let panel = link.house_podium_panel();
+    assert_eq!((panel.listing, panel.podiums), (Listing::Due, Vec::new()));
+    assert!(commands.try_recv().is_err(), "the furniture window goes first");
+    crate::play::mailbox::lock(&link.mailbox)
+        .properties
+        .house_furniture_wrap
+        .open = false;
+    link.pump_podium_list();
+    assert!(commands.try_recv().is_ok(), "the first page is asked for again");
+    assert_eq!(link.house_podium_panel().listing, Listing::Reading);
+    Ok(())
+}
