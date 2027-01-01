@@ -7,6 +7,7 @@ use bevy::window::SystemCursorIcon;
 use oteryn_client_ui_bevy as source;
 pub mod cursor;
 pub mod marks;
+pub mod outline;
 pub mod projection;
 
 /// The tooltip of a window part, shown beside the pointer after the player's delay. An empty
@@ -118,6 +119,7 @@ pub fn install(app: &mut App) {
                 .after(bevy::ui::UiSystems::PostLayout)
                 .before(bevy::ui::UiSystems::Stack),
         );
+    outline::install(app);
 }
 pub fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands
