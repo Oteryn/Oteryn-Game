@@ -209,7 +209,7 @@ fn a_pressed_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResu
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         open_keys(&mut client)?;
         give_key(&mut client, ("market", MARKET), STORE_CHORD)?;
-        client.option_reads("already in use: Store open.")?;
+        client.option_reads("already in use: Open Store.")?;
         client.close_options()?;
         assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
 
@@ -475,7 +475,7 @@ fn a_utility_key_is_refused_while_a_window_has_it_in_one_chat_mode() -> TestResu
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         open_keys(&mut client)?;
         give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
-        client.option_reads("already in use: Store open.")?;
+        client.option_reads("already in use: Open Store.")?;
         // A utility key works in both chat modes, so a free key in this one is not enough.
         give_key(&mut client, SHOP, "F9")?;
         client.option_reads("Key binding changed")?;
