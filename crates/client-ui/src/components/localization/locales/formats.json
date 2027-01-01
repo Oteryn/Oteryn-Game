@@ -209,8 +209,7 @@
  "Time (server Unix ms)     Result     Description | {filter} | {note}", "Timed items\r\n{}\r\n{}", "Total: {total}",
  "Town {}, box {}, page {}, {} items", "Tracked quests ({}/10)", "Tracker: {:?}",
  "Trade: {phase}", "Training\r\n{}\r\n{}",
- "Transfer {character} → {world}: {} coins; cooldown {} seconds. {}", "Unlisted item quantity: {}\r\n", "Unlocked addon: {}; allowed mask: {}",
- "Unlocked mount: {mount}", "Unlocked outfit: {}", "Unrevealed gems carried: {} lesser; {} regular; {} greater.",
+ "Transfer {character} → {world}: {} coins; cooldown {} seconds. {}", "Unlisted item quantity: {}\r\n",  "Unrevealed gems carried: {} lesser; {} regular; {} greater.",
  "Updates\r\n\r\n{updates}", "Updates unavailable: {error}", "Upgrade {}: {} gold and {} {} fragments. The grade applies to all matching modifiers.",
  "View {}: container {}", "Viewers: {}", "Visible POI overview — floor {} (north up; fitted to visible points)\r\n",
  "Wait {} seconds before reporting again", "Wait {} seconds before speaking", "War UUID: {id}",
@@ -496,5 +495,7 @@
  "{}: invalid or conflicting binding; choose another key",
  "Offline — {}",
  "Screenshot saved: {}",
- "Saved {} screenshot(s)"
+ "Saved {} screenshot(s)",
+  "You have unlocked '{}'",
+  "You have unlocked '{} (Addon {})'"
 ]

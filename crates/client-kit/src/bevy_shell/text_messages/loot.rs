@@ -10,7 +10,41 @@ pub struct Display {
     fallback_after: Duration,
     expires: Duration,
     report: String,
+    heading: String,
     rendered: Vec<(String, u64)>,
+}
+
+/// The words of an item name without number and count: "3 gold coins" and "3 × gold coin" are one.
+fn stem(name: &str) -> String {
+    name.split_whitespace()
+        .filter(|word| *word != "×" && !matches!(*word, "a" | "an") && word.parse::<u32>().is_err())
+        .map(|word| {
+            word.trim_end_matches('.')
+                .trim_end_matches('s')
+                .to_lowercase()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The report of the server cut into its items, each at its value. `None` leaves the line plain:
+/// no item of it has a known value worth a colour.
+fn priced(report: &str, values: &[(String, u64)]) -> Option<(String, Vec<(String, u64)>)> {
+    let (source, items) = report.split_once(": ")?;
+    let parts: Vec<_> = items
+        .split(", ")
+        .map(|item| {
+            let worth = values
+                .iter()
+                .find(|(name, _)| stem(name) == stem(item))
+                .map_or(0, |(_, worth)| *worth);
+            (item.to_owned(), worth)
+        })
+        .collect();
+    parts
+        .iter()
+        .any(|(_, worth)| colour(*worth) != colour(0))
+        .then(|| (format!("{source}: "), parts))
 }
 
 /// The colour of a value (`getColorForValue`).
@@ -35,7 +69,9 @@ pub fn project(
     mut areas: Query<(Entity, &ScreenArea, &mut Text, &TextFont)>,
 ) {
     let mut values = Vec::new();
-    let mut report = "";
+    let mut reported = false;
+    let mut report = String::new();
+    let mut heading = format!("{}: ", oteryn_client_ui::localization::tr("Loot"));
     if let Some(play) = &owner.play {
         let (_, _, dismissals, namespace) = play.view.screen_message_controls();
         let scope = Some((owner.generation(), namespace));
@@ -79,7 +115,11 @@ pub fn project(
             // value query replace the confirmed line or resurrect it after expiry.
             state.expires = Duration::ZERO;
             if enabled {
-                report = &message.text;
+                reported = true;
+                match priced(&message.text, &play.link.loot_values()) {
+                    Some((source, parts)) => (heading, values) = (source, parts),
+                    None => report.clone_from(&message.text),
+                }
             }
         }
         let show_loot = enabled && clock.elapsed() < state.expires;
@@ -88,7 +128,7 @@ pub fn project(
             .is_none_or(|last| clock.elapsed().saturating_sub(last) >= Duration::from_millis(500))
         {
             // Tracked drops still need their values with the analyser closed and loot text off.
-            if show_loot {
+            if show_loot || reported {
                 play.link.analyser_resolve_items();
             } else {
                 play.link.analyser_resolve_pending_drops();
@@ -102,7 +142,7 @@ pub fn project(
         state.scope = None;
         state.expires = Duration::ZERO;
     }
-    if report == state.report && values == state.rendered {
+    if report == state.report && values == state.rendered && heading == state.heading {
         return;
     }
     for (entity, area, mut text, font) in &mut areas {
@@ -111,9 +151,9 @@ pub fn project(
         }
         commands.entity(entity).despawn_children();
         text.0 = if values.is_empty() {
-            report.to_owned()
+            report.clone()
         } else {
-            format!("{}: ", oteryn_client_ui::localization::tr("Loot"))
+            heading.clone()
         };
         for (index, (name, price)) in values.iter().enumerate() {
             let prefix = if index == 0 { "" } else { ", " };
@@ -127,6 +167,7 @@ pub fn project(
             commands.entity(entity).add_child(span);
         }
     }
-    report.clone_into(&mut state.report);
+    state.report = report;
+    state.heading = heading;
     state.rendered = values;
 }

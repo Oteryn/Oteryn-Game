@@ -4,7 +4,7 @@ use oteryn_client_runtime::{
     appearance as wire,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::appearance::{Intent, Panel};
+use oteryn_client_ui::appearance::{Intent, Panel, appearance_name};
 use wire::content_revision::{ContentRevision, STATE_DOMAIN_APPEARANCE_CONTENT_REVISION};
 pub(in crate::play) fn command(panel: &Panel, _: Intent) -> Result<FeatureCommand, String> {
     let catalogue = panel
@@ -106,20 +106,27 @@ fn catalogue(panel: &mut Panel, value: wire::Catalogue) -> Vec<String> {
     if let Some(before) = &panel.catalogue {
         for outfit in &value.outfits {
             match before.outfits.iter().find(|old| old.key == outfit.key) {
-                None => unlocked.push(lfmt!("Unlocked outfit: {}", outfit.key)),
+                None => unlocked.push(lfmt!(
+                    "You have unlocked '{}'",
+                    appearance_name(&outfit.key)
+                )),
                 Some(old) if outfit.permitted_addons & !old.permitted_addons != 0 => {
-                    unlocked.push(lfmt!(
-                        "Unlocked addon: {}; allowed mask: {}",
-                        outfit.key,
-                        outfit.permitted_addons
-                    ));
+                    for addon in [1_u8, 2] {
+                        if outfit.permitted_addons & !old.permitted_addons & addon != 0 {
+                            unlocked.push(lfmt!(
+                                "You have unlocked '{} (Addon {})'",
+                                appearance_name(&outfit.key),
+                                addon
+                            ));
+                        }
+                    }
                 }
                 _ => {}
             }
         }
         for mount in &value.mounts {
             if !before.mounts.contains(mount) {
-                unlocked.push(lfmt!("Unlocked mount: {mount}", mount = mount));
+                unlocked.push(lfmt!("You have unlocked '{}'", appearance_name(mount)));
             }
         }
         if !unlocked.is_empty() {

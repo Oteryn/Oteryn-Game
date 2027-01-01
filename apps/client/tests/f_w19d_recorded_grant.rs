@@ -65,7 +65,7 @@ fn replay_recording() -> Result<(), Error> {
             })?;
         assert_eq!(
             link.appearance_panel().feedback,
-            format!("Unlocked mount: {STEED}")
+            "You have unlocked 'Singeing Steed'"
         );
 
         // A local validation message makes a second unlock notice observable.

@@ -62,11 +62,9 @@ fn nx5_item_unlock_delta_decodes_into_native_catalogue_and_feedback() -> Result<
                     assert!(text.contains("soil_guardian_outfits; allowed addon mask: 3"));
                     assert!(text.contains("singeing_steed"));
                     assert!(
-                        text.contains(
-                            "Unlocked outfit: oteryn:content.outfit.soil_guardian_outfits"
-                        )
+                        text.contains("You have unlocked 'Soil Guardian'")
                     );
-                    assert!(text.contains("Unlocked mount: oteryn:content.mount.singeing_steed"));
+                    assert!(text.contains("You have unlocked 'Singeing Steed'"));
                     assert_eq!(
                         panel.fields, draft,
                         "an unlock preserves the current selection draft"

@@ -66,7 +66,7 @@ fn cosmetic_catalogue_unlock_reaches_banner() -> Result {
         })]);
         app.update();
     }
-    assert_eq!(text(&mut app), "Unlocked mount: horse");
+    assert_eq!(text(&mut app), "You have unlocked 'horse'");
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .settings
