@@ -206,11 +206,11 @@ pub(super) struct Grip(Option<(PointerId, f32)>);
 pub(super) fn edge(commands: &mut Commands, root: Entity, state: &State) {
     if state.locked {
         // `UIMiniWindow:lock`
-        commands.entity(root).try_insert(Outline {
-            width: px(1.),
-            offset: px(-1.),
-            color: Color::srgb_u8(211, 60, 60),
-        });
+        commands.entity(root).try_insert(Outline::new(
+            px(1.),
+            px(-1.),
+            Color::srgb_u8(211, 60, 60),
+        ));
     } else if !state.fold {
         commands
             .spawn((
