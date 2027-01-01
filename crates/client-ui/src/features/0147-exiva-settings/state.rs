@@ -10,6 +10,9 @@ pub struct ExivaPanel {
     pub adding: Vec<String>,
     /// The names among them that the server refused.
     pub refused: Vec<String>,
+    /// Names of the text field that are done: taken by the server, or on the list already when they
+    /// were sent. The field keeps its words, so "Apply" must not send them again.
+    pub added: Vec<String>,
     /// The permissions the player has marked but not yet applied.
     pub draft: Option<u8>,
     /// The server took the last change.

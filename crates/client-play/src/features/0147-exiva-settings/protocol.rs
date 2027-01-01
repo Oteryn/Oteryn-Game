@@ -13,6 +13,9 @@ impl Outbox {
             let panel = &mut mailbox.exiva;
             panel.answered(true);
             panel.saved = true;
+            if let [6, name @ ..] = payload {
+                panel.added.push(String::from_utf8_lossy(name).into_owned());
+            }
             if !refresh
                 .as_ref()
                 .is_ok_and(|result| accepted(result) && panel.apply(&result.payload))

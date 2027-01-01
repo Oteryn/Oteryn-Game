@@ -72,6 +72,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         set_open: |mailbox, value| {
             mailbox.exiva.open = value;
             mailbox.exiva.draft = None;
+            mailbox.exiva.added.clear();
         },
         submit: |mailbox, commands, action, values| {
             use crate::play::feature_0115_mail::view::form::field;
@@ -86,12 +87,15 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 field(&values, 2).parse().ok()
             };
             // A pasted list has a name in each line, or commas between them.
-            let names: Vec<String> = field(&values, 0)
-                .split(['\n', '\r', ',', ';'])
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(str::to_owned)
-                .collect();
+            let mut names: Vec<String> = Vec::new();
+            for name in field(&values, 0).split(['\n', '\r', ',', ';']) {
+                let name = name.trim();
+                if !name.is_empty() && !holds(&names, name) {
+                    names.push(name.to_owned());
+                }
+            }
+            // A name that left the field may be typed again.
+            mailbox.exiva.added.retain(|name| holds(&names, name));
             if action == 3 {
                 apply(mailbox, commands, names);
                 return;
@@ -147,6 +151,10 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
     }
 }
 
+fn holds(names: &[String], name: &str) -> bool {
+    names.iter().any(|known| known.eq_ignore_ascii_case(name))
+}
+
 /// The server takes one name at a time, so each goes out in its own command.
 fn add_names(
     mailbox: &mut crate::play::mailbox::Mailbox,
@@ -170,20 +178,22 @@ fn apply(
     if let Some(modes) = mailbox.exiva.unapplied() {
         changes.push((vec![0, modes], tr!("the permissions").to_owned()));
     }
-    // The field keeps its words after "Add": a name that is in the list needs nothing more.
-    let listed = mailbox.exiva.list.as_ref().map(|list| &list.players);
-    changes.extend(
-        names
-            .into_iter()
-            .filter(|name| {
-                listed.is_none_or(|players| {
-                    !players
-                        .iter()
-                        .any(|(_, player)| player.eq_ignore_ascii_case(name))
-                })
-            })
-            .map(|name| ([&[6][..], name.as_bytes()].concat(), name)),
-    );
+    // The field keeps its words after "Add": a name that is in the list needs nothing more, also
+    // when the player removes it from the list afterwards.
+    let panel = &mut mailbox.exiva;
+    for name in names {
+        let listed = panel.list.as_ref().is_some_and(|list| {
+            (list.players.iter()).any(|(_, player)| player.eq_ignore_ascii_case(&name))
+        });
+        if holds(&panel.added, &name) {
+            continue;
+        }
+        if listed {
+            panel.added.push(name);
+        } else {
+            changes.push(([&[6][..], name.as_bytes()].concat(), name));
+        }
+    }
     if changes.is_empty() {
         mailbox.exiva.error = Some(tr!("There is nothing to apply"));
         return;
