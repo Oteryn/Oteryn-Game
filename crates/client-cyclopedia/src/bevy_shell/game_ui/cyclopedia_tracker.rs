@@ -318,9 +318,9 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             12,
         ),
         if boss {
-            loc("Bosstiary Tracker", "Śledzenie bossów")
+            loc("Bosstiary Tracker", "Bossy")
         } else {
-            loc("Bestiary Tracker", "Śledzenie stworzeń")
+            loc("Bestiary Tracker", "Stworzenia")
         },
     );
     let control = |action| Control {

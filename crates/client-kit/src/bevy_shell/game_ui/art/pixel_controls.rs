@@ -20,7 +20,7 @@ pub(super) fn symbol(key: &str) -> Option<[u8; 7]> {
         "control-character-information" => [24, 24, 61, 88, 89, 25, 37],
         "control-conditions" => [8, 20, 34, 73, 93, 42, 28],
         "control-daily-boost" => [8, 28, 62, 119, 20, 20, 28],
-        "control-exiva-lists" => [28, 34, 73, 85, 73, 34, 28],
+        "control-exiva-lists" | "chat-exiva" => [28, 34, 73, 85, 73, 34, 28],
         "control-guild" => [127, 73, 73, 127, 73, 42, 28],
         "control-guild-bank" => [8, 62, 127, 42, 42, 42, 127],
         "control-guild-wars" => [99, 119, 54, 8, 54, 119, 65],

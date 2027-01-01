@@ -137,10 +137,12 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
         let title = world
             .get::<Children>(bar)?
             .iter()
-            .find(|part| world.get::<Text>(*part).is_some())?;
+            .filter_map(|part| world.get::<Children>(part))
+            .flatten()
+            .find(|part| world.get::<Text>(**part).is_some())?;
         Some([
             height(world, bar)?,
-            height(world, title)?,
+            height(world, *title)?,
             height(world, root)?,
         ])
     }
@@ -184,6 +186,73 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                 Ok(())
             })?;
         }
+        Ok(())
+    })
+}
+
+/// A long title is cut before the first button, and a tracker without entries keeps room for one.
+#[test]
+fn an_empty_tracker_has_a_body_and_a_title_beside_its_buttons() -> TestResult {
+    use crate::bevy_shell::game_ui::hud_panes::{HEADER, tracker};
+
+    fn empty(kind: u32, _: &[u8]) -> Result<Answer, String> {
+        if kind != KIND {
+            return Ok(Answer::reject(Vec::new()));
+        }
+        encode_snapshot(&TrackerSnapshot {
+            boss: false,
+            entries: Vec::new(),
+        })
+        .map(Answer::accept)
+        .ok_or_else(|| fault("tracker"))
+    }
+    fn area(world: &World, entity: Entity) -> Option<Rect> {
+        let node = world.get::<ComputedNode>(entity)?;
+        let centre = world.get::<UiGlobalTransform>(entity)?.translation;
+        Some(Rect::from_center_size(centre, node.size()))
+    }
+    scenario(|| {
+        let capabilities = [CAPABILITY_CYCLOPEDIA_TRACKER_V1];
+        let mut played = Played::new(SIZES[0], &capabilities, &[], empty)?;
+        played.open("bestiary_tracker")?;
+        let app = &mut played.client.app;
+        let mut title = None;
+        for (text, parent) in app
+            .world_mut()
+            .query::<(&mut Text, &ChildOf)>()
+            .iter_mut(app.world_mut())
+        {
+            if text.0 == "Bestiary Tracker" {
+                title = Some((text.into_inner(), parent.parent()));
+                break;
+            }
+        }
+        let (text, place) = title.ok_or("no title")?;
+        text.0 = "A title that is much longer than its bar".into();
+        for _ in 0..3 {
+            app.update();
+        }
+        let world = app.world_mut();
+        assert!(
+            world
+                .get::<Node>(place)
+                .is_some_and(|node| node.overflow == Overflow::clip_x())
+        );
+        let bar = world.get::<ChildOf>(place).ok_or("no bar")?.parent();
+        let after = world
+            .get::<Children>(bar)
+            .and_then(|parts| parts.iter().skip_while(|part| *part != place).nth(1))
+            .ok_or("no button")?;
+        let places = [place, after].map(|part| area(world, part));
+        let [Some(shown), Some(button)] = places else {
+            return Err("no places".into());
+        };
+        assert!(shown.max.x <= button.min.x + 0.5, "{shown:?} {button:?}");
+        let root = world.get::<ChildOf>(bar).ok_or("no window")?.parent();
+        assert!(world.get::<tracker::Bar>(bar).is_some());
+        let node = world.get::<ComputedNode>(root).ok_or("no size")?;
+        let height = node.size().y * node.inverse_scale_factor;
+        assert!(height >= HEADER + 36., "{height}");
         Ok(())
     })
 }

@@ -61,6 +61,13 @@ fn a_full_folder_fills_every_icon_and_strip() -> TestResult {
         let size = images.get(handle).map(Image::size);
         assert_eq!(size, Some(UVec2::new(17, 51)), "{key}");
     }
+    for (key, [w, h], _) in CENTRED {
+        let (handle, mode) = icons.get(key).ok_or(*key)?;
+        let size = images.get(handle).map(Image::size);
+        assert_eq!((size, *mode), (Some(UVec2::new(*w, *h)), 0), "{key}");
+    }
+    // The button in the chat row is as small as its neighbours, not a button of the toolbar.
+    assert!(CENTRED.iter().any(|(key, ..)| *key == "chat-exiva"));
     for (key, _) in SKILLS.iter().chain(GROUPS) {
         assert!(icons.get(key).is_some(), "{key}");
     }

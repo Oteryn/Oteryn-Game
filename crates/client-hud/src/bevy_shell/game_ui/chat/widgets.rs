@@ -497,7 +497,7 @@ fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity
         ),
         ChatLink::Exiva => (
             "chat.exiva",
-            "control-exiva-lists",
+            "chat-exiva",
             "E",
             oteryn_client_ui::tr!("Exiva permissions"),
         ),

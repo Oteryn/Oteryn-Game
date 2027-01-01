@@ -271,20 +271,25 @@ pub(super) fn reward(
     if let Some(picture) = picture {
         parts::over(commands, tile, picture, title, 32.);
     }
-    commands
+    // The scroll is as light as the amount: a dark strip keeps the amount readable.
+    let strip = commands
         .spawn((
-            source::text(amount, source::font(skin.font.clone(), false)),
-            ZIndex(1),
-            ChildOf(tile),
-        ))
-        .try_insert((
-            TextLayout::justify(Justify::Center),
+            sheet::background("reward_wall.tile.amount"),
             sheet::styled(
                 "reward_wall.tile.amount",
                 Node {
                     position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
-        ));
+            ZIndex(1),
+            Pickable::IGNORE,
+            ChildOf(tile),
+        ))
+        .id();
+    commands.spawn((
+        source::text(amount, source::font(skin.font.clone(), false)),
+        ChildOf(strip),
+    ));
 }

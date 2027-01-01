@@ -1,4 +1,8 @@
 {
+ "At most four battle lists": "Högst fyra stridslistor",
+ "Keep at least one battle list": "Behåll minst en stridslista",
+ "Enter HP from 0 to 100, yes or no, and one of the listed words": "Ange HP från 0 till 100, yes eller no och ett av de angivna orden",
+ "List {number}": "Lista {number}",
  "Total profit: {} gp ({} gp each)\r\n": "Total vinst: {} gp ({} gp var)\r\n",
  "You have {} percent to go": "{} procent kvar",
  "You have {} percent": "Du har {} procent",

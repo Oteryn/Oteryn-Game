@@ -400,30 +400,15 @@ pub fn frame(
         commands.entity(icon).try_insert(Pickable::IGNORE);
         commands.entity(bar).add_child(icon);
     }
-    let font = source::font(skins.font.clone(), false);
     let title_name = if widget.battle().is_some() {
         "widget.title.battle"
     } else {
         "widget.title"
     };
-    let title = commands
-        .spawn((
-            source::text(oteryn_client_ui::localization::tr(widget.title()), font),
-            // The line is a row taller than the buttons: capitals keep two rows above them.
-            sheet::styled(
-                title_name,
-                Node {
-                    flex_grow: 1.,
-                    overflow: Overflow::clip_x(),
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands
-        .entity(title)
-        .try_insert((Pickable::IGNORE, sheet::text_color(title_name)));
-    commands.entity(bar).add_child(title);
+    // The line is a row taller than the buttons: capitals keep two rows above them.
+    let text = oteryn_client_ui::localization::tr(widget.title());
+    let (place, title) = tracker::title_line(commands, skins, title_name, text);
+    commands.entity(bar).add_child(place);
     if let Some(list) = widget.battle() {
         commands.entity(title).try_insert(BattleTitle(list));
     }

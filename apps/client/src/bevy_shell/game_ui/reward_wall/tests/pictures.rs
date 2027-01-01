@@ -51,3 +51,23 @@ fn without_the_folder_the_days_keep_their_names_only() -> TestResult {
     assert!(texts(&mut app).contains("Day 3"));
     Ok(())
 }
+
+/// The scroll behind an amount is as light as the amount itself.
+#[test]
+fn an_amount_stands_on_a_dark_strip() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let mut app = wall(folder.path(), 1, false)?;
+    let world = app.world_mut();
+    let strips: Vec<Color> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == "3 / 0")
+        .filter_map(|(_, strip)| Some(world.get::<BackgroundColor>(strip.parent())?.0))
+        .collect();
+    assert!(!strips.is_empty(), "no amount");
+    for colour in strips {
+        let dark = colour.to_srgba();
+        assert!(dark.alpha > 0.5 && dark.red < 0.1, "{dark:?}");
+    }
+    Ok(())
+}

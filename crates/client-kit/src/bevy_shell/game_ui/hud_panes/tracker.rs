@@ -82,11 +82,24 @@ pub fn bar(
         ))
         .id();
     parts::exact(commands, skins, bar, icon);
-    commands
+    let (place, _) = title_line(commands, skins, "widget.title", title);
+    commands.entity(bar).add_child(place);
+    bar
+}
+
+/// A title that ends where the buttons of its bar begin: the place and the text in it. A text is
+/// cut only by the node around it.
+pub fn title_line(
+    commands: &mut Commands,
+    skins: &Skins,
+    rule: &'static str,
+    title: &str,
+) -> (Entity, Entity) {
+    let place = commands
         .spawn((
-            source::text(title, source::font(skins.font.clone(), false)),
+            Pickable::IGNORE,
             sheet::styled(
-                "widget.title",
+                rule,
                 Node {
                     flex_grow: 1.,
                     flex_basis: px(0.),
@@ -94,10 +107,16 @@ pub fn bar(
                     ..default()
                 },
             ),
-            ChildOf(bar),
         ))
-        .try_insert(sheet::text_color("widget.title"));
-    bar
+        .id();
+    let text = commands
+        .spawn((
+            source::text(title, source::font(skins.font.clone(), false)),
+            ChildOf(place),
+        ))
+        .try_insert(sheet::text_color(rule))
+        .id();
+    (place, text)
 }
 
 /// Adds a button with this control to a title bar.

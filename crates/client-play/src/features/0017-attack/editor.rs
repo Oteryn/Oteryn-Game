@@ -168,7 +168,7 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
         0 => {
             let Some(mut list) = parse(values) else {
                 mailbox.battle.feedback =
-                    Some("Enter HP from 0 to 100, yes or no, and one of the listed words");
+                    Some(tr!("Enter HP from 0 to 100, yes or no, and one of the listed words"));
                 return;
             };
             let Some(slot) = candidate.get_mut(selected) else {
@@ -178,7 +178,7 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
             *slot = list;
         }
         1 if candidate.len() < 4 => {
-            let Some(name) = (1..=8).map(|i| format!("List {i}")).find(|name| {
+            let Some(name) = (1..=8).map(|i| lfmt!("List {number}", number = i)).find(|name| {
                 !candidate
                     .iter()
                     .any(|list| list.name.eq_ignore_ascii_case(name))
@@ -196,7 +196,7 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
             selected = selected.min(candidate.len() - 1);
         }
         3 if selected > 0 => {
-            let default_name = (1..=8).map(|i| format!("List {i}")).find(|name| {
+            let default_name = (1..=8).map(|i| lfmt!("List {number}", number = i)).find(|name| {
                 !candidate
                     .iter()
                     .enumerate()
@@ -210,11 +210,11 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
             };
         }
         1 => {
-            mailbox.battle.feedback = Some("At most four battle lists");
+            mailbox.battle.feedback = Some(tr!("At most four battle lists"));
             return;
         }
         2 => {
-            mailbox.battle.feedback = Some("Keep at least one battle list");
+            mailbox.battle.feedback = Some(tr!("Keep at least one battle list"));
             return;
         }
         _ => return,
@@ -227,10 +227,11 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
         state.active = selected;
         state.dirty = true;
         state.edit = next_edit();
-        mailbox.battle.feedback = Some("List updated");
+        // The lists themselves show what has changed.
+        mailbox.battle.feedback = None;
     } else {
         mailbox.battle.feedback = Some(
-            "Use unique list names (1–32 bytes), a filter up to 64 bytes and HP from 0 to 100",
+            tr!("Use unique list names (1–32 bytes), a filter up to 64 bytes and HP from 0 to 100"),
         );
     }
 }

@@ -1,4 +1,8 @@
 {
+ "At most four battle lists": "At most four battle lists",
+ "Keep at least one battle list": "Keep at least one battle list",
+ "Enter HP from 0 to 100, yes or no, and one of the listed words": "Enter HP from 0 to 100, yes or no, and one of the listed words",
+ "List {number}": "List {number}",
  "Total profit: {} gp ({} gp each)\r\n": "Total profit: {} gp ({} gp each)\r\n",
  "You have {} percent to go": "You have {} percent to go",
  "You have {} percent": "You have {} percent",

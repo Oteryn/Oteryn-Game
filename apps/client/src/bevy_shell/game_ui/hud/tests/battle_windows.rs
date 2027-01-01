@@ -248,3 +248,28 @@ fn closing_an_added_window_removes_its_list_and_the_first_one_only_hides() -> Te
         Ok(())
     })
 }
+
+/// A new list has a name in the language of the player, and no line about it stays in the window.
+#[test]
+fn a_list_added_in_polish_has_a_polish_name() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || {
+            let mut client = wide()?;
+            let before = lists(&client.app).len();
+            open_menu(&mut client, 0)?;
+            client.choose("Otwórz dodatkową listę walki")?;
+            client.wait("one more list", |app| lists(app).len() == before + 1)?;
+            client.wait("the Polish name", |app| {
+                windows(app).contains(&named(1, "Lista 1"))
+            })?;
+            let world = client.app.world_mut();
+            let said = world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| ["List updated", "Zaktualizowano listę"].contains(&text.0.as_str()));
+            assert!(!said);
+            Ok(())
+        })
+    })
+}

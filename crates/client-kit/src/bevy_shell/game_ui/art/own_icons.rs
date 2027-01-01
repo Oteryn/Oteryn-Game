@@ -117,6 +117,11 @@ pub const CENTRED: &[(&str, [u32; 2], Art)] = &[
         [12, 12],
         Art::new("images/icon-downarrow.png", 9, 6),
     ),
+    (
+        "chat-exiva",
+        [14, 14],
+        Art::new("images/icon-exiva.png", 12, 12),
+    ),
     ("chat-float", [14, 14], ADDITIONAL),
     (
         "cyclo-character",

@@ -49,7 +49,7 @@ pub fn caption(label: &str) -> &str {
         "Select a quest to read its missions." => "Wybierz zadanie, aby zobaczyć jego misje.",
         "Waiting for server confirmation…" => "Oczekiwanie na potwierdzenie serwera…",
         "Applying staged removals…" => "Usuwanie zaznaczonych misji…",
-        "Quest tracker" => "Śledzenie zadań",
+        "Quest tracker" => "Zadania",
         "Show hidden quests" => "Pokaż ukryte",
         "No tracked missions match these filters" => "Brak śledzonych misji pasujących do filtrów",
         "No tracked quests match these filters" => "Brak śledzonych zadań pasujących do filtrów",
