@@ -42,7 +42,7 @@ pub struct Window {
     refresh: Entity,
 }
 
-pub(super) fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+pub(super) fn group(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     commands.spawn((node, ChildOf(parent))).id()
 }
 pub(super) fn boxed(commands: &mut Commands, skins: &Skins, parent: Entity, node: Node) -> Entity {

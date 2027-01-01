@@ -6,6 +6,7 @@ use super::{
     shell::{DIM, boxed, button, group, label, scrolling},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     picking::{
@@ -57,14 +58,16 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
         group(
             commands,
             page,
-            Node {
-                width: px(width),
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.column",
+                Node {
+                    width: px(width),
+                    height: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         )
     };
     let left = column(commands, 213.);
@@ -78,37 +81,41 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
     let chosen = group(
         commands,
         selection,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.selection",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let steps = group(
         commands,
         selection,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.selection.steps",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let below = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(213.),
-                height: px(267.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: px(5.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.lower",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(left),
         ))
         .id();
@@ -117,13 +124,15 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
         group(
             commands,
             below,
-            Node {
-                width: percent(100.),
-                max_height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.lower.part",
+                Node {
+                    width: percent(100.),
+                    max_height: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         )
     };
     let information = part(commands);
@@ -131,13 +140,15 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
     let middle = group(
         commands,
         page,
-        Node {
-            width: px(round::SIZE as f32),
-            height: px(round::SIZE as f32),
-            margin: UiRect::horizontal(px(10.)),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.diagram",
+            Node {
+                width: px(round::SIZE as f32),
+                height: px(round::SIZE as f32),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let picture = commands
         .spawn((
@@ -173,13 +184,15 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
     let gains = group(
         commands,
         right,
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.gains",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     // The vessels stand between the conviction and the revelation perks, where `show_gains`
     // leaves their room.
@@ -502,12 +515,14 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             let head = group(
                 commands,
                 column,
-                Node {
-                    column_gap: px(6.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "wheel.selection.vessel",
+                    Node {
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             );
             if let Some(quality) = gem {
                 parts::picture(commands, skins, head, &draw.gem(*quality), 32.);
@@ -563,12 +578,14 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
         let row = group(
             commands,
             column,
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                column_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.steps.row",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         );
         // Two buttons at each end of the row.
         for (change, caption, width, enabled) in [
@@ -609,14 +626,15 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
     }
     let foot = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                border: UiRect::top(px(1.)),
-                padding: UiRect::top(px(3.)),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.steps.points",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BorderColor::all(DIM),
             ChildOf(column),
         ))
@@ -641,11 +659,13 @@ fn switch(commands: &mut Commands, skins: &Skins, column: Entity, presets: bool)
     let row = group(
         commands,
         column,
-        Node {
-            column_gap: px(3.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.switch",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     for (information, caption) in [(true, tr!("Information")), (false, tr!("Manage Presets"))] {
         let entity = button(
@@ -668,15 +688,16 @@ fn show_information(commands: &mut Commands, skins: &Skins, column: Entity, show
     let text = group(
         commands,
         column,
-        Node {
-            width: percent(100.),
-            height: px(110.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.information",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     if let Some(slice) = &shown.slice {
         for line in slice {
@@ -737,11 +758,13 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
         let line = group(
             commands,
             column,
-            Node {
-                column_gap: px(3.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.presets.row",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         for (action, caption, enabled) in row {
             button(
@@ -758,13 +781,15 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
     let head = group(
         commands,
         column,
-        Node {
-            width: percent(100.),
-            justify_content: JustifyContent::SpaceBetween,
-            padding: UiRect::right(px(18.)),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.presets.head",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     label(commands, skins, head, tr!("Name"), None);
     label(commands, skins, head, tr!("Points"), None);
@@ -796,13 +821,14 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
     let line = group(
         commands,
         column,
-        Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(3.),
-            row_gap: px(3.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.presets.vessels",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ),
     );
     for slot in &book.vessels {
         let entity = button(

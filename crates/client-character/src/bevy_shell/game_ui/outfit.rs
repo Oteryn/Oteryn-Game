@@ -159,7 +159,7 @@ fn mark_selected(commands: &mut Commands, entity: Entity) {
         .entry::<Node>()
         .and_modify(|mut node| node.border = UiRect::all(px(1.)));
 }
-fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+fn group(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     let child = commands.spawn(node).id();
     commands.entity(parent).add_child(child);
     child

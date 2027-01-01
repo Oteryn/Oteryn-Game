@@ -4,6 +4,7 @@ use super::{
     *,
 };
 use crate::bevy_shell::local_art::controls::ButtonArt;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -63,7 +64,7 @@ pub struct Window {
 }
 
 /// A plain row or column.
-pub(super) fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+pub(super) fn group(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     commands.spawn((node, ChildOf(parent))).id()
 }
 
@@ -89,23 +90,19 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
         .id();
     let panel = commands
         .spawn((
-            Name::new("wheel.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(super::super::otui::WHEEL[0]),
-                height: px(super::super::otui::WHEEL[1]),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(29.),
-                    bottom: px(16.),
+            sheet::styled(
+                "wheel.window",
+                Node {
+                    width: px(super::super::otui::WHEEL[0]),
+                    height: px(super::super::otui::WHEEL[1]),
+                    max_width: percent(100.),
+                    max_height: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -134,16 +131,17 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
     // A window made smaller by the player scrolls its main area.
     let main = commands
         .spawn((
-            Name::new("wheel.page"),
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                height: px(MAIN.y),
-                margin: UiRect::top(px(5.)),
-                min_height: px(0.),
-                overflow: Overflow::scroll(),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.page",
+                Node {
+                    width: percent(100.),
+                    height: px(MAIN.y),
+                    min_height: px(0.),
+                    overflow: Overflow::scroll(),
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -152,24 +150,28 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
     let funds = group(
         commands,
         footer,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            height: percent(100.),
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.funds",
+            Node {
+                flex_grow: 1.,
+                min_width: px(0.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     let buttons = group(
         commands,
         footer,
-        Node {
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.buttons",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     Window {
         root,
@@ -361,18 +363,17 @@ impl Window {
             }
             // The groove above the footer goes on where the server's word ends.
             commands.spawn((
-                Name::new("wheel.separator"),
                 crate::bevy_shell::local_art::skin::Dress::Groove,
-                Node {
-                    flex_grow: 1.,
-                    height: px(2.),
-                    align_self: AlignSelf::FlexStart,
-                    margin: UiRect::top(px(5.)),
-                    border: UiRect::bottom(px(1.)),
-                    ..default()
-                },
-                BorderColor::all(DIM),
-                BackgroundColor(Color::srgb_u8(31, 31, 31)),
+                sheet::styled(
+                    "wheel.separator",
+                    Node {
+                        flex_grow: 1.,
+                        align_self: AlignSelf::FlexStart,
+                        ..default()
+                    },
+                ),
+                sheet::border_color("wheel.separator"),
+                sheet::background("wheel.separator"),
                 ChildOf(line),
             ));
         });
@@ -412,15 +413,15 @@ impl Window {
                     .spawn((
                         source::frame(skins.inset.clone(), [1.; 4]),
                         HoverText(hint.into()),
-                        Node {
-                            width: px(130.),
-                            height: px(20.),
-                            flex_shrink: 0.,
-                            padding: px(5.).horizontal(),
-                            justify_content: JustifyContent::SpaceBetween,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "wheel.fund",
+                            Node {
+                                flex_shrink: 0.,
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ),
                         ChildOf(funds),
                     ))
                     .id();
@@ -429,11 +430,13 @@ impl Window {
                 let line = group(
                     commands,
                     field,
-                    Node {
-                        align_items: AlignItems::Center,
-                        column_gap: px(2.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "wheel.fund.amount",
+                        Node {
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                 );
                 label(
                     commands,
@@ -563,28 +566,32 @@ pub(super) fn boxed(
     let frame = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(size.x),
-                height: px(size.y),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.box",
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     let head = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: px(17.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::styled(
+                "wheel.box.title",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("wheel.box.title"),
             ChildOf(frame),
         ))
         .id();
@@ -592,16 +599,17 @@ pub(super) fn boxed(
     group(
         commands,
         frame,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            padding: px(6.).all(),
-            row_gap: px(4.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.box.body",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     )
 }
 
@@ -620,16 +628,18 @@ pub(super) fn scrolling(commands: &mut Commands, parent: Entity) -> Entity {
     let area = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.scroll",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    height: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id();

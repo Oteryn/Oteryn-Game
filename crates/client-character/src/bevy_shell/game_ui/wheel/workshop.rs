@@ -5,6 +5,7 @@ use super::{
     shell::{DIM, SHORT, boxed, button, group, label, scrolling},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ValueChange;
 
 /// Five columns and six rows of mods, beside the scroll bar.
@@ -141,27 +142,28 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let right = group(
         commands,
         page,
-        Node {
-            width: px(611.),
-            height: percent(100.),
-            margin: UiRect::left(px(5.)),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.workshop",
+            Node {
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let bar = group(
         commands,
         right,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.workshop.bar",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let filter = &draw.state.shop;
     label(commands, skins, bar, tr!("Type to search"), Some(DIM));
@@ -180,16 +182,17 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     commands.entity(field).observe(filtered);
     let holder = commands
         .spawn((
-            Name::new("wheel.mods"),
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                padding: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.mods",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(right),
         ))
         .id();
@@ -362,14 +365,15 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
     let row = group(
         commands,
         holder,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(12.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.workshop.cost",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     );
     let short = cost.short.contains(&true);
     let entity = button(
@@ -440,18 +444,20 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     let frame = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(CELL.x - 5.),
-                height: px(CELL.y - 5.),
-                margin: px(1.).all(),
-                padding: px(4.).all(),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.workshop.mod",
+                Node {
+                    width: px(CELL.x - 5.),
+                    height: px(CELL.y - 5.),
+                    margin: px(1.).all(),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(event.cell),
         ))
