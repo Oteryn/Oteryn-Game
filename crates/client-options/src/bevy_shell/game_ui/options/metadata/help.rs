@@ -502,6 +502,9 @@ pub fn help(id: &str) -> &'static str {
         "gameplay.sort_recursive" => {
             "Sorting a container also sorts the containers inside it. This is only the starting choice; you can change it for each sort."
         }
+        "gameplay.open_containers_maximised" => {
+            "A container opens with all its rows. When off it opens only as high as its items need."
+        }
         "gameplay.inspect" => {
             "Adds the entry for inspecting a player to the menu that a right click on them opens."
         }

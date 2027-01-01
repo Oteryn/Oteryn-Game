@@ -81,7 +81,7 @@ pub(super) const MAIN: [Row; 12] = [
         gameplay.confirm_managed_move
     ),
 ];
-pub(super) const GAMEPLAY: [Row; 6] = [
+pub(super) const GAMEPLAY: [Row; 7] = [
     check!(
         "gameplay.allow_inspection",
         "Allow Everyone to Inspect My Character",
@@ -105,6 +105,11 @@ pub(super) const GAMEPLAY: [Row; 6] = [
         "gameplay.sort_recursive",
         "Include Nested Containers When Sorting",
         gameplay.sort_recursive
+    ),
+    check!(
+        "gameplay.open_containers_maximised",
+        "Open Containers Maximised",
+        gameplay.open_containers_maximised
     ),
     check!(
         "gameplay.inspect",

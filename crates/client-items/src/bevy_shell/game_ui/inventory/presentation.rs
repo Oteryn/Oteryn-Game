@@ -105,7 +105,18 @@ pub(super) fn retain(ui: &mut InventoryUi, owner: &HostOwner, views: Option<&Con
         && !play.view.gameplay_input_blocked(&play.link);
     let manual_sort = play.link.container_manual_sort_active();
     for view in &views.views {
+        let opened = !ui.windows.contains_key(&view.view_id);
         let window = ui.window(view);
+        // `containers.lua` reads `openMaximized` when it opens the window: all rows then.
+        if opened
+            && owner
+                .settings
+                .preferences
+                .gameplay
+                .open_containers_maximised
+        {
+            window.filled = u8::MAX;
+        }
         if manual_sort {
             window.containers_first = false;
         }

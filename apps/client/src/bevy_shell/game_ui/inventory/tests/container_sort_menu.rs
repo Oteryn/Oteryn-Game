@@ -307,3 +307,25 @@ fn the_choices_of_the_menu_come_back_at_the_next_login_of_the_character() -> Tes
         Ok(())
     })
 }
+
+#[test]
+fn the_option_opens_a_container_with_all_its_rows() -> TestResult {
+    use crate::bevy_shell::game_ui::hud_panes::containers::{ContainerPanes, ROW};
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        let height = |client: &Client| {
+            let panes = client.app.world().resource::<ContainerPanes>();
+            panes.height(3, None)
+        };
+        client.app.update();
+        assert_eq!(height(&client), ROW, "two items fill one of two rows");
+        let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+        let gameplay = &mut owner.settings.preferences.gameplay;
+        gameplay.open_containers_maximised = true;
+        client.app.update();
+        assert_eq!(height(&client), ROW, "an open container keeps its height");
+        login(&mut client, 3)?;
+        assert_eq!(height(&client), 2. * ROW);
+        Ok(())
+    })
+}
