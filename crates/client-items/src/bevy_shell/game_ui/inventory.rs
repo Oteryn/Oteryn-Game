@@ -7,6 +7,7 @@ use oteryn_session::{ItemEntry, ItemMoveDestination, item_movement::EquipmentSlo
 
 pub mod actions;
 pub mod amount;
+pub mod blessing;
 pub mod bulk;
 pub mod dialogs;
 pub mod drag_picture;
@@ -275,6 +276,7 @@ pub fn install(app: &mut App) {
                 .chain()
                 .after(view::project),
         );
+    app.add_systems(Update, blessing::tint.after(view::project));
     app.add_systems(Update, expiry::project.after(view::project))
         .add_systems(
             Update,
