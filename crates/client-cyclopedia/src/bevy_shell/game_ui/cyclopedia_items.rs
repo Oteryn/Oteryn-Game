@@ -170,10 +170,11 @@ fn window(
     if !open {
         return;
     }
-    let market = if state.generation == generation {
-        std::mem::take(&mut state.market)
+    let (market, left) = if state.generation == generation {
+        // A request from before the window closed may still be refused.
+        (std::mem::take(&mut state.market), state.left.take())
     } else {
-        BTreeSet::new()
+        default()
     };
     let view = build(&mut commands, &skins, generation);
     focus.set(view.categories, FocusCause::Navigated);
@@ -182,6 +183,7 @@ fn window(
         generation,
         chosen: asked,
         market,
+        left,
         ..default()
     };
 }
