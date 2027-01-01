@@ -479,8 +479,9 @@ pub(super) fn fit(
             return;
         }
         match widget {
-            // A container stays open: the server already shows it, and its column scrolls.
-            Some(Widget::Container(_)) => {}
+            // A container stays open: the server already shows it, and its column scrolls. So
+            // does an added battle list, which would lose its settings.
+            Some(Widget::Container(_) | Widget::BattleExtra(_)) => {}
             Some(widget) => return close(&mut owner, &mut state, widget),
             None => {
                 if let Some(button) = columns.close(entity) {

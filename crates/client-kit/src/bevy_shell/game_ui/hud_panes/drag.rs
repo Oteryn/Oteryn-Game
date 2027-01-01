@@ -82,7 +82,7 @@ impl Widget {
     /// row.
     pub(super) fn limits(self, content: Option<f32>) -> (f32, f32) {
         let low = match self {
-            Self::BattleList | Self::Skills => 80.,
+            Self::BattleList | Self::BattleExtra(_) | Self::Skills => 80.,
             Self::Containers | Self::Container(_) | Self::Vip | Self::AnalyticsSelector => {
                 MIN_CONTENT
             }

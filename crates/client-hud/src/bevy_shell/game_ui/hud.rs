@@ -37,7 +37,6 @@ pub enum Command {
     Secure(bool),
     Expert(u8),
     ToggleExpert,
-    BattleList(usize),
     BattleListEditor,
     /// The name of this list, in the list editor.
     BattleListName(usize),
@@ -49,7 +48,7 @@ pub enum Command {
     /// Orders the active battle list.
     BattleSort(crate::play::feature_0017_attack::view::BattleSort),
     BattleToggleFilters,
-    /// Toggles a type filter of the active battle list.
+    /// Toggles a type filter of the battle list of the button.
     BattleFilter(battle::Filter),
     Analyser(oteryn_client_ui::analyser::Tool),
 }
@@ -258,7 +257,7 @@ fn activate(
     event: On<Activate>,
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     guard: ModalGuard,
-    actions: Query<&HudAction>,
+    actions: Query<(&HudAction, Option<&super::hud_panes::OfList>)>,
     mut owner: NonSendMut<HostOwner>,
     mut expert_visibility: ResMut<ExpertVisibility>,
     mut equipment: ResMut<EquipmentWidget>,
@@ -266,14 +265,14 @@ fn activate(
     if !guard.allows(event.entity) {
         return;
     }
-    let Ok(action) = actions.get(event.entity) else {
+    let Ok((action, of)) = actions.get(event.entity) else {
         return;
     };
     if owner.modal_active() || action.generation != owner.generation() {
         return;
     }
-    // Battle list filters edit the saved active list; the session mailbox
-    // takes them over on the next settings sync.
+    // Battle list filters edit the saved list of their window, a menu the active one; the
+    // session mailbox takes them over on the next settings sync.
     match action.command {
         Command::BattleMenu => return,
         Command::BattleFilter(_) | Command::BattleToggleFilters | Command::BattleSort(_) => {
@@ -284,8 +283,9 @@ fn activate(
             else {
                 return;
             };
+            let index = of.map_or(active, |list| list.0);
             let mut preferences = owner.settings.preferences.clone();
-            let Some(list) = preferences.battle_lists.get_mut(active) else {
+            let Some(list) = preferences.battle_lists.get_mut(index) else {
                 return;
             };
             if let Command::BattleFilter(filter) = action.command {
@@ -361,9 +361,6 @@ fn activate(
             toggle_expert(&owner, offline, &mut expert_visibility, &mut equipment);
         }
         Command::Expert(mode) => battle::request_pvp(&play.link, None, Some(mode)),
-        Command::BattleList(index) => {
-            let _ = play.link.battle_select_list(index);
-        }
         Command::BattleListEditor => play.link.battle_list_editor_open(),
         Command::BattleListName(index) => {
             if play.link.battle_select_list(index) {

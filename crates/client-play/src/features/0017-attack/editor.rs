@@ -163,6 +163,7 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
     let state = &mut mailbox.battle_lists;
     let mut candidate = state.preferences.clone();
     let mut selected = state.active.min(candidate.len().saturating_sub(1));
+    let closed = selected;
     match action {
         0 => {
             let Some(mut list) = parse(values) else {
@@ -220,6 +221,9 @@ fn submit(mailbox: &mut Mailbox, action: usize, values: &[String]) {
     }
     if validate_lists(&candidate) {
         state.preferences = candidate;
+        if action == 2 {
+            state.closed.push(closed);
+        }
         state.active = selected;
         state.dirty = true;
         state.edit = next_edit();

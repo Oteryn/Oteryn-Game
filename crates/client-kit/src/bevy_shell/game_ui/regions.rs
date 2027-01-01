@@ -269,12 +269,16 @@ pub fn setup(
             frame.clone(),
         ));
     }
-    for view in 0..=hud_panes::containers::CORPSE {
+    // The open containers and the battle lists that the player adds come after them.
+    for widget in hud_panes::Widget::ALL
+        .into_iter()
+        .filter(|widget| widget.comes_and_goes())
+    {
         let content = region(&mut commands);
         docked.push(hud_panes::frame(
             &mut commands,
             &skins,
-            hud_panes::Widget::Container(view),
+            widget,
             content,
             frame.clone(),
         ));

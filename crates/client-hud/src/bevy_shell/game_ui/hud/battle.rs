@@ -2,6 +2,8 @@
 //! the list editor, and 20 px creature rows on a 25 px pitch. Live rows retain both the admitted session and target generation.
 #[path = "battle/filter_icon.rs"]
 mod filter_icon;
+#[path = "battle/filters.rs"]
+mod filters;
 #[path = "battle/glyphs.rs"]
 pub mod glyphs;
 pub(in crate::bevy_shell::game_ui) use glyphs::Glyphs;
@@ -17,7 +19,7 @@ pub mod portrait;
 pub mod row_widget;
 #[derive(Component)]
 pub struct RowCaption(pub EntityRef);
-use super::super::hud_panes::BattleHeader;
+use super::super::hud_panes::{BattleFilterHost, BattleHeader, BattlePage, OfList};
 use super::*;
 use crate::play::feature_0017_attack::view::{BattleListPreferences, GuildFilter};
 use oteryn_client_ui::localization::{self, Language};
@@ -41,24 +43,36 @@ pub fn battle_label(source: &'static str) -> &'static str {
     }
 }
 
+/// What the battle lists were last drawn from.
 #[derive(Default)]
 pub struct Snapshot {
-    show_monk: bool,
-    language: Language,
-    pub generation: Option<u64>,
-    pub rows: Vec<WorldSpatialEntity>,
-    group_lengths: Vec<usize>,
-    live_status: (bool, bool),
-    active: usize,
-    pub lists: Vec<BattleListPreferences>,
+    /// What all lists share: the session, the monk filter, the language and the live status.
+    shared: Option<(u64, bool, Language, (bool, bool))>,
+    drawn: Vec<Drawn>,
+}
+/// One list as it stands in its window.
+struct Drawn {
+    index: usize,
+    /// The node that holds its rows.
+    page: Entity,
+    rows: Vec<WorldSpatialEntity>,
+    list: BattleListPreferences,
     entries: Vec<(RowKey, Entity)>,
+}
+impl Drawn {
+    fn shows(&self, list: &BattleListPreferences, rows: &[WorldSpatialEntity]) -> bool {
+        self.list == *list
+            && self.rows.len() == rows.len()
+            && self.rows.iter().zip(rows).all(|(old, new)| {
+                old.entity == new.entity && name(old) == name(new) && old.kind == new.kind
+            })
+    }
 }
 /// Everything a row bakes in at spawn. An unchanged row is kept across rebuilds, so a click
 /// or keyboard focus on it survives creatures entering, leaving and reordering.
 #[derive(PartialEq)]
 struct RowKey {
     generation: u64,
-    group: usize,
     target: EntityRef,
     kind: oteryn_session::EntityKind,
     name: String,
@@ -440,23 +454,30 @@ pub fn project(
         With<FilterButton>,
     >,
     children: Query<&Children>,
-    header: Query<(Entity, &BattleHeader, Option<&HudAction>)>,
-    pinned: Query<Entity, With<super::super::hud_panes::BattleFilterHost>>,
+    header: Query<(Entity, &BattleHeader, Option<&OfList>, Option<&HudAction>)>,
+    (pinned, pages): (Query<(Entity, &BattleFilterHost)>, Query<&BattlePage>),
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
 ) {
     let Some(play) = &owner.play else {
-        if shown.generation.take().is_some() {
-            shown.entries.clear();
-            commands.entity(regions.battle).despawn_children();
-            for host in &pinned {
+        if shown.shared.take().is_some() {
+            for drawn in shown.drawn.drain(..) {
+                commands.entity(drawn.page).despawn_children();
+            }
+            for (host, _) in &pinned {
                 commands.entity(host).despawn_children();
             }
         }
         return;
     };
     let generation = owner.generation();
-    for (entity, marker, previous) in &header {
-        if previous.is_none_or(|action| action.generation != generation) {
+    let lists = owner.settings.preferences.battle_lists.clone();
+    for (entity, marker, list, previous) in &header {
+        if list.map_or(0, |list| list.0) >= lists.len() {
+            // The window waits for a list.
+            if previous.is_some() {
+                commands.entity(entity).try_remove::<HudAction>();
+            }
+        } else if previous.is_none_or(|action| action.generation != generation) {
             let command = match marker {
                 BattleHeader::Menu => Command::BattleMenu,
                 BattleHeader::Filters => Command::BattleToggleFilters,
@@ -472,14 +493,10 @@ pub fn project(
     let actor = play.link.actor_live_state();
     let live_status = (player_status, actor.selected);
     let pvp = play.link.pvp_expert_panel();
-    let active = play.link.active_battle_list();
-    let groups: Vec<_> = (0..owner.settings.preferences.battle_lists.len())
+    let groups: Vec<_> = (0..lists.len())
         .map(|index| play.link.filtered_battle_rows(index))
         .collect();
-    let lengths: Vec<_> = groups.iter().map(Vec::len).collect();
-    let rows: Vec<_> = groups.iter().flatten().copied().collect();
     let modal = owner.modal_active() || play.view.gameplay_input_blocked(&play.link);
-    let lists = owner.settings.preferences.battle_lists.clone();
     let blocked = panel.shutdown || modal;
     let combat_busy = pvp.pending || panel.combat.is_none();
     let stop_disabled = blocked || panel.combat.is_none();
@@ -506,8 +523,9 @@ pub fn project(
             commands.entity(entity).remove::<InteractionDisabled>();
         }
     }
-    let by_entity = rows
+    let by_entity = groups
         .iter()
+        .flatten()
         .map(|row| (row.entity, row))
         .collect::<std::collections::BTreeMap<_, _>>();
     for (fill, mut node, mut color) in &mut health {
@@ -558,10 +576,6 @@ pub fn project(
             text.0 = feedback_text.to_string();
         }
     }
-    let same_rows = shown.rows.len() == rows.len()
-        && shown.rows.iter().zip(&rows).all(|(old, new)| {
-            old.entity == new.entity && name(old) == name(new) && old.kind == new.kind
-        });
     let language = localization::current();
     // The offline fixture has no negotiated GameVocationMonk feature.
     // Keep all supported actions in connected sessions.
@@ -569,215 +583,65 @@ pub fn project(
     let show_monk = preview.is_none();
     #[cfg(not(feature = "live-ui"))]
     let show_monk = true;
-    if shown.generation == Some(generation)
-        && shown.show_monk == show_monk
-        && shown.language == language
-        && shown.group_lengths == lengths
-        && shown.live_status == live_status
-        && same_rows
-        && shown.active == active
-        && shown.lists == lists
-    {
-        return;
-    }
-    let keys: Vec<Vec<RowKey>> = groups
-        .iter()
-        .enumerate()
-        .map(|(group, rows)| {
-            rows.iter()
-                .map(|row| RowKey {
-                    generation,
-                    group,
-                    target: row.entity,
-                    kind: row.kind,
-                    name: name(row),
-                    live_status,
-                })
-                .collect()
-        })
-        .collect();
-    let mut previous = std::mem::take(&mut shown.entries);
-    previous.retain(|(key, _)| keys.iter().flatten().any(|next| next == key));
-    for child in children.get(regions.battle).into_iter().flatten().copied() {
-        if previous.iter().all(|(_, entry)| *entry != child) {
-            commands.entity(child).despawn();
-        }
-    }
-    // The region's children, in display order.
-    let mut order = Vec::new();
-    let current = lists.get(active);
+    let shared = Some((generation, show_monk, language, live_status));
+    let same = shown.shared == shared;
+    shown.shared = shared;
     let docked = !header.is_empty();
-    let compact = docked && current.is_some_and(|list| list.filters_collapsed);
-    let button_size = sheet::scaled("battle.filters.button")
-        .width
-        .unwrap_or_default();
-    let filter_gap = sheet::layout("battle.filters.row", Node::default()).column_gap;
-    let filters = commands
-        .spawn(sheet::styled(
-            "battle.filters.plain",
-            Node {
-                width: percent(100.),
-                display: if compact {
-                    Display::None
-                } else {
-                    Display::Flex
-                },
-                min_height: px(if docked { otui::FILTER_H } else { button_size }),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: sheet::layout("battle.filters", Node::default()).row_gap,
-                ..default()
-            },
-        ))
-        .id();
-    if docked {
-        commands
-            .entity(filters)
-            .try_insert(Name::new("battle.filters"))
-            .try_insert(BorderColor {
-                bottom: Color::srgb_u8(99, 99, 99),
-                ..default()
-            })
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.margin.top = px((otui::FILTER_TOP - super::super::hud_panes::HEADER).max(0.));
-                node.min_height = px(otui::FILTER_H + otui::FILTER_SEPARATOR);
-                // Both OTUI bottom-to-top anchors share a pixel with the previous box.
-                node.height =
-                    px(otui::FILTER_H + otui::FILTER_SPACER + otui::FILTER_SEPARATOR - 2.);
-                node.border.bottom = px(1.);
-                node.flex_shrink = 1.;
-            });
-    }
-    if docked {
-        commands.entity(filters).with_child((
-            Pickable::IGNORE,
-            sheet::styled(
-                "battle.filters.line",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
-                    ..default()
-                },
-            ),
-            sheet::background("battle.filters.line"),
-        ));
-    }
-    if let Ok(host) = pinned.single() {
-        commands.entity(host).despawn_children().add_child(filters);
-    } else {
-        order.push(filters);
-    }
-    // Six 20 px cells and five 2 px gaps. Standalone lists also need a menu button.
-    let [first_row, second_row] = [(); 2].map(|()| {
-        let row = commands
-            .spawn(sheet::styled(
-                "battle.filters.plain_row",
-                Node {
-                    width: percent(100.),
-                    column_gap: filter_gap,
-                    ..default()
-                },
-            ))
-            .id();
-        commands.entity(filters).add_child(row);
-        row
-    });
-    if docked {
-        for row in [first_row, second_row] {
-            commands
-                .entity(row)
-                .try_insert(sheet::styled("battle.filters.row", Node::default()));
-        }
-    }
-    let buttons = battle_filters(otui::BATTLE_CLICKS)
-        .into_iter()
-        .filter(|spec| show_monk || spec.id != "hideMonks")
-        .map(|spec| {
-            (
-                Command::BattleFilter(spec.filter),
-                spec.icon,
-                current.is_some_and(|list| hidden(spec.filter, list)),
-                Some((spec.abbreviation, spec.label)),
-            )
-        });
-    let menu_slot = (Command::BattleMenu, "battle-sort", false, None);
-    for (position, (command, key, on, caption)) in buttons.chain([menu_slot]).enumerate() {
-        if docked && matches!(command, Command::BattleMenu) {
-            continue;
-        }
-        if matches!(command, Command::BattleFilter(_))
-            && current.is_some_and(|list| list.filters_collapsed)
-        {
-            continue;
-        }
-        let size = Vec2::splat(button_size);
-        let native = icons
-            .as_deref()
-            .and_then(|icons| icons.get(key))
-            .filter(|(_, mode)| *mode == 0 && caption.is_some())
-            .and_then(|(handle, _)| Some((handle, images.as_deref()?.get(handle)?.size())));
-        let slot = if let Some((handle, dimensions)) = native {
-            filter_icon::spawn(&mut commands, key, handle, dimensions, button_size)
-        } else if let Some((fallback, _)) = caption {
-            super::super::art::spawn(&mut commands, &skins.font, key, fallback, size)
-        } else {
-            super::super::art::fixed(&mut commands, &skins.font, key, size)
+    let mut drawn = std::mem::take(&mut shown.drawn);
+    for (index, (list, rows)) in lists.into_iter().zip(groups).enumerate() {
+        let page = pages
+            .iter()
+            .find(|page| page.list == index)
+            .map(|page| page.rows)
+            .or((index == 0).then_some(regions.battle));
+        let Some(page) = page else { continue };
+        let before = drawn
+            .iter()
+            .position(|drawn| drawn.index == index)
+            .map(|at| drawn.swap_remove(at));
+        let mut previous = match before {
+            Some(before) if same && before.shows(&list, &rows) => {
+                shown.drawn.push(before);
+                continue;
+            }
+            before => before.map(|before| before.entries).unwrap_or_default(),
         };
-        let tooltip = battle_label(caption.map_or("Battle list menu", |(_, label)| label));
-        commands.entity(slot).try_insert((
-            HudAction {
+        let keys: Vec<RowKey> = rows
+            .iter()
+            .map(|row| RowKey {
                 generation,
-                command,
-            },
-            bevy::ui_widgets::Button,
-            FilterButton(tooltip),
-            bevy::picking::hover::Hovered::default(),
-            filter_edge(on, false, false),
-        ));
-        if on {
-            commands.entity(slot).try_insert(bevy::ui::Checked);
+                target: row.entity,
+                kind: row.kind,
+                name: name(row),
+                live_status,
+            })
+            .collect();
+        previous.retain(|(key, _)| keys.contains(key));
+        for child in children.get(page).into_iter().flatten().copied() {
+            if previous.iter().all(|(_, entry)| *entry != child) {
+                commands.entity(child).despawn();
+            }
         }
-        commands
-            .entity(slot)
-            .try_insert(bevy::input_focus::tab_navigation::TabIndex(0))
-            .entry::<bevy::a11y::AccessibilityNode>()
-            .and_modify(move |mut node| node.set_label(tooltip));
-        let menu_button = matches!(command, Command::BattleMenu);
-        commands
-            .entity(slot)
-            .entry::<Node>()
-            .and_modify(move |mut node| {
-                node.border = UiRect::all(px(1.));
-                if menu_button {
-                    node.margin = UiRect::left(Val::Auto);
-                }
-            });
-        if docked && !menu_button {
-            commands
-                .entity(slot)
-                .try_insert(Name::new("battle.filters.button"));
+        // The children of the page, in display order.
+        let mut order = Vec::new();
+        let filters = filters::Panel {
+            index,
+            list: &list,
+            generation,
+            show_monk,
+            docked,
+            skins: &skins,
+            icons: icons.as_deref(),
+            images: images.as_deref(),
         }
-        let second = !menu_button && position >= 6;
-        commands
-            .entity(if second { second_row } else { first_row })
-            .add_child(slot);
-    }
-    for (index, (group, keys)) in groups.iter().zip(keys).enumerate() {
-        if groups.len() > 1 {
-            let header = button(
-                &mut commands,
-                &skins,
-                generation,
-                Command::BattleList(index),
-                &lists[index].name,
-                156.,
-            );
-            order.push(header);
+        .spawn(&mut commands);
+        if let Some((host, _)) = pinned.iter().find(|(_, host)| host.0 == index) {
+            commands.entity(host).despawn_children().add_child(filters);
+        } else {
+            order.push(filters);
         }
-        for (row, key) in group.iter().zip(keys) {
+        let mut entries = Vec::with_capacity(keys.len());
+        for (row, key) in rows.iter().zip(keys) {
             let entry = previous
                 .iter()
                 .position(|(old, _)| *old == key)
@@ -791,33 +655,42 @@ pub fn project(
                         row_disabled(row.entity),
                         &panel,
                         live_status,
-                        regions.battle,
+                        page,
                     )
                 });
             order.push(entry);
-            shown.entries.push((key, entry));
+            entries.push((key, entry));
+        }
+        // What the server answered stands below the first list only.
+        if index == 0 {
+            let label = commands
+                .spawn((
+                    Feedback,
+                    source::text(
+                        feedback_text.to_string(),
+                        source::font(skins.font.clone(), false),
+                    ),
+                ))
+                .try_insert(TextLayout::default())
+                .id();
+            order.push(label);
+        }
+        commands.entity(page).replace_children(&order);
+        shown.drawn.push(Drawn {
+            index,
+            page,
+            rows,
+            list,
+            entries,
+        });
+    }
+    // The lists that are gone leave empty windows, which are hidden.
+    for gone in drawn {
+        commands.entity(gone.page).despawn_children();
+        for (host, _) in pinned.iter().filter(|(_, host)| host.0 == gone.index) {
+            commands.entity(host).despawn_children();
         }
     }
-    let label = commands
-        .spawn((
-            Feedback,
-            source::text(
-                feedback_text.into_owned(),
-                source::font(skins.font.clone(), false),
-            ),
-        ))
-        .try_insert(TextLayout::default())
-        .id();
-    order.push(label);
-    commands.entity(regions.battle).replace_children(&order);
-    shown.show_monk = show_monk;
-    shown.language = language;
-    shown.generation = Some(generation);
-    shown.group_lengths = lengths;
-    shown.live_status = live_status;
-    shown.rows = rows;
-    shown.active = active;
-    shown.lists = lists;
 }
 
 pub fn pvp_controls(

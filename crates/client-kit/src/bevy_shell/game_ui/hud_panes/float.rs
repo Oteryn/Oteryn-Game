@@ -1,7 +1,7 @@
 //! Floating windows: a sidebar module, the minimap or the chat leaves its dock for a window
 //! of its own on the shared window layer, which moves it, resizes it from every edge and
 //! corner, zooms it, stacks it and lets Escape close only the front one.
-use super::{BORDER, SidebarWidgets, Widget, WidgetFrame, close, containers, shown};
+use super::{BORDER, SidebarWidgets, Widget, WidgetFrame, battle_lists, close, containers, shown};
 use crate::bevy_shell::{
     game_ui::{GameRoot, modal::ModalGuard},
     owner::HostOwner,
@@ -75,6 +75,10 @@ pub fn toggle(
 pub(super) fn default_origin(id: &str) -> Vec2 {
     if let Some(index) = containers::index(id) {
         return Vec2::new(752., 80. + f32::from(index) * 20.);
+    }
+    // Below the seventeen containers.
+    if let Some(list) = battle_lists::index(id) {
+        return Vec2::new(752., 400. + f32::from(list) * 20.);
     }
     let (column, row) = match id {
         "module.analytics_selector" => (0., 0.),
@@ -267,7 +271,7 @@ pub(super) fn project(
 }
 
 /// Escape closes only the front window, and only when it is a floating one: a module closes,
-/// a region docks back.
+/// a region and an added battle list dock back.
 pub(super) fn escape(
     mut events: MessageReader<KeyboardInput>,
     roots: Query<&FloatRoot>,
@@ -293,6 +297,12 @@ pub(super) fn escape(
             .into_iter()
             .find(|widget| widget.window_id() == root.0)
         {
+            // Closing an added battle list loses its settings, so Escape only docks it back.
+            Some(widget @ Widget::BattleExtra(_)) => {
+                if let Some(entry) = state.entry_mut(widget) {
+                    entry.floating = false;
+                }
+            }
             Some(widget) => close(&mut owner, &mut state, widget),
             None => state.toggle_region(root.0),
         }

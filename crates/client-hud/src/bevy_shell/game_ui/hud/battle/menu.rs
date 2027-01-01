@@ -2,7 +2,7 @@
 //! right-click menu (game_battle/battle.lua).
 use super::*;
 use crate::bevy_shell::{
-    game_ui::hud_panes::context_menu,
+    game_ui::hud_panes::{BattlePage, OfList, context_menu},
     gameplay_dialogs::popup::{Item, context_caption},
 };
 use crate::play::feature_0017_attack::view::BattleSort;
@@ -63,16 +63,22 @@ fn entry(rows: &mut Rows, generation: u64, item: Item, command: Command) {
     ));
 }
 
-/// The button of the header opens the menu of the active list below itself.
+/// The button of the header opens the menu of its list below itself. The list becomes the active
+/// one, which the entries of the menu act on.
 pub fn button(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    buttons: Query<(&HudAction, &ComputedNode, &UiGlobalTransform)>,
+    buttons: Query<(
+        &HudAction,
+        Option<&OfList>,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
     (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
     mut commands: Commands,
 ) {
-    let Ok((action, node, place)) = buttons.get(event.entity) else {
+    let Ok((action, of, node, place)) = buttons.get(event.entity) else {
         return;
     };
     if !matches!(action.command, Command::BattleMenu)
@@ -84,9 +90,14 @@ pub fn button(
     }
     let Some(play) = &owner.play else { return };
     let lists = &owner.settings.preferences.battle_lists;
-    let Some(list) = lists.get(play.link.active_battle_list()) else {
+    let active = play.link.active_battle_list();
+    let index = of.map_or(active, |list| list.0);
+    let Some(list) = lists.get(index) else {
         return;
     };
+    if index != active && !play.link.battle_select_list(index) {
+        return;
+    }
     let generation = action.generation;
     let mut rows = Rows::new();
     entry(
@@ -118,13 +129,17 @@ pub fn button(
     context_menu::open(&mut commands, &skins, (at, scale), rows);
 }
 
-/// A right click on the free part of the window, or on the header of one of its lists.
+/// A right click on the free part of the page of a list.
 pub fn window(
     event: On<PointerClick>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     regions: Res<crate::bevy_shell::game_ui::GameRegions>,
-    (parents, actions): (Query<&ChildOf>, Query<&HudAction>),
+    (parents, pages, actions): (
+        Query<&ChildOf>,
+        Query<&BattlePage>,
+        Query<(), With<HudAction>>,
+    ),
     (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
     mut commands: Commands,
 ) {
@@ -135,19 +150,18 @@ pub fn window(
     {
         return;
     }
-    let Some(play) = &owner.play else { return };
-    let page = parents.get(regions.battle).map(ChildOf::parent).ok();
+    if owner.play.is_none() {
+        return;
+    }
     let mut list = None;
     for entity in std::iter::once(event.entity).chain(parents.iter_ancestors(event.entity)) {
-        if let Ok(action) = actions.get(entity) {
-            let Command::BattleList(index) = action.command else {
-                return;
-            };
-            list = Some(index);
-            break;
+        // A creature row has a menu of its own.
+        if actions.contains(entity) {
+            return;
         }
-        if entity == regions.battle || Some(entity) == page {
-            list = Some(play.link.active_battle_list());
+        let page = pages.get(entity).ok().map(|page| page.list);
+        list = page.or((entity == regions.battle).then_some(0));
+        if list.is_some() {
             break;
         }
     }

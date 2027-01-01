@@ -179,6 +179,8 @@ pub struct BattleListsState {
     pub active: usize,
     /// The list editor window is open; it always edits the active list.
     pub editing: bool,
+    /// The numbers of the lists that the player closed; their windows still have to follow.
+    pub closed: Vec<usize>,
 }
 
 impl Default for BattleListsState {
@@ -189,6 +191,7 @@ impl Default for BattleListsState {
             edit: 0,
             active: 0,
             editing: false,
+            closed: Vec::new(),
         }
     }
 }

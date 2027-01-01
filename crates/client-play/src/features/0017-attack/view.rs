@@ -44,6 +44,18 @@ impl PlayLink {
     pub fn active_battle_list(&self) -> usize {
         lock(&self.mailbox).battle_lists.active
     }
+    /// The lists that were closed since the last call, in that order, once the saved settings
+    /// hold the lists that are left.
+    #[cfg(bevy_shell)]
+    pub fn take_closed_battle_lists(&self) -> Vec<usize> {
+        let mut mailbox = lock(&self.mailbox);
+        let lists = &mut mailbox.battle_lists;
+        if lists.dirty {
+            Vec::new()
+        } else {
+            std::mem::take(&mut lists.closed)
+        }
+    }
     pub fn sync_battle_list_state(
         &self,
         saved: &mut Vec<BattleListPreferences>,
@@ -58,6 +70,10 @@ impl PlayLink {
             lists.dirty = false;
             Some(lists.edit)
         } else {
+            if lists.dirty {
+                // The saved settings win, so no list was closed.
+                lists.closed.clear();
+            }
             lists.dirty = false;
             lists.preferences.clone_from(saved);
             lists.active = (*active).min(saved.len().saturating_sub(1));
