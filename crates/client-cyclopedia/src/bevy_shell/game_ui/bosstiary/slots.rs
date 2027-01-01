@@ -180,10 +180,10 @@ fn boosted(
     // A server that tells nothing counts a kill of the boosted boss three times (`kill_credit`).
     let (loot, kills) = daily.unwrap_or((0, 3));
     let text = caption("Kill bonus:", "Premia do zabójstw:");
-    label(commands, skins, place, &format!("{text} {kills}x"), GREY);
+    label(commands, skins, place, format!("{text} {kills}x"), GREY);
     if loot > 0 {
         let text = caption("Equipment loot bonus:", "Premia do łupu:");
-        label(commands, skins, place, &format!("{text} +{loot}%"), GREY);
+        label(commands, skins, place, format!("{text} +{loot}%"), GREY);
     }
 }
 
