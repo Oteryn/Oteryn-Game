@@ -163,7 +163,6 @@ fn frame(commands: &mut Commands, skins: &Skins, state: &mut ToolUi) -> Entity {
     let window = commands
         .spawn((
             ChildOf(overlay),
-            Name::new("locker_search.panel"),
             crate::bevy_shell::window_drag::DraggableDialog,
             dialog_frame(skins.frame.clone()),
             sheet::styled(

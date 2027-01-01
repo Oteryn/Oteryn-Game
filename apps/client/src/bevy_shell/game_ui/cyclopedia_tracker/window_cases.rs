@@ -167,6 +167,7 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                 })?;
                 played.client.app.update();
                 let [bar, title, open] = heights(&mut played.client.app).ok_or("heights")?;
+                let before = texts_in(&mut played.client.app, WINDOW);
                 assert!((bar - HEADER).abs() < 0.5, "{bar}");
                 assert!(title <= HEADER, "the title wraps: {title}");
                 assert!(open > 3. * HEADER, "{open}");
@@ -181,7 +182,9 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                         heights(app).is_some_and(|[.., window]| (window - open).abs() < 1.)
                     })
                     .map_err(|error| {
-                        format!("{error}, {open}: {:?}", heights(&mut played.client.app))
+                        let app = &mut played.client.app;
+                        let (now, texts) = (heights(app), texts_in(app, WINDOW));
+                        format!("{error}, {open}: {now:?}, {before:?}, {texts:?}")
                     })?;
                 order(&mut played, ["Wolf", "Bear", "Rat"])?;
                 Ok(())
