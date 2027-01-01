@@ -132,7 +132,6 @@ pub fn panel(
             ChildOf(overlay),
         ))
         .id();
-    super::cyclopedia_navigation::skin_window(commands, panel);
     source::dialog_caption(commands, panel, "Cyclopedia", skins.font.clone());
     let strip = commands
         .spawn((

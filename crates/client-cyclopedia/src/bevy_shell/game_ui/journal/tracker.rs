@@ -546,7 +546,9 @@ fn activate(
             play.link.spellbook_set_open(false);
             play.link.open_quest_log(true);
         }
-        Control::Clean(completed) => play.link.quest_clean_tracker(completed),
+        Control::Clean(completed) => {
+            play.link.quest_clean_tracker(completed);
+        }
         Control::Menu => {
             if let Ok((node, place)) = places.get(event.entity) {
                 let at = context_menu::below(node, place, menu.scale.as_deref());

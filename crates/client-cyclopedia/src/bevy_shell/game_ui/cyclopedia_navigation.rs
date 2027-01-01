@@ -96,58 +96,6 @@ struct BossRoute(BossTab);
 #[derive(Resource, Default)]
 pub struct CharmPage(pub bool);
 
-// A single tiled skin per window. Keep the existing frame if the package has no sidebar art.
-pub(super) fn skin_window(commands: &mut Commands, parent: Entity) {
-    commands.queue(move |world: &mut World| {
-        let Some(assets) = world.get_resource::<AssetServer>() else {
-            return;
-        };
-        let Some(image) = super::viewport::sidebar_texture(
-            assets,
-            world.get_resource::<crate::bevy_shell::ui::OptionalArt>(),
-        ) else {
-            return;
-        };
-        if let Ok(mut window) = world.get_entity_mut(parent) {
-            window.remove::<source::Frame>();
-            window.insert((
-                BackgroundColor(Color::srgb_u8(72, 72, 72)),
-                ImageNode {
-                    visual_box: bevy::ui::VisualBox::BorderBox,
-                    image,
-                    rect: Some(Rect::new(4., 19., 100., 111.)),
-                    image_mode: NodeImageMode::Tiled {
-                        tile_x: true,
-                        tile_y: true,
-                        stretch_value: 1.,
-                    },
-                    ..default()
-                },
-                BorderColor {
-                    top: Color::srgb_u8(120, 120, 120),
-                    left: Color::srgb_u8(108, 108, 108),
-                    right: Color::srgb_u8(27, 27, 27),
-                    bottom: Color::srgb_u8(27, 27, 27),
-                },
-            ));
-            if let Some(mut node) = window.get_mut::<Node>() {
-                // The border takes its place from the padding, so the contents stay where they were.
-                let edge = 2.;
-                node.border = UiRect::all(px(edge));
-                let less = |side: Val| match side {
-                    Val::Px(value) => px((value - edge).max(0.)),
-                    other => other,
-                };
-                node.padding = UiRect {
-                    left: less(node.padding.left),
-                    right: less(node.padding.right),
-                    top: less(node.padding.top),
-                    bottom: less(node.padding.bottom),
-                };
-            }
-        }
-    });
-}
 #[allow(clippy::too_many_arguments)] // One observer routes every Cyclopedia subject to its own page state.
 fn activate(
     event: On<Activate>,
