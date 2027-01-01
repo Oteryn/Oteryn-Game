@@ -28,7 +28,7 @@ pub struct Resources {
 pub enum Reply {
     CurrentDust { dust: u64, limit: u64 },
     Result(Receipt),
-    History(Vec<(u64, Receipt)>),
+    History(Vec<(u64, Receipt, Option<String>)>),
 }
 fn operation(s: &str) -> Option<Operation> {
     Some(match s {
@@ -118,6 +118,18 @@ fn receipt(v: &Value) -> Option<Receipt> {
         resources,
     })
 }
+fn valid_history_date(date: &str) -> bool {
+    let mask = b"0000-00-00 00:00:00";
+    date.len() == mask.len()
+        && date.bytes().zip(mask).all(|(byte, &expected)| {
+            if expected == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == expected
+            }
+        })
+}
+
 pub fn decode(bytes: &[u8]) -> Option<Reply> {
     // Existing capability replies are bounded; history_limit on command 181 is at most 50.
     if bytes.len() > 32768 {
@@ -142,7 +154,17 @@ pub fn decode(bytes: &[u8]) -> Option<Reply> {
                 return None;
             }
             previous = ordinal;
-            history.push((ordinal, receipt(row.get("receipt")?)?));
+            let date = match row.get("recorded_utc") {
+                None => None,
+                Some(value) => {
+                    let date = value.as_str()?;
+                    if !valid_history_date(date) {
+                        return None;
+                    }
+                    Some(date.to_owned())
+                }
+            };
+            history.push((ordinal, receipt(row.get("receipt")?)?, date));
         }
         Some(Reply::History(history))
     } else {
@@ -169,6 +191,13 @@ pub(in crate::item_forge) fn reason_text(reason: &str) -> &'static str {
         _ => return tr!("The server refused the Forge action."),
     };
     super::refusal_text(reason)
+}
+
+pub fn history_title(ordinal: u64, date: Option<&str>) -> String {
+    match date {
+        Some(date) => format!("History #{ordinal} — {date} UTC"),
+        None => format!("History #{ordinal}"),
+    }
 }
 
 pub fn render(receipt: &Receipt) -> String {
