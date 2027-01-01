@@ -65,10 +65,62 @@ pub fn caption(key: &str) -> &str {
     }
 }
 
+/// A category by the word of Tibia's market; the server names its own item types and slots.
+pub fn category(name: &str) -> String {
+    let (en, pl) = match name {
+        "Ammunition" => ("Ammunition", "Amunicja"),
+        "Axe" => ("Axes", "Topory"),
+        "Bed" => ("Beds", "Łóżka"),
+        "Carpet" => ("Carpets", "Dywany"),
+        "Club" => ("Clubs", "Broń obuchowa"),
+        "Container" => ("Containers", "Pojemniki"),
+        "Depot" => ("Depots", "Depozyty"),
+        "Distance" => ("Distance Weapons", "Broń dystansowa"),
+        "Door" => ("Doors", "Drzwi"),
+        "Dummy" => ("Exercise Dummies", "Manekiny treningowe"),
+        "Fist" => ("Fist Weapons", "Broń do walki wręcz"),
+        "Key" => ("Keys", "Klucze"),
+        "Ladder" => ("Ladders", "Drabiny"),
+        "MagicField" => ("Magic Fields", "Pola magiczne"),
+        "Mailbox" => ("Mailboxes", "Skrzynki pocztowe"),
+        "RewardChest" => ("Reward Chests", "Skrzynie nagród"),
+        "Rune" => ("Runes", "Runy"),
+        "Shield" => ("Shields", "Tarcze"),
+        "Spellbook" => ("Spellbooks", "Księgi czarów"),
+        "Sword" => ("Swords", "Miecze"),
+        "Teleport" => ("Teleporters", "Teleporty"),
+        "TrashHolder" => ("Dustbins", "Kosze na śmieci"),
+        "Wand" => ("Wands", "Różdżki"),
+        "body" => ("Armors", "Zbroje"),
+        "both hands" => ("Two-Handed Weapons", "Broń dwuręczna"),
+        "container" => ("Backpacks", "Plecaki"),
+        "extra slot" => ("Extra Slot", "Dodatkowe miejsce"),
+        "feet" => ("Boots", "Buty"),
+        "finger" => ("Rings", "Pierścienie"),
+        "head" => ("Helmets", "Hełmy"),
+        "legs" => ("Legs", "Spodnie"),
+        "neck" => ("Amulets", "Amulety"),
+        "shield hand" => ("Shield Hand", "Ręka z tarczą"),
+        "wand/rod" => ("Wands and Rods", "Różdżki i laski"),
+        "weapon hand" => ("One-Handed Weapons", "Broń jednoręczna"),
+        other => return other.into(),
+    };
+    if current() == Language::Pl { pl } else { en }.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use oteryn_client_ui::localization::with_language;
+    #[test]
+    fn a_category_has_the_word_of_the_market() {
+        with_language(Language::En, || {
+            assert_eq!(category("MagicField"), "Magic Fields");
+            assert_eq!(category("head"), "Helmets");
+            assert_eq!(category("Potions"), "Potions");
+        });
+        with_language(Language::Pl, || assert_eq!(category("Sword"), "Miecze"));
+    }
     #[test]
     fn polish_names_the_facts_and_keeps_what_it_does_not_know() {
         with_language(Language::Pl, || {

@@ -186,8 +186,18 @@ fn the_player_searches_by_typing_and_keeps_the_loot_list_with_the_menu_of_a_drop
             played
                 .client
                 .option_type("the creature search", search, "FRO")?;
+            (played.client.link()?).analyser_restore_settings(
+                serde_json::json!({"loot_prices": {"42": ["Own", 5_000]}}),
+            );
             played.client.player_key(PlayerKey::ENTER)?;
             played.wait("the frog's page", |app| drop_tile(app).is_some())?;
+            // The drop is drawn in the frame of its value.
+            let tile = drop_tile(&mut played.client.app).ok_or("the drop")?;
+            assert_eq!(
+                crate::bevy_shell::game_ui::item_facts::pictures_in(&played.client.app, tile),
+                Vec::from_iter(crate::play::PlayLink::definition_appearance(42))
+            );
+            assert!(played.client.app.world().get::<Outline>(tile).is_some());
 
             // The first try is refused, so the drop stays off the list.
             let add = "Add to Loot List (skipped loot)";

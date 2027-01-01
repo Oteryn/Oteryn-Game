@@ -137,6 +137,14 @@ impl PlayLink {
             mailbox.npc_shop.sale_exclusions.remove(&id);
         }
     }
+    /// Keeps the items that the character chose at an earlier login out of the quick sales.
+    #[cfg(bevy_shell)]
+    pub fn keep_sale_exclusions(&self, items: &std::collections::BTreeSet<u32>) {
+        let kept = &mut lock(&self.mailbox).npc_shop.sale_exclusions;
+        if !items.is_subset(kept) {
+            kept.extend(items);
+        }
+    }
     pub fn item_catalogue_select(&self, definition: u32) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.discovery.inspection;

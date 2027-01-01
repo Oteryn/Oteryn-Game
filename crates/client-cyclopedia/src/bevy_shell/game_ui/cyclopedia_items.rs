@@ -28,6 +28,7 @@ use oteryn_client_ui::{
     quick_loot::{Action as LootAction, QuickLootFilterMode as Mode},
 };
 use oteryn_client_ui_bevy as source;
+use std::collections::BTreeSet;
 use widgets::{View, build};
 
 /// OTClient stops an own value at nine digits.
@@ -108,13 +109,58 @@ pub struct State {
 }
 
 pub fn install(app: &mut App) {
-    app.init_resource::<State>()
+    app.init_resource::<Excluded>()
+        .add_systems(Update, keep_excluded)
+        .init_resource::<State>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<InputFocus>()
         .add_systems(
             Update,
             (window, keyboard, drive::drive, show::show, show::values).chain(),
         );
+}
+
+/// The items that this character keeps out of the quick sales, for all its logins.
+#[derive(Resource, Default)]
+struct Excluded {
+    generation: Option<u64>,
+    items: BTreeSet<u32>,
+}
+impl Excluded {
+    const NAME: &str = "quick_sell_skipped";
+
+    fn set(&mut self, owner: &HostOwner, id: u32, excluded: bool) {
+        if excluded {
+            self.items.insert(id);
+        } else {
+            self.items.remove(&id);
+        }
+        // The catalogue numbers of another version differ; the keys do not.
+        let keys: Vec<_> = (self.items.iter())
+            .filter_map(|id| crate::play::PlayLink::definition_key(*id))
+            .collect();
+        owner.remember(Self::NAME, &keys);
+    }
+}
+
+/// Gives them to the shop at a login, and again after the server moved the character on.
+fn keep_excluded(owner: NonSend<HostOwner>, mut excluded: ResMut<Excluded>) {
+    let Some(play) = (owner.play.as_ref()).filter(|_| owner.phase == Phase::Playing) else {
+        return;
+    };
+    let generation = Some(owner.generation());
+    if excluded.generation != generation {
+        let keys: Vec<String> = owner.recall(Excluded::NAME).unwrap_or_default();
+        *excluded = Excluded {
+            generation,
+            items: (keys.iter())
+                .filter_map(|key| crate::play::PlayLink::key_definition(key))
+                .collect(),
+        };
+    }
+    if !excluded.items.is_empty() {
+        play.link.keep_sale_exclusions(&excluded.items);
+    }
 }
 
 /// Opens and closes the window with the client's state.
@@ -206,11 +252,39 @@ fn fill_category(
 ) {
     if let Some(name) = state.categories.get(event.index) {
         commands.spawn((
-            source::text(name.clone(), source::font(skins.font.clone(), false)),
+            source::text(
+                captions::category(name),
+                source::font(skins.font.clone(), false),
+            ),
             sheet::styled("cyclopedia.items.category", Node::default()),
             ChildOf(event.cell),
         ));
     }
+}
+
+/// The picture of an item that the server names by its definition only.
+pub(super) fn drawing(definition: u32) -> Picture {
+    crate::play::PlayLink::definition_appearance(definition).map_or(
+        Picture::Unknown,
+        |appearance| Picture::Item {
+            appearance,
+            count: 1,
+        },
+    )
+}
+
+/// What an item is worth by the prices the client holds; the last one chosen stands in for a
+/// price that is not here now.
+pub(super) fn worth(link: &crate::play::PlayLink, id: u32) -> Option<u64> {
+    Prices::read(link, id, link.catalogue_by_market(id))
+        .result()
+        .filter(|value| *value > 0)
+        .or_else(|| link.catalogue_price(id).2)
+}
+
+/// The colour of a value; an item below 50 gold has no mark.
+pub(super) fn worth_mark(value: u64) -> Option<Color> {
+    (value >= 50).then(|| crate::bevy_shell::text_messages::loot::colour(value))
 }
 
 /// An item the drop tracker follows has an orange name.
@@ -229,8 +303,15 @@ fn fill_item(
     let Some((id, name)) = state.rows.get(event.index) else {
         return;
     };
-    // The catalogue names an item by its definition only, so there is no picture to draw.
-    picture(&mut commands, &skins, event.cell, &Picture::Unknown, 32.);
+    let drawn = picture(&mut commands, &skins, event.cell, &drawing(*id), 32.);
+    if let Some(color) = (owner.play.as_ref())
+        .and_then(|play| worth(&play.link, *id))
+        .and_then(worth_mark)
+    {
+        commands
+            .entity(drawn)
+            .try_insert(Outline::new(px(1.), px(0.), color));
+    }
     let tracked = owner
         .play
         .as_ref()
@@ -387,6 +468,7 @@ fn checked(
     checks: Query<&Check>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
+    mut excluded: ResMut<Excluded>,
 ) {
     if !guard.allows(event.source) || owner.phase != Phase::Playing {
         return;
@@ -416,7 +498,12 @@ fn checked(
             play.link.catalogue_loot_preference(id, true, event.value);
             state.repaint = true;
         }
-        Check::Sale => play.link.catalogue_loot_preference(id, false, event.value),
+        Check::Sale => {
+            play.link.catalogue_loot_preference(id, false, event.value);
+            if play.link.catalogue_loot_options(Some(id)).2 == event.value {
+                excluded.set(&owner, id, event.value);
+            }
+        }
         Check::Loot => {
             let mode = loot_mode(&play.link.quick_loot_panel());
             play.link.quick_loot_action(if event.value {

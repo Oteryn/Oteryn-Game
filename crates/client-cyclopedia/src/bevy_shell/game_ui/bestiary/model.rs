@@ -48,6 +48,8 @@ pub struct LootItem {
     pub name: String,
     pub counts: (u32, u32),
     pub definition: Option<u32>,
+    /// The colour of its value, by the prices the client holds.
+    pub mark: Option<Color>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -391,6 +393,7 @@ fn loot(panel: &Panel, discovered: usize) -> [Option<Vec<LootItem>>; 5] {
                 name: loot.name.into(),
                 counts: loot.counts,
                 definition: row.definition.map(std::num::NonZeroU32::get),
+                mark: None,
             });
         }
     }

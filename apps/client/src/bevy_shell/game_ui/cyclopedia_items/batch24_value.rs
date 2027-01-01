@@ -164,3 +164,105 @@ fn the_price_source_under_an_own_value_outlives_the_login() -> TestResult {
         })
     })
 }
+
+/// Every row and the chosen item have their picture, and a valuable one has its frame.
+#[test]
+fn the_list_and_the_chosen_item_are_drawn_with_the_frame_of_their_value() -> TestResult {
+    use crate::bevy_shell::game_ui::item_facts::pictures_in;
+    scenario(|| {
+        let mut client = swords(SIZES[0])?;
+        let sword = Vec::from_iter(crate::play::PlayLink::definition_appearance(SWORD));
+        assert_eq!(sword.len(), 1);
+        let listed = row(&mut client.app, "Crystal sword").ok_or("the row")?;
+        assert_eq!(pictures_in(&client.app, listed), sword);
+        choose_sword(&mut client, Some(0))?;
+        client.wait("the picture of the chosen item", |app| {
+            let view = app.world().resource::<State>().view;
+            view.is_some_and(|view| pictures_in(app, view.picture) == sword)
+        })?;
+        let frames = |app: &mut App| {
+            let world = app.world_mut();
+            world.query::<&Outline>().iter(world).count()
+        };
+        let before = frames(&mut client.app);
+        client.option_type("own value", |app| named(app, OWN), "250")?;
+        client.wait("the frames in the list and below it", |app| {
+            frames(app) == before + 2
+        })
+    })
+}
+
+/// The server names its item types; the player reads the words of Tibia and can use the filters.
+#[test]
+fn a_category_of_the_server_has_the_word_of_tibia_and_its_filters() -> TestResult {
+    scenario(|| {
+        let mut client = game(SIZES[0])?;
+        client.link()?.item_catalogue_open();
+        assert_eq!(request(&mut client, "categories")?, browse(0, 0, "")?);
+        let mut items = all_items();
+        if let Some(first) = items.first_mut() {
+            first.attributes.push((
+                "Catalogue categories".into(),
+                "Sword|MagicField|body".into(),
+            ));
+        }
+        reply(&client, items)?;
+        client.wait("the words of Tibia", |app| {
+            ["Armors", "Magic Fields", "Swords"]
+                .iter()
+                .all(|name| row(app, name).is_some())
+        })?;
+        client.click("Swords", |app| row(app, "Swords"))?;
+        assert_eq!(request(&mut client, "swords")?, browse(0, 1, "")?);
+        client.wait("the filters of weapons", |app| {
+            filter(app, Toggle::OneHand)
+                .is_some_and(|entity| app.world().get::<InteractionDisabled>(entity).is_none())
+        })
+    })
+}
+
+/// `items.lua` saves the mark, so a protected item is not sold after the next login either.
+#[test]
+fn skip_when_quick_selling_outlives_the_login() -> TestResult {
+    scenario(|| {
+        const SKIP: &str = "Skip when Quick Selling";
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("client.json");
+        let login = || {
+            Client::new(SIZES[0], |owner, outbox| {
+                let play = owner.play.take();
+                *owner = HostOwner::new(Some(path.clone()))?;
+                owner.enter_character(Some([7; 16]));
+                owner.play = play;
+                owner.phase = crate::bevy_shell::owner::Phase::Playing;
+                outbox.bevy_analyser_initialize();
+                outbox.bevy_market_initialize(true);
+                let play = owner.play.as_ref().ok_or("play")?;
+                play.link.bevy_item_details_selected(true);
+                Ok(())
+            })
+        };
+        let skipped = |client: &Client| -> TestResult<bool> {
+            let shop = client.link()?.npc_shop_panel();
+            Ok(shop.sale_exclusions.contains(&SWORD))
+        };
+        for chosen in [true, false] {
+            let mut client = login()?;
+            client.app.update();
+            assert_eq!(skipped(&client)?, !chosen);
+            show_tab(&mut client)?;
+            client.click("Swords", |app| row(app, "Swords"))?;
+            assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
+            page(&client, all_items().split_off(1))?;
+            client.wait("the sword", |app| row(app, "Crystal sword").is_some())?;
+            choose_sword(&mut client, Some(19))?;
+            client.click(SKIP, |app| box_of(app, SKIP))?;
+            client.wait("the mark", |app| is_checked(app, SKIP) == chosen)?;
+            drop(client);
+            let mut next = login()?;
+            next.app.update();
+            assert_eq!(skipped(&next)?, chosen);
+        }
+        Ok(())
+    })
+}

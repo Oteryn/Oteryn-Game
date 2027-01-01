@@ -1,6 +1,10 @@
 //! Writes the client's state into the widgets of the open tab.
 use super::*;
-use crate::bevy_shell::game_ui::{cyclopedia_frame::comma, parts::Combo};
+use crate::bevy_shell::game_ui::{
+    cyclopedia_frame::comma,
+    parts::Combo,
+    projection::{ItemArtwork, RenderedItem},
+};
 use crate::bevy_shell::ui::sheet;
 use bevy::{
     ecs::system::SystemParam,
@@ -20,12 +24,15 @@ pub(super) fn status(chosen: &Chosen) -> &str {
     }
 }
 
-/// Categories whose items are held in one hand or two (`hasHandedFilter`).
+/// Categories whose items are held in one hand or two (`hasHandedFilter`), by their names in
+/// Tibia's market and by the names the server gives its item types and slots.
 fn weapons(category: &str) -> bool {
     let name = category.to_lowercase();
-    ["weapon", "wands", "rods", "axes", "clubs", "swords"]
-        .iter()
-        .any(|part| name.contains(part))
+    [
+        "weapon", "wand", "rods", "axe", "club", "sword", "distance", "fist", "hands",
+    ]
+    .iter()
+    .any(|part| name.contains(part))
 }
 /// Categories whose items have a class (`hasClassificationFilter`).
 fn classed(category: &str) -> bool {
@@ -38,15 +45,46 @@ fn classed(category: &str) -> bool {
             "valuables",
             "legs",
             "boots",
-            "shields",
+            "shield",
+            "spellbook",
         ]
         .iter()
         .any(|part| name.contains(part))
+        || ["head", "body", "feet"].contains(&name.as_str())
 }
 
-/// The colour of a value; an item below 50 gold has no mark.
-fn worth_mark(value: u64) -> Option<Color> {
-    (value >= 50).then(|| crate::bevy_shell::text_messages::loot::colour(value))
+#[cfg(test)]
+#[test]
+fn the_server_names_of_weapons_and_armour_have_their_filters() {
+    for name in [
+        "Axe",
+        "Club",
+        "Distance",
+        "Fist",
+        "Sword",
+        "Wand",
+        "weapon hand",
+        "both hands",
+        "wand/rod",
+        "Swords",
+    ] {
+        assert!(weapons(name) && classed(name), "{name}");
+    }
+    for name in [
+        "head",
+        "body",
+        "legs",
+        "feet",
+        "Shield",
+        "shield hand",
+        "Armors",
+    ] {
+        assert!(!weapons(name) && classed(name), "{name}");
+    }
+    assert!(!weapons("Creature Products"));
+    for name in ["Bed", "Container", "Rune", "neck", "finger", "TrashHolder"] {
+        assert!(!weapons(name) && !classed(name), "{name}");
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +125,30 @@ impl Widgets<'_, '_> {
             && text.0 != value
         {
             value.clone_into(&mut text.0);
+        }
+    }
+    /// Draws the chosen item in the field below the list.
+    fn draw(&mut self, field: Entity, skins: &Skins, id: u32) {
+        let mut field = self.commands.entity(field);
+        field.despawn_children().try_remove::<RenderedItem>();
+        match drawing(id) {
+            Picture::Item { appearance, count } => {
+                field.try_insert((
+                    ItemArtwork {
+                        key: (appearance, count, 0),
+                        show_count: false,
+                    },
+                    ImageNode {
+                        color: Color::NONE,
+                        ..default()
+                    },
+                ));
+            }
+            _ => {
+                field
+                    .try_remove::<(ItemArtwork, ImageNode)>()
+                    .with_child(source::text("?", source::font(skins.font.clone(), false)));
+            }
         }
     }
     /// The result and the frame of the chosen item tell how much it is worth.
@@ -154,10 +216,15 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
     let state = &mut *state;
     let mut panel = play.link.inspection_panel();
     let current = drive::loaded(&panel).filter(|loaded| *loaded == state.want);
-    if state.categories != panel.catalogue_query_categories {
+    if state.categories.len() != panel.catalogue_query_categories.len()
+        || !(panel.catalogue_query_categories.iter()).all(|name| state.categories.contains(name))
+    {
         state
             .categories
             .clone_from(&panel.catalogue_query_categories);
+        state
+            .categories
+            .sort_by_cached_key(|name| captions::category(name));
         if let Ok(mut list) = widgets.lists.get_mut(view.categories) {
             list.show(state.categories.len(), None);
         }
@@ -256,6 +323,7 @@ pub(super) fn values(
     mut widgets: Widgets,
     mut fields: Query<&mut EditableText>,
     mut shown: Local<Option<ShownDetails>>,
+    mut marked: Local<Option<(u32, Option<Color>)>>,
 ) {
     let (Some(view), Some(play)) = (state.view, &owner.play) else {
         return;
@@ -301,6 +369,9 @@ pub(super) fn values(
             ));
         }
         rows(&mut widgets.commands, &skins, view.details, &lines);
+        if other {
+            widgets.draw(view.picture, &skins, chosen.id);
+        }
         if other && let Ok(mut field) = fields.get_mut(view.own) {
             let own = Prices::read(link, chosen.id, false).own;
             field
@@ -314,6 +385,17 @@ pub(super) fn values(
     let worth = prices.result().unwrap_or(0);
     widgets.text(view.result, &comma(worth));
     widgets.worth(&view, worth);
+    // The row of the item has the same frame.
+    let mark = Some((
+        chosen.id,
+        super::worth(link, chosen.id).and_then(worth_mark),
+    ));
+    if *marked != mark {
+        if marked.is_some_and(|(id, _)| id == chosen.id) {
+            state.repaint = true;
+        }
+        *marked = mark;
+    }
     let shop = link.npc_shop_panel();
     for (area, side) in [
         (view.sell, NpcTradeSide::Sell),
