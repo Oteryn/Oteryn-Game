@@ -7,6 +7,9 @@ const fn board(file: &'static str, width: u32, height: u32) -> LocalPicture {
     LocalPicture::whole(file, width, height)
 }
 pub const CHECK: LocalPicture = board("images/icon-yes.png", 12, 9);
+/// The sign that explains a part of the board while the pointer rests on it.
+pub(super) const HELP: LocalPicture = board("images/skin/classic/show-gui-help-grey.png", 12, 12);
+pub(super) const STORE: LocalPicture = board("images/icon-store-16x10.png", 16, 10);
 pub const BOUNTY_POINTS: LocalPicture =
     board("images/taskboard/icon-currency-bountypoints.png", 9, 9);
 pub(super) const SOULSEALS: LocalPicture =

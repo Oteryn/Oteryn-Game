@@ -19,8 +19,17 @@ use oteryn_session::task_board::{
 const RAT: &str = "oteryn:creature.rat";
 const WOLF: &str = "oteryn:creature.wolf";
 const BEAR: &str = "oteryn:creature.bear";
+const SPIDER: &str = "oteryn:creature.spider";
 
-/// A board with one named kill task and two open creature lists.
+fn kill(race: &str) -> KillTask {
+    KillTask {
+        race: race.into(),
+        required: 10,
+        current: 3,
+    }
+}
+
+/// A board with two named kill tasks and two open creature lists.
 fn board() -> Reply {
     let list = |preferred: &str, unwanted: &str| ListSlot {
         unlocked: true,
@@ -42,11 +51,7 @@ fn board() -> Reply {
             delivery_experience: 50,
             pending_points: 0,
             pending_soulseals: 0,
-            kills: vec![KillTask {
-                race: RAT.into(),
-                required: 10,
-                current: 3,
-            }],
+            kills: vec![kill(RAT), kill(SPIDER)],
             deliveries: Vec::new(),
         },
         weekly_results: None,
@@ -69,8 +74,7 @@ fn board() -> Reply {
 }
 
 /// The board after one request, as `gameplay_transport/task_board.rs` of dispatch-progression
-/// answers it: a list takes a creature for free, and clearing it costs 10 bounty points, which
-/// this character does not have (`TaskBoardRefusal::InsufficientResources`, code 4).
+/// answers it: a list takes a creature for free.
 fn serve(board: &mut Reply, asked: &Request) -> Option<Vec<u8>> {
     board.refusal = 0;
     if matches!(asked.action, 13 | 14) {
@@ -80,11 +84,7 @@ fn serve(board: &mut Reply, asked: &Request) -> Option<Vec<u8>> {
         } else {
             &mut list.unwanted
         };
-        if asked.race.is_empty() {
-            board.refusal = 4;
-        } else {
-            place.clone_from(&asked.race);
-        }
+        place.clone_from(&asked.race);
     }
     encode_reply(board).ok()
 }
@@ -122,25 +122,14 @@ fn lists(app: &mut App, first: &str, second: &str) -> bool {
         && text_where(app, |text| text == format!("List 2: {second}")).is_some()
 }
 
-/// Clicks the assignment and then its confirmation.
-fn assign(
-    live: &mut Answered,
-    question: &str,
-    wanted: impl Fn(&extras::Action) -> bool,
-) -> TestResult {
-    let before = changes(live)?;
-    live.client.click_scrolled(question, |app| {
+/// Clicks the assignment, which costs nothing and is sent at once.
+fn assign(live: &mut Answered, what: &str, wanted: impl Fn(&extras::Action) -> bool) -> TestResult {
+    live.client.click_scrolled(what, |app| {
         control(
             app,
             |kind| matches!(kind, Kind::Extra(action) if wanted(action)),
         )
-    })?;
-    live.until(question, |app| {
-        text_where(app, |text| text == question).is_some()
-    })?;
-    assert_eq!(changes(live)?, before, "{question} went out unconfirmed");
-    live.client
-        .click_scrolled("Confirm", |app| button_captioned(app, "Confirm"))
+    })
 }
 
 #[test]
@@ -170,7 +159,7 @@ fn setting_the_first_creature_list_leaves_the_second_one_alone() -> TestResult {
 
             assign(
                 &mut live,
-                "Set preferred for list 1 to Rat? No assignment cost.",
+                "the rat as preferred",
                 |action| matches!(action, extras::Action::Preferred(0, race) if race == RAT),
             )?;
             live.until("the preferred rat", |app| {
@@ -178,29 +167,31 @@ fn setting_the_first_creature_list_leaves_the_second_one_alone() -> TestResult {
             })?;
             assign(
                 &mut live,
-                "Set unwanted for list 1 to Bear? No assignment cost.",
-                |action| matches!(action, extras::Action::Unwanted(0, race) if race == BEAR),
+                "the spider as unwanted",
+                |action| matches!(action, extras::Action::Unwanted(0, race) if race == SPIDER),
             )?;
-            live.until("the unwanted bear", |app| {
-                lists(app, "preferred Rat · unwanted Bear", SECOND)
+            live.until("the unwanted spider", |app| {
+                lists(app, "preferred Rat · unwanted Spider", SECOND)
             })?;
 
-            assign(
-                &mut live,
-                "Set preferred for list 1 to none? Clearing costs 10 bounty points.",
-                |action| matches!(action, extras::Action::Preferred(0, race) if race.is_empty()),
-            )?;
-            live.until("the refusal", |app| {
-                text_where(app, |text| {
-                    text == "The server refused: insufficient points, tokens, or rule resources"
+            // Creatures of a list are not offered for another place, and nobody clears a place
+            // without the ten bounty points it costs.
+            let offered = |app: &mut App| {
+                control(app, |kind| {
+                    matches!(
+                        kind,
+                        Kind::Extra(extras::Action::Preferred(..) | extras::Action::Unwanted(..))
+                    )
                 })
-                .is_some()
-                    && lists(app, "preferred Rat · unwanted Bear", SECOND)
-            })?;
-            assert_eq!(
-                changes(&live)?,
-                [asks(13, RAT)?, asks(14, BEAR)?, asks(13, "")?]
-            );
+            };
+            assert!(offered(&mut live.client.app).is_none());
+            for shown in [
+                "Preferred: Clear (10 bounty points)",
+                "Unwanted: Clear (10 bounty points)",
+            ] {
+                assert!(text_where(&mut live.client.app, |text| text == shown).is_some());
+            }
+            assert_eq!(changes(&live)?, [asks(13, RAT)?, asks(14, SPIDER)?]);
         }
         Ok(())
     })

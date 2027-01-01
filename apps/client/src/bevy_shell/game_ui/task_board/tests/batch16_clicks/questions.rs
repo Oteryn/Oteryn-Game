@@ -75,24 +75,24 @@ fn the_soulseals_follow_each_letter_and_the_chosen_category() -> TestResult {
         let id = live.asks_for("the fights", soulpit::COMMAND_TYPE, &[1, 0, 0, 0])?;
         let all = fights(soulpit::Status::Catalogue, Some(60), Some(7), "")?;
         live.server.accept(id, &all)?;
-        live.shows("Cyclops · 2 stars")?;
+        live.shows("Cyclops")?;
 
         live.client.option_type("the search field", field, "dra")?;
         live.client.wait("the dragon alone", |app| {
-            row(app, "Dragon ·").is_some() && row(app, "Cyclops ·").is_none()
+            button_captioned(app, "Dragon").is_some() && button_captioned(app, "Cyclops").is_none()
         })?;
         let app = &mut live.client.app;
         let kept = field(app);
         assert_eq!(app.world().resource::<InputFocus>().get(), kept);
         live.client.option_type("the search field", field, "c")?;
         live.client.wait("the cyclops alone", |app| {
-            row(app, "Cyclops ·").is_some() && row(app, "Dragon ·").is_none()
+            button_captioned(app, "Cyclops").is_some() && button_captioned(app, "Dragon").is_none()
         })?;
 
         press_exactly(&mut live, "All categories")?;
         press_exactly(&mut live, "Medium")?;
         live.client.wait("no fight", |app| {
-            row(app, "Cyclops ·").is_none() && row(app, "Hard").is_none()
+            button_captioned(app, "Cyclops").is_none() && row(app, "Hard").is_none()
         })?;
         Ok(())
     })

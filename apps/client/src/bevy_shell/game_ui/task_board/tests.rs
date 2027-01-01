@@ -364,7 +364,7 @@ fn extra_click(
 mod elite;
 
 #[test]
-fn taskboard_preference_panels_confirm_both_assignments_through_owner()
+fn taskboard_preference_panels_send_both_assignments_through_owner()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     for preferred in [true, false] {
@@ -386,8 +386,7 @@ fn taskboard_preference_panels_confirm_both_assignments_through_owner()
             }
             _ => false,
         })?;
-        assert!(commands.try_recv().is_err());
-        extra_click(&mut app, |kind| matches!(kind, Kind::ConfirmExtra(_)))?;
+        // Costs nothing, so one click is enough.
         let PlayCommand::Feature(command) = commands.try_recv()? else {
             return Err("preference command".into());
         };
@@ -530,7 +529,8 @@ fn taskboard_talisman_panel_shows_jeweller_and_sends_upgrade()
         "Damage",
         "Level 1",
         "Bonus: 3.00%",
-        "Upgrade (10 bounty points)",
+        "Upgrade to 3.50%",
+        "10",
     ] {
         assert!(texts.iter().any(|t| t == line), "{line}");
     }
@@ -544,15 +544,17 @@ fn taskboard_talisman_panel_shows_jeweller_and_sends_upgrade()
     reply.bounty_points = 15;
     reply.talisman[0] = TalismanPath {
         level: 2,
-        bonus: 625,
+        bonus: 350,
         next_cost: 20,
     };
     outbox.bevy_task_board_full_result(&result(&reply)?);
     app.update();
     let texts = shown(&mut app);
-    for line in ["Level 2", "Bonus: 6.25%", "Upgrade (20 bounty points)"] {
+    for line in ["Level 2", "Bonus: 3.50%", "Upgrade to 4.00%", "20"] {
         assert!(texts.iter().any(|t| t == line), "{line}");
     }
+    // 15 points do not pay for a level of 20.
+    assert!(extra_click(&mut app, |kind| matches!(kind, Kind::UpgradeTalisman(0))).is_err());
     Ok(())
 }
 
@@ -675,11 +677,11 @@ fn soulseal_filters_combine_name_and_difficulty() -> Result<(), Box<dyn std::err
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .filter(|t| t.0.contains(" stars ·"))
+            .filter(|t| matches!(t.0.as_str(), "Dragon" | "Rat"))
             .map(|t| t.0.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(fights(&mut app), ["Dragon · 3 stars · 40 Soulseals"]);
+    assert_eq!(fights(&mut app), ["Dragon"]);
     extra_click(&mut app, |k| matches!(k, Kind::Open(Choices::Category)))?;
     extra_click(&mut app, |k| matches!(k, Kind::Category(Some(0))))?;
     assert!(fights(&mut app).is_empty());
@@ -744,12 +746,13 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("Dragon · 3 stars"))
+            .any(|t| t.0 == "Dragon")
     );
     Ok(())
 }
 
 mod batch16_clicks;
+mod board_as_in_tibia;
 mod daily_bounty;
 mod pictures;
 

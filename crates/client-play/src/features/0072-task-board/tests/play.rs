@@ -325,3 +325,6 @@ fn s6fu1_confirmed_talisman_upgrade_survives_eof() -> Result<(), Error> {
         })
     })?.join().map_err(|_| "talisman scenario panicked")?
 }
+
+#[path = "obelisk.rs"]
+mod obelisk;

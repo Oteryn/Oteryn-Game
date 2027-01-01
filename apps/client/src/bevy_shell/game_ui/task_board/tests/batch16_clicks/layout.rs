@@ -226,7 +226,7 @@ fn the_board_has_the_sizes_of_the_original() -> TestResult {
             live.texts_fit("task_board.window")?;
 
             press_exactly(&mut live, "Hunting Task Shop")?;
-            live.shows("Points: 250000 | Bounty points: 40 | Soulseals: 60")?;
+            live.shows("Points: 250,000 | Bounty points: 40 | Soulseals: 60")?;
             let mut offers = Vec::new();
             for start in ["Shop 1", "Shop 2", "Shop 3"] {
                 let nodes = cards(&mut live.client.app, |name| name.starts_with(start));

@@ -1,5 +1,8 @@
 use super::{FullIntent, TaskBoardPanel, task_board::full::DeliveryTask};
 
+/// The level that each Weekly difficulty asks for.
+pub const WEEKLY_LEVELS: [u32; 4] = [8, 30, 150, 400];
+
 /// Availability is derived from the admitted character level and current Weekly board.
 pub fn weekly_start_click(
     panel: &TaskBoardPanel,
@@ -7,7 +10,7 @@ pub fn weekly_start_click(
     difficulty: u8,
 ) -> Option<FullIntent> {
     // Global Weekly Tasks difficulty chooser.
-    let minimum = *[8, 30, 150, 400].get(usize::from(difficulty))?;
+    let minimum = *WEEKLY_LEVELS.get(usize::from(difficulty))?;
     let board = panel.weekly.as_ref()?;
     (panel.open
         && panel.selected
