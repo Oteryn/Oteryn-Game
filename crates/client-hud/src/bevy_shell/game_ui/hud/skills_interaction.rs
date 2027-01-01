@@ -1,4 +1,4 @@
-//! Session estimates use observed replies, never an assumed server XP curve.
+//! The tooltips of the skills window.
 use super::*;
 use crate::bevy_shell::ui::sheet;
 use bevy::window::PrimaryWindow;
@@ -10,16 +10,27 @@ mod menu;
 
 #[derive(Component)]
 struct Tooltip;
-type SkillRows = Or<(With<Slot>, With<Header>, With<HeadRow>)>;
+type SkillRows = Or<(
+    With<Slot>,
+    With<Header>,
+    With<HeadRow>,
+    With<super::CapacityRow>,
+)>;
 #[derive(Default, Resource)]
 struct State {
     generation: Option<u64>,
     baseline: Option<(Duration, u64)>,
-    level: Option<(Duration, u32, u16)>,
+    /// Experience, level and the hundredths of a percent that the level has.
     latest: Option<(u64, u32, u16)>,
     last_gain: Duration,
     details_refresh: Option<Duration>,
     hover: Option<(Entity, Duration)>,
+}
+/// `expForLevel` of skills.lua: the experience with which a level starts.
+fn experience_of(level: u32) -> u64 {
+    let level = u64::from(level);
+    let cubic = level.pow(3) + 17 * level;
+    50 * cubic.saturating_sub(6 * level.pow(2) + 12) / 3
 }
 impl State {
     fn observe(&mut self, now: Duration, xp: u64, level: u32, percent: u16) {
@@ -27,63 +38,45 @@ impl State {
             || now.saturating_sub(self.last_gain) >= Duration::from_secs(900)
         {
             self.baseline = Some((now, xp));
-            self.level = Some((now, level, percent));
             self.last_gain = now;
         }
         if self.latest.is_some_and(|last| xp > last.0) {
             self.last_gain = now;
         }
-        if self
-            .latest
-            .is_some_and(|last| level != last.1 || percent < last.2)
-        {
-            self.level = Some((now, level, percent));
-        }
         self.latest = Some((xp, level, percent));
     }
     fn reset(&mut self, now: Duration) {
-        if let Some((xp, level, percent)) = self.latest {
+        if let Some((xp, ..)) = self.latest {
             self.baseline = Some((now, xp));
-            self.level = Some((now, level, percent));
         }
         self.last_gain = now;
     }
     fn estimate(&self, now: Duration) -> String {
-        let Some((xp, _, percent)) = self.latest else {
-            return "XP estimates unavailable".into();
-        };
-        let Some((start, initial)) = self.baseline else {
+        let Some((xp, level, _)) = self.latest else {
             return String::new();
         };
-        let seconds = now.saturating_sub(start).as_secs_f64();
-        let gained = xp.saturating_sub(initial);
-        let rate = if seconds > 0. {
-            (gained as f64 * 3600. / seconds) as u64
-        } else {
-            0
+        let missing = experience_of(level.saturating_add(1)).saturating_sub(xp);
+        let mut text = lfmt!("{} XP for next level", grouped(missing));
+        let Some((start, initial)) = self.baseline else {
+            return text;
         };
-        let mut text = format!("Session XP: {gained}\nXP/hour: {rate}");
-        if seconds < 900. {
-            text.push_str(" (preliminary; 15 minutes recommended)");
-        }
-        let eta = self.level.and_then(|(start, _, initial)| {
-            let delta = percent.checked_sub(initial).filter(|delta| *delta > 0)?;
-            let seconds = now.saturating_sub(start).as_secs_f64();
-            (seconds > 0.).then(|| {
-                (f64::from(10000 - percent.min(10000)) * seconds / f64::from(delta)).ceil() as u64
-            })
-        });
-        text.push_str(&eta.map_or_else(
-            || "\nETA: collecting level progress".into(),
-            |s| {
-                format!(
-                    "\nEstimated next level: {}h {}m",
-                    s.div_ceil(60) / 60,
-                    s.div_ceil(60) % 60
-                )
-            },
+        let gained = xp.saturating_sub(initial);
+        // The first seconds after a kill would promise millions.
+        let seconds = now.saturating_sub(start).as_secs().max(60);
+        let rate = gained.saturating_mul(3600) / seconds;
+        text.push_str(&format!(
+            "\nSession XP: {}\nXP/hour: {}",
+            grouped(gained),
+            grouped(rate)
         ));
-        text.push_str("\nXP to next level: unavailable (server threshold not supplied)");
+        if let Some(minutes) = missing.saturating_mul(60).checked_div(rate) {
+            text.push('\n');
+            text.push_str(&lfmt!(
+                "Next level in {} hours and {} minutes",
+                minutes / 60,
+                minutes % 60
+            ));
+        }
         text
     }
 }
@@ -125,8 +118,18 @@ fn stamina_hint(minutes: u16, rate: Option<u32>) -> String {
     format!("{left}\n{effect}")
 }
 /// The tooltip of a row in the header, once its value is known.
-fn head_hint(link: &crate::play::PlayLink, bar: SkillsBar) -> Option<String> {
+fn head_hint(
+    link: &crate::play::PlayLink,
+    bar: SkillsBar,
+    level_percent: Option<u16>,
+) -> Option<String> {
     match bar {
+        SkillsBar::Level => level_percent.map(|percent| {
+            lfmt!(
+                "You have {} percent to go",
+                f64::from(10_000 - percent.min(10_000)) / 100.
+            )
+        }),
         SkillsBar::Stamina => link
             .hud_stamina_minutes()
             .map(|minutes| stamina_hint(minutes, link.own_stamina_rate())),
@@ -136,7 +139,7 @@ fn head_hint(link: &crate::play::PlayLink, bar: SkillsBar) -> Option<String> {
                 100 * i64::from(minutes) / OFFLINE_FULL
             )
         }),
-        SkillsBar::Level | SkillsBar::Skill(_) => None,
+        SkillsBar::Skill(_) => None,
     }
 }
 fn setup(mut commands: Commands, skins: Res<Skins>) {
@@ -184,7 +187,11 @@ fn project(
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut state: ResMut<State>,
-    (slots, heads): (Query<&Slot>, Query<&HeadRow>),
+    (slots, heads, capacity): (
+        Query<&Slot>,
+        Query<&HeadRow>,
+        Query<(), With<super::CapacityRow>>,
+    ),
     headers: Query<&InheritedVisibility, With<Header>>,
     mut tooltips: Query<(&mut Node, &mut Text), With<Tooltip>>,
 ) {
@@ -275,37 +282,44 @@ fn project(
         };
         let name =
             skill_caption(oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(row.family)]);
-        let progress = row.progress.map_or_else(
-            || "Progress unavailable".into(),
-            |p| {
-                let left = f64::from(10_000 - p.min(10_000)) / 100.;
-                format!(
-                    "{}.{:02}% complete\n{}",
-                    p / 100,
-                    p % 100,
-                    lfmt!("You have {} percent to go", left)
-                )
-            },
-        );
-        let counts = row.counts.map_or_else(
-            || "Training counts unavailable".into(),
-            |(current, required)| {
-                if required == 0 {
-                    "No next level".into()
-                } else {
-                    format!(
-                        "{current}/{required}\n{} training points to next level",
-                        required.saturating_sub(current)
-                    )
-                }
-            },
-        );
-        let bonus = bonus(row.trained, row.current.or(row.loyalty.map(u32::from)));
-        format!("{name}{bonus}\n{progress}\n{counts}")
+        let mut lines = vec![format!(
+            "{name}{}",
+            bonus(row.trained, row.current.or(row.loyalty.map(u32::from)))
+        )];
+        if let Some(p) = row.progress {
+            let left = f64::from(10_000 - p.min(10_000)) / 100.;
+            lines.push(format!("{}.{:02}% complete", p / 100, p % 100));
+            lines.push(lfmt!("You have {} percent to go", left));
+        }
+        match row.counts {
+            Some((_, 0)) => lines.push("No next level".into()),
+            Some((current, required)) => {
+                lines.push(format!("{}/{}", grouped(current), grouped(required)));
+                lines.push(format!(
+                    "{} training points to next level",
+                    grouped(required.saturating_sub(current))
+                ));
+            }
+            None => {}
+        }
+        lines.join("\n")
     } else if let Some(hint) = heads
         .get(entity)
         .ok()
-        .and_then(|head| head_hint(&play.link, head.0))
+        .and_then(|head| {
+            let percent = state.latest.map(|(.., percent)| percent);
+            head_hint(&play.link, head.0, percent)
+        })
+        .or_else(|| {
+            let (free, all) = play.link.capacity_ounces()?;
+            capacity.contains(entity).then(|| {
+                lfmt!(
+                    "You have {} of {} capacity left",
+                    grouped(free),
+                    grouped(all)
+                )
+            })
+        })
     {
         hint
     } else {
@@ -323,20 +337,6 @@ fn project(
         for (en, pl) in [
             ("Session XP:", "PD w sesji:"),
             ("XP/hour:", "PD/godz.:"),
-            ("Estimated next level:", "Następny poziom za:"),
-            ("XP estimates unavailable", "Brak danych o PD"),
-            (
-                "preliminary; 15 minutes recommended",
-                "szacunek po 15 min będzie dokładniejszy",
-            ),
-            (
-                "ETA: collecting level progress",
-                "Zbieranie danych o postępie",
-            ),
-            (
-                "XP to next level: unavailable (server threshold not supplied)",
-                "Serwer nie podał progu następnego poziomu",
-            ),
             ("Base XP rate:", "Bazowe PD:"),
             ("Stamina rate:", "Mnożnik kondycji:"),
             ("XP gain rate:", "Tempo PD:"),
@@ -348,9 +348,7 @@ fn project(
             ("Experience ", "Doświadczenie "),
             ("Loyalty skill bonus:", "Premia za lojalność:"),
             ("Loyalty:", "Lojalność:"),
-            ("Progress unavailable", "Brak danych o postępie"),
             ("% complete", "% postępu"),
-            ("Training counts unavailable", "Brak danych o treningu"),
             ("No next level", "Maksymalny poziom"),
             (
                 "training points to next level",
@@ -429,44 +427,38 @@ mod tests {
         assert_eq!(bonus(80, None), "");
     }
     #[test]
-    fn xp_estimates_reset_on_idle_loss_level_change_and_manual_reset() {
+    fn levels_start_where_the_public_formula_says() {
+        for (level, experience) in [(1, 0), (2, 100), (3, 200), (8, 4200), (100, 15_694_800)] {
+            assert_eq!(experience_of(level), experience, "level {level}");
+        }
+    }
+    #[test]
+    fn xp_estimates_reset_on_idle_loss_and_manual_reset() {
         let mut state = State::default();
-        state.observe(Duration::ZERO, 1000, 10, 2000);
-        state.observe(Duration::from_secs(60), 1600, 10, 3000);
-        let text = state.estimate(Duration::from_secs(60));
-        assert!(text.contains("Session XP: 600"));
-        assert!(text.contains("XP/hour: 36000"));
-        assert!(text.contains("Estimated next level: 0h 7m"));
-        state.observe(Duration::from_secs(120), 2000, 11, 0);
+        let minute = |n| Duration::from_secs(60 * n);
+        state.observe(minute(0), 9_300, 10, 0);
+        let text = state.estimate(minute(0));
+        let missing = experience_of(11) - 9_300;
         assert!(
-            state
-                .estimate(Duration::from_secs(120))
-                .contains("collecting level progress")
-        );
-        state.reset(Duration::from_secs(120));
-        assert!(
-            state
-                .estimate(Duration::from_secs(120))
-                .contains("Session XP: 0")
-        );
-        state.observe(Duration::from_secs(180), 2600, 11, 1000);
-        state.observe(Duration::from_secs(1080), 2600, 11, 1000);
-        assert!(
-            state
-                .estimate(Duration::from_secs(1080))
-                .contains("XP/hour: 0")
-        );
-        state.observe(Duration::from_secs(1140), 3200, 11, 2000);
-        state.observe(Duration::from_secs(1150), 2500, 10, 9000);
-        assert!(
-            state
-                .estimate(Duration::from_secs(1150))
-                .contains("Session XP: 0")
+            text.contains(&format!("{} XP for next level", grouped(missing))),
+            "{text}"
         );
         assert!(
-            state
-                .estimate(Duration::from_secs(1150))
-                .contains("collecting level progress")
+            !text.contains("Next level in"),
+            "nothing was gained: {text}"
         );
+        state.observe(minute(1), 9_900, 10, 1000);
+        let text = state.estimate(minute(1));
+        assert!(text.contains("Session XP: 600"), "{text}");
+        assert!(text.contains("XP/hour: 36,000"), "{text}");
+        assert!(text.contains("Next level in 0 hours and"), "{text}");
+        state.reset(minute(2));
+        assert!(state.estimate(minute(2)).contains("Session XP: 0"));
+        state.observe(minute(3), 10_500, 10, 2000);
+        state.observe(minute(18), 10_500, 10, 2000);
+        assert!(state.estimate(minute(18)).contains("XP/hour: 0"));
+        state.observe(minute(19), 11_000, 10, 3000);
+        state.observe(minute(20), 9_000, 9, 9000);
+        assert!(state.estimate(minute(20)).contains("Session XP: 0"));
     }
 }

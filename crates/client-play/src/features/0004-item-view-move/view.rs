@@ -27,7 +27,11 @@ impl crate::play::PlayLink {
                     && Some(text) != look.as_ref()
                     && !SILENT.iter().any(|silent| text == silent || text == tr(silent))
             })
-            .map(|text| oteryn_client_ui::localization::feedback(&text))
+            .map(|text| {
+                oteryn_client_ui::localization::feedback(
+                    oteryn_client_ui::item_use::view::spoken_move(&text),
+                )
+            })
         };
         [
             told(mailbox.containers.feedback.map(str::to_owned)),

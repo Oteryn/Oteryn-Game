@@ -350,12 +350,20 @@ pub fn project(
             // The same refusal again is shown again.
             state.item_notices[3] = None;
         }
-        for (now_told, told) in item_notices.iter().zip(state.item_notices.clone()) {
+        for (index, (now_told, told)) in item_notices
+            .iter()
+            .zip(state.item_notices.clone())
+            .enumerate()
+        {
             if let Some(text) = now_told
                 .as_ref()
                 .filter(|text| Some(*text) != told.as_ref())
             {
                 state.show(Area::Bottom, text, STATUS, now);
+                // The answer to a use is logged when it comes.
+                if index != 3 {
+                    play.link.record_status(text);
+                }
             }
         }
         state.item_notices = item_notices;

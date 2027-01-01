@@ -188,6 +188,26 @@ fn skills_hover_and_visibility_reset_controls_are_reachable()
             .0
             .contains("XP/hour: 0")
     );
+    let hover_row = |app: &mut App, row: Entity| {
+        app.world_mut().entity_mut(row).insert(Hovered(true));
+        app.update();
+        app.update();
+        let text = app.world().get::<Text>(tooltip).map(|text| text.0.clone());
+        app.world_mut().entity_mut(row).insert(Hovered(false));
+        app.update();
+        text.unwrap_or_default()
+    };
+    let capacity = app
+        .world_mut()
+        .query::<(Entity, &ResourceRow)>()
+        .iter(app.world())
+        .find_map(|(entity, row)| (row.0 == 5).then_some(entity))
+        .ok_or("capacity row")?;
+    assert_eq!(
+        hover_row(&mut app, capacity),
+        "You have 310 of 600 capacity left"
+    );
+    app.update();
     let details = &app.world().get::<Text>(tooltip).ok_or("tooltip")?.0;
     assert!(details.contains("Base XP rate: 100%"));
     assert!(details.contains("Low-level bonus: 41.67%"));
@@ -475,6 +495,8 @@ fn skills_resources_use_authoritative_units() {
     assert_eq!(resource_text(7, 3_599_000), "59:59");
     assert_eq!(resource_text(7, 3_725_000), "1:02:05");
     assert_eq!(resource_text(8, 2510), "41:50");
+    assert_eq!(resource_text(3, 10_000), "10,000");
+    assert_eq!(resource_text(3, 999), "999");
 }
 
 #[cfg(feature = "live-ui")]

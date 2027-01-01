@@ -228,6 +228,9 @@ fn content(commands: &mut Commands, skins: &Skins, live: Option<&window_tree::Li
             .entry::<Node>()
             .and_modify(|mut node| node.display = Display::None);
     }
+    commands
+        .entity(built.slot("capacity").entity)
+        .try_insert((CapacityRow, Hovered::default()));
     for (name, bar) in [
         ("stamina", SkillsBar::Stamina),
         ("offline_training", SkillsBar::OfflineTraining),
@@ -437,7 +440,7 @@ fn project(
                 || "—".to_owned(),
                 |full| {
                     if base.0 == 0 {
-                        full.level.to_string()
+                        grouped(u64::from(full.level))
                     } else {
                         grouped(full.experience)
                     }
@@ -576,6 +579,9 @@ pub struct ResourceValue(pub usize);
 pub struct StaminaFill;
 #[derive(Component)]
 struct OfflineFill;
+/// The capacity row, with its own tooltip.
+#[derive(Component)]
+struct CapacityRow;
 
 /// The offline training row follows the nine of `skill_resource_values`.
 const OFFLINE: usize = 9;
@@ -601,7 +607,7 @@ pub fn resource_text(index: usize, value: i64) -> String {
             }
         }
         8 | OFFLINE => format!("{}:{:02}", value / 60, value % 60),
-        _ => value.to_string(),
+        _ => u64::try_from(value).map_or_else(|_| value.to_string(), grouped),
     }
 }
 
@@ -694,6 +700,8 @@ fn resources(
         }
         tint.set_if_neq(TextColor(match (row.0, next[0]) {
             (0, Some(rate)) => rate_colour(rate),
+            // The character is hungry.
+            (7, _) if next[7] == Some(0) => ALERT,
             _ if alerts.get(row.0) == Some(&true) => ALERT,
             _ => source::TEXT_COLOR,
         }));

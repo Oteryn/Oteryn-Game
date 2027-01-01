@@ -61,6 +61,11 @@ impl crate::play::PlayLink {
         crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::WorldInfo, message);
     }
 
+    /// Keeps a status line that the game window shows for the Server Log.
+    pub fn record_status(&self, text: &str) {
+        record_status(&mut crate::play::mailbox::lock(&self.mailbox), text);
+    }
+
     /// A status line for the player over the game window.
     pub(in crate::play) fn system_notice(&self, message: String) {
         crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::System, message);
@@ -162,15 +167,21 @@ pub(in crate::play) fn record_answer(
         record_look(mailbox, action, text);
         return;
     }
+    record_status(mailbox, &oteryn_client_ui::localization::feedback(told));
+}
+
+/// A status line of the game window is also a line of the Server Log.
+#[cfg(bevy_shell)]
+fn record_status(mailbox: &mut crate::play::mailbox::Mailbox, text: &str) {
     let received = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    mailbox.chat.console.notices.push(
-        oteryn_client_ui::chat::NoticeClass::Status,
-        &oteryn_client_ui::localization::feedback(told),
-        received,
-    );
+    mailbox
+        .chat
+        .console
+        .notices
+        .push(oteryn_client_ui::chat::NoticeClass::Status, text, received);
 }
 
 #[cfg(bevy_shell)]

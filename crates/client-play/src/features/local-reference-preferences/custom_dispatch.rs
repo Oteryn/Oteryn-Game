@@ -331,6 +331,11 @@ impl PlayLink {
                 {
                     mailbox.custom_hotkey_feedback =
                         Some("Custom hotkey: item is no longer visible in inventory or an open container".into());
+                    #[cfg(bevy_shell)]
+                    mailbox.window_notice(
+                        crate::play::feature_local_text_messages::view::NoticeKind::System,
+                        tr!("You cannot use this object.").into(),
+                    );
                     return false;
                 };
                 if *target != ObjectTarget::Use && !mailbox.world_context.use_with {

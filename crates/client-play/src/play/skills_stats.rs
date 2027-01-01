@@ -237,6 +237,11 @@ impl PlayLink {
     /// `skill_resource_values`: hit points and mana below 30 %, capacity at 20 % or less
     /// (`checkAlert` and `onFreeCapacityChange` of skills.lua). OTClient has no food alert for
     /// clients that show the character's appearance at login.
+    /// The free and the whole capacity in ounces.
+    pub fn capacity_ounces(&self) -> Option<(u64, u64)> {
+        let cap = lock(&self.mailbox).inventory.capacity?;
+        Some((u64::from(cap.free) / 100, u64::from(cap.capacity) / 100))
+    }
     pub fn skill_resource_alerts(&self) -> [bool; 9] {
         let m = lock(&self.mailbox);
         let low = |value: u32, max: u32, limit: u64| {

@@ -107,7 +107,32 @@ impl Outbox {
     ) -> Result<(), SessionError> {
         let position = lock(&self.0).wire_position(position);
         let response = session.target_walk(position).await?;
-        oteryn_client_ui::target_move::apply(&mut lock(&self.0).target_walk, response);
+        let mut mailbox = lock(&self.0);
+        oteryn_client_ui::target_move::apply(&mut mailbox.target_walk, response);
+        // The character stays where it stands: the player reads why, in Tibia's words.
+        #[cfg(bevy_shell)]
+        if mailbox.target_walk.goal.is_none() {
+            use oteryn_client_ui::target_move::{WalkDisposition, WalkResponse};
+            let why = match response {
+                WalkResponse {
+                    status: CommandStatus::Accepted | CommandStatus::DuplicateReplay,
+                    disposition: Some(WalkDisposition::Accepted),
+                    ..
+                } => None,
+                WalkResponse {
+                    status: CommandStatus::Accepted | CommandStatus::DuplicateReplay,
+                    disposition: Some(WalkDisposition::NoPath),
+                    ..
+                } => Some(tr!("There is no way.")),
+                _ => Some(tr!("Sorry, not possible.")),
+            };
+            if let Some(why) = why {
+                mailbox.window_notice(
+                    crate::play::feature_local_text_messages::view::NoticeKind::System,
+                    why.into(),
+                );
+            }
+        }
         Ok(())
     }
 }

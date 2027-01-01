@@ -48,9 +48,36 @@ pub fn spoken(text: &str) -> Option<&str> {
     })
 }
 
+/// Why an item did not move or a container did not open, in the game's own words.
+pub fn spoken_move(text: &str) -> &str {
+    match text {
+        "Too far away" | "Container is too far away" => "Too far away.",
+        "There is not enough room" | "No backpack" => "There is not enough room.",
+        "You cannot take this object" => "You cannot take this object.",
+        "Item is no longer available"
+        | "This item cannot be moved there"
+        | "Item move refused"
+        | "Cannot move this item there"
+        | "Container is no longer visible"
+        | "Container request refused"
+        | "Not a container" => "Sorry, not possible.",
+        _ => text,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::spoken;
+    use super::{spoken, spoken_move};
+
+    #[test]
+    fn a_refused_move_speaks_like_the_game() {
+        assert_eq!(spoken_move("Item move refused"), "Sorry, not possible.");
+        assert_eq!(spoken_move("No backpack"), "There is not enough room.");
+        assert_eq!(
+            spoken_move("You do not own this item"),
+            "You do not own this item"
+        );
+    }
 
     #[test]
     fn a_use_is_silent_when_it_worked_and_speaks_as_the_game_when_it_did_not() {
