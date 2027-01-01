@@ -574,9 +574,7 @@ fn toggle_reconnect(
         && let Ok(toggle) = toggles.get(event.source)
         && state.request == Some(toggle.0)
     {
-        let mut preferences = owner.settings.preferences.clone();
-        preferences.game_window.auto_reconnect = event.value;
-        owner.settings.apply(preferences);
+        owner.settings.pick_auto_reconnect(event.value);
     }
 }
 fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Choice) {

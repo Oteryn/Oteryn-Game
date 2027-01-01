@@ -29,9 +29,43 @@ impl SettingsState {
         self.apply(preferences);
     }
 
+    /// Saves the "Auto Reconnect" choice of the character list. The character that enters next
+    /// takes it over its own saved one.
+    #[cfg(bevy_shell)]
+    pub fn pick_auto_reconnect(&mut self, value: bool) {
+        self.picked_reconnect = Some(value);
+        self.set_auto_reconnect(value);
+    }
+
+    #[cfg(bevy_shell)]
+    fn set_auto_reconnect(&mut self, value: bool) {
+        let mut preferences = self.preferences.clone();
+        preferences.game_window.auto_reconnect = value;
+        self.apply(preferences);
+    }
+
+    /// Gives the picked choice to the character whose own options are read.
+    #[cfg(bevy_shell)]
+    pub(super) fn take_picked_reconnect(&mut self) {
+        if self.character.is_some()
+            && let Some(value) = self.picked_reconnect.take()
+            && self.preferences.game_window.auto_reconnect != value
+        {
+            self.set_auto_reconnect(value);
+        }
+    }
+
     /// The admitted actor identity selects a local character namespace; no account identity
     /// or credential is inferred from a window title or a character name.
     pub fn select_character(&mut self, character: Option<[u8; 16]>) {
+        #[cfg(bevy_shell)]
+        {
+            let loading = self.store.as_ref().is_some_and(PreferenceStore::loading);
+            // The character has the choice already, or leaves before its options were read.
+            if self.character.is_some() && (character == self.character) != loading {
+                self.picked_reconnect = None;
+            }
+        }
         if character == self.character {
             return;
         }
@@ -57,7 +91,8 @@ impl SettingsState {
                 });
             let mut selected = selected;
             let mut preferences = selected.preferences().clone();
-            if selected.loading() {
+            let loading = selected.loading();
+            if loading {
                 // The window, the sound and the controls stay as they are until the saved
                 // options arrive, instead of passing through the factory ones.
                 preferences.keep_presentation(&self.preferences);
@@ -76,6 +111,9 @@ impl SettingsState {
             self.combat_modes_seen = None;
             self.feedback.clear();
             self.accept_replaced(preferences);
+            if !loading {
+                self.take_picked_reconnect();
+            }
             return;
         }
         let missing = !path.exists();
@@ -143,6 +181,8 @@ impl SettingsState {
         self.spellbook_edit = self.battle_edit;
         self.stash_preferences_edit = self.battle_edit;
         self.archive_edit = self.battle_edit;
+        #[cfg(bevy_shell)]
+        self.take_picked_reconnect();
     }
 }
 
@@ -218,6 +258,52 @@ fn a_character_whose_options_load_keeps_the_window_as_it_is()
     finish(&mut settings)?;
     assert!(settings.feedback.contains("defaults are in use"));
     assert!(!settings.preferences.graphics.fullscreen);
+    Ok(())
+}
+
+#[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+#[test]
+fn the_picked_auto_reconnect_outlasts_the_loading_of_a_character()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::time::{Duration, Instant};
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let finish = |settings: &mut SettingsState| -> Result<(), Box<dyn std::error::Error>> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while settings.local_preference_writes_pending() {
+            if Instant::now() >= deadline {
+                return Err("the options did not settle".into());
+            }
+            let _ = settings.poll_background_save();
+            std::thread::yield_now();
+        }
+        Ok(())
+    };
+    let folder = tempfile::tempdir()?;
+    let base = folder.path().join("preferences.json");
+    let own = PreferenceStore::character_path(&base, [1; 16]);
+    PreferenceStore::export_to(&ReferencePreferences::default(), &base)?;
+    let mut settings = SettingsState::new(Some(base.clone()));
+    settings.select_character(Some([1; 16]));
+    settings.select_character(None);
+    settings.use_background_preferences();
+    settings.pick_auto_reconnect(true);
+    finish(&mut settings)?;
+    settings.select_character(Some([1; 16]));
+    finish(&mut settings)?;
+    assert!(settings.preferences.game_window.auto_reconnect);
+    let saved = PreferenceStore::read_transfer(&own)?;
+    assert!(saved.game_window.auto_reconnect, "and it is saved");
+    // An untouched list leaves a character its own choice, whatever the list shows.
+    let other = PreferenceStore::character_path(&base, [2; 16]);
+    PreferenceStore::export_to(&ReferencePreferences::default(), &other)?;
+    settings.select_character(None);
+    finish(&mut settings)?;
+    assert!(settings.preferences.game_window.auto_reconnect);
+    settings.select_character(Some([2; 16]));
+    finish(&mut settings)?;
+    assert!(!settings.preferences.game_window.auto_reconnect);
     Ok(())
 }
 

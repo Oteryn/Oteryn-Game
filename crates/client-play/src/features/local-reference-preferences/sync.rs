@@ -43,6 +43,9 @@ pub struct SettingsState {
     pub(super) help_report_pending: bool,
     base_path: Option<PathBuf>,
     character: Option<[u8; 16]>,
+    /// The "Auto Reconnect" choice of the character list, kept for the character that enters next.
+    #[cfg(bevy_shell)]
+    picked_reconnect: Option<bool>,
     skills_edit: u64,
     local_projection: std::sync::Mutex<Option<std::sync::Arc<settings_actions::LocalProjection>>>,
     pub(crate) item_hotkeys_edit: u64,
