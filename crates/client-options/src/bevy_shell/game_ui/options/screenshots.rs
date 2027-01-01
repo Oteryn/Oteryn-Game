@@ -15,13 +15,6 @@ pub fn build(
     skins: &Skins,
     draft: &crate::play::ReferencePreferences,
 ) {
-    widgets::help::heading(
-        commands,
-        parent,
-        skins,
-        "F12 saves a BMP of the window. Folder: absolute path, or empty for the default Oteryn/screenshots folder. Then click Use folder.",
-        "screenshots.folder",
-    );
     let field = commands
         .spawn((
             Folder(draft.screenshots.effective().directory),
@@ -57,6 +50,13 @@ pub fn build(
         .spawn(source::button_caption("Use folder", skins.font.clone()))
         .id();
     commands.entity(button).add_child(caption);
+    widgets::help::heading(
+        commands,
+        parent,
+        skins,
+        "F12 saves a BMP of the window. Folder: absolute path, or empty for the default Oteryn/screenshots folder. Then click Use folder.",
+        "screenshots.folder",
+    );
     commands.entity(parent).add_children(&[field, button]);
     section::label(
         commands,
