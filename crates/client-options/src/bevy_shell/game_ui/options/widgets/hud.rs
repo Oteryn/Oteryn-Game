@@ -9,6 +9,7 @@ const OWN: &[&str] = &[
     "hud.own_name",
     "hud.health",
     "hud.mana",
+    "effects.harmony",
     "hud.harmony_left",
     "hud.own_marks",
 ];
@@ -35,8 +36,12 @@ const ARC_LOOK: &[&str] = &[
     "hud.arc_width",
     "hud.arc_height",
 ];
-/// These two follow the conditions, before the rows that only this page has.
-const STATUS_BARS: &[&str] = &["hud.status_bars", "hud.classic_status_bars"];
+/// These follow the conditions, before the rows that only this page has.
+const STATUS_BARS: &[&str] = &[
+    "hud.status_bars",
+    "hud.status_visible",
+    "hud.classic_status_bars",
+];
 const HEADERS: &[&str] = &["hud.conditions_hud_all", "hud.conditions_bar_all"];
 
 fn compact_check(

@@ -72,7 +72,7 @@ impl Page {
             Self::Console => "Console",
             Self::GameWindow => "Game Window",
             Self::ActionBars => "Action Bars",
-            Self::Shortcuts => "Shortcuts",
+            Self::Shortcuts => "Button Bar",
             Self::Graphics => "Graphics",
             Self::Effects => "Effects",
             Self::Sound => "Sound",
@@ -135,6 +135,7 @@ impl Row {
             | "battle_sound.other_support" => p.audio.other_spells,
             "ui_sound.global"
             | "ui_sound.guild"
+            | "ui_sound.local_chat"
             | "ui_sound.npc"
             | "ui_sound.party_messages"
             | "ui_sound.private"
@@ -177,6 +178,22 @@ impl Row {
             _ => return false,
         }
         true
+    }
+    /// How far one step of the slider goes. Percents finer than these look the same.
+    pub fn step(self) -> u16 {
+        match self.id {
+            "interface.scale" | "graphics.world_zoom" => 5,
+            _ => 1,
+        }
+    }
+    /// The next whole step above or below `value`.
+    pub fn stepped(self, value: u16, up: bool) -> u16 {
+        let step = self.step();
+        if up {
+            (value / step + 1).saturating_mul(step)
+        } else {
+            value.saturating_sub(1) / step * step
+        }
     }
     pub fn reset(self, p: &mut Preferences, defaults: &Preferences) {
         // A greyed out box reads as unchecked; reset restores the default itself.
@@ -352,7 +369,7 @@ pub fn rows(page: Page) -> &'static [Row] {
     }
 }
 // Quick access uses the very same adapters and validation as advanced pages.
-const BASIC: [Row; 22] = [
+const BASIC: [Row; 24] = [
     controls::ROWS[5],
     miscellaneous::GAMEPLAY[0],
     miscellaneous::GAMEPLAY[4],
@@ -372,6 +389,8 @@ const BASIC: [Row; 22] = [
     interface::ACTION_BARS[24],
     interface::ACTION_BARS[25],
     interface::MAIN[18],
+    interface::MAIN[11],
+    graphics::MAIN[3],
     graphics::MAIN[7],
     graphics::MAIN[0],
     sound::MAIN[2],

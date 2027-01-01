@@ -284,12 +284,16 @@ impl PageView<'_, '_, '_> {
             &[("Show Bars", 84.), ("Show Arcs", 84.)],
         );
         self.bars(&fields[6..18]);
-        self.field(&fields[18], look);
+        // The colours of the loot, then the scales of the interface and of the map.
+        for row in &fields[18..21] {
+            self.field(row, look);
+        }
         self.section(page, "Graphics");
-        self.field(&fields[19], look);
-        self.field(&fields[20], look);
+        for row in &fields[21..23] {
+            self.field(row, look);
+        }
         self.section(page, "Sound");
-        self.field(&fields[21], look);
+        self.field(&fields[23], look);
     }
 }
 
@@ -324,14 +328,6 @@ pub(super) fn build(
             }
             return view.events();
         }
-        Page::ActionBars => {
-            if let Some(first) = fields
-                .iter()
-                .position(|row| row.id == "action_bars.bottom_all")
-            {
-                view.bars(&fields[first..]);
-            }
-        }
         _ => {}
     }
     let mut shown = Vec::new();
@@ -341,8 +337,18 @@ pub(super) fn build(
             Item::Row(id) | Item::Inner(id) => Some(*id),
             _ => None,
         }));
+        // The device follows the switch of all sounds.
+        if matches!(items, [Item::Row("sound.enabled")]) {
+            super::super::audio_device::build(view.commands, parent, skins, draft);
+        }
     }
     if page == Page::ActionBars {
+        if let Some(first) = fields
+            .iter()
+            .position(|row| row.id == "action_bars.bottom_all")
+        {
+            view.bars(&fields[first..]);
+        }
         super::super::bar_clear::build(view.commands, parent, skins);
     }
     for row in fields {

@@ -157,9 +157,10 @@ pub(super) const BATTLE: [Row; 18] = [
         audio.battle_filters[2][2]
     ),
 ];
-pub(super) const UI: [Row; 13] = [
+pub(super) const UI: [Row; 14] = [
     check!("ui_sound.global", "Global Messages", audio.global),
     check!("ui_sound.guild", "Guild Messages", audio.guild),
+    check!("ui_sound.local_chat", "Local Chat", audio.local_chat),
     check!("ui_sound.npc", "NPC Messages", audio.npc),
     check!(
         "ui_sound.party_messages",

@@ -130,7 +130,7 @@ pub(super) fn number(
         .spawn((
             Slider::default(),
             SliderRange::new(f32::from(min), f32::from(max)),
-            SliderStep(1.),
+            SliderStep(f32::from(field.step())),
             SliderValue(f32::from(value)),
             Control::Number(field.id),
             Name::new(field.id),

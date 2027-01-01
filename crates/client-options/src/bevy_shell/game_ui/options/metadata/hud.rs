@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const HUD: [Row; 48] = [
+pub(super) const HUD: [Row; 49] = [
     check!(
         "hud.conditions_bar_all",
         "Show Conditions in Status Bar",
@@ -218,6 +218,8 @@ pub(super) const HUD: [Row; 48] = [
         "Show Harmony Combo",
         resource_hud.combo
     ),
+    // The bar, the points and the arcs of the harmony all follow it.
+    check!("effects.harmony", "Show Harmony", show_harmony),
 ];
 
 #[cfg(test)]
