@@ -58,11 +58,13 @@ pub fn build(
             ))
             .try_insert((
                 TextLayout::default(),
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "options.order.caption",
+                    Node {
+                        flex_grow: 1.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(bar).add_child(label);

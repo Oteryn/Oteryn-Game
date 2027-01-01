@@ -1,6 +1,6 @@
 //! Small navigation marks use fixed UI pixels even when the font lacks triangle glyphs.
 use super::*;
-use crate::bevy_shell::game_ui::parts::mark;
+use crate::bevy_shell::ui::sheet;
 
 pub(super) fn icon(commands: &mut Commands, parent: Entity, page: Page) {
     let (bits, color) = match page {
@@ -18,19 +18,22 @@ pub(super) fn icon(commands: &mut Commands, parent: Entity, page: Page) {
     for (y, row) in bits.into_iter().enumerate() {
         for x in 0..7 {
             if row & (64 >> x) != 0 {
-                mark(
-                    commands,
-                    parent,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(5. + x as f32 * 1.5),
-                        top: px(5. + y as f32 * 1.5),
-                        width: px(1.5),
-                        height: px(1.5),
-                        ..default()
-                    },
-                    ink,
-                );
+                commands.spawn((
+                    sheet::styled(
+                        "options.symbol.dot",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(5. + x as f32 * 1.5),
+                            top: px(5. + y as f32 * 1.5),
+                            width: px(1.5),
+                            height: px(1.5),
+                            ..default()
+                        },
+                    ),
+                    BackgroundColor(ink),
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
             }
         }
     }

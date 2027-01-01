@@ -30,18 +30,21 @@ pub(in super::super) fn block(
     commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                padding: UiRect {
-                    left: px(5.),
-                    right: px(5.),
-                    top: px(if single { 0. } else { 3. }),
-                    bottom: px(if single { 0. } else { 2. }),
+            sheet::styled(
+                "options.block",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    padding: UiRect {
+                        left: px(5.),
+                        right: px(5.),
+                        top: px(if single { 0. } else { 3. }),
+                        bottom: px(if single { 0. } else { 2. }),
+                    },
+                    ..default()
                 },
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -104,13 +107,16 @@ impl PageView<'_, '_, '_> {
         let place = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::left(px(indent)),
-                    ..default()
-                },
+                sheet::styled(
+                    "options.row.place",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::left(px(indent)),
+                        ..default()
+                    },
+                ),
                 ChildOf(parent),
             ))
             .id();
@@ -151,14 +157,16 @@ impl PageView<'_, '_, '_> {
                 Item::FrameRate => {
                     self.commands.spawn((
                         GraphicsStatus,
-                        Name::new("graphics.current"),
                         source::text("Bevy", source::font(self.skins.font.clone(), false)),
-                        Node {
-                            min_height: px(ROW),
-                            margin: UiRect::left(px(INNER)),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "graphics.current",
+                            Node {
+                                min_height: px(ROW),
+                                margin: UiRect::left(px(INNER)),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ),
                         ChildOf(block),
                     ));
                 }
@@ -176,13 +184,16 @@ impl PageView<'_, '_, '_> {
         let line = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    min_height: px(ROW),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "options.strip",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        min_height: px(ROW),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(parent),
             ))
             .id();
@@ -191,11 +202,14 @@ impl PageView<'_, '_, '_> {
                 format!("{}:", localized(caption)),
                 source::font(self.skins.font.clone(), false),
             ),
-            Node {
-                width: px(column),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "options.strip.caption",
+                Node {
+                    width: px(column),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(line),
         ));
         for (row, &(name, width)) in fields.iter().zip(names) {
@@ -253,12 +267,15 @@ impl PageView<'_, '_, '_> {
         let pair = self
             .commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    padding: UiRect::left(px(INNER)),
-                    ..default()
-                },
+                sheet::styled(
+                    "options.events",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        padding: UiRect::left(px(INNER)),
+                        ..default()
+                    },
+                ),
                 ChildOf(block),
             ))
             .id();
@@ -266,12 +283,14 @@ impl PageView<'_, '_, '_> {
             let column = self
                 .commands
                 .spawn((
-                    Node {
-                        width: percent(50.),
-                        min_width: px(0.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "options.events.column",
+                        Node {
+                            width: percent(50.),
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    ),
                     ChildOf(pair),
                 ))
                 .id();

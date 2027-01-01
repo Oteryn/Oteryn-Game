@@ -160,20 +160,22 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
     let root = commands
         .spawn((
             GameModal,
-            Name::new("diagnostics.console"),
             TabGroup {
                 order: 10,
                 modal: true,
             },
             GlobalZIndex(910),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "diagnostics.console",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0.02, 0.02, 0.03, 0.32)),
         ))
         .id();
@@ -257,11 +259,14 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
         .spawn((
             Label::Status,
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "diagnostics.status",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .insert(TextLayout::default())
         .id();

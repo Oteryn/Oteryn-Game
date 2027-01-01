@@ -84,10 +84,7 @@ fn picture(commands: &mut Commands, line: Entity, skins: &Skins, key: &str, labe
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled("options.conditions.text", Node::default()),
         ))
         .id();
     commands.entity(holder).add_children(&[slot, text]);
@@ -132,10 +129,7 @@ fn line(
             .spawn(source::text(label, source::font(skins.font.clone(), false)))
             .try_insert((
                 TextLayout::default(),
-                Node {
-                    min_width: px(0.),
-                    ..default()
-                },
+                sheet::styled("options.conditions.caption", Node::default()),
             ))
             .id();
         commands.entity(line).add_child(text);
