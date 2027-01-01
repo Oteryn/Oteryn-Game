@@ -112,7 +112,7 @@ impl Sights<'_, '_> {
             .filter(|(_, _, node, transform)| {
                 let place = Rect::from_center_size(transform.translation, node.size());
                 // The layout rounds to whole pixels.
-                !place.min.cmpge(Vec2::splat(-1.)).all() || !place.max.cmple(size + 1.).all()
+                !(place.min.cmpge(Vec2::splat(-1.)).all() && place.max.cmple(size + 1.).all())
             })
             .map(|(_, id, ..)| id.0.to_owned())
             .collect()
