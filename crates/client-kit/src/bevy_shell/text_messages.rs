@@ -60,6 +60,8 @@ pub struct ScreenMessages {
     chat_cursor: Option<(u64, u64)>,
     last_look: Option<u64>,
     item_notices: [Option<String>; 5],
+    /// When the use or look answer on the screen came.
+    use_answered: Option<std::time::Instant>,
     deaths: u64,
     /// The last status text was a loot report that the next one goes on with.
     loot_continues: bool,
@@ -343,6 +345,11 @@ pub fn project(
             state.observe_look(&message, now);
         }
         let item_notices = play.link.item_notices();
+        let answered = play.link.use_answered_at();
+        if answered != std::mem::replace(&mut state.use_answered, answered) {
+            // The same refusal again is shown again.
+            state.item_notices[3] = None;
+        }
         for (now_told, told) in item_notices.iter().zip(state.item_notices.clone()) {
             if let Some(text) = now_told
                 .as_ref()

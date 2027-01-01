@@ -102,6 +102,12 @@ impl Scene {
     pub(crate) fn set_label_scale(&mut self, percentage: u16) {
         self.label_scale = percentage;
     }
+    /// Whether a look passes over this map item (`ignoreLook` of the appearance data).
+    pub(crate) fn look_ignored(&self, item: crate::play::GroundItem) -> bool {
+        matches!(item, crate::play::GroundItem::Map { item, .. }
+            if self.cache.look_ignored(item.appearance_id))
+    }
+
     pub fn own_identity(&self) -> Option<[u8; 16]> {
         self.own_identity
     }

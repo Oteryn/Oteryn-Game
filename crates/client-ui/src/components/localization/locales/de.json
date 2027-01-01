@@ -1,4 +1,11 @@
 {
+ "You are full.": "Du bist satt.",
+ "You can only use it on creatures.": "Du kannst es nur auf Kreaturen anwenden.",
+ "You cannot move this object.": "Du kannst diesen Gegenstand nicht bewegen.",
+ "You cannot throw there.": "Du kannst nicht dorthin werfen.",
+ "You cannot use this object.": "Du kannst diesen Gegenstand nicht benutzen.",
+ "The key does not match.": "Der Schlüssel passt nicht.",
+ "This action is not permitted in a protection zone.": "Diese Aktion ist in einer Schutzzone nicht erlaubt.",
  "At most four battle lists": "Höchstens vier Kampflisten",
  "Keep at least one battle list": "Mindestens eine Kampfliste behalten",
  "Enter HP from 0 to 100, yes or no, and one of the listed words": "Gib TP von 0 bis 100, yes oder no und eines der genannten Wörter ein",

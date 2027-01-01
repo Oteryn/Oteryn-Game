@@ -147,6 +147,32 @@ impl crate::play::PlayView {
     }
 }
 
+/// Keeps the answer to a use or a look for the Server Log. A refused look is a status line, not
+/// something the player saw.
+#[cfg(bevy_shell)]
+pub(in crate::play) fn record_answer(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    action: oteryn_client_runtime::world_interaction::Action,
+    text: &str,
+) {
+    let Some(told) = oteryn_client_ui::item_use::view::spoken(text) else {
+        return;
+    };
+    if action == oteryn_client_runtime::world_interaction::Action::Look && told == text {
+        record_look(mailbox, action, text);
+        return;
+    }
+    let received = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    mailbox.chat.console.notices.push(
+        oteryn_client_ui::chat::NoticeClass::Status,
+        &oteryn_client_ui::localization::feedback(told),
+        received,
+    );
+}
+
 #[cfg(bevy_shell)]
 pub(in crate::play) fn record_look(
     mailbox: &mut crate::play::mailbox::Mailbox,

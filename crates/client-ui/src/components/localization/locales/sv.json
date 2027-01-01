@@ -1,4 +1,11 @@
 {
+ "You are full.": "Du är mätt.",
+ "You can only use it on creatures.": "Du kan bara använda det på varelser.",
+ "You cannot move this object.": "Du kan inte flytta detta föremål.",
+ "You cannot throw there.": "Du kan inte kasta dit.",
+ "You cannot use this object.": "Du kan inte använda detta föremål.",
+ "The key does not match.": "Nyckeln passar inte.",
+ "This action is not permitted in a protection zone.": "Denna handling är inte tillåten i en skyddszon.",
  "At most four battle lists": "Högst fyra stridslistor",
  "Keep at least one battle list": "Behåll minst en stridslista",
  "Enter HP from 0 to 100, yes or no, and one of the listed words": "Ange HP från 0 till 100, yes eller no och ett av de angivna orden",

@@ -51,17 +51,37 @@ impl GroundItem {
 
 /// The items of the player's own floor.
 pub(crate) fn map_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
-    targets(map, |floor| floor == map.header.origin.floor)
+    targets(map, interactive, |floor| floor == map.header.origin.floor)
 }
 
-/// The items of the other floors that can be seen.
+/// The ground, borders and walls of the player's own floor; only a look reaches them.
+pub(crate) fn scenery_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
+    targets(map, |item| {
+        !interactive(item) && !matches!(item.origin, MapOrigin::DisplayOnly)
+    }, |floor| floor == map.header.origin.floor)
+}
+
+/// Everything on the other floors that can be seen; only a look reaches it.
 pub(crate) fn other_floor_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
-    targets(map, |floor| {
+    targets(map, |_| true, |floor| {
         floor != map.header.origin.floor && floor >= map.header.first_visible_floor
     })
 }
 
-fn targets(map: &WorldMapViewSnapshot, wanted: impl Fn(i16) -> bool) -> Vec<Targetable> {
+/// Whether the item can be used, moved or taken, not only looked at.
+fn interactive(item: &MapItem) -> bool {
+    // Echo portal appearance: native `echo_warden::portal_entry` projects
+    // item i54133. Its server caller activates on step-in, never USE.
+    (matches!(item.definition, MapDefinition::Item(_))
+        || matches!(item.origin, MapOrigin::Handle(_)))
+        && item.appearance_id != 54133
+}
+
+fn targets(
+    map: &WorldMapViewSnapshot,
+    kept: impl Fn(&MapItem) -> bool + Copy,
+    wanted: impl Fn(i16) -> bool,
+) -> Vec<Targetable> {
     map.tiles
         .iter()
         .filter(|tile| {
@@ -70,11 +90,7 @@ fn targets(map: &WorldMapViewSnapshot, wanted: impl Fn(i16) -> bool) -> Vec<Targ
         })
         .flat_map(|tile| {
             tile.items.iter().filter_map(move |item| {
-                // Echo portal appearance: native `echo_warden::portal_entry` projects
-                // item i54133. Its server caller activates on step-in, never USE.
-                let interactive = matches!(item.definition, MapDefinition::Item(_))
-                    || matches!(item.origin, MapOrigin::Handle(_));
-                (interactive && item.appearance_id != 54133).then_some(Targetable {
+                kept(item).then_some(Targetable {
                         tile: TileCoord::new(tile.position.x, tile.position.y),
                         kind: TargetKind::Object,
                         glyph: false,

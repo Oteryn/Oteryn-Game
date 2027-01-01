@@ -298,6 +298,82 @@ fn world_context_own_tile_item_and_reset_binding() -> Result<(), BatchError> {
     Ok(())
 }
 
+/// The command that the last click sent.
+fn sent_look(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    outbox: &Outbox,
+) -> Option<Target> {
+    super::super::mailbox::lock(&outbox.0).world_context.pending = false;
+    match commands.try_recv() {
+        Ok(crate::combat_input::PlayCommand::WorldContext(command)) => {
+            assert_eq!(command.action, Action::Look);
+            Some(command.target)
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn the_ground_and_the_own_character_can_be_looked_at_but_not_used() -> Result<(), BatchError> {
+    use oteryn_session::world_map::{MapDefinition, MapOrigin};
+    let mut view = view()?;
+    let mut map = super::feature_local_world_view::live_snapshot(101);
+    let grass = &mut map.tiles[0].items[0];
+    grass.definition = MapDefinition::Terrain(std::num::NonZeroU32::MIN);
+    grass.origin = MapOrigin::BaseOrdinal {
+        ordinal: 0,
+        object_revision: 1,
+    };
+    view.set_live_map(&map)?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, true);
+    let ground = TileCoord::new(101, 200);
+    let menu = view
+        .world_context(ground, &link)
+        .ok_or(BatchError::InvalidView)?;
+    assert_eq!(menu.entries, vec![("Look", Action::Look)]);
+    assert!(view.modifier_click(ground, &link, Modifier::Shift));
+    assert!(matches!(
+        sent_look(&mut commands, &outbox),
+        Some(Target::Object(_))
+    ));
+    assert!(!view.modifier_click(ground, &link, Modifier::Control));
+    assert!(commands.try_recv().is_err());
+
+    let own = EntityRef {
+        identity: [9; 16],
+        generation: 4,
+    };
+    view.set_own_identity(own.identity);
+    view.appearances = vec![oteryn_session::VisibleAppearance {
+        entity: WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            entity: own,
+            kind: EntityKind::Player,
+            position: ActorPosition {
+                x: 100,
+                y: 200,
+                floor: 0,
+            },
+            detail: oteryn_session::EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        },
+        look: None,
+        light: None,
+        forge_stacks: None,
+    }];
+    assert!(view.modifier_click(TileCoord::new(100, 200), &link, Modifier::Shift));
+    assert_eq!(
+        sent_look(&mut commands, &outbox),
+        Some(Target::Creature(own))
+    );
+    Ok(())
+}
+
 #[test]
 fn world_context_creature_look_keeps_generation_without_attack() -> Result<(), BatchError> {
     let entity = WorldSpatialEntity {

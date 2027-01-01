@@ -31,9 +31,28 @@ impl PlayView {
         item.and_then(item_target)
     }
 
+    /// What a look at `tile` finds: the creature or the item there, the own character, or the wall
+    /// or ground itself. Only a look acts on the last two.
+    pub(super) fn sight_at(&self, tile: TileCoord) -> Option<(Target, Option<GroundItem>)> {
+        if let Some((own, _)) = self.own_context_creature(tile) {
+            return Some((Target::Creature(own), None));
+        }
+        let on_tile = || {
+            self.scenery
+                .iter()
+                .rev()
+                .filter(|target| target.tile == tile)
+                .filter_map(|target| target.item)
+        };
+        // The edge of the grass is passed over for the ground below it, as in Tibia.
+        let item = on_tile()
+            .find(|item| !self.scene.look_ignored(*item))
+            .or_else(|| on_tile().next())?;
+        Some((item_target(item)?, Some(item)))
+    }
+
     /// The own character on `tile`. The session keeps it out of the creatures around it, so it is
     /// known by its own appearance only.
-    #[cfg(bevy_shell)]
     pub fn own_context_creature(
         &self,
         tile: TileCoord,

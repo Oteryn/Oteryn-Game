@@ -1,4 +1,11 @@
 {
+ "You are full.": "You are full.",
+ "You can only use it on creatures.": "You can only use it on creatures.",
+ "You cannot move this object.": "You cannot move this object.",
+ "You cannot throw there.": "You cannot throw there.",
+ "You cannot use this object.": "You cannot use this object.",
+ "The key does not match.": "The key does not match.",
+ "This action is not permitted in a protection zone.": "This action is not permitted in a protection zone.",
  "At most four battle lists": "At most four battle lists",
  "Keep at least one battle list": "Keep at least one battle list",
  "Enter HP from 0 to 100, yes or no, and one of the listed words": "Enter HP from 0 to 100, yes or no, and one of the listed words",

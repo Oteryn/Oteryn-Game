@@ -179,6 +179,7 @@ impl PlayView {
     ) {
         let next = self;
         next.ground_items = super::super::feature_0004_item_view_move::state::map_targets(map);
+        next.scenery = super::super::feature_0004_item_view_move::state::scenery_targets(map);
         next.other_floor_items =
             super::super::feature_0004_item_view_move::state::other_floor_targets(map);
         // Incremental windows do not replace same-floor spatial observations.
@@ -313,6 +314,7 @@ impl PlayView {
             self.in_flight = false;
             self.scene.clear_target()?;
             self.ground_items.clear();
+            self.scenery.clear();
             self.other_floor_items.clear();
             self.entities.clear();
             self.appearances.clear();

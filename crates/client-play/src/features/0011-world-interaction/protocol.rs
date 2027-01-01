@@ -54,7 +54,7 @@ impl Outbox {
             }
             Ok(Response::Feedback(text)) => {
                 #[cfg(bevy_shell)]
-                crate::play::feature_local_text_messages::view::record_look(
+                crate::play::feature_local_text_messages::view::record_answer(
                     &mut mailbox,
                     command.action,
                     &text,

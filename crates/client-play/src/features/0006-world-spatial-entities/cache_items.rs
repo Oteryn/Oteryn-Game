@@ -30,6 +30,18 @@ impl PresentationCache {
         assets.index.get(u32::from(appearance)).map(|item| item.stackable)
     }
 
+    /// Whether a look passes over this item.
+    pub(super) fn look_ignored(&self, appearance: u16) -> bool {
+        self.assets.as_ref().is_some_and(|assets| {
+            assets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .index
+                .get(u32::from(appearance))
+                .is_some_and(|item| item.ignore_look)
+        })
+    }
+
     #[cfg(bevy_shell)]
     pub(super) fn item_flags(&self, appearance: u16) -> Option<ItemFlags> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);

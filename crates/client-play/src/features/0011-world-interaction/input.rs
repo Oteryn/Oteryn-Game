@@ -153,8 +153,27 @@ impl PlayView {
         .filter(|menu| !matches!(menu.target, Target::Creature(_)));
         match (top, item) {
             (Some(top), Some(item)) => Some(top.with_item_below(item)),
-            (top, item) => top.or(item),
+            (Some(top), None) => match self.sight_menu(tile, link) {
+                // The own character stands on the item.
+                Some(own)
+                    if matches!(own.target, Target::Creature(_))
+                        && !matches!(top.target, Target::Creature(_)) =>
+                {
+                    Some(own.with_item_below(top))
+                }
+                _ => Some(top),
+            },
+            (None, item) => item.or_else(|| self.sight_menu(tile, link)),
         }
+    }
+    /// The menu with nothing but Look for the own character, a wall or the ground on `tile`.
+    fn sight_menu(&self, tile: TileCoord, link: &PlayLink) -> Option<Menu> {
+        let (target, item) = self.sight_at(tile)?;
+        let mut menu = Menu::new(target, lock(&link.mailbox).world_context.look, NO_BED);
+        menu.entries.retain(|(_, action)| *action == Action::Look);
+        menu.tile = Some(tile);
+        menu.binding = item.and_then(binding);
+        (!menu.entries.is_empty()).then_some(menu)
     }
     /// The menu of the topmost creature on `tile`, or of the item there with `prefer_item`.
     pub fn world_context_for(
@@ -176,13 +195,7 @@ impl PlayView {
         if selected.is_some_and(|item| self.ground_appearance(item) == 7535) {
             menu.entries.retain(|(_, action)| *action != Action::Open);
         }
-        if let Some(crate::play::GroundItem::Map { header, .. }) = selected {
-            menu.binding = Some((
-                header.content_generation,
-                header.bundle_digest,
-                header.reset_epoch,
-            ));
-        }
+        menu.binding = selected.and_then(binding);
         (!menu.entries.is_empty()).then_some(menu)
     }
     pub fn world_context_choose(&self, link: &PlayLink, menu: &Menu, action: Action) -> bool {
@@ -192,11 +205,18 @@ impl PlayView {
         {
             return self.world_context_choose(link, item, action);
         }
-        // Only Look means the creature on a tile that also has an item.
-        let prefer_item = action != Action::Look;
+        // Only Look means the creature on a tile that also has an item, or the ground itself.
+        let now_on = |tile| {
+            if action == Action::Look {
+                self.world_context(tile, link)
+            } else {
+                self.world_context_for(tile, link, true)
+            }
+        };
+        let current = menu.tile.map(now_on);
         if !menu.entries.iter().any(|(_, entry)| *entry == action)
-            || menu.tile.is_some_and(|tile| {
-                self.world_context_target_for(tile, prefer_item).as_ref() != Some(&menu.target)
+            || current.as_ref().is_some_and(|current| {
+                current.as_ref().map(|current| &current.target) != Some(&menu.target)
             })
         {
             lock(&link.mailbox)
@@ -204,16 +224,13 @@ impl PlayView {
                 .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
             return false;
         }
-        if let Some(tile) = menu.tile {
-            let Some(current) = self.world_context_for(tile, link, prefer_item) else {
-                return false;
-            };
-            if current.binding != menu.binding {
-                lock(&link.mailbox)
-                    .world_context
-                    .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
-                return false;
-            }
+        if let Some(Some(current)) = current
+            && current.binding != menu.binding
+        {
+            lock(&link.mailbox)
+                .world_context
+                .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
+            return false;
         }
         let mut mailbox = lock(&link.mailbox);
         if mailbox.logout_pending() || mailbox.scope_pending {
@@ -691,7 +708,12 @@ impl PlayView {
         {
             return sent;
         }
-        let Some(menu) = self.world_context_for(tile, link, modifier == Modifier::Control) else {
+        let menu = if modifier == Modifier::Shift {
+            self.world_context(tile, link)
+        } else {
+            self.world_context_for(tile, link, modifier == Modifier::Control)
+        };
+        let Some(menu) = menu else {
             return false;
         };
         let action = match modifier {
@@ -713,6 +735,18 @@ impl PlayView {
         };
         self.world_context_choose(link, &menu, action)
     }
+}
+
+/// The map edition an item of the map was seen in.
+fn binding(item: crate::play::GroundItem) -> Option<([u8; 32], [u8; 32], u64)> {
+    let crate::play::GroundItem::Map { header, .. } = item else {
+        return None;
+    };
+    Some((
+        header.content_generation,
+        header.bundle_digest,
+        header.reset_epoch,
+    ))
 }
 
 /// A thing of the map itself has no item handle to aim with; it can only be used.

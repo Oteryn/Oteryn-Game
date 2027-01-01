@@ -34,7 +34,14 @@ impl crate::play::PlayLink {
             // A queued move that is on its way does not hide why the one before it failed.
             told(mailbox.item_movement.feedback.map(str::to_owned)),
             told(mailbox.browse_field.feedback.clone()),
-            told(mailbox.world_context.feedback(std::time::Instant::now())),
+            told(
+                mailbox
+                    .world_context
+                    .feedback(std::time::Instant::now())
+                    .and_then(|text| {
+                        oteryn_client_ui::item_use::view::spoken(&text).map(str::to_owned)
+                    }),
+            ),
             // Without a sort the panel only says that the session has none.
             told(
                 Some(&mailbox.properties.container_sort)
@@ -42,6 +49,13 @@ impl crate::play::PlayLink {
                     .map(|panel| panel.feedback.clone()),
             ),
         ]
+    }
+    /// When the last answer to a use or a look came. The same refusal told again is a new line.
+    #[cfg(bevy_shell)]
+    pub fn use_answered_at(&self) -> Option<std::time::Instant> {
+        crate::play::mailbox::lock(&self.mailbox)
+            .world_context
+            .feedback_at
     }
     pub fn item_movement_status(&self) -> &'static str {
         let movement = self.item_movement();

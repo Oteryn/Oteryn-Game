@@ -15,7 +15,6 @@ use oteryn_client_ui_bevy as source;
 // Tibia Global PopupMenu QML: entry height 16, spacing 3, shortcut at least 40 px after the label.
 pub const ENTRY_HEIGHT: f32 = 16.;
 pub const ENTRY_SPACING: f32 = 3.;
-pub(in crate::bevy_shell) const SHORTCUT_GAP: f32 = 40.;
 const PADDING: f32 = 4.;
 /// OTClient's `$disabled` caption is a grey below the white of a usable entry.
 pub(in crate::bevy_shell) const DISABLED: Color = Color::srgb_u8(112, 112, 112);
@@ -333,13 +332,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                         .spawn((
                             PopupShortcut,
                             source::text(*shortcut, source::font(look.font.clone(), false)),
-                            sheet::styled(
-                                "popup.shortcut",
-                                Node {
-                                    margin: UiRect::left(px(SHORTCUT_GAP)),
-                                    ..default()
-                                },
-                            ),
+                            sheet::named("popup.shortcut"),
                         ))
                         .id();
                     commands.entity(entry).add_child(hint);
@@ -534,7 +527,7 @@ mod tests {
             .filter(|entity| entity.contains::<PopupShortcut>())
             .filter_map(|entity| entity.get::<Node>().map(|node| node.margin.left))
             .collect();
-        assert_eq!(hints, [px(SHORTCUT_GAP)]);
+        assert_eq!(hints, [px(40.)]);
         assert_eq!(
             world.get::<PopupEntry>(popup.entries[1]),
             Some(&PopupEntry(1))

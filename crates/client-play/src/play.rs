@@ -82,6 +82,8 @@ pub struct PlayView {
     entities: Vec<WorldSpatialEntity>,
     appearances: Vec<oteryn_session::VisibleAppearance>,
     ground_items: Vec<crate::input::Targetable>,
+    /// The ground, borders and walls of the own floor; only a look reaches them.
+    scenery: Vec<crate::input::Targetable>,
     /// The items of the other floors in view; only a look reaches them.
     other_floor_items: Vec<crate::input::Targetable>,
     /// The last combat line the server's answer produced, shown until the next one.
