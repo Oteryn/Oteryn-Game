@@ -174,6 +174,78 @@ fn say(text: &str) -> BarAction {
     }
 }
 
+/// A text that waited goes to the conversation open at the press, not to the one open now.
+#[test]
+fn a_waiting_text_reaches_the_conversation_of_its_press() -> TestResult {
+    use oteryn_client_runtime::chat::ChatIntent;
+    use oteryn_client_ui::chat::ChannelTab;
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    outbox.chat_initialize(true);
+    assert!(link.assign_bar_action(1, say("a secret")));
+    let ada = Some(ChannelTab::Conversation("Ada".into()));
+    lock(&link.mailbox).chat.console.current = ada;
+    link.cast_spell_slot(slot(1)?);
+    link.cast_spell_slot(slot(2)?);
+    lock(&link.mailbox).chat.console.current = None;
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+    view.tick(&link).map_err(|_| "tick")?;
+    let said: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok())
+        .filter_map(|command| match command {
+            PlayCommand::ChatPublic(intent) => Some(intent),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(&said[..], [ChatIntent::Private { recipient_name, text }]
+            if recipient_name == "Ada" && text == "a secret"),
+        "{said:?}"
+    );
+    assert_eq!(lock(&link.mailbox).chat.console.current, None);
+    Ok(())
+}
+
+/// A press without an aim stays one while it waits, wherever the pointer goes meanwhile.
+#[test]
+fn a_waiting_multiaction_is_judged_by_the_pointer_of_its_press() -> TestResult {
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.hotkey_equip.selected = true;
+        mailbox.hotkey_equip.pending = true;
+        mailbox.hotkey_equip.items = vec![3031];
+    }
+    let spell = BarAction::Spell {
+        name: "Fallback".into(),
+        words: "fallback".into(),
+        aim: SpellAim::Cursor,
+    };
+    let equip = BarAction::Equip {
+        definition: NonZeroU32::new(3031).ok_or("definition")?,
+        upgrade_tier: 0,
+    };
+    assert!(link.assign_bar_action(
+        1,
+        BarAction::Multi {
+            actions: vec![spell, equip],
+        },
+    ));
+    link.cast_spell_slot(slot(1)?);
+    let over_map = lock(&link.mailbox).bar_actions.cursor.take();
+    assert!(over_map.is_some());
+    link.cast_spell_slot(slot(2)?);
+    lock(&link.mailbox).bar_actions.cursor = over_map;
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+    view.tick(&link).map_err(|_| "tick")?;
+    while commands.try_recv().is_ok() {}
+    lock(&link.mailbox).hotkey_equip.pending = false;
+    view.tick(&link).map_err(|_| "tick")?;
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::ServerMechanic(_)),
+        "the press was lost"
+    );
+    Ok(())
+}
+
 /// A text that follows a refused action is still said while the player writes a message.
 #[test]
 fn a_text_after_a_refused_action_goes_out_while_the_player_writes() -> TestResult {

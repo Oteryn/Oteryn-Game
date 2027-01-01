@@ -70,6 +70,7 @@ pub(super) fn begin(
         ready: false,
         cursor: mailbox.bar_actions.cursor.clone(),
         cursor_place: mailbox.bar_actions.cursor_place,
+        tab: mailbox.chat.console.current.clone(),
         spell: None,
         cast_at: None,
     };
@@ -85,6 +86,7 @@ pub(super) fn begin(
             pending.activate = true;
             pending.cursor = request.cursor;
             pending.cursor_place = request.cursor_place;
+            pending.tab = request.tab;
         } else if activate {
             defer(mailbox, request);
         }
@@ -124,6 +126,7 @@ pub(in crate::play) fn spell_waits(link: &PlayLink, slot: NonZeroU32) -> bool {
     let spell = mailbox.spell_bar.bar.spell(slot);
     let cursor = mailbox.bar_actions.cursor.clone();
     let cursor_place = mailbox.bar_actions.cursor_place;
+    let tab = mailbox.chat.console.current.clone();
     defer(
         &mut mailbox,
         ItemCooldownRead {
@@ -134,6 +137,7 @@ pub(in crate::play) fn spell_waits(link: &PlayLink, slot: NonZeroU32) -> bool {
             ready: false,
             cursor,
             cursor_place,
+            tab,
             spell,
             cast_at: None,
         },
@@ -159,6 +163,7 @@ pub(in crate::play) fn cast_at_waits(
         ready: false,
         cursor: None,
         cursor_place: state.cursor_place,
+        tab: None,
         spell: None,
         cast_at: Some(position),
     });
@@ -180,20 +185,32 @@ fn current(mailbox: &Mailbox, request: &ItemCooldownRead) -> bool {
         == request.action.as_ref()
         && (request.action.is_some() || mailbox.spell_bar.bar.spell(request.slot) == request.spell)
 }
+/// Puts the pointer and the chat tab of the press in place of those of now, or back again.
+fn swap_moment(mailbox: &mut Mailbox, request: &mut ItemCooldownRead) {
+    let bar = &mut mailbox.bar_actions;
+    std::mem::swap(&mut bar.cursor, &mut request.cursor);
+    std::mem::swap(&mut bar.cursor_place, &mut request.cursor_place);
+    std::mem::swap(&mut mailbox.chat.console.current, &mut request.tab);
+}
 /// The answer to an earlier press comes first: until then this one would only be refused.
-fn held(mailbox: &Mailbox, request: &ItemCooldownRead) -> bool {
-    request
+fn held(mailbox: &mut Mailbox, request: &mut ItemCooldownRead) -> bool {
+    swap_moment(mailbox, request);
+    let held = request
         .action
         .as_ref()
-        .is_some_and(|action| super::assignments::waits_for_answer(mailbox, action))
+        .is_some_and(|action| super::assignments::waits_for_answer(mailbox, action));
+    swap_moment(mailbox, request);
+    held
 }
-fn run(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: ItemCooldownRead) {
-    let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, request.cursor);
-    let place = std::mem::replace(&mut mailbox.bar_actions.cursor_place, request.cursor_place);
+fn run(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    mut request: ItemCooldownRead,
+) {
+    swap_moment(mailbox, &mut request);
     super::assignments::activate_without_item_read(mailbox, commands, request.slot);
-    mailbox.bar_actions.cursor = cursor;
     super::assignments::open_for_paste(mailbox);
-    mailbox.bar_actions.cursor_place = place;
+    swap_moment(mailbox, &mut request);
 }
 impl PlayLink {
     #[cfg(any(test, feature = "test-support"))]
@@ -214,17 +231,17 @@ impl PlayLink {
             return;
         }
         let request = mailbox.bar_actions.item_cooldown_read.take();
-        if let Some(request) = request
+        if let Some(mut request) = request
             && request.activate
             && current(&mailbox, &request)
         {
-            if held(&mailbox, &request) {
+            if held(&mut mailbox, &mut request) {
                 mailbox.bar_actions.item_cooldown_read = Some(request);
                 return;
             }
             run(&mut mailbox, &self.commands, request);
         }
-        while let Some(request) = mailbox.bar_actions.deferred_presses.pop_front() {
+        while let Some(mut request) = mailbox.bar_actions.deferred_presses.pop_front() {
             if !current(&mailbox, &request) {
                 continue;
             }
@@ -232,7 +249,7 @@ impl PlayLink {
                 send(&mut mailbox, &self.commands, request);
                 return;
             }
-            if held(&mailbox, &request) {
+            if held(&mut mailbox, &mut request) {
                 mailbox.bar_actions.deferred_presses.push_front(request);
                 return;
             }

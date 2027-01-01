@@ -335,6 +335,8 @@ pub fn keyboard(
                             KeyCode::ControlRight,
                             KeyCode::AltLeft,
                             KeyCode::AltRight,
+                            KeyCode::SuperLeft,
+                            KeyCode::SuperRight,
                         ])
                 }) =>
             {

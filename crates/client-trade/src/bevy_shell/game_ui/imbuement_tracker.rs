@@ -358,7 +358,7 @@ fn perform(owner: &HostOwner, state: &State, control: &Control) {
     if control.generation != owner.generation()
         || control.serial != state.serial
         || owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }

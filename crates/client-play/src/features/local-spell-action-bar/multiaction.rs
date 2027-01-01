@@ -48,6 +48,7 @@ pub(super) fn activate_multi(
             action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
             cursor: mailbox.bar_actions.cursor.clone(),
             cursor_place: mailbox.bar_actions.cursor_place,
+            tab: mailbox.chat.console.current.clone(),
         })
     });
     activate_action(mailbox, commands, action, fallback);
@@ -69,6 +70,7 @@ impl crate::play::Outbox {
             &mut mailbox.bar_actions.cursor_place,
             fallback.cursor_place,
         );
+        let tab = std::mem::replace(&mut mailbox.chat.console.current, fallback.tab);
         // The session takes one command here, so the notice that the composer stopped typing is
         // not sent: the composer tells the server again what the player's own draft needs.
         let typing = mailbox.player_typing.clone();
@@ -76,6 +78,7 @@ impl crate::play::Outbox {
             activate_multi(mailbox, &commands, fallback.slot, fallback.next, actions);
         });
         mailbox.bar_actions.cursor = cursor;
+        mailbox.chat.console.current = tab;
         open_for_paste(&mut mailbox);
         mailbox.bar_actions.cursor_place = place;
         let mut command = queued.try_recv().ok();

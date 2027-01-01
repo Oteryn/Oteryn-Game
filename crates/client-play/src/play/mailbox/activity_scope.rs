@@ -427,6 +427,7 @@ mod tests {
             ready: false,
             cursor: None,
             cursor_place: Default::default(),
+            tab: None,
             spell: None,
             cast_at: None,
         };

@@ -420,8 +420,14 @@ fn the_title_bar_opens_the_menu_and_the_character_page() -> TestResult {
 fn the_character_button_and_the_vip_cross_work_beside_the_options() -> TestResult {
     use crate::bevy_shell::ui::Control as Toolbar;
     use crate::bevy_shell::{
-        game_ui::hud_panes::{SkillsHeader, TitleButton, Widget},
-        ui::toolbar::{grid::ControlButton, open_toolbar},
+        game_ui::{
+            GameModal, LocksInput,
+            hud_panes::{SkillsHeader, TitleButton, Widget},
+        },
+        ui::{
+            toolbar::{grid::ControlButton, open_toolbar},
+            window_layout::WindowLayer,
+        },
     };
     scenario(|| {
         let folder = tempfile::tempdir()?;
@@ -453,6 +459,18 @@ fn the_character_button_and_the_vip_cross_work_beside_the_options() -> TestResul
                 matches!(button, ControlButton::Grid(Toolbar::Party)).then_some(entity)
             })
             .ok_or("the party button")?;
+        // A hotkey page that asks for a key keeps the whole input.
+        let window = world
+            .query_filtered::<Entity, (With<GameModal>, With<WindowLayer>)>()
+            .iter(world)
+            .next()
+            .ok_or("the options window")?;
+        world.entity_mut(window).insert(LocksInput);
+        world.trigger(Activate { entity: party });
+        let owner = world.non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert!(!play.link.party_panel().open);
+        world.entity_mut(window).remove::<LocksInput>();
         for entity in [cross, character, party] {
             client.app.world_mut().trigger(Activate { entity });
         }

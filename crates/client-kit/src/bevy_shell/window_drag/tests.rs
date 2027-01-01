@@ -553,7 +553,12 @@ fn a_locked_window_stays_inside_a_smaller_viewport() -> Result {
     app.world_mut()
         .entity_mut(panel)
         .remove::<DraggableDialog>()
-        .insert(UiTransform::from_translation(Val2::px(5000., 0.)));
+        .insert((
+            // A window with a saved place keeps its offset when the viewport changes.
+            super::super::ui::window_layout::WindowId("market"),
+            UiTransform::from_translation(Val2::px(5000., 0.)),
+            UiGlobalTransform::from_translation(Vec2::new(5400., 300.)),
+        ));
     app.world_mut()
         .get_mut::<Window>(window)
         .ok_or("window")?

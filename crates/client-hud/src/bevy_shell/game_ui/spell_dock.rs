@@ -56,7 +56,7 @@ fn activate(
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
-    if owner.modal_active()
+    if owner.input_locked()
         || !guard.allows(event.entity)
         || dock.generation != Some(owner.generation())
     {

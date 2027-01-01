@@ -664,6 +664,7 @@ fn browse_walk_away_clears_feedback_on_bar_drain() -> Case {
                         action: mailbox.bar_actions.saved.0.get(&0).cloned(),
                         cursor: None,
                         cursor_place: Default::default(),
+                        tab: None,
                     }
                 };
                 case.link

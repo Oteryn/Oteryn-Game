@@ -121,7 +121,7 @@ pub(super) fn toggle_button(
                         .get(event.entity)
                         .is_ok_and(|button| button.0 == owner.generation())
                     && owner.phase == Phase::Playing
-                    && !owner.modal_active()
+                    && !owner.input_locked()
                 {
                     toggle(&mut owner, false);
                 }

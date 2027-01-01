@@ -199,7 +199,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
 
 /// A click on a slot opens the Prey window.
 fn open_prey(event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard) {
-    if owner.modal_active() || !guard.allows(event.entity) {
+    if owner.input_locked() || !guard.allows(event.entity) {
         return;
     }
     if let Some(play) = &owner.play {

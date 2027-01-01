@@ -491,7 +491,8 @@ fn activate(
     let beside = matches!(
         button,
         ControlButton::Grid(_) | ControlButton::Extra(_) | ControlButton::Store
-    ) && windows.only_windows();
+    ) && windows.only_windows()
+        && !modal.waits_for_key();
     if !beside && !modal.allows(event.entity) {
         return;
     }

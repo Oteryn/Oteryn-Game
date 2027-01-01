@@ -13,6 +13,8 @@ pub struct BarFallback {
     pub action: Option<crate::play::BarAction>,
     pub cursor: Option<(Target, Selection)>,
     pub cursor_place: crate::play::CursorPlace,
+    /// The chat tab at the press, which takes a text of the action.
+    pub tab: Option<oteryn_client_ui::chat::ChannelTab>,
 }
 
 /// An NPC shop intent paired with the mailbox request that authorized it.

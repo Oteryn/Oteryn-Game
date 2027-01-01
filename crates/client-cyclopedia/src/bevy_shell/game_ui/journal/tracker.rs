@@ -424,7 +424,7 @@ struct Menu<'w, 's> {
 impl Menu<'_, '_> {
     fn open(&mut self, event: &On<PointerClick>, labels: &[&str]) -> Vec<Entity> {
         if event.button != PointerButton::Secondary
-            || self.owner.modal_active()
+            || self.owner.input_locked()
             || !self.guard.allows(event.entity)
         {
             return Vec::new();
@@ -496,7 +496,7 @@ fn activate(
     };
     let Some(play) = &owner.play else { return };
     if !guard.allows(event.entity)
-        || owner.modal_active()
+        || owner.input_locked()
         || action.generation != owner.generation()
         || !play.link.quest_tracker_visible()
         || !windows.slots[action.index]

@@ -360,7 +360,7 @@ pub fn control(
     let Ok(control) = nodes.get(event.entity) else {
         return;
     };
-    if owner.modal_active()
+    if owner.input_locked()
         || !guard.allows(event.entity)
         || control.generation != owner.generation()
     {
@@ -388,7 +388,7 @@ fn open_board(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
 ) {
-    if owner.modal_active() || !guard.allows(event.entity) {
+    if owner.input_locked() || !guard.allows(event.entity) {
         return;
     }
     let Ok(tracker) = nodes.get(event.entity) else {

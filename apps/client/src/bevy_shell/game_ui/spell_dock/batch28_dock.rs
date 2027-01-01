@@ -321,6 +321,21 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
             })?;
             assert!(played.unread(BOOK).is_empty(), "a filter asked the server");
 
+            // The list answers beside the open options too.
+            let app = &mut played.client.app;
+            app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+            app.update();
+            let entity = control(app, fold).ok_or("the fold button")?;
+            app.world_mut()
+                .trigger(bevy::ui_widgets::Activate { entity });
+            played.texts("folded beside the options", |texts| {
+                texts.iter().all(|text| text != "1 / 5")
+            })?;
+            let app = &mut played.client.app;
+            app.world_mut().non_send_mut::<HostOwner>().cancel();
+            app.update();
+            press(&mut played, "unfold after the options", fold)?;
+
             press(&mut played, "close", |action| {
                 matches!(action, Action::Close)
             })?;

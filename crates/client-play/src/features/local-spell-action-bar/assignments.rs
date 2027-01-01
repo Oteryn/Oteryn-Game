@@ -234,6 +234,8 @@ pub(crate) struct ItemCooldownRead {
         oteryn_client_runtime::world_interaction::Selection,
     )>,
     pub cursor_place: CursorPlace,
+    /// The chat tab at the press, which takes a text of the action.
+    pub tab: Option<oteryn_client_ui::chat::ChannelTab>,
     /// The learned spell of the slot at the press, when `action` is `None`.
     pub spell: Option<NonZeroU32>,
     /// The clicked tile of an armed spell, whose index `slot` then holds.
