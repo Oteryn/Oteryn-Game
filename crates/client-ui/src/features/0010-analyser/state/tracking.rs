@@ -396,6 +396,58 @@ pub(super) fn record(
         expires_at: tracked.then(|| now.saturating_add(TRACKED_DROP_LIFETIME)),
     });
 }
+/// An item the player follows, as the Drop Tracker lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Followed {
+    pub item: u32,
+    pub name: String,
+    pub count: u64,
+    /// The gold of one piece; `None` while no price is known.
+    pub value: Option<u64>,
+    /// The creatures that left it a moment ago and how many they left.
+    pub monsters: Vec<(String, u64)>,
+}
+
+/// The followed items over the tracker's own interval.
+pub fn followed(panel: &Panel, now: Duration) -> Vec<Followed> {
+    let report = panel.reports.get(super::Tool::LootTracker.key());
+    let (loot, drops) = report.map_or((&panel.loot, &panel.loot_drops), |report| {
+        (&report.loot, &report.loot_drops)
+    });
+    panel
+        .loot_tracked
+        .iter()
+        .map(|item| {
+            let mut monsters: Vec<(String, u64)> = Vec::new();
+            for drop in drops.iter().filter(|drop| drop.item == *item) {
+                if drop.expires_at.is_none_or(|expiry| now >= expiry) {
+                    continue;
+                }
+                let name = drop.race.map_or_else(
+                    || tr!("Creature (race unavailable)").to_owned(),
+                    |race| super::view::race_name(panel, race.get()),
+                );
+                match monsters.iter_mut().find(|(known, _)| *known == name) {
+                    Some((_, count)) => *count = count.saturating_add(drop.count),
+                    None => monsters.push((name, drop.count)),
+                }
+            }
+            Followed {
+                item: *item,
+                name: super::view::item_name(panel, *item),
+                count: loot.get(item).map_or(0, |row| row.count),
+                value: panel
+                    .item_info
+                    .get(item)
+                    .map(|info| info.coin_worth)
+                    .filter(|worth| *worth != 0)
+                    .or_else(|| panel.loot_unit_value(*item)),
+                monsters,
+            }
+        })
+        .collect()
+}
+
 pub fn text(panel: &Panel, now: Duration) -> String {
     let seconds = now.as_secs();
     let mut text = lfmt!(

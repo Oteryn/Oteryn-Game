@@ -99,6 +99,21 @@ fn the_party_totals_are_sums_and_the_transfers_leave_equal_shares() -> TestResul
             );
         }
 
+        // Each member with a green or an orange balance of its own.
+        let world = app.world_mut();
+        let shown: Vec<_> = world
+            .query_filtered::<(&Text, &TextColor), With<member_rows::Balance>>()
+            .iter(world)
+            .map(|(text, colour)| (text.0.clone(), colour.0))
+            .collect();
+        let green = Color::srgb_u8(0x44, 0xad, 0x25);
+        let orange = Color::srgb_u8(0xff, 0x98, 0x54);
+        let balances = [("800", green), ("-250", orange), ("101", green)];
+        assert_eq!(
+            shown,
+            balances.map(|(text, colour)| (text.to_owned(), colour))
+        );
+
         let text = report(app)?;
         let held = settled(&text)?;
         assert!(

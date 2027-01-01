@@ -464,5 +464,7 @@
  "You need at least {} lesser fragments to enhance mods of this quality.",
  "You need at least {} greater fragments to enhance mods of this quality.",
  "Proficiency progress: {} / {}\n{} XP to the next level",
- "Last updated {} h ago"
+ "Last updated {} h ago",
+ "Loot drops: {}",
+ "Loot: {}\nSupplies: {}\nBalance: {}"
 ]

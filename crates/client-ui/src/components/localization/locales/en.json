@@ -1879,5 +1879,8 @@
  "You need at least {} greater fragments to enhance mods of this quality.": "You need at least {} greater fragments to enhance mods of this quality.",
  "Proficiency progress: {} / {}\n{} XP to the next level": "Proficiency progress: {} / {}\n{} XP to the next level",
  "The last level is reached.": "The last level is reached.",
- "Last updated {} h ago": "Last updated {} h ago"
+ "Last updated {} h ago": "Last updated {} h ago",
+ "Loot drops: {}": "Loot drops: {}",
+ "Loot: {}\nSupplies: {}\nBalance: {}": "Loot: {}\nSupplies: {}\nBalance: {}",
+ "Click for the damage types": "Click for the damage types"
 }

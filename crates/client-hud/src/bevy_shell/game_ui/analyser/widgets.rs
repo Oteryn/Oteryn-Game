@@ -332,7 +332,7 @@ pub(super) struct Widgets {
     pub report: Entity,
     pub text: String,
     pub boss_rows: Option<Entity>,
-    pub boss_links: Vec<(String, String)>,
+    pub boss_links: Vec<boss_rows::Line>,
     /// The text behind each boss and what it shows.
     pub boss_times: Vec<(Entity, String)>,
     pub needs_cooldowns: bool,
@@ -538,6 +538,9 @@ pub(super) fn build(
     if tool == Tool::LootTracker {
         drop_rows::spawn(commands, scroll, generation);
     }
+    if tool == Tool::Party {
+        member_rows::spawn(commands, scroll, generation);
+    }
     let report = commands
         .spawn((
             Report,
@@ -573,6 +576,9 @@ pub(super) fn build(
     };
     let boss_rows = list(tool == Tool::Bosses);
     commands.entity(scroll).add_child(report);
+    if tool == Tool::Input {
+        source_rows::spawn(commands, scroll, generation);
+    }
     commands.entity(panel).add_child(scroll);
     let tracker_filter =
         (tool == Tool::LootTracker).then(|| tracker::build(commands, skins, panel, generation));

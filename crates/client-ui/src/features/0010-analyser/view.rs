@@ -1,10 +1,15 @@
 #[path = "view/experience.rs"]
 mod experience;
+#[path = "view/sources.rs"]
+mod sources;
 use super::{
     Panel,
     display::{Rate, Section},
 };
 pub(super) use experience::xp_text;
+pub(super) use sources::race_name;
+use sources::source_name;
+pub use sources::{DamageSource, damage_sources};
 #[must_use]
 pub fn panel_text(panel: &Panel) -> String {
     if !panel.selected {
@@ -528,17 +533,8 @@ pub(super) fn input_text(panel: &Panel, seconds: u64) -> String {
         return text;
     }
     text.push_str(tr!("\r\nSources"));
-    for ((kind, race), value) in largest_first(&panel.input_sources) {
-        let name = match (kind, race) {
-            (1, 0) => tr!("Creature (race unavailable)").into(),
-            (1, race) => panel
-                .drop_race_names
-                .get(race)
-                .cloned()
-                .unwrap_or_else(|| lfmt!("Creature race #{race}", race = race)),
-            (2, _) => tr!("Player").into(),
-            _ => tr!("Unattributed").into(),
-        };
+    for (source, value) in largest_first(&panel.input_sources) {
+        let name = source_name(panel, *source);
         let _ = write!(text, "\r\n{name}: {value} {}", gauge(*value, total));
     }
     text

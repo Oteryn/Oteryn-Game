@@ -3,9 +3,11 @@ pub mod boss_rows;
 pub mod drop_rows;
 mod highs;
 mod labels;
+pub mod member_rows;
 pub mod menu;
 mod navigation;
 pub mod output;
+pub mod source_rows;
 pub mod targets;
 use output::CopyReport;
 pub mod tracker;
@@ -380,6 +382,8 @@ pub fn install(app: &mut App) {
                 highs::sync,
                 project,
                 drop_rows::project,
+                member_rows::project,
+                source_rows::project,
             )
                 .chain(),
         )
@@ -543,6 +547,11 @@ fn project(
             text
         } else if *tool == Tool::LootTracker {
             play.link.analyser_text_for(*tool)
+        } else if *tool == Tool::Input {
+            // The sources stand below the text as rows that open.
+            let mut panel = report_panel.clone();
+            panel.display.hidden.insert(Section::InputSources);
+            oteryn_client_ui::analyser::panel_text(&panel)
         } else {
             oteryn_client_ui::analyser::panel_text(&report_panel)
         };
@@ -555,6 +564,9 @@ fn project(
         if let Some(feedback) = panel.feedback.filter(|feedback| *feedback != settled) {
             text.push_str("\r\n");
             text.push_str(feedback);
+        }
+        if *tool == Tool::Input && panel.display.visible(Section::InputSources) {
+            text.push_str(tr!("\r\nSources"));
         }
         let text = text.replace("\r\n", "\n");
         if !windows
@@ -595,7 +607,8 @@ fn project(
                     .into_iter()
                     .map(|(key, deadline)| {
                         let label = oteryn_client_ui::boss_encounter::boss_label(&bosses, key);
-                        ((key.clone(), label.into_owned()), *deadline)
+                        let portrait = boss_rows::portrait(&bosses, key);
+                        ((key.clone(), label.into_owned(), portrait), *deadline)
                     })
                     .unzip();
             if rows != window.boss_links {

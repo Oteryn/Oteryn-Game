@@ -1,7 +1,15 @@
 //! One row per boss with its cooldown; a click opens the boss in the Bosstiary.
 use super::*;
-use crate::bevy_shell::ui::{Control as Toolbar, toolbar};
+use crate::bevy_shell::{
+    game_ui::{portraits::Portrait, species::species},
+    ui::{Control as Toolbar, toolbar},
+};
+use oteryn_client_ui::boss_encounter::BossEncounterPanel;
 use oteryn_client_ui_bevy as source;
+
+/// The height of a boss and the side of its portrait.
+const ROW: f32 = 36.;
+const PICTURE: f32 = 32.;
 
 #[derive(Component)]
 pub struct BossLink(pub u64, pub String);
@@ -52,16 +60,31 @@ pub(super) fn time_colour(ready: bool) -> Color {
     }
 }
 
+/// A boss: its key, its name and the creature that stands for it.
+pub type Line = (String, String, Option<Portrait>);
+
+/// The creature of a boss room, from the boss list or the shipped species.
+pub(super) fn portrait(bosses: &BossEncounterPanel, key: &str) -> Option<Portrait> {
+    let creature = key.replacen("oteryn:boss.", "oteryn:creature.", 1);
+    bosses
+        .catalogue
+        .iter()
+        .flat_map(|page| &page.entries)
+        .find(|entry| entry.key == creature)
+        .map(|entry| Portrait::new(entry.object, entry.look))
+        .or_else(|| species(&creature).map(|known| Portrait::new(known.object, known.look)))
+}
+
 pub(super) fn replace(
     commands: &mut Commands,
     root: Entity,
     skins: &Skins,
     generation: u64,
-    rows: &[(String, String)],
+    rows: &[Line],
 ) -> Vec<(Entity, String)> {
     commands.entity(root).despawn_children();
     let mut times = Vec::with_capacity(rows.len());
-    for (key, label) in rows {
+    for (key, label, portrait) in rows {
         let row = commands
             .spawn((
                 source::button(skins.buttons.clone(), 150.),
@@ -70,18 +93,42 @@ pub(super) fn replace(
             ))
             .observe(open)
             .id();
-        let caption = commands
-            .spawn(source::button_caption(label, skins.font.clone()))
-            .id();
-        let time = commands
-            .spawn(source::button_caption("", skins.font.clone()))
-            .id();
-        commands.entity(row).add_children(&[caption, time]);
         commands.entity(row).entry::<Node>().and_modify(|mut node| {
             node.width = percent(100.);
-            node.column_gap = px(4.);
-            node.justify_content = JustifyContent::SpaceBetween;
+            node.height = px(ROW);
+            node.overflow = Overflow::clip();
         });
+        if let Some(portrait) = portrait {
+            commands.spawn((
+                ChildOf(row),
+                *portrait,
+                Pickable::IGNORE,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(1.),
+                    top: px(1.),
+                    width: px(PICTURE),
+                    height: px(PICTURE),
+                    ..default()
+                },
+            ));
+        }
+        let mut line = |text: &str, top: f32| {
+            commands
+                .spawn(source::button_caption(text, skins.font.clone()))
+                .try_insert((
+                    ChildOf(row),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(PICTURE + 6.),
+                        top: px(top),
+                        ..default()
+                    },
+                ))
+                .id()
+        };
+        line(label, 3.);
+        let time = line("", 17.);
         commands.entity(root).add_child(row);
         times.push((time, String::new()));
     }

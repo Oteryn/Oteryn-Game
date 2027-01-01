@@ -1879,5 +1879,8 @@
  "You need at least {} greater fragments to enhance mods of this quality.": "Necesitas al menos {} fragmentos mayores para mejorar mods de esta calidad.",
  "Proficiency progress: {} / {}\n{} XP to the next level": "Progreso de pericia: {} / {}\n{} XP para el siguiente nivel",
  "The last level is reached.": "Se ha alcanzado el último nivel.",
- "Last updated {} h ago": "Actualizado hace {} h"
+ "Last updated {} h ago": "Actualizado hace {} h",
+ "Loot drops: {}": "Botín: {}",
+ "Loot: {}\nSupplies: {}\nBalance: {}": "Botín: {}\nSuministros: {}\nBalance: {}",
+ "Click for the damage types": "Haz clic para ver los tipos de daño"
 }

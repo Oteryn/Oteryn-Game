@@ -232,12 +232,13 @@ fn a_right_click_on_a_tracked_item_removes_it_or_all_of_them() -> TestResult {
             Ok(panel.loot_tracked.into_iter().collect())
         };
         assert_eq!(tracked(&client)?, [202, 204, 206]);
-        client.scroll_sidebar_to("the drop tracker", header(Tool::LootTracker))?;
+        client.scroll_sidebar_to("the second item", row(204))?;
         client.player_right_click("the second item", row(204))?;
         assert_eq!(client.menu_rows(), ["Remove", "Remove All"]);
         client.choose("Remove")?;
         assert_eq!(tracked(&client)?, [202, 206]);
         client.wait("the row gone", |app| row(204)(app).is_none())?;
+        client.scroll_sidebar_to("the first item", row(202))?;
         client.player_right_click("the first item", row(202))?;
         client.choose("Remove All")?;
         assert!(tracked(&client)?.is_empty());

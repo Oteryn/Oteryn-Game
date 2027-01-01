@@ -214,6 +214,11 @@ fn apply_facts(
                 };
                 let total = panel.input_sources.entry(key).or_default();
                 *total = total.saturating_add(value);
+                let total = panel
+                    .input_source_types
+                    .entry((key, element.wire()))
+                    .or_default();
+                *total = total.saturating_add(value);
             }
             AnalyserFact::Dropped(count) => {
                 panel.dropped = panel.dropped.saturating_add(u64::from(count.get()))

@@ -1879,5 +1879,8 @@
  "You need at least {} greater fragments to enhance mods of this quality.": "Du behöver minst {} större fragment för att förbättra modifieringar av denna kvalitet.",
  "Proficiency progress: {} / {}\n{} XP to the next level": "Vapenskicklighet: {} / {}\n{} XP till nästa nivå",
  "The last level is reached.": "Den sista nivån är nådd.",
- "Last updated {} h ago": "Uppdaterades för {} tim sedan"
+ "Last updated {} h ago": "Uppdaterades för {} tim sedan",
+ "Loot drops: {}": "Byten: {}",
+ "Loot: {}\nSupplies: {}\nBalance: {}": "Byte: {}\nFörnödenheter: {}\nBalans: {}",
+ "Click for the damage types": "Klicka för skadetyperna"
 }
