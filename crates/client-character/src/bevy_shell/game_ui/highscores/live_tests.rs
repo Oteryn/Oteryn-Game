@@ -424,6 +424,53 @@ fn highscores_refresh_keeps_the_place_and_a_new_page_starts_at_the_top() -> Resu
         .map_err(|_| "highscores scroll scenario panicked".to_string())?
 }
 
+fn control(app: &mut App, kind: Kind) -> Result<Entity> {
+    app.world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| (action.kind == kind).then_some(entity))
+        .ok_or_else(|| format!("{kind:?} is absent"))
+}
+
+#[test]
+fn an_answer_keeps_the_highscores_and_an_equal_one_their_buttons() -> Result {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let (link, commands, outbox) = play_channel();
+            let queries = Arc::new(Mutex::new(Vec::new()));
+            let runtime = oteryn_client_runtime::ClientRuntime::new().map_err(|e| e.to_string())?;
+            runtime
+                .spawn(run_session(Peer(queries.clone()), commands, outbox))
+                .map_err(|e| e.to_string())?;
+            let mut app = open_highscores(link)?;
+            settle(&mut app)?;
+            let frame = app.world().resource::<State>().frame;
+            assert!(frame.is_some());
+            let before = (table(&mut app)?, control(&mut app, Kind::Submit)?);
+            // The same page again: the question and its equal answer leave every part alone.
+            click(&mut app, Kind::Submit)?;
+            assert_eq!(queries.lock().map_err(|e| e.to_string())?.len(), 2);
+            assert_eq!(app.world().resource::<State>().frame, frame);
+            let after = (table(&mut app)?, control(&mut app, Kind::Submit)?);
+            assert_eq!(after, before);
+            // Another page is shown in the same window.
+            click(&mut app, Kind::Next)?;
+            assert_eq!(app.world().resource::<State>().frame, frame);
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|text| text.0 == "52.")
+            );
+            assert!(app.world().get_entity(before.0).is_err());
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "highscores scenario panicked".to_string())?
+}
+
 fn table(app: &mut App) -> Result<Entity> {
     app.world_mut()
         .query_filtered::<Entity, With<ResultTable>>()

@@ -124,11 +124,12 @@ fn imbuing_widgets_render_model_and_disable_apply_until_selected()
 #[derive(Resource)]
 struct TestPanel(ImbuePanel);
 fn render_fixture(mut commands: Commands, skins: Res<Skins>, panel: Res<TestPanel>) {
+    let (_, window) = widgets::shell(&mut commands, &skins);
     widgets::build(
         &mut commands,
         &skins,
-        0,
-        1,
+        window,
+        (0, 1),
         (&panel.0, None),
         &[],
         &Selection {
@@ -490,11 +491,12 @@ fn render_shrine_widget(
     skins: Res<Skins>,
     fixture: Res<ShrineWidgetFixture>,
 ) {
+    let (_, window) = widgets::shell(&mut commands, &skins);
     widgets::build(
         &mut commands,
         &skins,
-        0,
-        1,
+        window,
+        (0, 1),
         (&fixture.panel, None),
         &fixture.items,
         &fixture.selection,
@@ -786,4 +788,60 @@ fn every_scrolled_part_of_the_shrine_remembers_its_own_place() {
     roles.sort_unstable();
     roles.dedup();
     assert_eq!(roles.len(), count);
+}
+
+#[test]
+fn an_answer_keeps_the_shrine_and_an_equal_one_its_buttons() -> TestResult {
+    type Shown = Result<(Entity, bool), Box<dyn std::error::Error>>;
+    fn named(app: &mut App, wanted: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == wanted).then_some(entity))
+            .ok_or_else(|| wanted.into())
+    }
+    fn refresh(app: &mut App) -> Shown {
+        app.world_mut()
+            .query::<(Entity, &Control, Has<bevy::ui::InteractionDisabled>)>()
+            .iter(app.world())
+            .find_map(|(entity, control, stopped)| {
+                matches!(control.kind, Kind::Refresh).then_some((entity, stopped))
+            })
+            .ok_or_else(|| "refresh".into())
+    }
+    let (owner, mut commands, outbox) = host()?;
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.imbue_item(NonZeroU64::MIN);
+    link.open_imbue();
+    publish(&outbox, &panel());
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    while commands.try_recv().is_ok() {}
+    let overlay = named(&mut app, "imbuing.overlay")?;
+    let window = named(&mut app, "imbuing.window")?;
+    // The first click only clears what the player has chosen.
+    let (button, stopped) = refresh(&mut app)?;
+    assert!(!stopped);
+    app.world_mut().trigger(Activate { entity: button });
+    assert!(commands.try_recv().is_ok(), "the slots are asked for");
+    app.update();
+    let (button, stopped) = refresh(&mut app)?;
+    assert!(stopped);
+    publish(&outbox, &panel());
+    app.update();
+    assert_eq!(refresh(&mut app)?, (button, false));
+
+    let mut changed = panel();
+    changed.window.as_mut().ok_or("window")?.clear_gold = 4321;
+    publish(&outbox, &changed);
+    app.update();
+    assert_eq!(named(&mut app, "imbuing.overlay")?, overlay);
+    assert_eq!(named(&mut app, "imbuing.window")?, window);
+    Ok(())
 }

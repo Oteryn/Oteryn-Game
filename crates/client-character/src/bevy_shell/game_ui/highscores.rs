@@ -12,7 +12,11 @@ mod retry;
 #[cfg(test)]
 pub mod tests;
 pub mod widgets;
-use super::{GameModal, modal::ModalGuard};
+use super::{
+    GameModal,
+    dialog::{Controls, hold},
+    modal::ModalGuard,
+};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{prelude::*, ui_widgets::Activate};
 use model::{Draft, pick, request_action, table_rows, updated_text};
@@ -52,6 +56,8 @@ struct State {
     generation: Option<u64>,
     revision: u64,
     seen: Option<HighscoresPanel>,
+    /// What the window shows of `seen`.
+    drawn: Option<HighscoresPanel>,
     worlds: Vec<(oteryn_client_runtime::highscores::wire::WorldId, String)>,
     frame: Option<Entity>,
     body: Option<Entity>,
@@ -70,7 +76,7 @@ struct State {
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (keyboard, project).chain())
+        .add_systems(Update, (keyboard, project, wait).chain())
         .add_systems(PostUpdate, finish);
 }
 fn setup(mut commands: Commands) {
@@ -92,6 +98,17 @@ fn setup(mut commands: Commands) {
             },
         ),
     ));
+}
+/// The buttons that ask for a list wait for the last answer.
+fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
+    let pending = state.seen.as_ref().is_some_and(|panel| panel.pending);
+    hold(&mut commands, &controls, |action| {
+        pending
+            && matches!(
+                action.kind,
+                Kind::First | Kind::Last | Kind::Next | Kind::Own | Kind::Previous | Kind::Submit
+            )
+    });
 }
 fn project(
     mut commands: Commands,
@@ -173,12 +190,21 @@ fn project(
             .collect();
     }
     let now = now_millis();
-    if state.seen.as_ref() == Some(&panel) {
+    let settled = !panel.pending && panel.busy_retry.is_none();
+    let drawn = panel.displayed();
+    if state.seen.is_some()
+        && state.drawn.as_ref() == Some(&drawn)
+        && !(settled && state.reveal_own)
+    {
         let value = updated_text(&panel, now);
         for mut text in &mut updated {
             if text.0 != value {
                 text.0.clone_from(&value);
             }
+        }
+        // The controls act on what the server said last.
+        if state.seen.as_ref() != Some(&panel) {
+            state.seen = Some(panel);
         }
         return;
     }
@@ -201,8 +227,7 @@ fn project(
     if let Some(body) = state.body.take() {
         commands.entity(body).despawn();
     }
-    let reveal_own =
-        !panel.pending && panel.busy_retry.is_none() && std::mem::take(&mut state.reveal_own);
+    let reveal_own = settled && std::mem::take(&mut state.reveal_own);
     // A refresh of the same page keeps the reader's place; another page or filter starts at the top.
     let key = model::table_key(&panel);
     let offset = if reveal_own {
@@ -213,13 +238,16 @@ fn project(
         0.
     };
     state.table = Some(key);
-    let chosen = Draft::shown(state.draft, &panel);
+    // A list that is already there stays while the next one is asked for; `wait` stops its buttons.
+    let mut shown = panel.clone();
+    shown.pending &= shown.reply.is_none();
+    let chosen = Draft::shown(state.draft, &shown);
     state.body = Some(widgets::body(
         &mut commands,
         &skin,
         frame,
         action,
-        &panel,
+        &shown,
         &chosen,
         &state.worlds,
         state.protection,
@@ -227,6 +255,7 @@ fn project(
         offset,
     ));
     state.seen = Some(panel);
+    state.drawn = Some(drawn);
 }
 fn activate(
     event: On<Activate>,

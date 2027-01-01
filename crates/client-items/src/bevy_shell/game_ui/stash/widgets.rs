@@ -19,14 +19,8 @@ fn polish() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
-pub fn build(
-    commands: &mut Commands,
-    skins: &Skins,
-    state: &State,
-    panel: &StashPanel,
-    focus: &mut InputFocus,
-    search: Option<Entity>,
-) -> Entity {
+/// The overlay and the frame of the window, which stay until it closes.
+pub fn shell(commands: &mut Commands, skins: &Skins) -> (Entity, Entity) {
     let overlay = commands
         .spawn((
             GameModal,
@@ -70,6 +64,33 @@ pub fn build(
         .id();
     commands.entity(overlay).add_child(root);
     source::dialog_caption(commands, root, tr("Stash"), skins.font.clone());
+    (overlay, root)
+}
+/// Takes the content away. The overlay, the frame and its caption stay, so the window keeps its
+/// place, its size and its depth.
+pub fn clear(commands: &mut Commands, (overlay, frame): (Entity, Entity)) {
+    crate::bevy_shell::game_ui::dialog::clear_frame(commands, frame);
+    commands.queue(move |world: &mut World| {
+        let others: Vec<Entity> = world
+            .get::<Children>(overlay)
+            .map(|children| children.iter().filter(|child| *child != frame).collect())
+            .unwrap_or_default();
+        for other in others {
+            if let Ok(other) = world.get_entity_mut(other) {
+                other.despawn();
+            }
+        }
+    });
+}
+/// Fills the empty window.
+pub fn build(
+    commands: &mut Commands,
+    skins: &Skins,
+    (overlay, root): (Entity, Entity),
+    (state, panel): (&State, &StashPanel),
+    focus: &mut InputFocus,
+    search: Option<Entity>,
+) {
     let mut status_parent = root;
     let question = match panel.container_stow {
         ContainerStow::Quoted { quantity, .. } => {
@@ -443,7 +464,6 @@ pub fn build(
     if let Some(feedback) = &panel.feedback {
         label(commands, skins, status_parent, feedback);
     }
-    overlay
 }
 /// The picture of an item with its number; the name stands in the hover text.
 fn item(

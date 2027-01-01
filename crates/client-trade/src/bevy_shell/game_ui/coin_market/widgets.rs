@@ -5,12 +5,8 @@ use bevy::{
     text::TextCursorStyle,
     ui_widgets::{ScrollArea, TextInput},
 };
-pub(super) fn build(
-    commands: &mut Commands,
-    skin: &Skins,
-    state: &State,
-    panel: &CoinPanel,
-) -> Entity {
+/// The overlay and the window with its caption, which stay while the content is drawn again.
+pub(super) fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
     let root = commands
         .spawn((
             GameModal,
@@ -49,6 +45,16 @@ pub(super) fn build(
         .id();
     commands.entity(root).add_child(frame);
     source::dialog_caption(commands, frame, "Coin market", skin.font.clone());
+    (root, frame)
+}
+
+pub(super) fn build(
+    commands: &mut Commands,
+    skin: &Skins,
+    frame: Entity,
+    state: &State,
+    panel: &CoinPanel,
+) {
     let body = commands
         .spawn((
             ScrollArea,
@@ -144,7 +150,6 @@ pub(super) fn build(
         );
     }
     button(commands, skin, body, state, None, "Close", false);
-    root
 }
 fn button(
     commands: &mut Commands,

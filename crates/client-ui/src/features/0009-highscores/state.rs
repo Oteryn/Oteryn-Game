@@ -60,6 +60,21 @@ impl Default for HighscoresPanel {
     }
 }
 impl HighscoresPanel {
+    /// What the window shows, for comparison: a request on its way and the cut of the list change
+    /// nothing in a table that is already there.
+    pub fn displayed(&self) -> Self {
+        let mut shown = self.clone();
+        if let Some(reply) = &mut shown.reply {
+            reply.snapshot_id = 0;
+            reply.computed_at = 0;
+            shown.pending = false;
+            shown.catalogue_pending = false;
+            shown.busy_retry = None;
+            shown.query = None;
+            shown.refresh_expired_snapshot = false;
+        }
+        shown
+    }
     // submit_query already committed the filters and world. Retry the
     // requested page against its retained snapshot via a new exchange.
     pub(super) fn retry_action(&self) -> Option<Action> {

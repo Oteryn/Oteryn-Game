@@ -248,3 +248,50 @@ fn a_question_does_not_resize_the_page_of_the_board() -> TestResult {
     assert_eq!(told, 1, "only the row of the answer says it");
     Ok(())
 }
+
+#[test]
+fn an_answer_keeps_the_board_and_an_equal_one_its_buttons() -> TestResult {
+    fn named(app: &mut App, wanted: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == wanted).then_some(entity))
+            .ok_or_else(|| wanted.into())
+    }
+    fn refresh(app: &mut App) -> Result<(Entity, bool), Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query::<(Entity, &Action, Has<bevy::ui::InteractionDisabled>)>()
+            .iter(app.world())
+            .find_map(|(entity, action, stopped)| {
+                matches!(action.kind, Kind::Refresh).then_some((entity, stopped))
+            })
+            .ok_or_else(|| "refresh".into())
+    }
+    let mut value = panel();
+    value.open = true;
+    value.pending = false;
+    let (mut app, _commands, outbox) = extra_fixture(value.clone())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Shop)))?;
+    let overlay = named(&mut app, "task_board.overlay")?;
+    let window = named(&mut app, "task_board.window")?;
+    let (button, stopped) = refresh(&mut app)?;
+    assert!(!stopped);
+
+    let waiting = oteryn_client_ui::tr!("Waiting for the server");
+    for pending in [true, false] {
+        value.pending = pending;
+        outbox.bevy_task_board_fixture(value.clone());
+        app.update();
+        assert_eq!(refresh(&mut app)?, (button, pending));
+        assert_eq!(texts(&mut app).iter().any(|text| text == waiting), pending);
+    }
+
+    value.weekly.as_mut().ok_or("reply")?.points = 4321;
+    outbox.bevy_task_board_fixture(value);
+    app.update();
+    assert!(texts(&mut app).iter().any(|text| text.contains("4321")));
+    assert_ne!(refresh(&mut app)?.0, button);
+    assert_eq!(named(&mut app, "task_board.overlay")?, overlay);
+    assert_eq!(named(&mut app, "task_board.window")?, window);
+    Ok(())
+}

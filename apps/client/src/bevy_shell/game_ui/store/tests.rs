@@ -20,6 +20,7 @@ mod batch32_history;
 mod batch40_history_filter;
 #[path = "batch7_purchase.rs"]
 mod batch7_purchase;
+mod calm;
 #[path = "entry_tests.rs"]
 mod entry_tests;
 mod layout;

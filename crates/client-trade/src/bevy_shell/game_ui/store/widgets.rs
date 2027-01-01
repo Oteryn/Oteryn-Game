@@ -128,6 +128,24 @@ pub(super) fn render(
     boxes::render(commands, skin, root, key, state, panel, notice);
     root
 }
+/// The buttons that ask the server wait for its last answer.
+pub(super) fn wait(
+    mut commands: Commands,
+    state: Res<State>,
+    actions: Controls<Action>,
+    sorters: Controls<browse::Sorter>,
+) {
+    let Some(seen) = &state.seen else {
+        return;
+    };
+    let busy = !idle(&seen.store);
+    hold(&mut commands, &sorters, |_| busy);
+    hold(&mut commands, &actions, |action| match action.kind {
+        Kind::Close | Kind::Cancel | Kind::Dismiss | Kind::HistoryBack => false,
+        Kind::History(_) => busy || seen.history.pending,
+        _ => busy,
+    });
+}
 fn messages(
     commands: &mut Commands,
     skin: &Skins,

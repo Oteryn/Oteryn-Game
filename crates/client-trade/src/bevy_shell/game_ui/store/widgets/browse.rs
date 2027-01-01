@@ -466,7 +466,7 @@ fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banne
 }
 /// The combo box of the order, with the key of the shown page.
 #[derive(Component)]
-struct Sorter(Key);
+pub(in crate::bevy_shell::game_ui::store) struct Sorter(Key);
 fn sort(
     event: On<ValueChange<usize>>,
     sorters: Query<(&Sorter, Has<InteractionDisabled>)>,

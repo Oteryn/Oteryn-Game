@@ -2,6 +2,48 @@ use super::*;
 use crate::bevy_shell::game_ui::window_focus::DefaultButton;
 use crate::bevy_shell::ui::sheet;
 
+/// The overlay and the window with its caption, which stay while the content is drawn again.
+fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
+    let overlay = commands
+        .spawn((
+            GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("prey"),
+            GlobalZIndex(158),
+            sheet::styled(
+                "prey.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+        ))
+        .id();
+    let frame = commands
+        .spawn((
+            crate::bevy_shell::window_drag::DraggableDialog,
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
+            sheet::styled(
+                "prey.frame",
+                Node {
+                    width: px(super::super::otui::PREY[0]),
+                    height: px(super::super::otui::PREY[1]),
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
+        ))
+        .id();
+    commands.entity(overlay).add_child(frame);
+    source::dialog_caption(commands, frame, local("Prey", "Zdobycz"), skin.font.clone());
+    (overlay, frame)
+}
+
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -15,13 +57,14 @@ pub(super) fn project(
         .as_ref()
         .map(|play| play.link.prey_panel())
         .filter(|panel| panel.open);
-    let Some(panel) = panel else {
+    let Some(live) = panel else {
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
         }
         *state = State::default();
         return;
     };
+    let panel = displayed(&live);
     let generation = owner.generation();
     if state
         .seen
@@ -61,54 +104,25 @@ pub(super) fn project(
         polish(),
         state.picker,
     );
+    state.live = Some(live);
     if state.seen.as_ref() == Some(&seen) {
         return;
     }
-    if let Some(root) = state.root.take() {
-        commands.entity(root).despawn();
-    }
-    let overlay = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("prey"),
-            GlobalZIndex(158),
-            sheet::styled(
-                "prey.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    let frame = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            sheet::styled(
-                "prey.frame",
-                Node {
-                    width: px(super::super::otui::PREY[0]),
-                    height: px(super::super::otui::PREY[1]),
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands.entity(overlay).add_child(frame);
-    source::dialog_caption(
-        &mut commands,
-        frame,
-        local("Prey", "Zdobycz"),
-        skin.font.clone(),
-    );
+    let kept = state.frame.filter(|_| {
+        (state.seen.as_ref()).is_some_and(|seen| seen.0 == generation && seen.6 == polish())
+    });
+    let frame = if let Some(frame) = kept {
+        clear_frame(&mut commands, frame);
+        frame
+    } else {
+        if let Some(root) = state.root.take() {
+            commands.entity(root).despawn();
+        }
+        let (overlay, frame) = shell(&mut commands, &skin);
+        state.root = Some(overlay);
+        state.frame = Some(frame);
+        frame
+    };
     let root = commands
         .spawn((
             sheet::styled(
@@ -843,7 +857,6 @@ pub(super) fn project(
         Kind::Close,
         local("Close", "Zamknij"),
     );
-    state.root = Some(overlay);
     state.seen = Some(seen);
 }
 

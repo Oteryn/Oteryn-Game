@@ -40,6 +40,11 @@ enum Choice {
 }
 
 impl Browser {
+    /// The browser as it is shown: a lookup on its way changes nothing of it.
+    pub fn without_pending(mut self) -> Self {
+        self.pending = None;
+        self
+    }
     /// The filter that issued the displayed page's opaque cursors.
     pub fn page_filter(&self) -> (bool, &str, &str, u8) {
         if let Some((recent, query)) = &self.page_query {

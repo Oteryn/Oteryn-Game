@@ -7,6 +7,7 @@ pub mod weekly_results;
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
+    dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
     parts::{LocalPicture, Picture, picture},
     window_focus::{DefaultButton, KeepFocus},
@@ -186,6 +187,13 @@ pub struct State {
     pub delivery: Option<WeeklyDeliveryConfirmation>,
     pub extra: Option<extras::Action>,
     pub seen: Option<TaskBoardPanel>,
+    /// What the pages show of `seen`.
+    pub drawn: Option<TaskBoardPanel>,
+    /// The window in the overlay; it stays while its content is drawn again.
+    pub frame: Option<Entity>,
+    /// The row of the answer with what it says, and the texts that the page says itself.
+    pub answer: Option<(Entity, Vec<&'static str>)>,
+    pub texts: Vec<String>,
     pub generation: u64,
     pub revision: u64,
     pub dirty: bool,
@@ -206,8 +214,85 @@ pub fn install(app: &mut App) {
         .init_resource::<super::market::shortcut::ShortcutFocus>()
         .add_systems(
             Update,
-            (keyboard, extras::search, project, weekly_results::project).chain(),
+            (
+                keyboard,
+                extras::search,
+                project,
+                wait,
+                weekly_results::project,
+            )
+                .chain(),
         );
+}
+/// The panel as the pages show it. A question on its way changes nothing on a board that is
+/// already there: the row of the answer says it and `wait` stops the buttons.
+fn displayed(panel: &TaskBoardPanel, before: Option<&TaskBoardPanel>) -> TaskBoardPanel {
+    let mut shown = panel.clone();
+    shown.status = model::TaskBoardStatus::Idle;
+    shown.weekly_market_feedback = None;
+    shown.weekly_checked = false;
+    shown.weekly_results_open = false;
+    shown.weekly_results_seen = None;
+    shown.fights.received_at = None;
+    shown.fights.selected = None;
+    if shown.weekly.is_some() {
+        shown.pending = false;
+    }
+    if let Some(reply) = &mut shown.fights.reply {
+        reply.authorization = None;
+        if before.is_some_and(|before| before.fights.pending.is_none()) {
+            shown.fights.pending = None;
+        }
+    }
+    shown
+}
+/// The buttons that ask the server wait for its last answer.
+fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
+    use extras::Action::{Fight, Page};
+    let Some(panel) = &state.seen else {
+        return;
+    };
+    hold(&mut commands, &controls, |action| match &action.kind {
+        Kind::Close
+        | Kind::Cancel
+        | Kind::Tab(_)
+        | Kind::Store
+        | Kind::Open(_)
+        | Kind::Category(_)
+        | Kind::List(_) => false,
+        Kind::Extra(Fight(_) | Page(_)) | Kind::ConfirmExtra(Fight(_) | Page(_)) => {
+            panel.pending || panel.fights.pending.is_some()
+        }
+        _ => panel.pending,
+    });
+}
+/// Says the server's answer in its row, which keeps its place. What the page says itself is not
+/// repeated.
+fn say(commands: &mut Commands, skins: &Skins, state: &mut State) {
+    let Some(panel) = &state.seen else {
+        return;
+    };
+    let market = panel
+        .weekly_market_feedback
+        .filter(|_| state.tab == Tab::Weekly);
+    let said: Vec<&'static str> = panel
+        .feedback()
+        .filter(|feedback| !state.texts.iter().any(|text| text == feedback))
+        .into_iter()
+        .chain(market)
+        .collect();
+    let Some((row, shown)) = &state.answer else {
+        return;
+    };
+    let row = *row;
+    if *shown == said {
+        return;
+    }
+    commands.entity(row).despawn_children();
+    for text in &said {
+        widget(commands, skins, row, state, text, None);
+    }
+    state.answer = Some((row, said));
 }
 fn project(
     mut commands: Commands,
@@ -246,7 +331,19 @@ fn project(
         state.names = names;
         state.dirty = true;
     }
-    if state.seen == panel && !generation_changed && !state.dirty {
+    let before = state.drawn.as_ref().filter(|_| !generation_changed);
+    let drawn = panel.as_ref().map(|panel| displayed(panel, before));
+    if state.drawn == drawn && !generation_changed && !state.dirty {
+        if state.seen != panel {
+            if state.tab == Tab::Soulseals
+                && let (Some(panel), Some(play)) = (&panel, &owner.play)
+            {
+                extras::next_matching_page(&play.link, panel, &mut state);
+            }
+            // The controls act on what the server said last.
+            state.seen = panel;
+            say(&mut commands, &skins, &mut state);
+        }
         return;
     }
     let draft = edits
@@ -254,8 +351,11 @@ fn project(
         .ok()
         .filter(|(field, _)| field.0 == state.tab && owner.generation() == state.generation)
         .map(|(_, edit)| edit.value().to_string());
-    for root in &roots {
-        commands.entity(root).despawn();
+    if generation_changed || panel.is_none() || state.frame.is_none() {
+        for root in &roots {
+            commands.entity(root).despawn();
+        }
+        state.frame = None;
     }
     if generation_changed || panel.is_none() {
         *state = State {
@@ -270,7 +370,7 @@ fn project(
     if sealed(&panel) && !sealed(&state.seen) {
         state.tab = Tab::Soulseals;
     }
-    if state.seen != panel {
+    if state.drawn != drawn {
         state.shop_selection = None;
         state.delivery = None;
         state.extra = None;
@@ -284,10 +384,17 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.dirty = false;
     state.seen = panel;
-    let Some(panel) = &state.seen else {
+    state.drawn = drawn;
+    let Some(panel) = &state.drawn else {
         return;
     };
-    let panes = layout::panes(&mut commands, &skins, state.tab);
+    let frame = if let Some(frame) = state.frame {
+        clear_frame(&mut commands, frame);
+        frame
+    } else {
+        layout::window(&mut commands, &skins)
+    };
+    let panes = layout::panes(&mut commands, &skins, frame, state.tab);
     layout::tabs(&mut commands, &skins, panes.tabs, &state);
     extras::questions(&mut commands, &skins, panes.head, &state, panel);
     extras::search_controls(
@@ -307,15 +414,12 @@ fn project(
         });
         rows
     };
-    let feedback = panel.feedback().filter(|feedback| {
-        !rows
-            .iter()
-            .any(|row| row.action.is_none() && row.text == *feedback)
-    });
+    let texts = rows
+        .iter()
+        .filter(|row| row.action.is_none())
+        .map(|row| row.text.clone())
+        .collect();
     layout::rows(&mut commands, &skins, panes.page, &state, panel, rows);
-    let market = panel
-        .weekly_market_feedback
-        .filter(|_| state.tab == Tab::Weekly);
     // The row lies in the gap above the footer, so that no answer resizes the page.
     let answer = commands
         .spawn((
@@ -333,10 +437,11 @@ fn project(
             Pickable::IGNORE,
         ))
         .id();
-    for feedback in feedback.into_iter().chain(market) {
-        widget(&mut commands, &skins, answer, &state, feedback, None);
-    }
     layout::footer(&mut commands, &skins, panes.footer, &state, panel);
+    state.frame = Some(frame);
+    state.answer = Some((answer, Vec::new()));
+    state.texts = texts;
+    say(&mut commands, &skins, &mut state);
 }
 /// The row of the server's answer above the buttons of the footer.
 #[derive(Component)]
