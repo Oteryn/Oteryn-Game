@@ -203,6 +203,7 @@ const IDS: &[&str] = &[
     "graphics.antialiasing",
     "graphics.engine",
     "graphics.even_scaling",
+    "graphics.floor_fade",
     "graphics.fullscreen",
     "graphics.indoor",
     "graphics.integer_scaling",

@@ -2056,5 +2056,6 @@
  "Screenshot failed: write queue is full": "Zrzut ekranu nie powiódł się: kolejka zapisu jest pełna",
  "Crosshair Picture": "Wygląd celownika",
  "Full Frame": "Pełna ramka",
- "Animated": "Animowany"
+ "Animated": "Animowany",
+ "Floor Fading (ms)": "Zanikanie pięter (ms)"
 }

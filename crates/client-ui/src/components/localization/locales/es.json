@@ -2056,5 +2056,6 @@
  "Screenshot failed: write queue is full": "Error de captura: la cola de escritura está llena",
  "Crosshair Picture": "Aspecto de la mira",
  "Full Frame": "Marco completo",
- "Animated": "Animada"
+ "Animated": "Animada",
+ "Floor Fading (ms)": "Desvanecimiento de pisos (ms)"
 }

@@ -92,13 +92,15 @@ pub fn project(
             .iter()
             .any(|(_, current)| current == floor)
     });
+    let fade_ms = play.view.preferences().graphics.floor_fade_ms;
     for (_, floor) in scene.floor_quad_ranges() {
         let visible = *floor >= scene.first_visible_floor();
         let alpha = cache
             .floor_alpha
             .entry(*floor)
             .or_insert(if visible { 1.0 } else { 0.0 });
-        *alpha = crate::scene::floor_lighting::fade_alpha(*alpha, visible, time.delta_secs());
+        *alpha =
+            crate::scene::floor_lighting::fade_alpha(*alpha, visible, time.delta_secs(), fade_ms);
     }
     let lighting = &scene.sprites().lighting;
     let hud_quads = &scene.native_hud_quads;

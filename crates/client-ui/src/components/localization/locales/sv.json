@@ -2056,5 +2056,6 @@
  "Screenshot failed: write queue is full": "Skärmbilden misslyckades: skrivkön är full",
  "Crosshair Picture": "Hårkorsets utseende",
  "Full Frame": "Hel ram",
- "Animated": "Animerat"
+ "Animated": "Animerat",
+ "Floor Fading (ms)": "Våningarnas uttoning (ms)"
 }

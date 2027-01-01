@@ -2056,5 +2056,6 @@
  "Screenshot failed: write queue is full": "Screenshot fehlgeschlagen: Die Schreibwarteschlange ist voll",
  "Crosshair Picture": "Fadenkreuzbild",
  "Full Frame": "Voller Rahmen",
- "Animated": "Animiert"
+ "Animated": "Animiert",
+ "Floor Fading (ms)": "Ausblenden der Ebenen (ms)"
 }

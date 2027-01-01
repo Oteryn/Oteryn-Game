@@ -2056,5 +2056,6 @@
  "Screenshot failed: write queue is full": "Screenshot failed: write queue is full",
  "Crosshair Picture": "Crosshair Picture",
  "Full Frame": "Full Frame",
- "Animated": "Animated"
+ "Animated": "Animated",
+ "Floor Fading (ms)": "Floor Fading (ms)"
 }
