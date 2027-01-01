@@ -115,6 +115,7 @@ fn stash_view_criteria_are_bounded_and_preserve_base_conversion_identity() -> Re
         category: "rune".into(),
         trader: "Sam".into(),
         stock_order: true,
+        stock_ascending: false,
     };
     let bytes = encode_stash_query(intent, Some(&filter))?;
     assert_eq!(decode_stash_query(&bytes)?, (intent, Some(filter.clone())));
