@@ -580,6 +580,35 @@ fn hiding_status_bars_collapses_the_region_shared_by_vitals_and_weapon_progress(
     Ok(())
 }
 
+/// An empty status region would show as a dark line under the minimap.
+#[test]
+fn the_sidebar_status_region_shows_only_with_something_in_it() -> TestResult {
+    let mut app = app();
+    app.insert_non_send(crate::bevy_shell::owner::HostOwner::new(None)?)
+        .add_systems(Update, super::super::projection::project_regions);
+    let region = app.world().resource::<super::super::GameRegions>().vitals;
+    let row = app
+        .world_mut()
+        .spawn(Node {
+            display: Display::None,
+            ..default()
+        })
+        .id();
+    app.world_mut()
+        .entity_mut(region)
+        .despawn_children()
+        .add_child(row);
+    for shown in [Display::None, Display::Flex, Display::None] {
+        app.world_mut().get_mut::<Node>(row).ok_or("row")?.display = shown;
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(region).ok_or("region")?.display,
+            shown
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn hud_preferences_hide_toolbar_and_move_compact_status_below_map() -> TestResult {
     let mut app = app();

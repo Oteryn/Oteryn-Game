@@ -301,8 +301,16 @@ pub fn project_regions(
             }
         }
     }
+    // Without a shown child the region would still draw its frame as a line under the minimap.
+    let filled = children.get(regions.vitals).is_ok_and(|children| {
+        children.iter().any(|child| {
+            nodes
+                .get(child)
+                .is_ok_and(|node| node.display != Display::None)
+        })
+    });
     if let Ok(mut node) = nodes.get_mut(regions.vitals) {
-        let display = if owner.settings.preferences.status_panel_visible {
+        let display = if owner.settings.preferences.status_panel_visible && filled {
             Display::Flex
         } else {
             Display::None

@@ -327,7 +327,8 @@ const POSTURE_GAP: f32 = if COMBAT_GAP >= 1. {
 } else {
     0.
 };
-const POSTURE_TOP: f32 = 5.;
+/// The equipment begins one pixel below the top of its widget.
+const POSTURE_TOP: f32 = 1.;
 const POSTURE_WIDTH: f32 = 2. * COMBAT_BUTTON + POSTURE_GAP;
 
 /// The combat column of the inventory widget, docked at the right of the equipment.
@@ -390,7 +391,8 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
             })
             .id()
     };
-    // The reference client's order: the stance columns, the full width PvP secure mode
+    // The reference client's order: the chase mode and the expert toggle, beside them the fight
+    // modes that only Oteryn has, the full width PvP secure mode
     // button, the expert PvP modes and Stop last.
     let modes = grid(commands, 3);
     commands
@@ -413,7 +415,10 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
     commands
         .entity(secure)
         .entry::<Node>()
-        .and_modify(|mut node| node.height = px(21.));
+        .and_modify(|mut node| {
+            node.height = px(21.);
+            node.margin.top = px(3.);
+        });
     let icon = super::super::art::fixed(commands, &skins.font, "combat-secure", Vec2::splat(14.));
     commands.entity(secure).add_child(icon);
     let pvp = grid(commands, 2);
@@ -439,6 +444,9 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
         .entity(column)
         .add_children(&[modes, secure, pvp, stop]);
     for (parent, command, key) in [
+        (modes, Command::Chase(ChaseMode::Stand), "combat-stand"),
+        (modes, Command::Chase(ChaseMode::Chase), "combat-chase"),
+        (modes, Command::ToggleExpert, "combat-expert"),
         (
             modes,
             Command::Fight(FightMode::Offensive),
@@ -454,8 +462,6 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
             Command::Fight(FightMode::Defensive),
             "combat-defensive",
         ),
-        (modes, Command::Chase(ChaseMode::Stand), "combat-stand"),
-        (modes, Command::Chase(ChaseMode::Chase), "combat-chase"),
         (pvp, Command::Expert(0), "combat-pvp-dove"),
         (pvp, Command::Expert(2), "combat-pvp-yellowhand"),
         (pvp, Command::Expert(1), "combat-pvp-whitehand"),
@@ -471,29 +477,16 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
             bevy::ui_widgets::Button,
             BorderColor::all(Color::NONE),
         ));
-        commands
-            .entity(slot)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.border = UiRect::all(px(1.));
-            });
+        if matches!(command, Command::ToggleExpert) {
+            commands
+                .entity(slot)
+                .try_insert(Name::new("Show expert PvP controls"));
+        }
+        if parent == modes {
+            commands.entity(slot).try_insert(PostureCell::of(command));
+        }
         commands.entity(parent).add_child(slot);
     }
-    // The expert toggle ends the stand and chase column.
-    let toggle = button(
-        commands,
-        skins,
-        0,
-        Command::ToggleExpert,
-        "E",
-        COMBAT_BUTTON,
-    );
-    commands.entity(toggle).try_insert((
-        CombatControl,
-        BorderColor::all(Color::NONE),
-        Name::new("Show expert PvP controls"),
-    ));
-    commands.entity(modes).add_child(toggle);
 }
 
 #[derive(Component)]
@@ -638,10 +631,31 @@ pub(super) enum InventoryPart {
     States,
 }
 
+/// The fixed place of a posture button. A hidden expert toggle must not move its neighbours.
+#[derive(Component, Clone, Copy)]
+pub(super) struct PostureCell {
+    column: i16,
+    row: i16,
+}
+impl PostureCell {
+    fn of(command: Command) -> Self {
+        let (column, row) = match command {
+            Command::Chase(ChaseMode::Stand) => (1, 1),
+            Command::Chase(ChaseMode::Chase) => (1, 2),
+            Command::Fight(FightMode::Offensive) => (2, 1),
+            Command::Fight(FightMode::Balanced) => (2, 2),
+            Command::Fight(FightMode::Defensive) => (2, 3),
+            _ => (1, 3),
+        };
+        Self { column, row }
+    }
+}
+
 /// Reflow the existing controls; never replace focused buttons or their observers.
 pub(super) fn project_inventory(
     widget: Res<EquipmentWidget>,
     mut parts: Query<(&InventoryPart, &mut Node)>,
+    mut cells: Query<(&PostureCell, &mut Node), Without<InventoryPart>>,
     mut previous: Local<Option<bool>>,
 ) {
     let small = widget.minimised;
@@ -649,6 +663,15 @@ pub(super) fn project_inventory(
         return;
     }
     *previous = Some(small);
+    for (cell, mut node) in &mut cells {
+        let (column, row) = if small {
+            (cell.row, cell.column)
+        } else {
+            (cell.column, cell.row)
+        };
+        node.grid_column = GridPlacement::start(column);
+        node.grid_row = GridPlacement::start(row);
+    }
     for (part, mut node) in &mut parts {
         match part {
             InventoryPart::Root => {
@@ -657,7 +680,7 @@ pub(super) fn project_inventory(
             }
             InventoryPart::Column => {
                 node.width = px(if small { 110. } else { COMBAT_COLUMN });
-                node.top = px(if small { 4. } else { POSTURE_TOP });
+                node.top = px(POSTURE_TOP);
                 node.height = px(if small {
                     58.
                 } else {
@@ -698,6 +721,7 @@ pub(super) fn project_inventory(
                 node.right = if small { px(0.) } else { Val::Auto };
                 if matches!(part, InventoryPart::Secure) {
                     node.top = if small { px(0.) } else { Val::Auto };
+                    node.margin.top = px(if small { 0. } else { 3. });
                 } else {
                     node.width = px(if small { COMBAT_COLUMN } else { POSTURE_WIDTH });
                     node.align_self = AlignSelf::FlexEnd;

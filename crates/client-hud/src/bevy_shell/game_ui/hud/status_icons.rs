@@ -48,7 +48,7 @@ pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static s
     commands
         .spawn((
             Name::new("States bar"),
-            source::frame(skins.inset.clone(), [1.; 4]),
+            crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
             Node {
                 min_width: px(BOX),
                 min_height: px(13.),

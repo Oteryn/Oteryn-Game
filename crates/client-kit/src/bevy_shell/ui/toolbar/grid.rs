@@ -13,7 +13,11 @@ use bevy::{prelude::*, ui_widgets::Activate};
 use crate::bevy_shell::game_ui::otui;
 const LEFT_WIDTH: f32 = otui::STORE_W;
 const RIGHT_WIDTH: f32 = otui::MENU_W;
-const HEADER_HEIGHT: f32 = otui::STORE_H;
+/// The Store button with its golden frame.
+const HEADER_HEIGHT: f32 = otui::STORE_H + 2.;
+/// The gaps above the Store button and between it and the grid, as the Tibia client has them.
+const STORE_TOP: f32 = 1.;
+const GRID_TOP: f32 = 4.;
 const BUTTON: f32 = otui::CELL;
 const PITCH: f32 = BUTTON + otui::GAP;
 const COLUMNS: u16 = 5;
@@ -38,7 +42,6 @@ pub const DEFAULT: &[&str] = &[
     "tibia.quest_tracker",
     "shell.unjustified_points",
     "prey",
-    "tibia.prey_widget",
     "tibia.kill_tracker",
     "rewards",
     "shell.analysers",
@@ -50,8 +53,9 @@ pub const DEFAULT: &[&str] = &[
     "proficiency",
     "forge",
     "shell.social",
-    "tibia.task_tracker",
     "tasks",
+    "tibia.prey_widget",
+    "tibia.task_tracker",
 ];
 /// A Tibia control button with no toolbar entry, opening the Oteryn view that serves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,7 +172,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
             Node {
                 width: percent(100.),
                 padding: UiRect::horizontal(px(SIDE_INSET)),
-                margin: UiRect::top(px(otui::GRID_TOP)),
+                margin: UiRect::top(px(GRID_TOP)),
                 flex_shrink: 0.,
                 justify_content: JustifyContent::SpaceBetween,
                 ..default()
@@ -179,7 +183,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         .spawn(Node {
             width: percent(100.),
             padding: UiRect::horizontal(px(SIDE_INSET)),
-            margin: UiRect::top(px(otui::STORE_TOP - 2.)),
+            margin: UiRect::top(px(STORE_TOP)),
             flex_shrink: 0.,
             justify_content: JustifyContent::SpaceBetween,
             height: px(HEADER_HEIGHT),
@@ -193,8 +197,21 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         ControlButton::Store,
         "control-store",
         "Store",
-        LEFT_WIDTH,
+        LEFT_WIDTH + 2.,
     );
+    commands
+        .entity(store)
+        .insert(BorderColor {
+            top: Color::srgb_u8(246, 216, 104),
+            left: Color::srgb_u8(246, 227, 171),
+            right: Color::srgb_u8(140, 97, 31),
+            bottom: Color::srgb_u8(161, 116, 34),
+        })
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.border = UiRect::all(px(1.));
+            node.margin = UiRect::horizontal(px(-1.));
+        });
     let coins = art::spawn(
         commands,
         &skins.font,
@@ -382,7 +399,7 @@ fn grid_gutter_adjustment(visible: usize) -> f32 {
     let rows = visible.div_ceil(COLUMNS as usize).max(2) as f32;
     let budget = 28. + 20. + rows * 21. - 5.;
     let grid = rows * PITCH - otui::GAP;
-    let chrome = otui::STORE_TOP + HEADER_HEIGHT + otui::GRID_TOP + 8.;
+    let chrome = otui::STORE_TOP + otui::STORE_H + otui::GRID_TOP + 8.;
     (budget - grid - chrome).max(-6.)
 }
 #[derive(Clone, Copy, Component)]

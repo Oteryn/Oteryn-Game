@@ -17,7 +17,8 @@ fn layer_knob_moves_with_every_floor() -> TestResult {
             .top;
         Ok((floor, top))
     };
-    let knob = |floor: i16| px(f32::from(floor) * (TRACK - 5.) / 15.);
+    // The pointer moves four pixels a floor along the scale.
+    let knob = |floor: i16| px(44. + 4. * f32::from(floor));
     let (floor, top) = shown(None)?;
     assert_eq!(top, knob(floor));
     let (deeper, top) = shown(Some("Floor down"))?;

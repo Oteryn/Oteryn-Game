@@ -5,6 +5,9 @@ pub enum Strip {
     Floor,
 }
 
+/// The left edge of the floor strip beside the zoom buttons.
+const FLOORS_LEFT: f32 = 22.;
+
 pub(super) fn clock(commands: &mut Commands, panel: Entity, handle: &Handle<Image>) {
     for tail in [false, true] {
         let part = commands
@@ -25,7 +28,13 @@ pub(super) fn clock(commands: &mut Commands, panel: Entity, handle: &Handle<Imag
     }
 }
 
-pub fn layers(commands: &mut Commands, panel: Entity, handle: &Handle<Image>, generation: u64) {
+pub fn layers(
+    commands: &mut Commands,
+    skins: &Skins,
+    panel: Entity,
+    handle: &Handle<Image>,
+    generation: u64,
+) {
     use crate::play::MinimapNavigation as Nav;
     let layer = commands
         .spawn((
@@ -34,8 +43,8 @@ pub fn layers(commands: &mut Commands, panel: Entity, handle: &Handle<Image>, ge
             ImageNode::new(handle.clone()),
             Node {
                 position_type: PositionType::Absolute,
-                left: px(24.),
-                top: px(ROSE + otui::ROSE_GAP),
+                left: px(FLOORS_LEFT),
+                top: px(ROSE + otui::ROSE_GAP - 1.),
                 width: px(14.),
                 height: px(TRACK),
                 ..default()
@@ -63,7 +72,39 @@ pub fn layers(commands: &mut Commands, panel: Entity, handle: &Handle<Image>, ge
             .id();
         commands.entity(layer).add_child(button);
     }
-    commands.entity(panel).add_child(layer);
+    // The scale of the floors at the right of the strip, and the pointer on the shown one.
+    let scale = commands
+        .spawn((
+            Name::new("Minimap floor scale"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(38.),
+                top: px(47.),
+                width: px(2.),
+                height: px(61.),
+                border: UiRect::left(px(1.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(117, 117, 117)),
+            BorderColor::all(Color::srgb_u8(43, 43, 43)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    let knob = art::fixed(
+        commands,
+        &skins.font,
+        "minimap-floor-knob",
+        Vec2::new(6., 7.),
+    );
+    commands
+        .entity(knob)
+        .try_insert((LayerKnob([44., 4.]), Pickable::IGNORE))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(36.);
+        });
+    commands.entity(panel).add_children(&[layer, scale, knob]);
 }
 
 // The 31-pixel viewport wraps across the end of the daily strip.
@@ -100,7 +141,7 @@ pub fn update(
     let start = start.or_else(|| preview.is_some().then_some(100));
     for (part, mut node, mut image) in &mut parts {
         let (left, rect) = match part {
-            Strip::Floor => (24., floor_crop(play.view.minimap_camera().2)),
+            Strip::Floor => (FLOORS_LEFT, floor_crop(play.view.minimap_camera().2)),
             Strip::Day(tail) => start.map_or((6., Rect::default()), |x| day_crop(x, *tail)),
         };
         let display = if rect.width() > 0. {

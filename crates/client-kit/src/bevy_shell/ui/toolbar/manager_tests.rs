@@ -38,7 +38,7 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     // While playing, the manager opens from the sidebar control buttons (grid.rs).
     app.world_mut().resource_mut::<Manager>().open = true;
     app.update();
-    // The default set is the Tibia control-button set (ending with Task Board); Market is
+    // The default set is the Tibia control-button set, then the two Oteryn buttons; Market is
     // added and moved up and the battle list button is removed.
     assert_eq!(
         order(app.world().non_send::<HostOwner>()),

@@ -24,6 +24,7 @@ macro_rules! up_down {
 pub type Pair = (&'static str, [&'static str; 2]);
 pub const BUTTONS: &[Pair] = &[
     ("combat-chase", up_down!("button-follow")),
+    ("combat-expert", up_down!("button-expert")),
     ("combat-pvp-dove", up_down!("button-combat-dovemode")),
     ("combat-pvp-redfist", up_down!("button-combat-redfistmode")),
     (
@@ -250,6 +251,10 @@ pub const WHOLE: &[(&str, Art)] = &[
     (
         "combat-secure",
         Art::new("images/icon-secure-mode.png", 14, 14),
+    ),
+    (
+        "minimap-floor-knob",
+        Art::new("images/automap-indicator-slider-left.png", 6, 7),
     ),
     (
         "minimap-rose",

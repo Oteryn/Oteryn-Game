@@ -914,7 +914,7 @@ fn classic_bars_precede_inventory_and_respect_sidebar_inset() -> TestResult {
     assert_eq!(node.padding.left, px(6.));
     assert_eq!(
         world.get::<Node>(equipment).ok_or("inventory")?.min_height,
-        px(162.)
+        px(158.)
     );
     let siblings = world.get::<Children>(parent).ok_or("sidebar")?;
     assert_eq!(siblings[0], bars);
@@ -937,7 +937,7 @@ fn compact_inventory_reflows_without_replacing_controls() -> TestResult {
         .ok_or("stop")?;
     for (small, height, position) in [
         (true, 62., PositionType::Absolute),
-        (false, 162., PositionType::Relative),
+        (false, 158., PositionType::Relative),
     ] {
         app.world_mut().resource_mut::<EquipmentWidget>().minimised = small;
         app.update();

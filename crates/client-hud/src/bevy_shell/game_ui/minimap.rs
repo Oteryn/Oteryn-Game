@@ -124,7 +124,7 @@ pub fn project(
                 // The dock already contributes two pixels on each side.
                 margin: UiRect::top(px(otui::MAP_TOP - 2.)),
                 padding: UiRect::left(px(otui::MAP_LEFT - 2.)),
-                column_gap: px(otui::MAP_GAP),
+                column_gap: px(ROSE_LEFT),
                 ..default()
             },
         ))
@@ -349,7 +349,9 @@ struct NavigationControl {
 }
 /// OTClient game_minimap/minimap.otui. See OTCLIENT-LICENSE.txt.
 use super::{hud::vip::menu::button_role, otui};
-const VIEWPORT: Vec2 = Vec2::new(otui::MAP_W, otui::MAP_H);
+/// The viewport of the Tibia client is as wide as the equipment below it; OTClient's is wider.
+const VIEWPORT: Vec2 = Vec2::new(108., otui::MAP_H);
+const ROSE_LEFT: f32 = otui::MAP_GAP + otui::MAP_W - VIEWPORT.x;
 const ROSE: f32 = otui::ROSE;
 pub const TRACK: f32 = otui::TRACK_H;
 const MAP_INNER: Vec2 = Vec2::new(
@@ -423,7 +425,7 @@ fn navigation_controls(
             display: Display::Grid,
             grid_template_columns: RepeatedGridTrack::px(if floors.is_some() { 1 } else { 2 }, 20.),
             column_gap: px(2.),
-            row_gap: px(otui::ZOOM_STEP),
+            margin: UiRect::top(px(3.)),
             justify_content: if floors.is_some() {
                 JustifyContent::Start
             } else {
@@ -481,7 +483,7 @@ fn navigation_controls(
         commands.entity(buttons).add_child(button);
     }
     if let Some(handle) = floors {
-        strips::layers(commands, panel, handle, generation);
+        strips::layers(commands, skins, panel, handle, generation);
         return;
     }
     // The layer indicator: the shown floor as a slider-style track of the 16 floors.
@@ -501,7 +503,7 @@ fn navigation_controls(
         .id();
     let knob = commands
         .spawn((
-            LayerKnob,
+            LayerKnob([0., (TRACK - 5.) / 15.]),
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100.),
@@ -517,9 +519,9 @@ fn navigation_controls(
 /// The full map button of one session generation.
 #[derive(Component)]
 struct FullMap(u64);
-/// The marker of the shown floor on the layer track.
+/// The marker of the shown floor: its top on the highest floor and the step to the next one.
 #[derive(Component)]
-pub struct LayerKnob;
+pub struct LayerKnob(pub [f32; 2]);
 fn apply_navigation(owner: &mut HostOwner, action: crate::play::MinimapNavigation) {
     let Some(play) = &mut owner.play else {
         return;
@@ -631,7 +633,7 @@ fn shortcuts(
 struct ClockLabel;
 fn camera_label(
     owner: NonSend<HostOwner>,
-    mut knobs: Query<&mut Node, With<LayerKnob>>,
+    mut knobs: Query<(&mut Node, &LayerKnob)>,
     mut clocks: Query<&mut Text, With<ClockLabel>>,
 ) {
     let Some(play) = &owner.play else {
@@ -645,8 +647,9 @@ fn camera_label(
     }
     let (_, _, floor, _, _) = play.view.minimap_camera();
     // The top stop is the highest floor. Match the up/down arrows.
-    let top = px(f32::from(floor.clamp(0, 15)) * (TRACK - 5.) / 15.);
-    for mut node in &mut knobs {
+    let floor = f32::from(floor.clamp(0, 15));
+    for (mut node, LayerKnob([first, step])) in &mut knobs {
+        let top = px(first + floor * step);
         if node.top != top {
             node.top = top;
         }

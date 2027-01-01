@@ -502,7 +502,7 @@ pub fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str)
 }
 // OTClient inventory.otui. Both compact rows share the posture controls' height.
 use crate::bevy_shell::game_ui::otui;
-const TOP: f32 = 5.;
+const TOP: f32 = 1.;
 const CELL: f32 = 34.;
 const GAP: f32 = 3.;
 const EQUIPMENT_GAP: f32 = 2.;
@@ -610,8 +610,8 @@ fn stat_box(
     let line_height = size.y / (2 * lines.len()) as f32;
     for &(caption, value) in lines {
         let caption = match caption {
-            "Soul" => context_caption("Soul", "Dusza"),
-            "Cap" => context_caption("Cap", "Udźw."),
+            "Soul" => context_caption("Soul:", "Dusza:"),
+            "Cap" => context_caption("Cap:", "Udźw.:"),
             other => other,
         };
         let caption = commands

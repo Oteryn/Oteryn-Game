@@ -248,11 +248,11 @@ pub const SYMBOLS: &[(&str, Art)] = &[
     ),
     (
         "combat-offensive",
-        Art::new("images/icon-character-generalstats-offence.png", 13, 13),
+        Art::new("images/monster-icon-melee.png", 9, 9),
     ),
     (
         "combat-defensive",
-        Art::new("images/icon-character-generalstats-defence.png", 13, 13),
+        Art::new("images/monster-icon-mitigation.png", 9, 9),
     ),
     (
         "combat-balanced",
@@ -342,9 +342,15 @@ pub(super) fn symbol(local: &LocalArt, art: Art) -> Option<Image> {
     let pixels = sheet.data.as_mut()?;
     for down in [0, 1] {
         for (y, row) in (0..).zip(small.chunks_exact(width as usize)) {
-            for (x, colour) in (0..).zip(row) {
+            for (x, &colour) in (0..).zip(row) {
                 let at = (top + down + y) * 40 + 20 * down + left + down + x;
-                lay(pixels, at as usize, *colour)?;
+                // The control buttons are grey: a reduced picture of another window loses its colours.
+                let colour = if longest > LARGEST {
+                    grey(colour)
+                } else {
+                    colour
+                };
+                lay(pixels, at as usize, colour)?;
             }
         }
     }
@@ -373,6 +379,13 @@ fn shrunk(from: &[u8], [w, h]: [u32; 2], [to_w, to_h]: [u32; 2]) -> Option<Vec<[
     }
     Some(small)
 }
+/// The brightness of a colour.
+fn grey([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let light = (u32::from(r) * 30 + u32::from(g) * 59 + u32::from(b) * 11) / 100;
+    // The symbols of the other buttons are light: 192 at their brightest.
+    let light = (light * 3 / 2).min(192) as u8;
+    [light, light, light, a]
+}
 /// Lays a colour over the pixel with this number.
 fn lay(pixels: &mut [u8], at: usize, [r, g, b, a]: [u8; 4]) -> Option<()> {
     let under = pixels.get_mut(at * 4..at * 4 + 3)?;
@@ -394,6 +407,8 @@ fn a_large_symbol_is_made_smaller_and_a_clear_one_shows_the_button() -> Result<(
         [1, 2],
     );
     assert_eq!(small, Some(vec![[200, 0, 0, 255], [0, 0, 0, 0]]));
+    assert_eq!(grey([200, 0, 0, 255]), [90, 90, 90, 255]);
+    assert_eq!(grey([255, 255, 255, 7]), [192, 192, 192, 7]);
     let mut pixels = vec![50, 60, 70, 255, 50, 60, 70, 255];
     lay(&mut pixels, 1, [250, 0, 0, 255]).ok_or("no pixel")?;
     lay(&mut pixels, 0, [250, 0, 0, 0]).ok_or("no pixel")?;

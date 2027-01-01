@@ -150,7 +150,8 @@ use super::otui;
 const COMBAT_BUTTON: f32 = otui::COMBAT;
 const COMBAT_GAP: f32 = otui::COMBAT_GAP;
 const COMBAT_COLUMN: f32 = 2. * COMBAT_BUTTON + COMBAT_GAP;
-const INVENTORY_HEIGHT: f32 = otui::INVENTORY;
+/// OTClient leaves four more pixels above the equipment than the Tibia client.
+const INVENTORY_HEIGHT: f32 = otui::INVENTORY - 4.;
 #[derive(Component)]
 pub struct VitalLabel(pub bool);
 #[derive(Component)]
@@ -408,6 +409,8 @@ pub fn project(
             &mut BorderColor,
             &mut Node,
             Has<bevy::ui::Checked>,
+            Option<&ImageNode>,
+            Has<super::art::ArtSlot>,
         ),
         (With<CombatControl>, Without<VitalFill>, Without<MonkRow>),
     >,
@@ -528,7 +531,7 @@ pub fn project(
     let offline = preview.is_some() && play.view.preference_character().is_none();
     #[cfg(not(feature = "live-ui"))]
     let offline = false;
-    for (entity, mut action, mut border, mut node, checked) in &mut controls {
+    for (entity, mut action, mut border, mut node, checked, image, art) in &mut controls {
         action.generation = generation;
         let (selected, shown) = match action.command {
             Command::Fight(mode) => (combat.is_some_and(|c| c.modes.fight_mode == mode), true),
@@ -557,7 +560,15 @@ pub fn project(
                 commands.entity(entity).remove::<bevy::ui::Checked>();
             }
         }
-        let next = BorderColor::all(if selected {
+        // A button with a picture of its own for the pressed state needs no frame.
+        let framed = selected && !(art && image.is_some_and(|image| image.rect.is_some()));
+        if art {
+            let width = UiRect::all(px(if framed { 1. } else { 0. }));
+            if node.border != width {
+                node.border = width;
+            }
+        }
+        let next = BorderColor::all(if framed {
             Color::srgb_u8(230, 230, 230)
         } else {
             Color::NONE

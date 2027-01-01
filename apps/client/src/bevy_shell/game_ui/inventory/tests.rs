@@ -323,7 +323,7 @@ fn inventory_panel_shows_server_capacity_as_tibia_cap() -> TestResult {
             })
             .collect::<Vec<_>>()
             .chunks(2)
-            .map(|pair| pair.join(": "))
+            .map(|pair| pair.join(" "))
             .collect()
     };
     // A session without capability 508 never receives a capacity: the box shows no value.

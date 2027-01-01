@@ -56,6 +56,7 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("combat-balanced", "Ba"),
     ("combat-chase", "Ch"),
     ("combat-defensive", "De"),
+    ("combat-expert", "E"),
     ("combat-offensive", "Of"),
     ("combat-pvp-dove", "Dv"),
     ("combat-pvp-redfist", "Rf"),
@@ -72,6 +73,7 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("minimap-centre", "◎"),
     ("minimap-float", "Fl"),
     ("minimap-floor-down", "▼"),
+    ("minimap-floor-knob", "<"),
     ("minimap-floor-up", "▲"),
     ("minimap-full-map", "Map"),
     ("minimap-rose", "✛"),
@@ -154,7 +156,7 @@ pub fn spawn(
         || key == "battle-sort"
     {
         let color = match key.as_str() {
-            "control-store" => Color::srgb_u8(26, 72, 109),
+            "control-store" => Color::srgb_u8(27, 63, 94),
             _ => Color::srgb_u8(73, 73, 72),
         };
         commands.entity(slot).try_insert(BackgroundColor(color));
