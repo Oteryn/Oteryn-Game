@@ -290,6 +290,29 @@ fn stow_prompt_defaults_on_for_old_files_and_round_trips_off()
     Ok(())
 }
 
+#[test]
+fn the_later_options_default_on_for_old_files_and_round_trip_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::ReferencePreferences;
+    let mut old = serde_json::to_value(ReferencePreferences::default())?;
+    for (group, field) in [
+        ("gameplay", "confirm_managed_move"),
+        ("game_window", "potion_messages"),
+        ("audio", "local_chat"),
+    ] {
+        let group = old[group].as_object_mut().ok_or(group)?;
+        assert!(group.remove(field).is_some(), "{field}");
+    }
+    let mut loaded: ReferencePreferences = serde_json::from_value(old)?;
+    assert_eq!(loaded, ReferencePreferences::default());
+    loaded.gameplay.confirm_managed_move = false;
+    loaded.game_window.potion_messages = false;
+    loaded.audio.local_chat = false;
+    let saved: ReferencePreferences = serde_json::from_value(serde_json::to_value(&loaded)?)?;
+    assert_eq!(saved, loaded);
+    Ok(())
+}
+
 /// Walking stops the chase with a command that names every mode; it must not undo a newer one.
 #[test]
 fn a_walk_keeps_the_secure_mode_that_waits_for_its_answer() -> Result<(), Box<dyn std::error::Error>>

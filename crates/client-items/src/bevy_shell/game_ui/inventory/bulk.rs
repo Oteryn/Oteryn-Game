@@ -57,7 +57,9 @@ pub fn install(app: &mut App) {
         .add_systems(Update, finish_loading.before(super::view::project))
         .add_systems(
             Update,
-            (escape, project).chain().after(super::view::project),
+            (escape, confirm_unasked, project)
+                .chain()
+                .after(super::view::project),
         );
 }
 /// Makes the menu entry `entity` ask where the contents of `source` go.
@@ -398,6 +400,32 @@ fn escape(
 ) {
     if keys.just_pressed(KeyCode::Escape) && roots.iter().any(|entity| guard.allows(entity)) {
         picker.pending = None;
+    }
+}
+/// The player asked for no question: the preview is confirmed as it comes. The state of the move
+/// leaves the preview with that, so each one is confirmed only once. While another step is still
+/// unanswered the question stays, and the next frame tries again.
+fn confirm_unasked(owner: NonSend<HostOwner>, picker: Res<Picker>) {
+    if owner.settings.preferences.gameplay.confirm_managed_move || !allowed(&owner) {
+        return;
+    }
+    let (Some(selection), Some(play)) = (&picker.pending, &owner.play) else {
+        return;
+    };
+    if selection.managed
+        && selection.generation == owner.generation()
+        && selection.logout_generation == play.link.logout_generation()
+        && matches!(
+            play.link.managed_move_status(selection.id),
+            Some(Status::Preview { .. })
+        )
+    {
+        play.link.managed_move(
+            selection.id,
+            selection.source.container_handle,
+            selection.move_nested,
+            true,
+        );
     }
 }
 pub fn project(

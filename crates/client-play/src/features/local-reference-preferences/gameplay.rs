@@ -14,6 +14,8 @@ pub struct GameplayPreferences {
     pub secondary_click_loots_nearby: bool,
     /// Off, the client confirms the server's quote for a whole-container stow it asked for.
     pub confirm_stow_container: bool,
+    /// Off, the client confirms the server's quote for the managed move it asked for.
+    pub confirm_managed_move: bool,
 }
 
 /// The values of `loot_click`; 0 leaves looting to the menu and 3 is the left click.
@@ -36,6 +38,7 @@ impl Default for GameplayPreferences {
             cancel_chase_on_walk: true,
             secondary_click_loots_nearby: false,
             confirm_stow_container: true,
+            confirm_managed_move: true,
         }
     }
 }

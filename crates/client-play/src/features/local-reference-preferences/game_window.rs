@@ -15,6 +15,8 @@ pub struct GameWindowPreferences {
     pub hotkey_messages: bool,
     pub offline_training_messages: bool,
     pub private_messages: bool,
+    /// The words of the own character over the map when it drinks a potion.
+    pub potion_messages: bool,
     pub store_messages: bool,
 
     pub own_spells: bool,
@@ -41,6 +43,7 @@ impl Default for GameWindowPreferences {
             hotkey_messages: false,
             offline_training_messages: true,
             private_messages: true,
+            potion_messages: true,
             store_messages: true,
 
             own_spells: true,
