@@ -5,6 +5,7 @@ use super::{
     wording::{ACCEPTED, outcome},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::Checked,
@@ -45,7 +46,12 @@ pub struct Window {
 pub(super) fn group(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     commands.spawn((node, ChildOf(parent))).id()
 }
-pub(super) fn boxed(commands: &mut Commands, skins: &Skins, parent: Entity, node: Node) -> Entity {
+pub(super) fn boxed(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    node: impl Bundle,
+) -> Entity {
     commands
         .spawn((
             node,
@@ -142,23 +148,19 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
         .id();
     let panel = commands
         .spawn((
-            Name::new("proficiency.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(WINDOW.x),
-                height: px(WINDOW.y),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(29.),
-                    bottom: px(16.),
+            sheet::styled(
+                "proficiency.window",
+                Node {
+                    width: px(WINDOW.x),
+                    height: px(WINDOW.y),
+                    max_width: percent(100.),
+                    max_height: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -172,14 +174,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     let body = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                height: px(BODY),
-                min_height: px(0.),
-                column_gap: px(10.),
-                overflow: Overflow::scroll(),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.body",
+                Node {
+                    width: percent(100.),
+                    height: px(BODY),
+                    min_height: px(0.),
+                    overflow: Overflow::scroll(),
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -187,44 +191,46 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
         group(
             commands,
             body,
-            Node {
-                width: px(width),
-                height: px(BODY),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.column",
+                Node {
+                    width: px(width),
+                    height: px(BODY),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         )
     };
     let left = column(commands, LEFT);
     let left = weapons::build(commands, skins, left, filters);
     let right = column(commands, RIGHT);
     commands.spawn((
-        Name::new("proficiency.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            flex_shrink: 0.,
-            margin: UiRect::new(px(0.), px(0.), px(5.), px(10.)),
-            border: UiRect::bottom(px(1.)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb_u8(112, 112, 112)),
-        BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        sheet::styled(
+            "proficiency.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::border_color("proficiency.separator"),
+        sheet::background("proficiency.separator"),
         ChildOf(panel),
     ));
     let footer = group(
         commands,
         panel,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.footer",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     for (part, name) in [
         (body, "proficiency.body"),
@@ -246,19 +252,18 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     // The server's word stands between the buttons and has two lines, up to the separator.
     let status = commands
         .spawn((
-            Name::new("proficiency.status"),
             bevy::ui_widgets::ScrollArea,
-            Node {
-                height: px(30.),
-                margin: UiRect::top(px(-10.)),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                column_gap: px(5.),
-                align_items: AlignItems::Start,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.status",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    align_items: AlignItems::Start,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             ChildOf(footer),
         ))
         .id();

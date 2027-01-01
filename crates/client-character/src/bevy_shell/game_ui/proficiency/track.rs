@@ -1,5 +1,6 @@
 //! Equipped-weapon progress and the shortcut's unspent-perk indicator.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 use super::super::{StatusBar, parts::HoverText};
 use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry;
@@ -129,15 +130,16 @@ fn project(
         let fill = commands
             .spawn((
                 TrackFill,
-                Name::new("Progress to next weapon level"),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    bottom: px(0.),
-                    height: px(3.),
-                    width: percent(progress as f32),
-                    ..default()
-                },
+                sheet::styled(
+                    "Progress to next weapon level",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(0.),
+                        bottom: px(0.),
+                        width: percent(progress as f32),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::srgb(0.2, 0.6, 0.3)),
                 crate::bevy_shell::local_art::skin::Dress::Progress,
                 bevy::picking::Pickable::IGNORE,

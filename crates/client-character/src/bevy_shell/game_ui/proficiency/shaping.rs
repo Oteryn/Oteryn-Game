@@ -7,6 +7,7 @@ use super::{
     wording::perk,
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::weapon_proficiency_state::{
     COMMAND_TYPE_WEAPON_PROFICIENCY_STATE, Slot, State as Shaped,
 };
@@ -82,17 +83,18 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> V
         commands,
         skins,
         parent,
-        Node {
-            width: px(RIGHT),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            padding: px(8.).all(),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
-            overflow: Overflow::scroll_y(),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.shaping",
+            Node {
+                width: px(RIGHT),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ),
     );
     commands
         .entity(page)
@@ -146,15 +148,16 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_wrap: FlexWrap::Wrap,
-            align_items: AlignItems::Center,
-            column_gap: px(8.),
-            row_gap: px(4.),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.shaping.row",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_wrap: FlexWrap::Wrap,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     )
 }
 
@@ -166,14 +169,13 @@ fn slots(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sh
             commands,
             skins,
             line,
-            Node {
-                width: px(364.),
-                min_height: px(104.),
-                padding: px(6.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.shaping.slot",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         );
         let choice = button(
             commands,
