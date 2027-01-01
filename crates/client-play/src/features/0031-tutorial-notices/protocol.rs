@@ -1,3 +1,5 @@
+#[path = "guide_progress.rs"]
+mod guide_progress;
 use crate::combat_input::PlayCommand;
 use crate::play::{Outbox, Pushed, Stepper, mailbox::lock};
 use oteryn_client_runtime::tutorial_notices::{self, Notice, ServerSaveCountdown, TutorialNotice};

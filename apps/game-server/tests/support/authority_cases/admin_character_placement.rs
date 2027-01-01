@@ -12,14 +12,17 @@ use crate::foundation::{
         AdmissionPublicationPurposeV1, AdmissionPublicationSourceV1,
     },
 };
-use crate::production_server::node::{OfflineCharacterAdminReply, execute_offline_character_admin, uuid_text};
+use crate::production_server::node::{
+    OfflineCharacterAdminReply, execute_offline_character_admin, uuid_text,
+};
 use oteryn_admin_contracts::{
     EffectApprovalEvidence, ErrorCode as E, NodeAdminReply, NodeAdminRequest, NodeReceipt,
     PlacementParams, Request, effect_command_digest, effect_intent_digest, sign,
 };
 use oteryn_gameplay_durability::{
     admin_effects::{
-        Attempt, AttemptError, EffectLedgerRead, authorize_effect, read_effect_ledger, register_effect_attempt,
+        Attempt, AttemptError, EffectLedgerRead, authorize_effect, read_effect_ledger,
+        register_effect_attempt,
     },
     durability::{
         CheckoutOutcome, DurabilityRoot,
@@ -52,11 +55,16 @@ async fn exercise_control_placement(h: &Harness, channel: bool) -> TestResult {
     let (draft, _) = setup(h, channel).await?;
     install_policy(h).await?;
     install_grants(h, &draft, true).await?;
-    let previous_admission = if channel { None } else { Some(seed_offline_guard(h).await?) };
+    let previous_admission = if channel {
+        None
+    } else {
+        Some(seed_offline_guard(h).await?)
+    };
 
     // Startup options set the effective role on every pooled connection used by the CLI executor.
     let control = DurabilityRoot::connect_test_runtime(&format!(
-        "{}?options[role]=oteryn_game_control", h.database.url
+        "{}?options[role]=oteryn_game_control",
+        h.database.url
     ))?;
     assert!(control.maintain_ready_once().await?);
     let CheckoutOutcome::Acquired(mut connection) = control.checkout_ready().checkout_outcome()
@@ -69,7 +77,9 @@ async fn exercise_control_placement(h: &Harness, channel: bool) -> TestResult {
     assert_eq!(role, "oteryn_game_control");
     assert_eq!(
         connection
-            .return_to_pool_observed_until(std::time::Instant::now() + std::time::Duration::from_secs(5))
+            .return_to_pool_observed_until(
+                std::time::Instant::now() + std::time::Duration::from_secs(5)
+            )
             .await,
         sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
     );
@@ -112,7 +122,10 @@ async fn exercise_control_placement(h: &Harness, channel: bool) -> TestResult {
     if let Some(key) = previous_admission {
         control.await_ready().await?;
         let rows = AdmissionGuardStore::from_root(control).load(&[key]).await?;
-        let guard = rows.first().and_then(Option::as_ref).ok_or("missing rebound admission guard")?;
+        let guard = rows
+            .first()
+            .and_then(Option::as_ref)
+            .ok_or("missing rebound admission guard")?;
         assert_eq!(guard.publication_revision, 2);
         assert!(matches!(
             &guard.state,
@@ -130,7 +143,9 @@ async fn seed_offline_guard(h: &Harness) -> TestResult<AdmissionAuthorityGuardKe
     );
     let change = AdmissionAuthorityPublicationChangeV1 {
         key: key.clone(),
-        precondition: AdmissionPublicationPreconditionV1::Bootstrap { restored_publication_high_water: None },
+        precondition: AdmissionPublicationPreconditionV1::Bootstrap {
+            restored_publication_high_water: None,
+        },
         publication_revision: 1,
         source: AdmissionPublicationSourceV1 {
             authority: COMPOSITION_SOURCE_AUTHORITY.into(),
@@ -191,11 +206,18 @@ fn placement_control_cannot_write_protected_tables_directly() -> TestResult {
             "INSERT INTO admin_node_receipts(operation_id) SELECT NULL::uuid WHERE false",
         ] {
             let mut tx = h.pool.begin().await?;
-            sqlx::query("SET LOCAL ROLE oteryn_game_control").execute(&mut *tx).await?;
-            let denied = sqlx::query(sqlx::AssertSqlSafe(statement)).execute(&mut *tx).await;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *tx)
+                .await?;
+            let denied = sqlx::query(sqlx::AssertSqlSafe(statement))
+                .execute(&mut *tx)
+                .await;
             tx.rollback().await?;
-            assert!(matches!(denied, Err(sqlx::Error::Database(ref error))
-                if error.code().as_deref()==Some("42501")), "{statement}: {denied:?}");
+            assert!(
+                matches!(denied, Err(sqlx::Error::Database(ref error))
+                if error.code().as_deref()==Some("42501")),
+                "{statement}: {denied:?}"
+            );
         }
         Ok(())
     })
@@ -207,7 +229,10 @@ fn placement_runtime_can_close_proven_refusal_only_for_its_route() -> TestResult
         let (draft, _) = setup(h, true).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
-        assert!(matches!(register(h, &draft).await?, Ok(Attempt::Registered)));
+        assert!(matches!(
+            register(h, &draft).await?,
+            Ok(Attempt::Registered)
+        ));
         let mut own = draft.clone();
         own.request_id = uuid(98);
         own.admin_operation_id = uuid(99);
@@ -223,66 +248,91 @@ fn placement_runtime_can_close_proven_refusal_only_for_its_route() -> TestResult
         signed(&mut other)?;
         let other_agent = "other-placement-agent";
         let mut setup = h.pool.begin().await?;
-        assert!(sqlx::query_scalar::<_, bool>("SELECT game_admin_set_effect_owner($1,$2,1)")
-            .bind(format!("world/{}", uuid(OTHER_WORLD)))
-            .bind(other_agent)
-            .fetch_one(&mut *setup)
-            .await?);
-        assert!(matches!(register_effect_attempt(
-            &mut setup, &serde_json::to_value(&other)?,
-            &effect_command_digest(&other).map_err(fixture::debug)?, other_agent, 1,
-        ).await, Ok(Attempt::Registered)));
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT game_admin_set_effect_owner($1,$2,1)")
+                .bind(format!("world/{}", uuid(OTHER_WORLD)))
+                .bind(other_agent)
+                .fetch_one(&mut *setup)
+                .await?
+        );
+        assert!(matches!(
+            register_effect_attempt(
+                &mut setup,
+                &serde_json::to_value(&other)?,
+                &effect_command_digest(&other).map_err(fixture::debug)?,
+                other_agent,
+                1,
+            )
+            .await,
+            Ok(Attempt::Registered)
+        ));
         sqlx::query("INSERT INTO game_admin_runtime_refusal_routes VALUES(session_user,$1)")
-            .bind(format!("world/{}",uuid(WORLD))).execute(&mut *setup).await?;
+            .bind(format!("world/{}", uuid(WORLD)))
+            .execute(&mut *setup)
+            .await?;
         setup.commit().await?;
 
         let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
+        sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+            .execute(&mut *tx)
+            .await?;
         let can_read: bool = sqlx::query_scalar(
             "SELECT has_table_privilege(current_user, 'admin_effect_attempts', 'SELECT')",
-        ).fetch_one(&mut *tx).await?;
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         assert!(!can_read);
-        for (id,expected) in [(&other.request_id,false),(&draft.request_id,false),(&own.request_id,true)] {
-            let result: Option<Value> = sqlx::query_scalar("SELECT game_admin_reconcile_runtime_refusal($1::uuid)")
-                .bind(id).fetch_one(&mut *tx).await?;
-            assert_eq!(result.is_some(),expected);
-            if let Some(result)=result {
-                assert_eq!(result["reason"],"ADM_EXPIRED");
+        for (id, expected) in [
+            (&other.request_id, false),
+            (&draft.request_id, false),
+            (&own.request_id, true),
+        ] {
+            let result: Option<Value> =
+                sqlx::query_scalar("SELECT game_admin_reconcile_runtime_refusal($1::uuid)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            assert_eq!(result.is_some(), expected);
+            if let Some(result) = result {
+                assert_eq!(result["reason"], "ADM_EXPIRED");
             }
         }
         tx.commit().await?;
         let states: Vec<String> = sqlx::query_scalar(
             "SELECT state FROM admin_effect_attempts WHERE request_id IN ($1::uuid,$2::uuid) ORDER BY request_id",
         ).bind(&own.request_id).bind(&other.request_id).fetch_all(&h.pool).await?;
-        assert_eq!(states, ["no_effect","pending"]);
+        assert_eq!(states, ["no_effect", "pending"]);
         Ok(())
     })
 }
 
 #[test]
 fn admin_placement_refuses_unreconciled_recovery_fence() -> TestResult {
-    run_case("placement_stale_recovery_ch", async |h| stale_placement(h, true).await)?;
-    run_world_case("placement_stale_recovery_world", async |h| stale_placement(h, false).await)
+    run_case("placement_stale_recovery_ch", async |h| {
+        stale_placement(h, true).await
+    })?;
+    run_world_case("placement_stale_recovery_world", async |h| {
+        stale_placement(h, false).await
+    })
 }
 
 async fn stale_placement(h: &Harness, channel: bool) -> TestResult {
-        let (draft, _) = setup(h, channel).await?;
-        install_policy(h).await?;
-        install_grants(h, &draft, true).await?;
-        let preview = complete(deliver(h, &draft).await?)?;
-        let command = approve(h, &draft, preview).await?;
+    let (draft, _) = setup(h, channel).await?;
+    install_policy(h).await?;
+    install_grants(h, &draft, true).await?;
+    let preview = complete(deliver(h, &draft).await?)?;
+    let command = approve(h, &draft, preview).await?;
 
-        advance_recovery_file(h)?;
-        assert_refused(deliver(h, &command).await?, E::AdmTargetUnavailable);
-        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
-        let attempt: String = sqlx::query_scalar(
-            "SELECT state FROM admin_effect_attempts WHERE request_id=$1::uuid",
-        )
-        .bind(&command.request_id)
-        .fetch_one(&h.pool)
-        .await?;
-        assert_eq!(attempt, "pending");
-        Ok(())
+    advance_recovery_file(h)?;
+    assert_refused(deliver(h, &command).await?, E::AdmTargetUnavailable);
+    assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+    let attempt: String =
+        sqlx::query_scalar("SELECT state FROM admin_effect_attempts WHERE request_id=$1::uuid")
+            .bind(&command.request_id)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(attempt, "pending");
+    Ok(())
 }
 
 pub(super) fn advance_recovery_file(h: &Harness) -> TestResult {
@@ -290,7 +340,11 @@ pub(super) fn advance_recovery_file(h: &Harness) -> TestResult {
     let predecessor = seal.record().recovery_generation;
     let issued_at = (seal.record().issued_at + 1).max(u64::try_from(super::now_secs()?)?);
     drop(seal);
-    drop(h.recovery.begin_recovery(predecessor, id(96), issued_at).map_err(fixture::debug)?);
+    drop(
+        h.recovery
+            .begin_recovery(predecessor, id(96), issued_at)
+            .map_err(fixture::debug)?,
+    );
     Ok(())
 }
 
@@ -309,8 +363,13 @@ fn admin_placement_replays_lost_reply_after_source_channel_revoke() -> TestResul
         expired.issued_at = utc(h, -90).await?;
         expired.expires_at = utc(h, -30).await?;
         signed(&mut expired)?;
-        assert!(matches!(register(h, &expired).await?, Ok(Attempt::Registered)));
-        let OfflineCharacterAdminReply::NoEffect(original_refusal) = offline_reply(h, expired.clone()).await else {
+        assert!(matches!(
+            register(h, &expired).await?,
+            Ok(Attempt::Registered)
+        ));
+        let OfflineCharacterAdminReply::NoEffect(original_refusal) =
+            offline_reply(h, expired.clone()).await
+        else {
             return Err("expired placement did not seal a refusal".into());
         };
         revoke_source(h).await?;
@@ -319,7 +378,10 @@ fn admin_placement_replays_lost_reply_after_source_channel_revoke() -> TestResul
         let OfflineCharacterAdminReply::NoEffect(refusal) = offline_reply(h, expired).await else {
             return Err("revoking the Channel hid the retained refusal".into());
         };
-        assert_eq!(serde_json::to_vec(&refusal)?, serde_json::to_vec(&original_refusal)?);
+        assert_eq!(
+            serde_json::to_vec(&refusal)?,
+            serde_json::to_vec(&original_refusal)?
+        );
 
         let mut changed = command;
         changed.signature.push('x');
@@ -1270,10 +1332,17 @@ fn admin_placement_stale_destination_fence_refuses_approved_commit() -> TestResu
         fixture::publish_readiness_for_scope(&h.pool, &h.root, &h.node, 1, destination).await?;
         assert_refused(deliver(h, &command).await?, E::AdmPreviewStale);
         let mut different = command.clone();
-        different.reason.as_mut().ok_or("missing case")?.text.push('!');
+        different
+            .reason
+            .as_mut()
+            .ok_or("missing case")?
+            .text
+            .push('!');
         signed(&mut different)?;
         assert_refused(socket(h, different).await, E::AdmIdempotencyConflict);
-        let retained = ledger(h, &command, None).await?.ok_or("missing refusal ledger")?;
+        let retained = ledger(h, &command, None)
+            .await?
+            .ok_or("missing refusal ledger")?;
         assert_eq!(retained["status"], "no_effect");
         assert_eq!(retained["receipt"]["reason"], "ADM_PREVIEW_STALE");
         let replay = offline_reply(h, command).await;
@@ -1297,7 +1366,10 @@ fn admin_placement_expired_delivery_can_be_sealed_and_never_reissued() -> TestRe
         let live_expiry = command.expires_at.clone();
         command.expires_at = utc(h, -1).await?;
         signed(&mut command)?;
-        assert!(matches!(register(h, &command).await?, Ok(Attempt::Registered)));
+        assert!(matches!(
+            register(h, &command).await?,
+            Ok(Attempt::Registered)
+        ));
         assert_eq!(
             ledger(h, &command, None)
                 .await?
@@ -1640,7 +1712,10 @@ async fn offline_reply(h: &Harness, request: Request) -> OfflineCharacterAdminRe
     };
     execute_offline_character_admin(
         &h.root,
-        NodeAdminRequest { agent_id: AGENT.into(), request },
+        NodeAdminRequest {
+            agent_id: AGENT.into(),
+            request,
+        },
         scope,
         &seal,
     )
@@ -1731,4 +1806,41 @@ async fn consume_at_admission(h: &Harness, channel: u8, sequence: u8) -> Result<
     .bind(format!("{sequence:02x}")).bind(uuid(sequence+90)).bind(uuid(ACCOUNT)).bind(uuid(CHARACTER))
     .bind(uuid(WORLD)).bind(uuid(channel)).bind(i64::from(sequence))
     .execute(&h.pool).await.map(|_| ())
+}
+
+/// A World transfer names no Channel, and with two of them nothing may choose one for it.
+#[test]
+fn admin_placement_world_refuses_a_destination_with_two_channels() -> TestResult {
+    run_world_case("placement_two_channels", async |h| {
+        const SECOND: u8 = DESTINATION + 2;
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        // One Channel in the destination World: the preview knows where the Character goes.
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants VALUES(session_user,$1::uuid,$2::uuid,1)",
+        )
+        .bind(uuid(OTHER_WORLD))
+        .bind(uuid(SECOND))
+        .execute(&h.pool)
+        .await?;
+        assert!(matches!(
+            h.writer
+                .submit(&AssignmentRequest {
+                    operation_key: OperationKey::from_bytes([SECOND; 32]),
+                    actor: ControlActor::new("oteryn_test_admin").map_err(fixture::debug)?,
+                    command: AssignmentCommand::Assign {
+                        scope: scope(OTHER_WORLD, SECOND)?,
+                        target: h.node.fact()
+                    },
+                })
+                .await
+                .map_err(fixture::debug)?,
+            AssignmentOutcome::Committed(_)
+        ));
+        assert_refused(deliver(h, &command).await?, E::AdmTargetUnavailable);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
 }

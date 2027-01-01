@@ -67,7 +67,8 @@ impl SourceDeathContext {
             return Ok(false);
         };
         if !rule.admits_protected_survivors(self.protected_victory.map(|(_, survived)| survived))
-            || (rule.protected_victory.is_some() && !matches!(self.scope, RuntimeScopeRefV1::Instance { .. }))
+            || (rule.protected_victory.is_some()
+                && !matches!(self.scope, RuntimeScopeRefV1::Instance { .. }))
             || self.scope != fence.runtime_scope
             || self.scope_generation != fence.scope_ownership_generation.get()
             || self.character != *fence.character_id.as_bytes()
@@ -83,7 +84,11 @@ impl SourceDeathContext {
             return Ok(false);
         }
         if let Some((died_at, _)) = self.protected_victory {
-            let RuntimeScopeRefV1::Instance { world_id, instance_id } = self.scope else {
+            let RuntimeScopeRefV1::Instance {
+                world_id,
+                instance_id,
+            } = self.scope
+            else {
                 return Ok(false);
             };
             // The captured time must belong to this character's admitted attempt.
@@ -143,8 +148,13 @@ pub(super) async fn grant_prepare_achievement(
     occurrence: &[u8],
 ) -> StoredResult<()> {
     super::super::account_achievement::grant_missing(
-        tx, character, &[rule.achievement], "oteryn:quest-prepare-death", occurrence,
-    ).await
+        tx,
+        character,
+        &[rule.achievement],
+        "oteryn:quest-prepare-death",
+        occurrence,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -172,7 +182,7 @@ mod tests {
             lease_generation: 9,
             position: [33116, 32408, -7],
             dealt_damage: true,
-protected_victory: None,
+            protected_victory: None,
             top_damage_character: None,
         };
         let mut legacy = [0xa5; 33];

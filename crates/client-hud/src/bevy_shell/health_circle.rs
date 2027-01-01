@@ -242,9 +242,13 @@ fn project(
             [102, 51, 0],
             [255, 255, 51],
         ];
-        // The server sends what is left of the shield; the highest amount seen is its size.
-        let shield = play.link.actor_live_state().shield_capacity();
-        *shield_seen = shield.map_or(0, |left| left.max(*shield_seen));
+        // An old server sends only what is left of the shield; then the highest amount seen is
+        // its size.
+        let held = play.link.actor_live_state().shield_capacity();
+        *shield_seen = held.map_or(0, |shield| {
+            (shield.maximum).unwrap_or_else(|| shield.remaining.max(*shield_seen))
+        });
+        let shield = held.map(|shield| shield.remaining);
         let [r, g, b] = colours.get(skill_index).copied().unwrap_or(colours[0]);
         let opacity = f32::from(preferences.arcs.opacity) / 100.;
         let empty_colour = Color::srgb_u8(40, 40, 40).with_alpha(opacity * 0.5);

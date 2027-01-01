@@ -95,6 +95,8 @@ pub struct Charms {
     pub minor: bool,
     pub points: u32,
     pub echoes: u32,
+    /// What the character earned so far of the points and of the echoes, and the most of each.
+    pub earned: Option<[(u32, u32); 2]>,
     pub slots: (usize, Option<u32>),
     pub chosen: Option<Chosen>,
     /// The price of a reset, once the character's level is known.
@@ -466,7 +468,13 @@ pub fn charms(panel: &Panel, view: &View, (level, gold): (Option<u32>, Option<u6
         .and_then(|id| tiles.iter().position(|tile| tile.id == id))
         .unwrap_or(0);
     let expansion = charms.assignment_slot_limit.is_none();
-    let price = |intent| fee(intent, level?, expansion).filter(|_| panel.reply.is_some());
+    let totals = panel.reply.as_ref().and_then(|reply| reply.totals.as_ref());
+    let free = totals.is_some_and(|totals| totals.first_reset_free);
+    let price = |intent| match intent {
+        // The server takes nothing for the first reset of a character.
+        Intent::ResetAll if free => Some(0),
+        _ => fee(intent, level?, expansion).filter(|_| panel.reply.is_some()),
+    };
     let affordable = |intent| price(intent).is_none_or(|price| covers(gold, price));
     let chosen = tiles.get(index).and_then(|tile| {
         let charm = (charms.charms.iter()).find(|charm| charm.charm.get() == tile.id)?;
@@ -501,6 +509,12 @@ pub fn charms(panel: &Panel, view: &View, (level, gold): (Option<u32>, Option<u6
         minor: view.minor,
         points: charms.charm_points_available,
         echoes: charms.minor_charm_echoes_available,
+        earned: totals.map(|totals| {
+            [
+                (totals.points_earned, totals.bestiary_max),
+                (totals.echoes_earned, totals.echoes_max),
+            ]
+        }),
         slots: (
             (charms.charms.iter())
                 .filter(|charm| charm.assigned_race.is_some())

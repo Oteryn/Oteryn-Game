@@ -129,6 +129,7 @@ impl Book {
             effect_active: true,
         };
         encode_charm_progression_reply(&CharmProgressionReply {
+            totals: None,
             outcome,
             fee_gold: 0,
             bestiary: [TROLL, RAT]

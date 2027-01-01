@@ -1,5 +1,6 @@
 use super::*;
 
+mod as_in_tibia;
 mod batch16_clicks;
 mod batch23_tracker;
 mod calm;
@@ -216,7 +217,7 @@ fn prey_three_slots_states() -> TestResult {
     assert!(
         texts
             .iter()
-            .any(|s| s.contains("dragon · Damage +19% · 7/10 · 01:01"))
+            .any(|s| s.contains("Dragon · Damage +19% · 7/10 · 01:01"))
     );
     click(&mut app, Kind::Reroll(2))?;
     assert!(commands.try_recv().is_err());
@@ -756,7 +757,7 @@ fn prey_tracker_stays_visible_after_closing_prey() -> TestResult {
         .get::<Text>(tracker)
         .ok_or("tracker contents")?
         .0;
-    assert!(text.contains("dragon") && text.contains("19%") && text.contains("01:01"));
+    assert!(text.contains("Dragon") && text.contains("19%") && text.contains("01:01"));
     // The third slot is locked, so the tracker has no row for it.
     assert!(named(&mut app, "prey.tracker.value.3").is_err());
     Ok(())

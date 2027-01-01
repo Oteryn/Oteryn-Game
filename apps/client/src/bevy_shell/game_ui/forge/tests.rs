@@ -383,7 +383,7 @@ fn forge_paid_result_refreshes_balances_without_resubmitting() -> Result<(), Err
     assert_eq!(command.kind, wire::COMMAND_TYPE_FORGE_PREVIEW);
     assert!(matches!(
         wire::Request::decode(&command.payload).map(|request| request.selection),
-        Some(wire::Selection::Browse { after: 0 })
+        Some(wire::Selection::BrowseSlots { after: 0 })
     ));
     assert!(current(&app)?.retry.is_none());
     assert!(matches!(
@@ -419,7 +419,7 @@ fn forge_result_timeout_refresh() -> Result<(), Error> {
     };
     assert!(matches!(
         wire::Request::decode(&c.payload).map(|r| r.selection),
-        Some(wire::Selection::Browse { after: 0 })
+        Some(wire::Selection::BrowseSlots { after: 0 })
     ));
     assert_eq!(current(&app)?.retry, Some(paid));
     assert!(current(&app)?.pending);
@@ -499,7 +499,7 @@ fn forge_shortcut_opens_and_requests_data() -> Result<(), Error> {
     app.update();
     assert!(current(&app)?.open);
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(c) if wire::Request::decode(&c.payload).is_some_and(|r| r.selection == wire::Selection::Browse { after: 0 }))
+        matches!(commands.try_recv()?, PlayCommand::Feature(c) if wire::Request::decode(&c.payload).is_some_and(|r| r.selection == wire::Selection::BrowseSlots { after: 0 }))
     );
     Ok(())
 }
@@ -645,6 +645,7 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
                 bonus: 3,
                 resources: None,
             },
+            Some("2026-12-01 09:05:07".into()),
         ),
         (
             7,
@@ -656,11 +657,13 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
                 bonus: 0,
                 resources: None,
             },
+            None,
         ),
     ]));
     let (mut app, _, _) = fixture(p)?;
     open(&mut app, Tab::History)?;
     for text in [
+        "2026-12-01 09:05",
         "Successful",
         "The used gold was not consumed.",
         "Failed",
@@ -732,7 +735,7 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
                 } else {
                     Operation::ConvergenceTransfer
                 };
-                (index, receipt(operation))
+                (index, receipt(operation), None)
             })
             .collect(),
     ));
@@ -819,12 +822,15 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
     apply_preview(
         &outbox,
         commands.try_recv()?,
-        wire::Payload::Page(wire::Page {
-            after: 0,
-            next: None,
-            items: vec![item(2, 1)?, item(3, 1)?],
-            resources,
-        }),
+        wire::Payload::SlotPage(
+            wire::Page {
+                after: 0,
+                next: None,
+                items: vec![item(2, 1)?, item(3, 1)?],
+                resources,
+            },
+            vec![5, 5],
+        ),
     )?;
     app.update();
     // Gold in the bank counts only where it can be spent.
@@ -926,12 +932,15 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
     apply_preview(
         &outbox,
         commands.try_recv()?,
-        wire::Payload::Page(wire::Page {
-            after: 0,
-            next: None,
-            items: vec![quote.first.clone(), quote.second.clone()],
-            resources: quote.resources,
-        }),
+        wire::Payload::SlotPage(
+            wire::Page {
+                after: 0,
+                next: None,
+                items: vec![quote.first.clone(), quote.second.clone()],
+                resources: quote.resources,
+            },
+            vec![5, 5],
+        ),
     )?;
     app.update();
     close_result(&mut app)?;
@@ -954,33 +963,6 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
     Ok(())
 }
 
-#[test]
-fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Result<(), Error> {
-    // audit row L12-187
-    let mut p = panel()?;
-    p.open = true;
-    let (mut app, mut commands, outbox) = fixture(p)?;
-    click(&mut app, Kind::Submit)?;
-    let PlayCommand::ServerMechanic(submit) = commands.try_recv()? else {
-        return Err("forge submit".into());
-    };
-    assert_eq!(
-        Request::decode(&submit.payload).ok_or("request")?.operation,
-        Operation::Fusion
-    );
-    // The terminal receipt was lost. Re-entry replaces the ambiguous pending view, then history is
-    // requested through the same production action path; no second mutation is dispatched.
-    let mut reentered = current(&app)?;
-    reentered.pending = false;
-    outbox.bevy_forge_test_panel(reentered);
-    app.update();
-    open(&mut app, Tab::History)?;
-    let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
-    assert_eq!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::Fusion))).count(), 0);
-    assert!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory))).count() <= 1);
-    Ok(())
-}
-
 #[path = "batch40_funds.rs"]
 mod batch40_funds;
 #[path = "batch7_fusion.rs"]
@@ -991,5 +973,9 @@ mod conversion_cases;
 mod late_reply_cases;
 #[path = "layout_cases.rs"]
 mod layout_cases;
+#[path = "reconnect_cases.rs"]
+mod reconnect_cases;
 #[path = "window_clicks.rs"]
 mod window_clicks;
+#[path = "words_cases.rs"]
+mod words_cases;

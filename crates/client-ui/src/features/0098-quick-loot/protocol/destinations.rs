@@ -80,8 +80,14 @@ pub fn destination_request(panel: &mut Panel, edit: DestinationEdit) -> Option<F
         None => encode_quick_loot_request(&wire),
     }
     .ok()?;
+    if edit != DestinationEdit::Review {
+        panel.assigned = match edit {
+            DestinationEdit::Set(kind, category, Some(bag)) => Some((kind, category, bag)),
+            _ => None,
+        };
+    }
     panel.pending = Some(Action::Managed(edit));
-    panel.feedback = tr!("Waiting for the server").into();
+    panel.feedback.clear();
     Some(FeatureCommand {
         capability: CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
         kind: action.command_type(),
@@ -116,6 +122,19 @@ pub fn apply_destination_result(panel: &mut Panel, command: u32, reply: &GatedCo
             }
         } else if review {
             if let Ok(saved) = decode_quick_loot_destinations(&reply.payload) {
+                // The server names a container by its own number: the first answer after the
+                // player chose one tells which number the chosen container has.
+                if let Some((kind, category, bag)) = panel.assigned.take()
+                    && let Some(id) = match kind {
+                        DestinationKind::Loot => &saved.loot,
+                        DestinationKind::Obtain => &saved.obtain,
+                    }
+                    .iter()
+                    .find(|entry| entry.category == category)
+                    .and_then(|entry| entry.recipient_id)
+                {
+                    panel.bags.insert(id, bag);
+                }
                 panel.saved_destinations = Some(saved);
                 panel.feedback.clear();
                 return;
@@ -126,5 +145,6 @@ pub fn apply_destination_result(panel: &mut Panel, command: u32, reply: &GatedCo
             return;
         }
     }
-    panel.feedback = tr!("Loot request refused or invalid reply; try again").into();
+    panel.assigned = None;
+    panel.feedback = tr!("Sorry, not possible.").into();
 }

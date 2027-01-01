@@ -16,6 +16,8 @@ pub struct GameplayPreferences {
     pub confirm_stow_container: bool,
     /// Off, the client confirms the server's quote for the managed move it asked for.
     pub confirm_managed_move: bool,
+    /// A container opens with all its rows, not only with the filled ones.
+    pub open_containers_maximised: bool,
 }
 
 /// The values of `loot_click`; 0 leaves looting to the menu and 3 is the left click.
@@ -39,6 +41,7 @@ impl Default for GameplayPreferences {
             secondary_click_loots_nearby: false,
             confirm_stow_container: true,
             confirm_managed_move: true,
+            open_containers_maximised: false,
         }
     }
 }

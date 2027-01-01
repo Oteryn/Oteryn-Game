@@ -161,12 +161,7 @@ fn restored_filter_mode_is_visible_before_the_first_edit() -> TestResult {
     .map_err(|error| format!("{error:?}"))?;
     outbox.bevy_quick_loot_filter_snapshot(&snapshot)?;
     open(&mut app)?;
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Confirmed: only listed items")
-    );
+    assert_eq!(chosen_filter(&mut app), Some(Mode::Accept));
     assert!(commands.try_recv().is_err());
     Ok(())
 }

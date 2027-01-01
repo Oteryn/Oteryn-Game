@@ -42,6 +42,9 @@ pub struct Shown {
     pub price: u64,
     pub state: u8,
     pub anonymous: bool,
+    expires_at_us: i64,
+    holder_name: Option<String>,
+    occurred_at_us: Option<i64>,
 }
 
 impl Shown {
@@ -58,11 +61,15 @@ impl Shown {
                 OfferState::CreditHeld(_) => 5,
             },
             anonymous: offer.anonymous,
+            expires_at_us: offer.expires_at_us,
+            holder_name: offer.holder_name,
+            occurred_at_us: offer.occurred_at_us,
             definition: Arc::new(offer.definition),
         }
     }
 
-    pub fn row(&self, definition: u32) -> MarketRow {
+    pub fn row(&self, definition: u32, presentation: bool) -> MarketRow {
+        let active = presentation && self.state == 1;
         MarketRow {
             offer: self.id,
             definition,
@@ -74,6 +81,17 @@ impl Shown {
             price: self.price,
             state: self.state,
             anonymous: self.anonymous,
+            expires_at_us: active.then_some(self.expires_at_us),
+            occurred_at_us: if presentation {
+                self.occurred_at_us
+            } else {
+                None
+            },
+            holder_name: if active && !self.anonymous {
+                self.holder_name.clone()
+            } else {
+                None
+            },
         }
     }
 }
@@ -93,6 +111,7 @@ struct OpenOffer {
     remaining: u32,
     side: Side,
     anonymous: bool,
+    holder_name: Option<Arc<str>>,
 }
 
 impl OpenOffer {
@@ -122,6 +141,9 @@ impl OpenOffer {
             price: self.price,
             state: 1,
             anonymous: self.anonymous,
+            expires_at_us: self.expires_at_us,
+            holder_name: self.holder_name.as_deref().map(str::to_owned),
+            occurred_at_us: None,
         }
     }
 }
@@ -277,6 +299,7 @@ impl Market {
         }
         if let Some(known) = self.offers.get_mut(&id) {
             known.remaining = known.remaining.min(offer.remaining);
+            known.holder_name = offer.holder_name.map(Arc::from);
             return;
         }
         let book = self
@@ -292,6 +315,7 @@ impl Market {
             remaining: offer.remaining,
             side: offer.side,
             anonymous: offer.anonymous,
+            holder_name: offer.holder_name.map(Arc::from),
         };
         book.side(open.side).insert(open.rank(id));
         self.own.insert(open.own_rank(id));

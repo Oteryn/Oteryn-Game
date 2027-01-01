@@ -106,6 +106,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
+            marketable: None,
             stack_maximum: None,
         }],
     })

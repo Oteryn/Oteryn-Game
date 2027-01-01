@@ -488,7 +488,9 @@ fn clock_offset_epochs_continue_on_one_tls_session_and_retain_queued_candidates(
         })
         .await?;
         let started = std::time::Instant::now();
-        anchor.send(started).map_err(|_| "clock peer lost its anchor")?;
+        anchor
+            .send(started)
+            .map_err(|_| "clock peer lost its anchor")?;
         let session = client.join_snapshot().game_session_id;
         let mut row = ClockRow::default();
         row.observe(admitted_clock(&mut client)?, started.elapsed())?;
@@ -498,7 +500,10 @@ fn clock_offset_epochs_continue_on_one_tls_session_and_retain_queued_candidates(
             release.notify_one();
             queued.notified().await;
             service_clock_advance(&mut client, &mut row, &mut epochs, started, true).await?;
-            assert_eq!(epochs.offsets[epochs.observed], qualification_step() * epoch);
+            assert_eq!(
+                epochs.offsets[epochs.observed],
+                qualification_step() * epoch
+            );
             assert!(!row.reconnect_due(started.elapsed(), true));
         }
 
@@ -698,17 +703,16 @@ fn m01_peer_operation_services_idle_client_across_three_probes() -> TestResult {
     run_transport(|| async {
         let completed = Arc::new(Notify::new());
         let server_completed = Arc::clone(&completed);
-        let (mut client, peer) =
-            connect_peer(reading(359), 8, move |mut stream| async move {
-                for id in 1..=3 {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    probe(&mut stream, id, 0).await?;
-                }
-                server_completed.notify_one();
-                wait_for_close(&mut stream).await;
-                Ok(())
-            })
-            .await?;
+        let (mut client, peer) = connect_peer(reading(359), 8, move |mut stream| async move {
+            for id in 1..=3 {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                probe(&mut stream, id, 0).await?;
+            }
+            server_completed.notify_one();
+            wait_for_close(&mut stream).await;
+            Ok(())
+        })
+        .await?;
         let session = client.join_snapshot().game_session_id;
         super::super::provisioning::with_peer_liveness(&mut client, async {
             completed.notified().await;

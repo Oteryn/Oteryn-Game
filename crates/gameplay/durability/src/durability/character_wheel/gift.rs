@@ -1,8 +1,8 @@
 //! Fenced snapshots of the existing Wheel's Gift of Life cooldown.
 //! No CharacterRevision is minted: this is a runtime timer snapshot, like item-owner state.
-use crate::durability::db::commit_semantic_read;
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 
 const MAX_REMAINING_MICROS: u64 = 30 * 60 * 60 * 1_000_000;
 

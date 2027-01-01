@@ -30,16 +30,26 @@ fn jimmy_door_requires_the_earned_top_of_the_city_stage_and_pursuit() {
     };
 
     let mut copy = QuestStateCopy::default();
-    copy.tracks.insert(format!("oteryn:quest-progress/storage/{ACTION}"), 1);
+    copy.tracks
+        .insert(format!("oteryn:quest-progress/storage/{ACTION}"), 1);
     assert!(!copy.meets_door_storage(ACTION));
     copy.tracks.insert(STAGE.into(), 0);
     assert!(!copy.meets_door_storage(ACTION));
     copy.tracks.insert(STAGE.into(), 1);
-    assert!(!copy.meets_door_storage(ACTION), "accepting the quest is insufficient");
+    assert!(
+        !copy.meets_door_storage(ACTION),
+        "accepting the quest is insufficient"
+    );
     copy.tracks.insert(PURSUIT.into(), PURSUIT_COMPLETE + 1);
-    assert!(!copy.meets_door_storage(ACTION), "the player lost the trail");
+    assert!(
+        !copy.meets_door_storage(ACTION),
+        "the player lost the trail"
+    );
     copy.tracks.insert(PURSUIT.into(), PURSUIT_COMPLETE);
-    assert!(copy.meets_door_storage(ACTION), "the player followed the trail");
+    assert!(
+        copy.meets_door_storage(ACTION),
+        "the player followed the trail"
+    );
     copy.tracks.remove(PURSUIT);
     for stage in 2..=5 {
         copy.tracks.insert(STAGE.into(), stage);
@@ -330,43 +340,76 @@ fn monk_copy_derives_count_once_and_reserves_projection_capacity_atomically() {
 fn declared_initials_guide_callbacks_without_opening_unearned_storage_doors() {
     use oteryn_gameplay_quests::quest::QuestTrack;
     let key = "oteryn:quest-progress/storage/4500";
-    let catalogue = QuestStateCatalogue::new("content-1", vec![QuestTrack {
-        key: key.into(), quest: "oteryn:quest/initials".into(), initial: 0, min: -1, max: 1,
-    }], vec![]).expect("catalogue");
+    let catalogue = QuestStateCatalogue::new(
+        "content-1",
+        vec![QuestTrack {
+            key: key.into(),
+            quest: "oteryn:quest/initials".into(),
+            initial: 0,
+            min: -1,
+            max: 1,
+        }],
+        vec![],
+    )
+    .expect("catalogue");
     let mut copy = QuestStateCopy::default();
     assert!(copy.project_declared_initials(&catalogue));
     assert_eq!(copy.tracks().get(key), Some(&0));
-    assert!(!copy.meets_door_storage(4500), "virtual progress is not earned storage");
+    assert!(
+        !copy.meets_door_storage(4500),
+        "virtual progress is not earned storage"
+    );
     assert!(copy.project_declared_initials(&catalogue));
     let committed = CommittedQuestTransition {
         hoard_reward: None,
         reward_roll: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Command(command(5, 1)),
-        transition_key: "oteryn:t/initials".into(), quest_key: "oteryn:quest/initials".into(),
+        transition_key: "oteryn:t/initials".into(),
+        quest_key: "oteryn:quest/initials".into(),
         original_character_revision: CharacterRevision::new(1).expect("revision"),
         committed_character_revision: CharacterRevision::new(2).expect("revision"),
-        pinned_content_revision: "content-1".into(), definition_hash: [7; 32], completes: false,
-        changes: vec![QuestTrackChange { track: key.into(), before: 0, after: 0 }], experience: None,
+        pinned_content_revision: "content-1".into(),
+        definition_hash: [7; 32],
+        completes: false,
+        changes: vec![QuestTrackChange {
+            track: key.into(),
+            before: 0,
+            after: 0,
+        }],
+        experience: None,
     };
     assert!(copy.apply(&committed));
-    assert!(copy.meets_door_storage(4500), "a committed zero row has source door semantics");
+    assert!(
+        copy.meets_door_storage(4500),
+        "a committed zero row has source door semantics"
+    );
 }
 
 #[test]
 fn admission_defaults_preserve_stored_progress_and_refuse_overflow_atomically() {
     use oteryn_gameplay_quests::quest::QuestTrack;
     let key = "oteryn:quest-progress/storage/4500";
-    let catalogue = QuestStateCatalogue::new("content-1", vec![QuestTrack {
-        key: key.into(), quest: "oteryn:quest/initials".into(), initial: 0, min: -1, max: 1,
-    }], vec![]).expect("catalogue");
+    let catalogue = QuestStateCatalogue::new(
+        "content-1",
+        vec![QuestTrack {
+            key: key.into(),
+            quest: "oteryn:quest/initials".into(),
+            initial: 0,
+            min: -1,
+            max: 1,
+        }],
+        vec![],
+    )
+    .expect("catalogue");
     let mut copy = QuestStateCopy::default();
     copy.tracks.insert(key.into(), 1);
     assert!(copy.project_declared_initials(&catalogue));
     assert_eq!(copy.tracks().get(key), Some(&1));
     assert!(copy.meets_door_storage(4500));
     let mut full = QuestStateCopy::default();
-    full.tracks.extend((0..QUESTSTATE0_RL_08_TRACKS).map(|i| (format!("oteryn:stored/{i}"), 1)));
+    full.tracks
+        .extend((0..QUESTSTATE0_RL_08_TRACKS).map(|i| (format!("oteryn:stored/{i}"), 1)));
     let before = full.clone();
     assert!(!full.project_declared_initials(&catalogue));
     assert_eq!(full, before);
@@ -376,12 +419,26 @@ fn admission_defaults_preserve_stored_progress_and_refuse_overflow_atomically() 
 fn evaluation_defaults_do_not_seed_unrelated_live_progress() {
     use oteryn_gameplay_quests::quest::QuestTrack;
     let key = "oteryn:quest-progress/storage/4500";
-    let catalogue = QuestStateCatalogue::new("content-1", vec![QuestTrack {
-        key: key.into(), quest: "oteryn:quest/initials".into(), initial: 0, min: -1, max: 1,
-    }], vec![]).expect("catalogue");
+    let catalogue = QuestStateCatalogue::new(
+        "content-1",
+        vec![QuestTrack {
+            key: key.into(),
+            quest: "oteryn:quest/initials".into(),
+            initial: 0,
+            min: -1,
+            max: 1,
+        }],
+        vec![],
+    )
+    .expect("catalogue");
     let copy = QuestStateCopy::default();
     let before = copy.clone();
-    assert_eq!(copy.read_tracks(&catalogue).expect("bounded defaults").get(key), Some(&0));
+    assert_eq!(
+        copy.read_tracks(&catalogue)
+            .expect("bounded defaults")
+            .get(key),
+        Some(&0)
+    );
     assert_eq!(copy, before);
     assert!(copy.tracks().is_empty());
     assert!(!copy.meets_door_storage(4500));
@@ -392,27 +449,58 @@ fn the_evaluation_view_is_built_once_and_dropped_by_a_committed_receipt()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_quests::quest::QuestTrack;
     let key = "oteryn:quest-progress/storage/4500";
-    let catalogue = QuestStateCatalogue::new("content-1", vec![QuestTrack {
-        key: key.into(), quest: "oteryn:quest/initials".into(), initial: 0, min: -1, max: 1,
-    }], vec![]).map_err(|error| format!("{error:?}"))?;
+    let catalogue = QuestStateCatalogue::new(
+        "content-1",
+        vec![QuestTrack {
+            key: key.into(),
+            quest: "oteryn:quest/initials".into(),
+            initial: 0,
+            min: -1,
+            max: 1,
+        }],
+        vec![],
+    )
+    .map_err(|error| format!("{error:?}"))?;
     let mut copy = QuestStateCopy::default();
     let first = copy.read_tracks(&catalogue).ok_or("bounded defaults")?;
     let again = copy.read_tracks(&catalogue).ok_or("bounded defaults")?;
-    assert!(Arc::ptr_eq(&first, &again), "one line's owners share one view");
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "one line's owners share one view"
+    );
     let committed = CommittedQuestTransition {
         hoard_reward: None,
         reward_roll: None,
         character_id: CharacterId::from_bytes(id(1)).map_err(|error| format!("{error:?}"))?,
         cause: QuestCause::Command(command(5, 1)),
-        transition_key: "oteryn:t/initials".into(), quest_key: "oteryn:quest/initials".into(),
-        original_character_revision: CharacterRevision::new(1).map_err(|error| format!("{error:?}"))?,
-        committed_character_revision: CharacterRevision::new(2).map_err(|error| format!("{error:?}"))?,
-        pinned_content_revision: "content-1".into(), definition_hash: [7; 32], completes: false,
-        changes: vec![QuestTrackChange { track: key.into(), before: 0, after: 1 }], experience: None,
+        transition_key: "oteryn:t/initials".into(),
+        quest_key: "oteryn:quest/initials".into(),
+        original_character_revision: CharacterRevision::new(1)
+            .map_err(|error| format!("{error:?}"))?,
+        committed_character_revision: CharacterRevision::new(2)
+            .map_err(|error| format!("{error:?}"))?,
+        pinned_content_revision: "content-1".into(),
+        definition_hash: [7; 32],
+        completes: false,
+        changes: vec![QuestTrackChange {
+            track: key.into(),
+            before: 0,
+            after: 1,
+        }],
+        experience: None,
     };
     assert!(copy.apply(&committed));
-    assert_eq!(copy.read_tracks(&catalogue).ok_or("bounded defaults")?.get(key), Some(&1));
-    assert_eq!(first.get(key), Some(&0), "a view already read stays as it was");
+    assert_eq!(
+        copy.read_tracks(&catalogue)
+            .ok_or("bounded defaults")?
+            .get(key),
+        Some(&1)
+    );
+    assert_eq!(
+        first.get(key),
+        Some(&0),
+        "a view already read stays as it was"
+    );
     Ok(())
 }
 

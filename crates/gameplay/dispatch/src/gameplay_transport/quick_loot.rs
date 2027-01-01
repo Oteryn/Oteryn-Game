@@ -41,6 +41,14 @@ pub(super) async fn append_filter_snapshot<A: FreshAdmissionAuthority>(
 
 macro_rules! authority_methods {
     () => {
+        fn quick_loot_bag(
+            &self,
+            _admitted: AdmittedSession,
+            _obtain: bool,
+            _category: u8,
+        ) -> impl std::future::Future<Output = Option<[u8; 16]>> {
+            async { None }
+        }
         fn quick_loot_filter_snapshot_available(&self) -> bool {
             false
         }
@@ -122,6 +130,25 @@ macro_rules! composed_methods {
                 .and_then(|native| native.item_index())
                 .is_some_and(|index| !index.is_empty())
         }
+        async fn quick_loot_bag(
+            &self,
+            admitted: connection::AdmittedSession,
+            obtain: bool,
+            category: u8,
+        ) -> Option<[u8; 16]> {
+            self.root
+                .read_quick_loot_bag(
+                    self.character,
+                    self.holder,
+                    admitted.item_fence?,
+                    admitted.channel_id,
+                    obtain,
+                    category,
+                )
+                .await
+                .ok()
+                .flatten()
+        }
         async fn quick_loot_filter_snapshot(
             &self,
             admitted: connection::AdmittedSession,
@@ -193,7 +220,10 @@ macro_rules! composed_methods {
             Some((
                 status,
                 if status == crate::foundation::CommandStatus::Rejected {
-                    oteryn_protocol_oteryn::quick_loot::QuickLootResult { items: Vec::new(), committed_corpse_count: None }
+                    oteryn_protocol_oteryn::quick_loot::QuickLootResult {
+                        items: Vec::new(),
+                        committed_corpse_count: None,
+                    }
                 } else {
                     oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&result).ok()?
                 },
@@ -210,7 +240,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         input: QuickLootInput<'_>,
     ) -> Option<(CommandStatus, Vec<u8>)> {
-        self.execute_quick_loot_with_view(admitted, command, input, None).await
+        self.execute_quick_loot_with_view(admitted, command, input, None)
+            .await
     }
 
     pub(super) async fn execute_quick_loot_with_view(
@@ -238,9 +269,14 @@ mod target_tests {
         let loot = [8; 16];
         let mut table = ItemHandleTable::default();
         table
-            .replace(View::Container, &[ItemKey::Instance(corpse), ItemKey::Instance(loot)])
+            .replace(
+                View::Container,
+                &[ItemKey::Instance(corpse), ItemKey::Instance(loot)],
+            )
             .map_err(|error| format!("{error:?}"))?;
-        let handle = table.handle(&ItemKey::Instance(loot)).ok_or("loot handle")?;
+        let handle = table
+            .handle(&ItemKey::Instance(loot))
+            .ok_or("loot handle")?;
         let request = wire::QuickLootRequest {
             action: wire::QuickLootAction::Click,
             corpse: Some(wire::encode_target_handle(handle)),

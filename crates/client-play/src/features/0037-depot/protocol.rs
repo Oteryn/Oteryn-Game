@@ -76,6 +76,7 @@ impl Outbox {
         oteryn_client_ui::depot::apply_container(&mut mailbox.depot, outcome);
         if outcome == Some(ContainerViewOutcome::Opened) {
             // The existing inventory windows project the server's domain-14 view.
+            mailbox.containers.inbox_opened();
             mailbox.depot.open = false;
         }
         Ok(())

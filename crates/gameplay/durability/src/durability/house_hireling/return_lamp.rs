@@ -1,4 +1,3 @@
-use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_inbox::{
     RewardClaimInboxError, RewardClaimInboxMintRequest, RewardClaimInboxOutcome,
@@ -13,6 +12,7 @@ use super::super::item_transfer::{
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::{fence, model, receipts};
+use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::hireling::management::{Refusal, Reply, Request};
 use sqlx::{Postgres, Transaction};
 
@@ -193,7 +193,10 @@ impl DurabilityRoot {
                         return Ok(Reply::Refused(Refusal::Stale));
                     }
                     receipts::write(&mut tx, &current, command, None, digest, &reply, None).await?;
-                    super::super::db::house_command_ordinal_issued(current.game_session_id, command);
+                    super::super::db::house_command_ordinal_issued(
+                        current.game_session_id,
+                        command,
+                    );
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(reply)
                 })

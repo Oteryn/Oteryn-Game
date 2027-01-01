@@ -5,12 +5,12 @@ mod coins;
 #[path = "state/details.rs"]
 pub mod details;
 mod input;
-pub use coins::{CoinPanel, coin_control, coin_result, coin_text};
+pub use coins::{CoinEntry, CoinOffer, CoinPanel, coin_control, coin_result, coin_text};
 mod protocol;
 mod state;
 mod view;
 pub use input::{coin_open_key, edit_details, open_key};
-pub use protocol::{Intent, apply_result, request};
+pub use protocol::{Intent, apply_result, carried_out, request};
 pub use state::{Described, MarketPanel, MarketView};
 pub use view::{coin_panel_text, panel_text, row_text, table_selection, visible_rows};
 

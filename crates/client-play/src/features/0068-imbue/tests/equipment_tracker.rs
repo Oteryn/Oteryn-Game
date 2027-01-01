@@ -347,3 +347,80 @@ fn inspect_equipment_groups(mixed: bool) -> Result<crate::play::PlayLink, String
     }
     Ok(link)
 }
+
+#[test]
+fn an_open_item_inspection_keeps_its_item_while_the_tracker_reads_the_gear() -> Result<(), String> {
+    use crate::play::mailbox::logout::unsent::Fate;
+    let (link, mut commands, outbox) = play_channel();
+    let looked_at = Request::Item(NonZeroU64::MIN.saturating_add(8));
+    {
+        let mut m = mailbox::lock(&outbox.0);
+        m.imbue.tracker_open = true;
+        m.depot.items.inventory.equipment.push(EquippedItem {
+            slot: EquipmentSlot::Head,
+            item: ItemEntry {
+                appearance_id: 0,
+                handle: NonZeroU64::MIN,
+                item_definition_ref: NonZeroU32::MIN,
+                count: NonZeroU32::MIN,
+                sub_type: 0,
+            },
+        });
+        let inspection = &mut m.discovery.inspection;
+        inspection.selected = true;
+        inspection.open = true;
+        inspection.last_request = Some(looked_at);
+        inspection.feedback = "Inspection received".into();
+    }
+    let reply = ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&Reply {
+            catalogue: None,
+            status: 1,
+            requests: vec![],
+            items: vec![InspectedItem {
+                slot: 0,
+                definition_ref: 1,
+                count: 1,
+                tier: 2,
+                name: "Helmet".into(),
+                attributes: vec![(
+                    "Imbuement Slot 1".into(),
+                    "Basic Strike (critical damage), lasts 00:10h while fighting.".into(),
+                )],
+            }],
+        })
+        .map_err(|e| format!("{e:?}"))?,
+    };
+    // The first read is lost on its way, the second one is answered.
+    for answered in [false, true] {
+        assert!(link.imbue_tracker_refresh());
+        assert!(!link.imbue_tracker_refresh(), "one read at a time");
+        let command = commands.try_recv().map_err(|e| format!("{e:?}"))?;
+        let PlayCommand::ServerMechanic(sent) = &command else {
+            return Err("missing inspection".into());
+        };
+        assert_eq!(
+            decode_request(&sent.payload).map_err(|e| format!("{e:?}"))?,
+            Request::Item(NonZeroU64::MIN)
+        );
+        if answered {
+            outbox.discovery_result(132, &reply);
+        } else {
+            mailbox::lock(&outbox.0).settle_unsent(command, Fate::NotSent);
+        }
+        let m = mailbox::lock(&outbox.0);
+        let inspection = &m.discovery.inspection;
+        assert_eq!(inspection.last_request, Some(looked_at));
+        assert_eq!(inspection.feedback, "Inspection received");
+        assert!(inspection.reply.is_none() && !inspection.pending);
+        assert_eq!(m.imbue.equipment.aside, None);
+        assert_eq!(m.imbue.equipment.records.len(), usize::from(answered));
+    }
+    let panel = link.imbue_panel();
+    assert!(panel.equipment.records.values().all(|gear| gear.tier == 2));
+    assert!(oteryn_client_ui::imbue::tracker_text(&panel).contains("Helmet"));
+    Ok(())
+}

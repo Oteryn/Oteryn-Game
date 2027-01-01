@@ -447,6 +447,16 @@ async fn move_loop_item_attempt(
             if physical.movable == Known(true) && physical.pickupable == Known(false))
             })
     });
+    let heavy = ground.as_ref().is_some_and(|ground| {
+        ground.facts.get(&item).is_some_and(|facts| {
+            let MapDefinition::Item(reference) = facts.definition else {
+                return false;
+            };
+            index
+                .and_then(|index| index.definition_at(reference))
+                .is_some_and(|(key, revision)| is_heavy(native, key, revision))
+        })
+    });
     let mut permit = if equipped_slot.is_some()
         || pickup.is_some()
         || matches!(request.target, LoopTarget::Ground(_))
@@ -548,8 +558,22 @@ async fn move_loop_item_attempt(
                 }
                 source_drop_cell(base, *at, to)
                     .and_then(|_| ground_teleport::route(&admission.movement_cells, to))
+            } else if heavy && !within_heavy_throw(*at, to) {
+                return LoopMoveResult::TooFar;
             } else {
-                ground_teleport::drop_position(base, &admission.movement_cells, *at, to)
+                let from = pickup.unwrap_or(*at);
+                ground_teleport::drop_position(base, &admission.movement_cells, *at, to).and_then(
+                    |hops| {
+                        let clear = in_reach(from, (to.x, to.y, to.floor))
+                            || ground
+                                .as_deref()
+                                .zip(admission.host.bundle_map())
+                                .is_some_and(|(scene, map)| throw_clear(scene, map, from, to));
+                        clear
+                            .then_some(hops)
+                            .ok_or(LoopMoveResult::Refused(LoopMoveRefusal::Blocked))
+                    },
+                )
             };
             teleport_hops = match position {
                 Ok(hops) => hops,
@@ -798,7 +822,11 @@ async fn move_loop_item_attempt(
                         hops: Some(hops),
                         script: None,
                         control_lost: None,
-                        corpse_source: None,
+                        source: ground.as_deref().map(|scene| ground_teleport::DropSource {
+                            from: *origin,
+                            scene,
+                            floor_only_corpse: false,
+                        }),
                         bundle: base.digest(),
                         frame: *frame,
                     })
@@ -861,7 +889,11 @@ async fn move_loop_item_attempt(
                 hops: Some(hops),
                 script: None,
                 control_lost: None,
-                corpse_source: pickup.zip(ground.as_deref()).filter(|_| floor_only_corpse),
+                source: ground.as_deref().map(|scene| ground_teleport::DropSource {
+                    from: pickup.unwrap_or(*origin),
+                    scene,
+                    floor_only_corpse,
+                }),
                 bundle: base.digest(),
                 frame: *frame,
             };

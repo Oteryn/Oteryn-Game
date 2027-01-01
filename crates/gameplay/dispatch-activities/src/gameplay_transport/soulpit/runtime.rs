@@ -53,6 +53,15 @@ impl SoulpitRuntimeError {
             Self::At(step, Box::new(self))
         }
     }
+
+    /// The runtime no longer holds its owner cycle, as after its retirement.
+    pub fn lost_owner(&self) -> bool {
+        match self {
+            Self::Carrier(CarrierError::WrongScope) => true,
+            Self::At(_, error) => error.lost_owner(),
+            _ => false,
+        }
+    }
 }
 
 impl From<CarrierError> for SoulpitRuntimeError {

@@ -1,14 +1,14 @@
 //! Crystal boss-lever policy, current catalogue and durable room lifecycle.
 //! Crystal@201189f `boss_lever.lua`:151-158,183-218,243,266-280;
 //! `boss_lever_death.lua`:21-32. Values and placements come from authored content.
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::runtime_scope_assignment::observe_current_incarnation;
-use crate::durability::character_progression::observe_runtime_scope_fence;
 use super::super::boss_encounter::cooldown_storage::{
     BossCooldownAdmissionData, BossCooldownChange, BossRewardKey, set_boss_cooldowns_data,
 };
 use super::*;
+use crate::durability::character_progression::observe_runtime_scope_fence;
 use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use oteryn_gameplay_encounter_rules::boss_room::{
     AdmissionRefusal, BossRoomPolicy, ParticipantFact, plan_fresh_room,
 };
@@ -713,7 +713,8 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
     else {
         use crate::durability::quest_world_callback::phosphorus_world;
         if boss_key == phosphorus_world::FINAL_CREATURE {
-            let difficulty = phosphorus_world::defeated_difficulty(tx, scope, generation, death).await?;
+            let difficulty =
+                phosphorus_world::defeated_difficulty(tx, scope, generation, death).await?;
             return Ok(BossRoomDefeatDecision::Recorded { difficulty });
         }
         return Ok(BossRoomDefeatDecision::Unrelated);

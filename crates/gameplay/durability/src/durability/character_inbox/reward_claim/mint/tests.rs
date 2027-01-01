@@ -128,11 +128,41 @@ fn mint_spec_binds_capacity_only_for_the_canonical_gold_pouch() {
     );
 
     for (family, key, revision, capacity, equip_pattern) in [
-        ("Item", "fixture:other-container", "definition-r1", 20, false),
-        ("Item", "oteryn:item.tibia.i23721", "definition-r2", 20, false),
-        ("Other", "oteryn:item.tibia.i23721", "definition-r1", 20, false),
-        ("Item", "oteryn:item.tibia.i23721", "definition-r1", 21, false),
-        ("Item", "oteryn:item.tibia.i23721", "definition-r1", 20, true),
+        (
+            "Item",
+            "fixture:other-container",
+            "definition-r1",
+            20,
+            false,
+        ),
+        (
+            "Item",
+            "oteryn:item.tibia.i23721",
+            "definition-r2",
+            20,
+            false,
+        ),
+        (
+            "Other",
+            "oteryn:item.tibia.i23721",
+            "definition-r1",
+            20,
+            false,
+        ),
+        (
+            "Item",
+            "oteryn:item.tibia.i23721",
+            "definition-r1",
+            21,
+            false,
+        ),
+        (
+            "Item",
+            "oteryn:item.tibia.i23721",
+            "definition-r1",
+            20,
+            true,
+        ),
     ] {
         let mut changed = pouch.clone();
         let item = &mut changed.outputs[0].item;
@@ -141,7 +171,10 @@ fn mint_spec_binds_capacity_only_for_the_canonical_gold_pouch() {
         item.definition.revision_ref = revision.into();
         item.container_capacity = Some(capacity);
         item.container_slot_equip_pattern = equip_pattern;
-        assert!(matches!(mint_spec(&changed), Err(RewardClaimInboxError::InvalidPlan)));
+        assert!(matches!(
+            mint_spec(&changed),
+            Err(RewardClaimInboxError::InvalidPlan)
+        ));
     }
 }
 

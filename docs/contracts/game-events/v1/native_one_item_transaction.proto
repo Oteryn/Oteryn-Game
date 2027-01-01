@@ -712,6 +712,9 @@ message OneItemNpcTradeV1 {
   // The exact item denomination supplies unit_price x quantity on the BUY burn
   // or SELL mint leg. An item-priced trade carries no coin lines or bank debit.
   OneItemTypedDefinitionRevisionV1 item_currency = 23;
+  // The furniture bought at an ordinary shop: every Item MINT line is one decoration
+  // kit (item 23398, quantity 1) that holds it. Exclusive with house_furniture_kit.
+  OneItemTypedDefinitionRevisionV1 shop_kit_target = 24;
 }
 
 // Closed ItemUseCause (decision ITEM-USE-0 §4.2): the variant and the using

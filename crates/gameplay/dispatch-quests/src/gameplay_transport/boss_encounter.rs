@@ -180,9 +180,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     _ => GuildReply::Unavailable,
                 }
             }
-            Ok(reply) => reply
-                .encode()
-                .map_or(GuildReply::Unavailable, GuildReply::Payload),
+            Ok(mut reply) => {
+                if payload == [4, 0]
+                    && let Some(details) = &mut reply.details
+                {
+                    use crate::domain::bosstiary::{
+                        BOOSTED_EQUIPMENT_BONUS, kill_credit, next_loot_bonus,
+                    };
+                    details.progress =
+                        Some(oteryn_protocol_oteryn::bosstiary_slots::SlotProgress {
+                            next: next_loot_bonus(details.base_bonus),
+                            boosted_loot: BOOSTED_EQUIPMENT_BONUS,
+                            kill_multiplier: kill_credit(true),
+                        });
+                }
+                reply
+                    .encode()
+                    .map_or(GuildReply::Unavailable, GuildReply::Payload)
+            }
             Err(_) => GuildReply::Rejected,
         }
     }

@@ -51,6 +51,7 @@ pub mod character_quick_loot;
 pub mod character_revision_sequencer;
 pub mod character_services;
 pub mod character_services_projection;
+pub mod character_session_channel;
 pub mod character_stance;
 pub mod character_stash;
 pub mod character_title;
@@ -185,23 +186,15 @@ pub mod world_reset;
 pub use admission_journal::AdmissionReconnectJournal;
 pub use db::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 pub use db::{
-    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, MAX_READ_CONNECTIONS,
-    HolderPlace, HolderWaiter, IssuedSemanticPass, OwnerPlace, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
-    HolderCheckoutRefusal, observe_holder_checkout_refusal, set_holder_session_generations,
-    with_holder_session, fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
-    observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,
-    outside_holder_deadline, report_holder_tag_summary,
-    attempt_only_read, checkout_refusal_ended_attempt, holder_use_fields, note_refused_lane_wait, track_holder_use,
-    with_holder_contention,
-    with_holder_deadline,
-    with_holder_trace, with_pass_issuance_deadline,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use db::{
-    note_read_pass_for_test, note_refused_checkout_for_test, observe_passes,
-    with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
-    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_commit_ack_loss_at,
-    with_store_write_commit_barrier,
+    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand,
+    HolderCheckoutRefusal, HolderPlace, HolderPoolMetrics, HolderWaiter, IssuedSemanticPass,
+    MAX_READ_CONNECTIONS, OwnerPlace, ROOT_RECOVERY_WINDOW, SemanticPassReturn, attempt_only_read,
+    checkout_refusal_ended_attempt, fresh_pass_issuance_deadline, holder_deadline,
+    holder_use_fields, holder_wait_forbidden, note_refused_lane_wait, observe_checkout_refusal,
+    observe_holder_checkout_refusal, observe_house_command_commit, observe_refused_checkout,
+    observe_store_command_commit, outside_holder_deadline, report_holder_tag_summary,
+    set_holder_session_generations, track_holder_use, with_holder_contention, with_holder_deadline,
+    with_holder_session, with_holder_trace, with_pass_issuance_deadline,
 };
 pub use db::{
     HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
@@ -210,6 +203,13 @@ pub use db::{
 pub use db::{
     MAX_RUNTIME_THREADS, MAX_WRITE_CONNECTIONS, SlotMember, Spread, WriteCounts, WriteFigures,
     WriteSettings,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use db::{
+    note_read_pass_for_test, note_refused_checkout_for_test, observe_passes,
+    with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
+    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_commit_ack_loss_at,
+    with_store_write_commit_barrier,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 

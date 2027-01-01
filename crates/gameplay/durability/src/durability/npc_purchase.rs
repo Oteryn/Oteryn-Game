@@ -1,5 +1,4 @@
 //! Durable NPC participant. Only lower-layer request and operation traits cross this boundary.
-use crate::durability::npc_trade::PURCHASE_RULES;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
@@ -13,6 +12,7 @@ use super::item_mint_audit::{Type2Transaction, check_uuid_v7};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::npc_trade::PURCHASE_RULES;
 use crate::foundation::CommandRef;
 use sqlx::Row;
 
@@ -115,17 +115,26 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterGameplayFence,
     ) -> Result<bool, DurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.clone();
         self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                if observe_item_only_fence(tx, &fence.item_fence(), &node).await?.is_err() {
+                if observe_item_only_fence(tx, &fence.item_fence(), &node)
+                    .await?
+                    .is_err()
+                {
                     return Err(DurabilityError::Unavailable);
                 }
                 let policy = super::spell_field_policy::read_world_field_policy_in_transaction(
-                    tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get(),
-                ).await?;
+                    tx,
+                    &root,
+                    fence.runtime_scope,
+                    fence.scope_ownership_generation.get(),
+                )
+                .await?;
                 Ok(policy.is_none_or(|policy| !policy.mode().combat_type().is_retro()))
             })
         })

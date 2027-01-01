@@ -312,13 +312,20 @@ impl From<SpellCastDisposition> for OwnerCastRefusal {
 
 impl From<crate::spell::CastRejection> for OwnerCastRefusal {
     fn from(rejection: crate::spell::CastRejection) -> Self {
+        use crate::spell::CastRejection;
         Self {
             disposition: disposition(&rejection),
-            detail: matches!(
-                rejection,
-                crate::spell::CastRejection::ProtectionZoneRejected
-            )
-            .then_some(SpellCastRefusalDetail::ProtectionZone),
+            detail: match rejection {
+                CastRejection::NotLearned => Some(SpellCastRefusalDetail::NotLearned),
+                CastRejection::VocationCannotUse => Some(SpellCastRefusalDetail::Vocation),
+                CastRejection::PremiumRequired => Some(SpellCastRefusalDetail::Premium),
+                CastRejection::WeaponRequired => Some(SpellCastRefusalDetail::NeedsWeapon),
+                CastRejection::ShieldRequired => Some(SpellCastRefusalDetail::NeedsShield),
+                CastRejection::ProtectionZoneRejected => {
+                    Some(SpellCastRefusalDetail::ProtectionZone)
+                }
+                _ => None,
+            },
         }
     }
 }

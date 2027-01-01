@@ -1,9 +1,9 @@
 //! Bounded current-participant taint reads for the native activity think owner.
-use super::*;
-use crate::foundation::{ConnectionGeneration, GameSessionId, ScopeOwnershipGeneration};
 use super::super::super::spell_item_transaction::{
     SpellItemError, SpellItemScopeAuthority, check_scope_transaction,
 };
+use super::*;
+use crate::foundation::{ConnectionGeneration, GameSessionId, ScopeOwnershipGeneration};
 
 pub async fn read_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -13,11 +13,20 @@ pub async fn read_in_transaction(
     digest: [u8; 32],
 ) -> std::result::Result<Vec<(GameSessionId, u8)>, SpellItemError> {
     check_scope_transaction(tx, authority).await?;
-    let RuntimeScopeRefV1::Instance { world_id, instance_id } = authority.runtime_scope() else {
+    let RuntimeScopeRefV1::Instance {
+        world_id,
+        instance_id,
+    } = authority.runtime_scope()
+    else {
         return Err(SpellItemError::Rejected("room taint Instance scope"));
     };
-    if sessions.len() > 5 || digest == [0; 32]
-        || sessions.iter().enumerate().any(|(i, session)| sessions[..i].contains(session)) {
+    if sessions.len() > 5
+        || digest == [0; 32]
+        || sessions
+            .iter()
+            .enumerate()
+            .any(|(i, session)| sessions[..i].contains(session))
+    {
         return Err(SpellItemError::Rejected("room taint input"));
     }
     let mut output = Vec::with_capacity(sessions.len());
@@ -40,10 +49,17 @@ pub async fn read_in_transaction(
         if row.try_get::<Vec<u8>, _>("digest")? != digest {
             return Err(SpellItemError::Rejected("room taint participant pin"));
         }
-        let character = CharacterId::from_bytes(row.try_get::<Vec<u8>, _>("character")?
-            .try_into().map_err(|_| DurabilityError::InvalidStoredState)?)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        let number = |value: String| value.parse::<u64>().map_err(|_| DurabilityError::InvalidStoredState);
+        let character = CharacterId::from_bytes(
+            row.try_get::<Vec<u8>, _>("character")?
+                .try_into()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+        )
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let number = |value: String| {
+            value
+                .parse::<u64>()
+                .map_err(|_| DurabilityError::InvalidStoredState)
+        };
         let fence = CurrentCharacterGameplayFence {
             character_id: character,
             game_session_id: *session,
@@ -56,7 +72,8 @@ pub async fn read_in_transaction(
             expected_character_revision: CharacterRevision::new(number(row.try_get("revision")?)?)
                 .map_err(|_| DurabilityError::InvalidStoredState)?,
         };
-        assert_gameplay_fence(tx, &fence, node).await?
+        assert_gameplay_fence(tx, &fence, node)
+            .await?
             .map_err(|_| SpellItemError::Rejected("room taint current participant"))?;
         // Child flags are progression, not an additional taint counter.
         // Active condition taints remain independently owned by native conditions.

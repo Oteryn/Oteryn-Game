@@ -9,7 +9,8 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::codec::{DeliveryReceipt, StoreValidationError, uuid_v7};
 use super::hireling_model::{HirelingServiceDeliveryPlan, HirelingStoreAction};
 use super::storage::{
-    ReceiptPayload, StoreDurabilityError, account_matches, assert_store_fence, lookup_delivery, write_receipt,
+    ReceiptPayload, StoreDurabilityError, account_matches, assert_store_fence, lookup_delivery,
+    write_receipt,
 };
 
 impl DurabilityRoot {

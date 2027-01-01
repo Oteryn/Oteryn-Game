@@ -176,7 +176,7 @@ fn a_player_who_left_the_lists_is_not_looked_up_any_more() -> TestResult {
             Live::play(app).is_some_and(|play| play.link.exiva_panel().selected)
         })?;
         client.press_own_key("0147-exiva-settings-open")?;
-        reads(client, "(1/100)")?;
+        reads(client, "(1/200)")?;
         press(client, "Close")?;
         client.wait("closed", |app| window(app).is_none())?;
         client.press_chord("Ctrl+Alt+J")?;
@@ -190,10 +190,10 @@ fn a_player_who_left_the_lists_is_not_looked_up_any_more() -> TestResult {
         press(client, "Close")?;
         client.wait("closed", |app| window(app).is_none())?;
         client.press_own_key("0147-exiva-settings-open")?;
-        reads(client, "(1/100)")?;
+        reads(client, "(1/200)")?;
         pick(client, "Berta")?;
         press(client, "Remove selected")?;
-        reads(client, "(0/100)")?;
+        reads(client, "(0/200)")?;
         press(client, "Close")?;
         client.wait("closed", |app| window(app).is_none())?;
         client.press_chord("Ctrl+Alt+J")?;

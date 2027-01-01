@@ -86,6 +86,8 @@ pub struct Slots {
     pub target: u32,
     pub bonus: u16,
     pub boosted: Option<(String, Option<Boss>)>,
+    /// What the boosted boss gives: more equipment loot in percent and the kills one counts as.
+    pub daily: Option<(u32, u32)>,
     pub slots: [Slot; 2],
 }
 #[derive(Clone, PartialEq)]
@@ -233,7 +235,19 @@ fn slots(panel: &BossEncounterPanel, gold: Option<u64>) -> Option<Slots> {
     let bonus = details.map_or(reply.bonus, |details| details.base_bonus);
     Some(Slots {
         points: reply.points,
-        target: points_for(bonus.saturating_add(1)),
+        target: match details.and_then(|details| details.progress) {
+            // Without a next step the bonus is at its highest.
+            Some(progress) => progress.next.map_or(reply.points, |(points, _)| points),
+            None => points_for(bonus.saturating_add(1)),
+        },
+        daily: details
+            .and_then(|details| details.progress)
+            .map(|progress| {
+                (
+                    progress.boosted_loot.into(),
+                    progress.kill_multiplier.into(),
+                )
+            }),
         bonus,
         boosted: (details.map(|details| &details.boosted))
             .filter(|key| !key.is_empty())

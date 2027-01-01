@@ -226,10 +226,13 @@ pub(super) async fn prepare<C: ItemLoopContent>(
         }
         let Some(capacity) = content
             .loop_facts(&definition)
-            .and_then(|facts| facts.container_capacity) else {
+            .and_then(|facts| facts.container_capacity)
+        else {
             return refuse(LoopMoveRefusal::NotSupported);
         };
-        let capacity = rotated_drawer_capacity(tx, root, &definition).await?.map_or(capacity, u32::from);
+        let capacity = rotated_drawer_capacity(tx, root, &definition)
+            .await?
+            .map_or(capacity, u32::from);
         if capacity > context.capacity_limit() {
             return refuse(LoopMoveRefusal::NotSupported);
         }
@@ -299,7 +302,9 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             crate::durability::CheckoutOutcome::Acquired(result) => Ok(result),
-            crate::durability::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                Err(DurabilityError::HolderBusy(busy))
+            }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         }
     }
@@ -374,6 +379,7 @@ impl DurabilityRoot {
                 None,
                 None,
                 equipped_slot,
+                None,
                 None,
             )
             .await,

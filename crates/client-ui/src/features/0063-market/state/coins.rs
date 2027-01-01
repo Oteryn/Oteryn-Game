@@ -22,9 +22,71 @@ pub struct CoinPanel {
     pub offer_cursor: String,
     pub last_operation: String,
     pub feedback: String,
+    /// Every loaded page of the coin history.
+    pub history: Vec<CoinEntry>,
     /// The pending request is the confirmation's first send, not a retry.
     first_send: bool,
 }
+/// An offer of the loaded book or of the own offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoinOffer {
+    pub offer: String,
+    pub name: String,
+    pub sell: bool,
+    pub remaining: u64,
+    pub price: u64,
+    /// 0 to 2 while the offer is open, 3 once it was cancelled or ran out, 4 once it was filled.
+    pub state: u64,
+    /// The end of the offer in seconds.
+    pub expires: Option<i64>,
+}
+/// A line of the coin history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoinEntry {
+    pub when: String,
+    pub kind: String,
+    pub coins: String,
+}
+impl CoinPanel {
+    /// The loaded offers. The number of an offer in the third field counts from one in this order.
+    pub fn offers(&self) -> Vec<CoinOffer> {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        (self.quotes["offers"].as_array().into_iter().flatten())
+            .map(|row| CoinOffer {
+                offer: text(&row["offer"]),
+                name: text(&row["name"]),
+                sell: row["side"] == "sell",
+                remaining: row["remaining"].as_u64().unwrap_or(0),
+                price: row["price"].as_u64().unwrap_or(0),
+                state: row["state"].as_u64().unwrap_or(1),
+                expires: row["expires"].as_i64(),
+            })
+            .collect()
+    }
+    /// What the player has to know about the last answer. A trade that went through and the
+    /// steps in between need no words: the lists show them.
+    pub fn notice(&self) -> Option<&str> {
+        let feedback = self.feedback.as_str();
+        if matches!(feedback, "" | WAITING | DONE | DISMISSED) || feedback.starts_with("REVIEW") {
+            return self.confirmed.is_some().then_some(SETTLING);
+        }
+        Some(match feedback {
+            UNSETTLED | UNREAD | UNRESOLVED => SETTLING,
+            INCOMPLETE => "Invalid amount or price.",
+            _ => feedback,
+        })
+    }
+}
+const WAITING: &str = "Waiting for the server";
+const DONE: &str = "Server confirmed";
+const DISMISSED: &str = "Review dismissed; unresolved operations remain retained by the server";
+const UNSETTLED: &str = "Pending reconciliation; retry retains the same confirmation";
+const UNREAD: &str = "Invalid coin market response; confirmation retained";
+const UNRESOLVED: &str = "Inspect or retry the unresolved confirmation first";
+const INCOMPLETE: &str =
+    "Enter valid amount, price and an offer row; load My Offers before cancelling";
+/// A trade whose coins or gold are still on their way.
+const SETTLING: &str = "This trade is still being settled.";
 fn uuid(v: &[u8; 16]) -> String {
     let h = v.iter().map(|b| format!("{b:02x}")).collect::<String>();
     format!(
@@ -136,7 +198,7 @@ pub fn coin_control(
     p.fields = fields;
     if matches!(action, 2..=5) {
         if p.confirmed.is_some() {
-            p.feedback = "Inspect or retry the unresolved confirmation first".into();
+            p.feedback = UNRESOLVED.into();
             return None;
         }
         let review = draft(p, action)
@@ -146,9 +208,7 @@ pub fn coin_control(
             p.feedback = feedback;
         } else {
             p.reviewed = None;
-            p.feedback =
-                "Enter valid amount, price and an offer row; load My Offers before cancelling"
-                    .into();
+            p.feedback = INCOMPLETE.into();
         }
         return None;
     }
@@ -251,8 +311,7 @@ pub fn coin_control(
         }
         13 => {
             p.reviewed = None;
-            p.feedback =
-                "Review dismissed; unresolved operations remain retained by the server".into();
+            p.feedback = DISMISSED.into();
             return None;
         }
         _ => return None,
@@ -260,7 +319,7 @@ pub fn coin_control(
     let payload = wire::encode(&r).ok()?;
     p.first_send = action == 6;
     p.pending = Some(r);
-    p.feedback = "Waiting for the server".into();
+    p.feedback = WAITING.into();
     Some(ServerMechanicCommand {
         capability: wire::CAPABILITY,
         command_type: wire::COMMAND,
@@ -286,13 +345,31 @@ pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
         .ok()
         .and_then(|v| serde_json::from_str::<Value>(&v).ok())
     else {
-        p.feedback = "Invalid coin market response; confirmation retained".into();
+        p.feedback = UNREAD.into();
         return;
     };
     p.book_view = value["offers"].is_array();
+    let next_page = pending.as_ref().is_some_and(|r| !r.cursor.is_empty());
+    if let Some(rows) = value["history"].as_array() {
+        if !next_page {
+            p.history.clear();
+        }
+        p.history.extend(rows.iter().map(presentation::entry));
+    }
     p.detail_rows = presentation::targets(&value);
-    if value["offers"].is_array() {
-        p.quotes = value.clone();
+    if let Some(rows) = value["offers"].as_array() {
+        // A further page goes below the offers that are already listed.
+        if next_page && let Some(listed) = p.quotes.get_mut("offers").and_then(Value::as_array_mut)
+        {
+            for row in rows {
+                if !listed.iter().any(|old| old["offer"] == row["offer"]) {
+                    listed.push(row.clone());
+                }
+            }
+            p.detail_rows = presentation::targets(&p.quotes);
+        } else {
+            p.quotes = value.clone();
+        }
         p.offer_cursor = value["next_offer_cursor"].as_str().unwrap_or("").into();
         p.own_quotes = pending.as_ref().is_some_and(|r| r.action == 2);
     }
@@ -331,9 +408,9 @@ pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
         }
     }
     p.feedback = if value["pending"] == true {
-        "Pending reconciliation; retry retains the same confirmation".into()
+        UNSETTLED.into()
     } else if value["result"] == "ok" {
-        "Server confirmed".into()
+        DONE.into()
     } else {
         presentation::refusal(value["result"].as_str().unwrap_or_default()).into()
     };
@@ -505,6 +582,37 @@ mod tests {
         assert!(coin_control(&mut p, true, 9, fields, [0; 16]).is_none());
         assert!(p.pending.is_none(), "nothing is sent");
         assert!(coin_text(&p).contains("No older history page"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_further_page_of_offers_goes_below_the_listed_ones() -> Result<(), &'static str> {
+        let id = |last: u8| format!("01900000-0000-7000-8000-00000000000{last}");
+        let offer = |last: u8| {
+            serde_json::json!({
+                "offer": id(last), "name": "Alice", "side": "sell", "remaining": 50,
+                "price": 100 + u64::from(last), "state": 1,
+            })
+        };
+        let fields: [String; 3] = Default::default();
+        let mut p = CoinPanel::default();
+        coin_control(&mut p, true, 0, fields.clone(), [0; 16]).ok_or("the book")?;
+        answer(
+            &mut p,
+            serde_json::json!({"result": "ok", "offers": [offer(1)], "next_offer_cursor": "1"}),
+        )?;
+        coin_control(&mut p, true, 14, fields, [0; 16]).ok_or("the next page")?;
+        answer(
+            &mut p,
+            serde_json::json!({"result": "ok", "offers": [offer(1), offer(2)]}),
+        )?;
+        let prices: Vec<u64> = p.offers().iter().map(|offer| offer.price).collect();
+        assert_eq!(prices, [101, 102]);
+        assert!(p.notice().is_none() && p.offer_cursor.is_empty());
+        // The second row of the joined list can be taken.
+        let fields: [String; 3] = ["25".into(), String::new(), "2".into()];
+        assert!(coin_control(&mut p, true, 4, fields, [0; 16]).is_none());
+        assert!(p.feedback.contains("102 gold each"), "{}", p.feedback);
         Ok(())
     }
 

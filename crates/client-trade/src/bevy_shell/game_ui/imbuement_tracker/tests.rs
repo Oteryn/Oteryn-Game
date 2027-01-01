@@ -305,7 +305,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
     assert!(!text.contains("240 minutes"));
     assert!(!text.contains("10 minutes"));
     assert!(!text.contains("unused imbuement slot"));
-    // Inspection rounds active timers down to whole minutes; zero still means active.
+    // A new server reports the exact final seconds alongside the legacy time.
     trigger(&mut app, |kind| matches!(kind, Kind::Refresh))?;
     let _inspection = requests.try_recv()?;
     app.world()
@@ -333,6 +333,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
                             "Imbuement Slot 1".into(),
                             "Basic Strike, lasts 00:00h while fighting.".into(),
                         ),
+                        ("Combat seconds 1".into(), "17".into()),
                         ("Imbuement Slot 2".into(), "empty".into()),
                     ],
                 }],
@@ -348,7 +349,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
         .ok_or("short-duration group")?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
-    assert!(texts(app.world_mut()).contains("less than 1 minute"));
+    assert!(texts(app.world_mut()).contains("17 s"));
     Ok(())
 }
 
@@ -378,16 +379,43 @@ fn docked_equipment_rows_match_confirmed_handles_and_filters() -> TestResult {
         item.handle,
         GearRecord {
             name: "Helmet".into(),
+            tier: 0,
             timers: vec![Timer {
                 slot: "Imbuement Slot 1".into(),
                 description: "Strike".into(),
                 minutes: 10,
+                final_seconds: None,
             }],
             empty: vec!["Imbuement Slot 2".into()],
             ended: vec![],
         },
     );
     assert_eq!(dock::rows(&panel, &[item]).len(), 1);
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        oteryn_client_ui_bevy::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    app.update();
+    let skins = app
+        .world_mut()
+        .remove_resource::<Skins>()
+        .ok_or("the skins")?;
+    for (tier, shown) in [(0, false), (3, true)] {
+        if let Some(record) = panel.equipment.records.get_mut(&item.handle) {
+            record.tier = tier;
+        }
+        let rows = dock::rows(&panel, &[item]);
+        let mut world = World::new();
+        let parent = world.spawn_empty().id();
+        dock::populate(&mut world.commands(), &skins, parent, &rows);
+        world.flush();
+        assert_eq!(texts(&mut world).contains("T3"), shown, "tier {tier}");
+    }
     assert!(dock::rows(&panel, &[]).is_empty());
     assert!(
         dock::rows(

@@ -96,7 +96,8 @@ use oteryn_client_ui::boss_encounter::{Intent, panel_text};
 // Fixed bytes keep this replay independent of the protocol encoders under test.
 const BEFORE_KILL: &[u8] = b"BCP1\x00\x00\x00\x00\xa0\x05\x00\x00\x00\x00\x00\x00\x01\x16\x00oteryn:creature.oberon\x13\x00Grand Master Oberon\x02;\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x14\x00\x00\x00\x00\x00\x00\x00<\x00\x00\x00\x00\x00\x00\x00\x0a\x00(\x00d\x00\xe2\x04\x00\x00\x00";
 const AFTER_KILL: &[u8] = b"BCP1\x00\x00\x00\x00\xdc\x05\x00\x00\x00\x00\x00\x00\x01\x16\x00oteryn:creature.oberon\x13\x00Grand Master Oberon\x02<\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x14\x00\x00\x00\x00\x00\x00\x00<\x00\x00\x00\x00\x00\x00\x00\x0a\x00(\x00d\x00\xe2\x04\x00\x00\x00";
-const SLOTS: &[u8] = b"\x00\x03\x00j\x00\x00\x05\xdc\x00\x00\x00\x00\x00\x01\x86\xa0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x16oteryn:creature.oberonBD1\x00j\x00\x00\x00\x83\x00\x00\x00\x00\x00\x00\x03\xe8\x00";
+// Progress reads return BD2. The refused mutation still carries a BD1 receipt.
+const SLOTS: &[u8] = b"\x00\x03\x00j\x00\x00\x05\xdc\x00\x00\x00\x00\x00\x01\x86\xa0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x16oteryn:creature.oberonBD2\x00j\x00\x00\x00\x83\x00\x00\x00\x00\x00\x00\x03\xe8\x00\x00\x00\x05\xfa\x00\x6b\x00\xfa\x03";
 const REFUSED: &[u8] = b"\x04\x03\x00j\x00\x00\x05\xdc\x00\x00\x00\x00\x00\x01\x86\xa0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x16oteryn:creature.oberonBD1\x00j\x00\x00\x00\x83\x00\x00\x00\x00\x00\x00\x03\xe8\x00";
 
 async fn replay(
@@ -189,12 +190,20 @@ fn native_bosstiary_replays_mastery_bonus_and_preserves_slot_selection_on_remova
                         (1500, 60, 3)
                     );
                     assert_eq!(after.entries[0].earned_points(), 100);
-                    replay(&mut peer, &link, Intent::SlotsDetailed, 491, &[3, 0], SLOTS).await?;
+                    replay(&mut peer, &link, Intent::SlotsDetailed, 491, &[4, 0], SLOTS).await?;
                     link.boss_encounter_edit(1, "2".into());
                     let before = link.boss_encounter_panel();
                     assert_eq!(&before.fields[..2], &["oteryn:creature.oberon", "2"]);
                     let slots = before.slots.as_ref().ok_or("detailed slots")?;
                     assert_eq!((slots.points, slots.unlocked, slots.bonus), (1500, 3, 106));
+                    assert_eq!(
+                        slots
+                            .details
+                            .as_ref()
+                            .and_then(|details| details.progress)
+                            .and_then(|progress| progress.next),
+                        Some((1530, 107))
+                    );
                     assert_eq!(slots.bosses, ["", "oteryn:creature.oberon"]);
                     assert_eq!(
                         slots.details.as_ref().ok_or("equipment bonus")?.bonuses,

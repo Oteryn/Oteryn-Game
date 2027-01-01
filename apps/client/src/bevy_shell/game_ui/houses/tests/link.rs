@@ -48,7 +48,7 @@ fn house_list_window_sends_existing_list_intent() -> TestResult {
     let intent = wire::decode_house_intent(&command.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(intent.house, "oteryn:house.test");
     assert!(
-        matches!(intent.action, wire::HouseAction::Acl { subowners: false, revision: 7, members } if members.len() == 2)
+        matches!(intent.action, wire::HouseAction::Acl { subowners: false, revision: 7, members, .. } if members.len() == 2)
     );
     // A response invalidates the old descriptor; it cannot submit a second mutation.
     link.house_submit(

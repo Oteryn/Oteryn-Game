@@ -2,13 +2,13 @@
 //! Discovery and retained placement are data, never authority to attach a controller.
 //! A real first command closes this path before its effect. Ordinary reconnect
 //! remains the owner of any session with an independently recorded control loss.
-use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
-use crate::durability::db::commit_semantic_read;
 use super::super::fresh_admission::{CurrentCapabilityCheck, has_owning_loss_receipt};
 use super::super::recovery_evidence_composition::{
     RecoveryEvidenceSubject, decide_with_registered_recovery,
 };
 use super::*;
+use crate::durability::db::commit_semantic_read;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::fnd04_verifier::{
     RecoveryCurrentEvidence, RecoveryDurabilityTrustContextV2, VerifiedRecoveryDurabilityFactsV2,
 };

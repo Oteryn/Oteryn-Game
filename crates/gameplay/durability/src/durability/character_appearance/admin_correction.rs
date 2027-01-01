@@ -3,7 +3,7 @@
 use super::*;
 use crate::domain::AccountId;
 use crate::domain::appearance::EarnedCosmetics;
-use crate::durability::db::{commit_holder_transaction, HolderCommitError};
+use crate::durability::db::{HolderCommitError, commit_holder_transaction};
 use crate::foundation::{ConnectionGeneration, GameSessionId, ScopeOwnershipGeneration, WorldId};
 use serde::Serialize;
 use sqlx::{PgConnection, Postgres, Transaction, types::Uuid};
@@ -349,7 +349,11 @@ impl DurabilityRoot {
                         }
                         match commit_holder_transaction(tx, deadline).await {
                             Ok(()) => {}
-                            Err(HolderCommitError::Commit(error)) if crate::admin_effects::authority_deadline_elapsed(&error) => return Ok(without_session(Outcome::NotIssued(Refusal::Expired))),
+                            Err(HolderCommitError::Commit(error))
+                                if crate::admin_effects::authority_deadline_elapsed(&error) =>
+                            {
+                                return Ok(without_session(Outcome::NotIssued(Refusal::Expired)));
+                            }
                             Err(error) => return Err(error.into()),
                         }
                         Ok(ChannelOutfitCorrectionOutcome {

@@ -169,6 +169,7 @@ impl Book {
     fn killed(&mut self, kills: u32) -> Result {
         self.kills = kills;
         let reply = progression::CharmProgressionReply {
+            totals: None,
             outcome: progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             // The server lists only creatures the player has killed.
@@ -485,6 +486,7 @@ pub(super) fn charm_reply(
     let (stage, race, cost) = first;
     Ok(
         progression::encode_charm_progression_reply(&progression::CharmProgressionReply {
+            totals: None,
             outcome,
             fee_gold,
             bestiary: vec![progression::bestiary::BestiaryRaceProgress {

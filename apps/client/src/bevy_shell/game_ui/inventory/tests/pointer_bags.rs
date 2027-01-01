@@ -269,7 +269,7 @@ fn the_container_menu_sorts_the_container_by_name() -> TestResult {
             _ => None,
         })?;
         assert_eq!(asked.kind, 168);
-        assert_eq!(asked.payload, [3, 1, 0, 0]);
+        assert_eq!(asked.payload, [3, 129, 0, 0]);
         Ok(())
     })
 }

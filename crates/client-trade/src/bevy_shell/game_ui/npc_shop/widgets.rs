@@ -500,6 +500,7 @@ pub(super) fn inventory_changed_rows(
     }
     let same_count = |item| {
         previous.shop.inventory.is_some() == current.inventory.is_some()
+            && previous.shop.window.details == current.window.details
             && previous.shop.sale_owned(item) == current.sale_owned(item)
             && previous.shop.owned(item) == current.owned(item)
     };

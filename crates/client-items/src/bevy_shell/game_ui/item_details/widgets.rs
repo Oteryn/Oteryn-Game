@@ -266,6 +266,11 @@ pub(super) fn render(
     } else {
         (scroll, scroll)
     };
+    if player.is_some()
+        && let Some(description) = &model.player_description
+    {
+        text(commands, skin, right, description);
+    }
     // The line of the clipboard stands beside the picture, else below the window's text.
     let mut told = None;
     if let Some(player) = player.filter(|_| outfit) {
@@ -495,6 +500,23 @@ pub(super) fn render(
                     "{} {name}",
                     caption("Inspection access for", "Może Cię oglądać:")
                 ),
+            );
+            let shared = model.wheel_grants.contains(&target);
+            button(
+                commands,
+                skin,
+                row,
+                Control {
+                    key,
+                    kind: Kind::ShareWheel(target, !shared),
+                },
+                if shared {
+                    caption("Hide wheel", "Ukryj koło")
+                } else {
+                    caption("Share wheel", "Pokaż koło")
+                },
+                true,
+                110.,
             );
             button(
                 commands,

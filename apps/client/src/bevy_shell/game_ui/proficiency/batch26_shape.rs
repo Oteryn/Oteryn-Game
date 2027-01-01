@@ -61,6 +61,8 @@ struct Track {
     revision: u64,
     second: Option<Shape>,
     orbs: u32,
+    /// Whether the orb went elsewhere once, before the window heard of it.
+    missed: bool,
 }
 
 impl Track {
@@ -155,10 +157,13 @@ impl Track {
         });
         match request.operation {
             ModificationOperation::Modify { .. } | ModificationOperation::Clear => {}
-            ModificationOperation::RankUp => shape.rank += 1,
-            ModificationOperation::OrbRank if self.orbs == 0 => {
-                // The next request comes with an orb in the backpack.
+            ModificationOperation::RankUp => {
+                // From here on the character carries an orb.
                 self.orbs = 1;
+                shape.rank += 1;
+            }
+            ModificationOperation::OrbRank if !self.missed => {
+                self.missed = true;
                 return Ok(ModificationReply {
                     result: ModificationResult::NoOrb,
                     slot: None,
@@ -251,6 +256,7 @@ fn the_second_slot_of_the_chosen_weapon_is_shaped_and_cleared_only_after_confirm
                 revision: 30,
                 second: None,
                 orbs: 0,
+                missed: false,
             };
             let mut played = Played::new(size, &[4, 6, 195, 448], &[], move |kind, payload| {
                 track.answer(kind, payload)
@@ -285,11 +291,19 @@ fn the_second_slot_of_the_chosen_weapon_is_shaped_and_cleared_only_after_confirm
             changed(&mut played, 30, ModificationOperation::Modify { level: 1 })?;
             let shaped = ["Shapes level 2", "Rank 0 of 10", "Now: Life leech 2%"];
             second(&mut played, 31, &shaped)?;
+            // Without an orb its button is off.
+            played.wait("the orb button is off", |app| {
+                let orb = super::press::control(app, |kind| kind == Kind::Shape(Intent::OrbRank));
+                orb.is_some_and(|orb| {
+                    let world = app.world();
+                    world.get::<bevy::ui::InteractionDisabled>(orb).is_some()
+                })
+            })?;
             tap(&mut played, Kind::Shape(Intent::RankUp))?;
             changed(&mut played, 31, ModificationOperation::RankUp)?;
             second(&mut played, 32, &["Rank 1 of 10"])?;
 
-            // Without an orb the rank stays; the next try has one.
+            // When the server finds no orb the rank stays; the next try has one.
             tap(&mut played, Kind::Shape(Intent::OrbRank))?;
             changed(&mut played, 32, ModificationOperation::OrbRank)?;
             played.reads("You do not have an orb.")?;

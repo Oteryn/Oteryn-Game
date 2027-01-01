@@ -108,6 +108,7 @@ fn t080_bestiary_catalogue_caller_keeps_confirmed_art_combat_and_loot()
         .charm_progression
         .reply = Some(
         oteryn_client_runtime::charm_progression::CharmProgressionReply {
+            totals: None,
             outcome: oteryn_client_runtime::charm_progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![
@@ -248,6 +249,7 @@ fn creature_details_follow_confirmed_discovery_stages() -> Result<(), Box<dyn st
             p.selected = true;
             p.fields[1] = "7".into();
             p.reply = Some(w::CharmProgressionReply {
+                totals: None,
                 outcome: w::CharmProgressionOutcome::Query,
                 fee_gold: 0,
                 bestiary: vec![w::bestiary::BestiaryRaceProgress {
@@ -363,6 +365,7 @@ fn every_part_of_the_loot_is_kept() -> Result<(), Box<dyn std::error::Error>> {
         let p = &mut m.properties.charm_progression;
         p.selected = true;
         p.reply = Some(w::CharmProgressionReply {
+            totals: None,
             outcome: w::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![w::bestiary::BestiaryRaceProgress {
@@ -425,12 +428,12 @@ fn an_unanswered_list_page_is_asked_for_once_more_and_then_told()
     for _ in 0..2 {
         assert!(link.bestiary_index_request());
         outbox.settle_interrupted(receiver.try_recv()?, true);
-        assert_eq!(
-            link.charm_progression_panel().catalogue.index_pending,
-            None
-        );
+        assert_eq!(link.charm_progression_panel().catalogue.index_pending, None);
     }
-    assert!(!link.bestiary_index_request(), "the page is asked for again");
+    assert!(
+        !link.bestiary_index_request(),
+        "the page is asked for again"
+    );
     assert!(!link.charm_progression_panel().feedback.is_empty());
     Ok(())
 }

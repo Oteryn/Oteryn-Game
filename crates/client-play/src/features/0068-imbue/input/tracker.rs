@@ -37,11 +37,6 @@ pub(in crate::play) fn enqueue(
         mailbox.imbue.equipment.reconcile(vec![]);
         return false;
     }
-    if mailbox.discovery.inspection.open {
-        mailbox.imbue.equipment.feedback =
-            Some("Close item inspection to resume automatic equipment refresh");
-        return false;
-    }
     if mailbox.discovery.inspection.pending {
         return false;
     }
@@ -51,10 +46,20 @@ pub(in crate::play) fn enqueue(
     let Some(item) = mailbox.imbue.equipment.next(Instant::now()) else {
         return false;
     };
-    let Some(command) = oteryn_client_ui::inspection::request(
-        &mut mailbox.discovery.inspection,
-        Request::Item(item),
-    ) else {
+    // An open item inspection keeps its item; the answer goes to the tracker alone.
+    let aside = mailbox.discovery.inspection.open;
+    let command = if aside {
+        oteryn_client_ui::inspection::request_aside(
+            &mailbox.discovery.inspection,
+            Request::Item(item),
+        )
+    } else {
+        oteryn_client_ui::inspection::request(
+            &mut mailbox.discovery.inspection,
+            Request::Item(item),
+        )
+    };
+    let Some(command) = command else {
         mailbox.imbue.equipment.pending = None;
         return false;
     };
@@ -63,6 +68,9 @@ pub(in crate::play) fn enqueue(
         mailbox.imbue.equipment.pending = None;
         mailbox.imbue.equipment.feedback = Some(tr!("The session has ended"));
         return false;
+    }
+    if aside {
+        mailbox.imbue.equipment.aside = Some(item);
     }
     true
 }

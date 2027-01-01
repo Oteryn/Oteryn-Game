@@ -42,6 +42,9 @@ pub(super) fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketR
         amount,
         price,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: true,
     }
 }
@@ -186,6 +189,13 @@ pub(super) fn offers(size: [u32; 2]) -> TestResult<Live> {
     Ok(live)
 }
 
+/// The Market of Tibia writes no line about a trade that went through.
+fn says_nothing(live: &mut Live) {
+    for word in ["confirmed", "Waiting for the server"] {
+        assert!(!live.says(word), "{word}");
+    }
+}
+
 /// Buys three of the five pieces of the second sell offer and returns the request's number.
 fn buy_three(live: &mut Live) -> TestResult<u64> {
     live.client.click_scrolled("the second sell offer", |app| {
@@ -213,9 +223,9 @@ fn three_pieces_are_bought_once_from_the_chosen_sell_offer() -> TestResult {
             settle(&mut live, id, 8, 1, FROM_SELLER)?;
             // The next command reads the book again: the purchase itself was sent once.
             read_book(&mut live, book(2, 8))?;
-            live.reads("The server confirmed the market request", window)?;
             // Two pieces at 777 gold are left.
             live.reads("1,554", window)?;
+            says_nothing(&mut live);
         }
         Ok(())
     })
@@ -261,9 +271,9 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
             settle(&mut live, id, 8, 1, TO_BUYER)?;
             // The next command reads the book again: the sale itself was sent once.
             read_book(&mut live, book(5, 5))?;
-            live.reads("The server confirmed the market request", window)?;
             live.client
                 .wait("the lower stock", |app| hovers(app, "2x Test blade"))?;
+            says_nothing(&mut live);
             // Five pieces at 500 gold are still wanted.
             live.reads("2,500", window)?;
         }
@@ -282,7 +292,7 @@ fn offer_to_buy(live: &mut Live) -> TestResult<u64> {
             .is_some_and(|entity| app.world().get::<bevy::ui::Checked>(entity).is_some())
     })?;
     // `placement_fee` of `crates/gameplay/economy`: 2.5 % of 1650 gold, rounded down.
-    for sum in ["1,650", "41", "1,691"] {
+    for sum in ["+1,650", "41", "+1,691"] {
         live.reads(sum, window)?;
     }
     press(live, "market.create.confirm")?;
@@ -308,9 +318,9 @@ fn an_anonymous_buy_offer_is_placed_once_for_the_shown_fee() -> TestResult {
             let mut rows = book(5, 8);
             rows.insert(3, row(PLACED, BUY, 3, 550));
             read_book(&mut live, rows)?;
-            live.reads("The server confirmed the market request", window)?;
             // The form is blank again, so only the row of the new offer shows the sum.
             live.reads("1,650", window)?;
+            says_nothing(&mut live);
             live.client.wait("the blank form", |app| {
                 amount_field(app, "market.create.price")
                     .and_then(|field| app.world().get::<bevy::text::EditableText>(field))

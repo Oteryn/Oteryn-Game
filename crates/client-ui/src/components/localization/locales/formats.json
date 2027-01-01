@@ -133,7 +133,7 @@
  "Death: {}", "Delivery {}. {}: {}/{}  delivered: {}", "Depot Search\nItem id: {}\nSelected tier: {}\nRetrieve one retrieves one unit. Retrieve all includes every tier of the selected item.",
  "Display: {} | kind {} | facing {} | revision {}", "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n", "Enter a valid {}.",
  "Entity {:02x?} / {} | Shield: {} | Skull: {}", "Equip result: {outcome:?}", "Error: {error:?}",
- "Estimated time to level goal: {value} seconds", "Events {year:04}-{month:02}\r\n", "Exiva allow list ({}/100)\r\n{}",
+ "Estimated time to level goal: {value} seconds", "Events {year:04}-{month:02}\r\n", "Exiva allow list ({}/200)\r\n{}",
  "Experience: {}\nLevel: {}\nMagic level: {}", "Experience: {} gained",
  "Experience: {} raw / {} gained",
  "Expires: {}", "Fight: {:?}   Chase: {:?}\r\n{}",
@@ -204,7 +204,7 @@
  "Spell {spell}: Click a tile; Escape cancels", "Spells: {} | Page {}/{}\r\nCast indices can be assigned in the spell action bar.\r\n", "Staff tools\n{summary}\n{feedback}",
  "Stamina: {}:{:02} (hours:minutes)", "Store - {:?}", "Store XP boost +{}%",
  "Store — Purchase history\r\n{}", "Supply Analyser\r\nSupplies used: {}\r\nSupply cost: {} (priced entries)\r\nSupply cost/h: {}\r\nUnpriced supply units: {unpriced} | Unlisted units: {}\r\n{}\r\n", "Survey response saved to {}. You can share or delete this file yourself.",
- "Talisman {} ({}): level {}, bonus {}, next cost {}", "Talisman {}: level {}, bonus {}, next cost {}\n", 
+ "Talisman {} ({}): level {}, bonus {}, next cost {}", "Talisman {}: level {}, bonus {}, next cost {}\n",
  "Task Board — week {}\nPoints: {}  Bounty points: {}  Soulseals: {}\n", "Team Finder\r\n{}", "The server refused the transfer: {}",
  "Time (server Unix ms)     Result     Description | {filter} | {note}", "Timed items\r\n{}\r\n{}", "Total: {total}",
  "Town {}, box {}, page {}, {} items", "Tracked quests ({}/10)", "Tracker: {:?}",
@@ -497,5 +497,10 @@
  "Screenshot saved: {}",
  "Saved {} screenshot(s)",
   "You have unlocked '{}'",
-  "You have unlocked '{} (Addon {})'"
+  "You have unlocked '{} (Addon {})'",
+ "You deal +{}% extra damage against your prey creature.",
+ "You take {}% less damage from your prey creature.",
+ "Killing your prey creature rewards +{}% extra XP.",
+ "Your creature has a +{}% chance to drop additional loot.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}"
 ]

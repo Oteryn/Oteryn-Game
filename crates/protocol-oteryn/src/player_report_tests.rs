@@ -219,11 +219,14 @@ fn named_rule_violation_preserves_advisory_choices_and_rejects_invalid_evidence(
         SanctionSuggestion::None,
         SanctionSuggestion::AccountBan,
         SanctionSuggestion::Namelock,
+        SanctionSuggestion::FinalWarning,
+        SanctionSuggestion::Notation,
+        SanctionSuggestion::IpBan,
     ] {
         let report = violation();
         let mut encoded = encode_named_rule_violation(&report, choice).expect("report");
         assert_eq!(decode_named_rule_violation(&encoded), Ok((report, choice)));
-        encoded[0] = 3;
+        encoded[0] = 6;
         assert_eq!(decode_named_rule_violation(&encoded), Err(Error::Malformed));
     }
     assert_eq!(
@@ -239,6 +242,26 @@ fn named_rule_violation_preserves_advisory_choices_and_rejects_invalid_evidence(
             SanctionSuggestion::Namelock,
         ),
         Err(Error::Malformed)
+    );
+}
+
+#[test]
+fn sanction_evasion_is_a_named_report_reason_only() {
+    let mut report = violation();
+    report.reason = MAX_NAMED_REPORT_REASON;
+    assert_eq!(
+        validate_player_report(&report),
+        Err(PlayerReportCode::Invalid)
+    );
+    assert_eq!(validate_named_rule_violation(&report), Ok(()));
+    report.reason += 1;
+    assert_eq!(
+        validate_named_rule_violation(&report),
+        Err(PlayerReportCode::Invalid)
+    );
+    assert_eq!(
+        validate_named_rule_violation(&bug()),
+        Err(PlayerReportCode::Invalid)
     );
 }
 

@@ -227,7 +227,7 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
             chosen(&mut played, KEPT)?;
             pick(&mut played, 1)?;
             chosen(&mut played, FOUND)?;
-            shows(&mut played, "Regular Gem")?;
+            shows(&mut played, "Guardian Gem")?;
 
             // A locked gem cannot be destroyed, as in the reference's gematelier.lua.
             let lock = |played: &mut Played, locked: bool| {
@@ -273,8 +273,8 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
             mutated(&mut played, 6, &destroy)?;
             chosen(&mut played, KEPT)?;
             played.texts("only the kept gem", |texts| {
-                texts.iter().any(|text| text == "Lesser Gem")
-                    && !texts.iter().any(|text| text == "Regular Gem")
+                texts.iter().any(|text| text == "Lesser Guardian Gem")
+                    && !texts.iter().any(|text| text == "Guardian Gem")
             })?;
         }
         Ok(())

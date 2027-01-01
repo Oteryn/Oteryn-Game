@@ -63,6 +63,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     let mut world_type = p.world_type;
     let mut query = HighscoresQuery {
         world: p.world,
+        page_count: true,
         details: true,
         category: p.category,
         vocation: p.vocation,
@@ -135,6 +136,15 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
             }
             query.category = category;
             query.vocation = vocation;
+        }
+        Action::Last => {
+            let reply = p.reply.as_ref()?;
+            let last = reply.total_pages?;
+            if !p.can_advance() || last > p.page_limit() || last <= reply.page {
+                return None;
+            }
+            query.page = last;
+            query.snapshot_id = reply.snapshot_id;
         }
         Action::First => {
             let reply = p.reply.as_ref().filter(|reply| reply.page > 1)?;

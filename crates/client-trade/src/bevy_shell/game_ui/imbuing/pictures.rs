@@ -86,11 +86,26 @@ pub(super) fn dress(
         ),
         _ => return,
     };
-    commands.entity(button).try_insert(Symbol {
-        pictures,
-        size: [128., 66.],
-        hover: label.to_owned(),
-    });
+    // `imbuementitem.lua` says under the pointer what the button does.
+    let hover = match kind {
+        Kind::Apply => localized(
+            "Apply the selected imbuement. This will consume the required astral sources and gold.",
+            "Nałóż wybrane nasycenie. Zużyje to wymagane materiały i złoto.",
+        ),
+        Kind::Clear => localized(
+            "Your needs have changed? Click here to clear the imbuement from your item for a fee.",
+            "Potrzebujesz czegoś innego? Kliknij, aby za opłatą usunąć nasycenie z przedmiotu.",
+        ),
+        _ => label,
+    };
+    commands.entity(button).try_insert((
+        parts::HoverText(hover.to_owned()),
+        Symbol {
+            pictures,
+            size: [128., 66.],
+            hover: hover.to_owned(),
+        },
+    ));
 }
 
 /// The crown in the corner of an imbuement for premium players only.

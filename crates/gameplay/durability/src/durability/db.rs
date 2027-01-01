@@ -3044,8 +3044,7 @@ impl DurabilityRoot {
         caller: Site,
         due: bool,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
-        let first =
-            Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+        let first = Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
         let now = Instant::now();
         if !matches!(first, Err(DurabilityError::RootNotReady))
             || holder_wait_forbidden()

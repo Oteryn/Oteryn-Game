@@ -128,7 +128,7 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
         });
         app.update();
     } else {
-        assert!(text_contains(app.world_mut(), "Balance: not supplied"));
+        assert!(!text_contains(app.world_mut(), "Insufficient gold"));
         assert!(!text_contains(app.world_mut(), "Request protection"));
     }
     let apply = control(app.world_mut(), |kind| matches!(kind, Kind::Apply))?;

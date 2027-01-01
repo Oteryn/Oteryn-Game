@@ -72,6 +72,7 @@ fn g22_featured_sort_uses_offer_key_to_break_ties() {
             (
                 key.to_owned(),
                 wire::Product {
+                    details: None,
                     category: EXERCISE_WEAPONS.into(),
                     revision: String::new(),
                     offer: store_wire::StoreOffer {

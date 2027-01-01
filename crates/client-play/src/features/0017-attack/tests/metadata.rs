@@ -153,6 +153,66 @@ fn battle_profession_and_guild_filters_query_real_metadata_and_attack_the_filter
 }
 
 #[test]
+fn strangers_summon_is_filtered_only_after_confirmation_for_its_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cui3::battle_metadata::{decode_filter_query, encode_actor_reply};
+    let mut pet = WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: EntityKind::Creature,
+        entity: EntityRef {
+            identity: [8; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 1,
+            y: 2,
+            floor: 7,
+        },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 90,
+        },
+    };
+    let (link, mut commands, outbox) = play_channel();
+    outbox.battle_publish(None, Some(7), &[pet]);
+    outbox.battle_metadata_initialize(true);
+    let mut prefs = ReferencePreferences::default();
+    prefs.battle_lists[0].hide_summons = true;
+    link.sync_battle_lists(&mut prefs.battle_lists, 0);
+    assert_eq!(link.filtered_battle_rows(0), vec![pet]);
+    let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("metadata".into());
+    };
+    assert_eq!(
+        decode_filter_query(&command.payload),
+        Some((vec![pet.entity], true))
+    );
+    outbox.battle_metadata_result(
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: encode_actor_reply(
+                &[PlayerMetadata {
+                    entity: pet.entity,
+                    vocation: None,
+                    same_guild: None,
+                }],
+                &[pet.entity],
+            )
+            .ok_or("reply")?,
+        },
+    );
+    assert!(link.filtered_battle_rows(0).is_empty());
+    pet.entity.generation += 1;
+    outbox.battle_publish(None, Some(7), &[pet]);
+    assert_eq!(link.filtered_battle_rows(0), vec![pet]);
+    Ok(())
+}
+
+#[test]
 fn confirmed_party_summons_are_excluded_only_from_lists_that_hide_them()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_ui::party::party;

@@ -1,14 +1,15 @@
 //! Live Forge adapter. Rules, native item/fee/dust owners and retained outcomes
 //! share one session-fenced Type-2 transaction; reservation fixes every random draw.
-use crate::durability::command_replay::{CommandReceipt, ReceiptKey, finish_receipt_read, receipt_read_error};
-use crate::durability::character_authority::observe_recovery_fence;
-use crate::durability::db::{
-    DB_PASS_DEADLINE, IssuedSemanticPass, begin_observation_transaction, begin_transaction,
-    commit_semantic_read,
-    holder_wait_forbidden, with_issued_receipt_deadline,
-};
 use super::*;
 use crate::domain::forge::ItemTier;
+use crate::durability::character_authority::observe_recovery_fence;
+use crate::durability::command_replay::{
+    CommandReceipt, ReceiptKey, finish_receipt_read, receipt_read_error,
+};
+use crate::durability::db::{
+    DB_PASS_DEADLINE, IssuedSemanticPass, begin_observation_transaction, begin_transaction,
+    commit_semantic_read, holder_wait_forbidden, with_issued_receipt_deadline,
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
@@ -55,7 +56,10 @@ enum IssuedForgeReceipt {
 
 impl From<Value> for ForgeReply {
     fn from(payload: Value) -> Self {
-        Self { payload, refusal: None }
+        Self {
+            payload,
+            refusal: None,
+        }
     }
 }
 
@@ -73,9 +77,7 @@ async fn retained_reply(
     intent: &[u8],
 ) -> LimitResult<Option<ForgeReply>> {
     storage::check_command(tx, fence, command, intent).await?;
-    if let Some(reply) =
-        storage::read_reply(tx, fence, request.occurrence, intent).await?
-    {
+    if let Some(reply) = storage::read_reply(tx, fence, request.occurrence, intent).await? {
         return Ok(Some(reply));
     }
     // Retain pre-P18 DustLimit receipts under the same occurrence namespace.
@@ -128,7 +130,8 @@ async fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
         } else {
             false
         }
-    }) == Ok(true) {
+    }) == Ok(true)
+    {
         if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take) {
             // A live command waits its turn for the holder and carries no holder deadline.
             // One second is its whole window, so the acknowledgement is late in either route.
@@ -152,7 +155,8 @@ fn before_forge_receipt_read() -> NativeResult<()> {
         } else {
             false
         }
-    }) == Ok(true) {
+    }) == Ok(true)
+    {
         return Err(DurabilityError::RootNotReady);
     }
     Ok(())
@@ -190,10 +194,15 @@ impl DurabilityRoot {
     pub async fn with_forge_reservation_commit_loss<F: std::future::Future>(
         action: F,
     ) -> (F::Output, bool) {
-        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
 
         let armed = Arc::new(AtomicBool::new(true));
-        let result = FORGE_RESERVATION_COMMIT_LOSS.scope(armed.clone(), action).await;
+        let result = FORGE_RESERVATION_COMMIT_LOSS
+            .scope(armed.clone(), action)
+            .await;
         (result, !armed.load(Ordering::Acquire))
     }
 
@@ -205,11 +214,18 @@ impl DurabilityRoot {
         fail_first_receipt_read: bool,
     ) -> (F::Output, bool, bool) {
         FORGE_COMMIT_FAULT
-            .scope(std::cell::Cell::new((Some(phase), fail_first_receipt_read)), async {
-                let result = action.await;
-                let (armed, read_fault_pending) = FORGE_COMMIT_FAULT.with(std::cell::Cell::get);
-                (result, armed.is_none(), fail_first_receipt_read && !read_fault_pending)
-            })
+            .scope(
+                std::cell::Cell::new((Some(phase), fail_first_receipt_read)),
+                async {
+                    let result = action.await;
+                    let (armed, read_fault_pending) = FORGE_COMMIT_FAULT.with(std::cell::Cell::get);
+                    (
+                        result,
+                        armed.is_none(),
+                        fail_first_receipt_read && !read_fault_pending,
+                    )
+                },
+            )
             .await
     }
 
@@ -255,21 +271,24 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut history_read = None;
         let read = self
-            .run_pooled_read_in_turn(&mut history_read, move |connection, deadline, history_read| {
-                Box::pin(async move {
-                    let mut tx = begin_observation_transaction(connection, deadline).await?;
-                    observe_recovery_fence(&mut tx, &recovery).await?;
-                    if !observe_dust_limit_current(&mut tx, &node, &fence, command).await? {
-                        return Ok(Err(ForgeDustLimitError::AuthorityRejected));
-                    }
-                    *history_read =
-                        Some(storage::history(&mut tx, fence.character_id, limit).await?);
-                    commit_semantic_read(tx, deadline).await?;
-                    #[cfg(feature = "test-support")]
-                    after_forge_commit(ForgeCommitPhase::History).await?;
-                    Ok(Ok(()))
-                })
-            })
+            .run_pooled_read_in_turn(
+                &mut history_read,
+                move |connection, deadline, history_read| {
+                    Box::pin(async move {
+                        let mut tx = begin_observation_transaction(connection, deadline).await?;
+                        observe_recovery_fence(&mut tx, &recovery).await?;
+                        if !observe_dust_limit_current(&mut tx, &node, &fence, command).await? {
+                            return Ok(Err(ForgeDustLimitError::AuthorityRejected));
+                        }
+                        *history_read =
+                            Some(storage::history(&mut tx, fence.character_id, limit).await?);
+                        commit_semantic_read(tx, deadline).await?;
+                        #[cfg(feature = "test-support")]
+                        after_forge_commit(ForgeCommitPhase::History).await?;
+                        Ok(Ok(()))
+                    })
+                },
+            )
             .await;
         if let Some(history) = history_read {
             // The read was authenticated and completed. Losing its read-only
@@ -293,12 +312,14 @@ impl DurabilityRoot {
         let wire = key.payload.to_vec();
         self.issue_semantic_pass_in_turn()
             .await?
-            .run(move |holder, deadline| Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                let receipt = storage::read_command(&mut tx, fence, command, &wire).await?;
-                finish_receipt_read(tx, deadline).await?;
-                Ok(receipt)
-            }))
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let receipt = storage::read_command(&mut tx, fence, command, &wire).await?;
+                    finish_receipt_read(tx, deadline).await?;
+                    Ok(receipt)
+                })
+            })
             .await
             .map_err(|error| match error {
                 DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded => error,
@@ -325,28 +346,40 @@ impl DurabilityRoot {
         let deadline = TokioInstant::now() + DB_PASS_DEADLINE;
         let pass = with_issued_receipt_deadline(deadline, self.checkout_forge_receipt_by(deadline))
             .await?;
-        pass.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_transaction(
-                holder, deadline, Some("BEGIN ISOLATION LEVEL READ COMMITTED"),
-            ).await?;
-            // Serialize with both mutation phases, including a COMMIT still on the wire.
-            storage::lock(&mut tx, fence.character_id, request.occurrence).await?;
-            let evidence = match storage::read_command(&mut tx, fence, command, &wire).await? {
-                Some(CommandReceipt::Forge(Ok(reply))) => Some(IssuedForgeReceipt::Reply(reply)),
-                None => match storage::prepared_command_matches(&mut tx, fence, command, &wire).await? {
-                    Some(true) => {
-                        let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
-                            .await?.ok_or(DurabilityError::InvalidStoredState)?;
-                        Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
+        pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_transaction(
+                    holder,
+                    deadline,
+                    Some("BEGIN ISOLATION LEVEL READ COMMITTED"),
+                )
+                .await?;
+                // Serialize with both mutation phases, including a COMMIT still on the wire.
+                storage::lock(&mut tx, fence.character_id, request.occurrence).await?;
+                let evidence = match storage::read_command(&mut tx, fence, command, &wire).await? {
+                    Some(CommandReceipt::Forge(Ok(reply))) => {
+                        Some(IssuedForgeReceipt::Reply(reply))
                     }
-                    Some(false) => return Err(DurabilityError::InvalidStoredState),
-                    None => None,
-                },
-                Some(_) => return Err(DurabilityError::InvalidStoredState),
-            };
-            finish_receipt_read(tx, deadline).await?;
-            Ok(evidence)
-        })).await
+                    None => match storage::prepared_command_matches(&mut tx, fence, command, &wire)
+                        .await?
+                    {
+                        Some(true) => {
+                            let reservation =
+                                storage::load(&mut tx, fence.character_id, request.occurrence)
+                                    .await?
+                                    .ok_or(DurabilityError::InvalidStoredState)?;
+                            Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
+                        }
+                        Some(false) => return Err(DurabilityError::InvalidStoredState),
+                        None => None,
+                    },
+                    Some(_) => return Err(DurabilityError::InvalidStoredState),
+                };
+                finish_receipt_read(tx, deadline).await?;
+                Ok(evidence)
+            })
+        })
+        .await
     }
 
     async fn checkout_forge_receipt_by(
@@ -383,10 +416,13 @@ impl DurabilityRoot {
         key: ReceiptKey<'_>,
         fence: CurrentCharacterItemFence,
     ) -> NativeResult<Option<ForgeRecovery>> {
-        Ok(self.read_issued_forge(key, fence).await?.map(|evidence| match evidence {
-            IssuedForgeReceipt::Reply(reply) => ForgeRecovery::Reply(reply),
-            IssuedForgeReceipt::Prepared(_) => ForgeRecovery::Prepared,
-        }))
+        Ok(self
+            .read_issued_forge(key, fence)
+            .await?
+            .map(|evidence| match evidence {
+                IssuedForgeReceipt::Reply(reply) => ForgeRecovery::Reply(reply),
+                IssuedForgeReceipt::Prepared(_) => ForgeRecovery::Prepared,
+            }))
     }
 
     /// The mutation authority is explicit: the caller holds the live spell lane,
@@ -469,11 +505,17 @@ impl DurabilityRoot {
                     }
                     let reserved =
                         storage::load(&mut tx, fence.character_id, request.occurrence).await?;
-                    if reserved.as_ref().is_some_and(|row| row.intent != reserve_intent) {
+                    if reserved
+                        .as_ref()
+                        .is_some_and(|row| row.intent != reserve_intent)
+                    {
                         return Ok(Err(ForgeDustLimitError::ConflictingOccurrence));
                     }
                     if storage::preparation_blocks_session(
-                        &mut tx, fence, request.occurrence, reserved.is_some(),
+                        &mut tx,
+                        fence,
+                        request.occurrence,
+                        reserved.is_some(),
                     )
                     .await?
                     {
@@ -509,7 +551,14 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(ForgeDustLimitError::AuthorityRejected));
                     }
-                    match storage::prepared_command_matches(&mut tx, fence, command, &reserved.intent).await? {
+                    match storage::prepared_command_matches(
+                        &mut tx,
+                        fence,
+                        command,
+                        &reserved.intent,
+                    )
+                    .await?
+                    {
                         Some(false) => return Ok(Err(ForgeDustLimitError::ConflictingOccurrence)),
                         Some(true) => {}
                         None => {
@@ -517,8 +566,12 @@ impl DurabilityRoot {
                                 return Ok(Err(ForgeDustLimitError::CapacityExceeded));
                             }
                             storage::record_prepared_command(
-                                &mut tx, fence, command, request.occurrence,
-                            ).await?;
+                                &mut tx,
+                                fence,
+                                command,
+                                request.occurrence,
+                            )
+                            .await?;
                         }
                     }
                     let commit = commit_semantic_transaction(tx, deadline);

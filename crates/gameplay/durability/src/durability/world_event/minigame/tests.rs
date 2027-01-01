@@ -23,7 +23,8 @@ fn event_minigame_scoring_caps_awards_and_enforces_cooldown() {
 }
 
 #[test]
-fn event_minigame_feast_spends_entry_and_settles_once_in_its_channel() -> Result<(), serde_json::Error> {
+fn event_minigame_feast_spends_entry_and_settles_once_in_its_channel()
+-> Result<(), serde_json::Error> {
     let mut score = Scorecard::default();
     let channel = [1; 16];
     let enter = Action::EnterFeast {
@@ -95,14 +96,18 @@ fn event_minigame_selected_feast_policy_requires_every_phase() -> Result<(), Str
         .ok_or("ferry binding")?;
     let mut action = |name| {
         callback.key = format!("{PREFIX}{name}");
-        policy(&callback)?.map(|rule| rule.action).ok_or_else(|| format!("missing {name}"))
+        policy(&callback)?
+            .map(|rule| rule.action)
+            .ok_or_else(|| format!("missing {name}"))
     };
     let channel = [1; 16];
     let now = 1_000;
     let mut score = Scorecard::default();
     assert!(score.apply(action("ferry")?, channel, now));
     let enter = action("feeding-grounds")?;
-    let Action::EnterFeast { cost, .. } = enter else { return Err("entry policy".into()); };
+    let Action::EnterFeast { cost, .. } = enter else {
+        return Err("entry policy".into());
+    };
     let grinder = action("schnitzel-grinder")?;
     for _ in 0..cost {
         assert!(!score.apply(enter, channel, now));
@@ -112,7 +117,9 @@ fn event_minigame_selected_feast_policy_requires_every_phase() -> Result<(), Str
     let reward = action("feast-treasure")?;
     for name in ["feast-ingredients", "feast-elementals", "feast-calming"] {
         let step = action(name)?;
-        let Action::FeastStep { hits, .. } = step else { return Err("feast phase policy".into()); };
+        let Action::FeastStep { hits, .. } = step else {
+            return Err("feast phase policy".into());
+        };
         for _ in 0..hits {
             assert!(!score.apply(reward, channel, now));
             assert!(score.apply(step, channel, now));

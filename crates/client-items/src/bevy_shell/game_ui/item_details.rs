@@ -21,6 +21,7 @@ pub enum Kind {
     Ask,
     Requests,
     Grant(EntityRef),
+    ShareWheel(EntityRef, bool),
     Deny(EntityRef),
     Revoke(EntityRef),
     Copy,
@@ -285,6 +286,17 @@ fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, cont
                 action: 6,
                 target: None,
             });
+        }
+        Kind::ShareWheel(target, share) => {
+            if !panel.pending
+                && panel.confirmed_grants.contains(&target)
+                && panel.wheel_grants.contains(&target) != share
+            {
+                play.link.inspect(Request::Permission {
+                    action: if share { 7 } else { 8 },
+                    target: Some(target),
+                });
+            }
         }
         Kind::Grant(target) | Kind::Deny(target) => {
             if !panel.pending

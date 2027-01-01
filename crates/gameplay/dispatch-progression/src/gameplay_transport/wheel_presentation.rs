@@ -84,7 +84,7 @@ pub async fn execute(
     )
     .is_ok()
         && read.allocation.current;
-    let current = effects::configured(
+    let mut current = effects::configured(
         &data,
         rules,
         &read.allocation,
@@ -96,7 +96,7 @@ pub async fn execute(
         },
         read.atelier.as_ref(),
     )?;
-    let draft = if draft_result.is_ok() {
+    let mut draft = if draft_result.is_ok() {
         let mut allocation = read.allocation.clone();
         allocation.slots = slots;
         let mut atelier = read.atelier.clone();
@@ -118,6 +118,18 @@ pub async fn execute(
     } else {
         Vec::new()
     };
+    let budget = read.budget;
+    let sources = format!(
+        "Points from promotion scrolls: {}, task board: {}, pilgrimage: {}, grade IV: {}",
+        budget.promotion_scrolls,
+        budget.task_board,
+        budget.pilgrimage,
+        budget.available.checked_sub(budget.unlock_points)?
+    );
+    if draft_result.is_ok() {
+        draft.push(sources.clone());
+    }
+    current.push(sources);
     let (nodes, revelations) = catalogue::project(&data, rules, &read.vocation)?;
     let may_change;
     {

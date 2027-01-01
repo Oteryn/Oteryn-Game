@@ -17,7 +17,7 @@ fn native_character_navigation_and_input_gates() -> Result<(), &'static str> {
         } else if tab == 7 {
             vec![132]
         } else {
-            vec![tab as u8, 2, 1, 20]
+            vec![tab as u8, 2, 1, if tab == 9 { 148 } else { 20 }]
         };
         assert_eq!(c.map(|c| c.payload), Some(expected));
         assert!(native_controls::submit(&mut p, 100 + tab, ["258", "20", ""]).is_none());

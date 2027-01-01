@@ -6,12 +6,12 @@ use sqlx::Row;
 
 use super::{StoredResult, authored_admission, collection};
 use crate::{
+    domain::CharacterId,
     durability::{
         DurabilityRoot,
         item_loop_move::{OPERATION_DROP, depot_search_retrieve::mail_receipt_binding},
         item_transfer::CurrentCharacterItemFence,
     },
-    domain::CharacterId,
     foundation::{CommandId, CommandRef, GameSessionId},
 };
 
@@ -196,7 +196,9 @@ pub(super) async fn lock(
         .bind(request.origin.command_id().get().to_string())
         .bind(&request.transition_key)
         .fetch_optional(&mut **tx).await?;
-    let Some(row) = row else { return Ok(None); };
+    let Some(row) = row else {
+        return Ok(None);
+    };
     if row.try_get::<Vec<u8>, _>("definition_identity")? != request.definition_identity {
         return Ok(Some(LockedOutcome {
             origin: request.origin,
@@ -306,7 +308,10 @@ impl DurabilityRoot {
     }
 }
 
-pub async fn with_collect_probe<F: Future>(probe: Option<Arc<CollectProbe>>, future: F) -> F::Output {
+pub async fn with_collect_probe<F: Future>(
+    probe: Option<Arc<CollectProbe>>,
+    future: F,
+) -> F::Output {
     match probe {
         Some(probe) => COLLECT_PROBE.scope(probe, future).await,
         None => future.await,
@@ -429,7 +434,9 @@ async fn eligible_source(
             row.and_then(|(operation, legacy)| legacy.then_some(operation))
         }
     };
-    Ok(operation.filter(|kind| *kind != OPERATION_DROP).map(|_| CollectSource::LoopMove))
+    Ok(operation
+        .filter(|kind| *kind != OPERATION_DROP)
+        .map(|_| CollectSource::LoopMove))
 }
 
 pub(in crate::durability) async fn decide(
@@ -496,7 +503,8 @@ async fn record_outcomes(
         });
         if !guards_hold
             || level < i64::from(stage.minimum_level)
-            || !authored_admission::prerequisites_hold_keys(tx, character, &stage.prerequisites).await?
+            || !authored_admission::prerequisites_hold_keys(tx, character, &stage.prerequisites)
+                .await?
         {
             continue;
         }

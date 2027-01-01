@@ -102,7 +102,10 @@ pub(super) async fn read_bid_receipt(
     };
     if row.try_get::<Vec<u8>, _>("request_binding")? != binding
         || row.try_get::<Option<&str>, _>("hall_house")? != Some(request.house_key.as_str())
-        || !matches!(row.try_get::<&str, _>("kind")?, "GUILDHALL_BID_RESERVE" | "GUILDHALL_BID_REFUND")
+        || !matches!(
+            row.try_get::<&str, _>("kind")?,
+            "GUILDHALL_BID_RESERVE" | "GUILDHALL_BID_REFUND"
+        )
         || row.try_get::<i16, _>("result")? != 1
     {
         return Err(HouseOwnershipError::RequestConflict);

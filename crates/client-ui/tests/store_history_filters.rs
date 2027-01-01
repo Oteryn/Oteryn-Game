@@ -23,6 +23,7 @@ fn history_filters_offer_and_inclusive_time_range_without_combining_currencies()
     })
     .collect();
     p.page = Some(StoreHistoryPage {
+        total_pages: None,
         entries,
         next_page_cursor: "next".into(),
     });

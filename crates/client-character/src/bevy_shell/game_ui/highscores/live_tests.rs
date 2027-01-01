@@ -90,6 +90,7 @@ impl Stepper for Peer {
                 1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
             ])
             .ok()),
+            total_pages: None,
             own_page: Some(2),
             category: query.category,
             snapshot_id: 7,

@@ -3,6 +3,7 @@
 
 #[path = "cyclopedia_character/achievements.rs"]
 pub mod achievements;
+mod guide;
 #[path = "cyclopedia_character/profile.rs"]
 pub mod profile;
 
@@ -23,8 +24,8 @@ use oteryn_protocol_oteryn::character_info::{
     HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest,
 };
 use oteryn_protocol_oteryn::cyclopedia_character::{
-    CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary,
-    TabExtension, TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
+    CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary, TabExtension,
+    TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
 };
 use sqlx::Row;
 
@@ -62,33 +63,39 @@ impl DurabilityRoot {
         let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
-            if super::character_progression::observe_item_only_fence(tx, &viewer_fence, &node).await?.is_err() {
-                return Ok(false);
-            }
-            let allowed = match target {
-                Some(target) => {
-                    let visible = if profile {
-                        profile::profile_visible(tx, viewer_fence.character_id, target).await?
-                    } else {
-                        character_visible(tx, viewer_fence.character_id, target).await?
-                    };
-                    if !visible {
-                        false
-                    } else if badges.is_empty() || target == viewer_fence.character_id {
-                        true
-                    } else {
-                        let visible = profile::visible_badge_ids(tx, target, false).await?;
-                        badges.iter().all(|badge| visible.contains(badge))
-                    }
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if super::character_progression::observe_item_only_fence(tx, &viewer_fence, &node)
+                    .await?
+                    .is_err()
+                {
+                    return Ok(false);
                 }
-                None => badges.is_empty(),
-            };
-            Ok(allowed)
-        })).await.map_err(Into::into)
+                let allowed = match target {
+                    Some(target) => {
+                        let visible = if profile {
+                            profile::profile_visible(tx, viewer_fence.character_id, target).await?
+                        } else {
+                            character_visible(tx, viewer_fence.character_id, target).await?
+                        };
+                        if !visible {
+                            false
+                        } else if badges.is_empty() || target == viewer_fence.character_id {
+                            true
+                        } else {
+                            let visible = profile::visible_badge_ids(tx, target, false).await?;
+                            badges.iter().all(|badge| visible.contains(badge))
+                        }
+                    }
+                    None => badges.is_empty(),
+                };
+                Ok(allowed)
+            })
+        })
+        .await
+        .map_err(Into::into)
     }
 }
-
 
 const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana, \
  EXISTS (SELECT 1 FROM game_character_promotions WHERE character_id=p.character_id) AS promoted \
@@ -128,6 +135,20 @@ const ACHIEVEMENTS_SQL: &str = "SELECT (SELECT count(*) FROM game_account_achiev
 const APPEARANCES_SQL: &str = "SELECT (SELECT count(*) FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid) AS total, \
  ARRAY(SELECT a.unlock_key FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid ORDER BY a.unlock_key OFFSET $2 LIMIT $3) AS keys";
 
+// One immutable receipt per delivered furniture piece, including kits already unwrapped.
+// The binding's character index bounds the scan to this buyer. Exclude restore conflicts.
+const PURCHASED_FURNITURE_SQL: &str = r#"
+SELECT count(*) FROM game_item_bindings b
+JOIN game_character_roots c USING (character_id,world_id)
+JOIN game_house_store_kits k ON k.item_instance_id=b.item_instance_id
+JOIN store_delivery_receipts r ON r.operation_id=k.operation_id AND r.item_instance_id=b.item_instance_id
+WHERE b.character_id=encode($1,'hex')::uuid AND b.cause='STORE_PURCHASE'
+  AND r.character_id=b.character_id AND r.account_id=c.account_id AND r.world_id=b.world_id
+  AND r.result='COMMITTED'
+  AND NOT EXISTS (SELECT 1 FROM game_store_restore_conflicts f
+                  WHERE f.delivery_operation_id=r.operation_id OR f.operation_id=r.operation_id)
+"#;
+
 const STORE_SUMMARY_SQL: &str = "WITH me AS (SELECT account_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid) SELECT \
  ARRAY(SELECT blessing_key FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid ORDER BY blessing_key) AS blessings, \
  (SELECT count(*) FROM game_account_prey_unlocks u JOIN me ON me.account_id=u.account_id AND me.world_id=u.world_id) AS prey_slots, \
@@ -148,8 +169,10 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         page: PageRequest,
-    ) -> Result<Vec<oteryn_protocol_oteryn::cyclopedia_character::kill_credits::PlayerKillCredit>,
-                CharacterAuthorityError> {
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::cyclopedia_character::kill_credits::PlayerKillCredit>,
+        CharacterAuthorityError,
+    > {
         use oteryn_protocol_oteryn::cyclopedia_character::kill_credits::PlayerKillCredit;
         let Some(page) = PageRequest::new(page.offset, page.limit) else {
             return Err(CharacterAuthorityError::Rejected);
@@ -326,6 +349,10 @@ impl DurabilityRoot {
                 CharacterTab::StoreSummary => {
                     let row = sqlx::query(STORE_SUMMARY_SQL).bind(&id).fetch_one(&mut **tx).await?;
                     TabView::StoreSummary(StoreSummary {
+                        purchased_furniture: if viewer == target {
+                            let count: i64 = sqlx::query_scalar(PURCHASED_FURNITURE_SQL).bind(&id).fetch_one(&mut **tx).await?;
+                            Some(narrow(count)?)
+                        } else { None },
                         blessings: row.try_get("blessings")?,
                         permanent_prey_slots: narrow(row.try_get::<i64, _>("prey_slots")?)?,
                         prey_wildcards: narrow(row.try_get::<i64, _>("wildcards")?)?,

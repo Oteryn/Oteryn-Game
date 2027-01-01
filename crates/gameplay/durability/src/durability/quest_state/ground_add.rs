@@ -1,8 +1,6 @@
 //! The Ground move transaction owns both item retirement and journal progress.
 use super::*;
-use oteryn_gameplay_quests::quest::{
-    QuestTransition, world_callbacks::ground_add::GroundAdd,
-};
+use oteryn_gameplay_quests::quest::{QuestTransition, world_callbacks::ground_add::GroundAdd};
 
 /// The answer is `None` when this Character cannot take the progress now, else whether the
 /// notice of the rule is due.
@@ -14,7 +12,12 @@ pub(in crate::durability) async fn apply(
     rule: &GroundAdd,
     transaction: [u8; 16],
 ) -> StoredResult<Option<bool>> {
-    let Ok(root) = crate::durability::character_progression::assert_item_only_fence(tx, &fence.item_fence(), node).await?
+    let Ok(root) = crate::durability::character_progression::assert_item_only_fence(
+        tx,
+        &fence.item_fence(),
+        node,
+    )
+    .await?
     else {
         return Ok(None);
     };
@@ -62,7 +65,10 @@ pub(in crate::durability) async fn apply(
         if row.try_get::<String, _>("quest_key")? != rule.quest {
             return Err(DurabilityError::InvalidStoredState);
         }
-        stored.insert(row.try_get::<String, _>("track_key")?, row.try_get("value")?);
+        stored.insert(
+            row.try_get::<String, _>("track_key")?,
+            row.try_get("value")?,
+        );
     }
 
     let mut current = BTreeMap::new();
@@ -94,7 +100,10 @@ pub(in crate::durability) async fn apply(
         return Ok(Some(notice));
     }
     let changed_keys: Vec<_> = changes.iter().map(|change| change.track.as_str()).collect();
-    let present = changes.iter().filter(|change| stored.contains_key(&change.track)).count();
+    let present = changes
+        .iter()
+        .filter(|change| stored.contains_key(&change.track))
+        .count();
     if !capacity::tracks_fit(tx, character, &changed_keys, present).await? {
         return Ok(None);
     }
@@ -110,16 +119,20 @@ pub(in crate::durability) async fn apply(
         experience: None,
         world_change: None,
     };
-    persist::persist(tx, persist::QuestWrite {
-        character,
-        root_revision: root.revision,
-        request: &request,
-        transition: &transition,
-        pin: &pin,
-        hash: &hash,
-        changes: &changes,
-        binding: &request_binding(character, &request),
-        state_exists: state.is_some(),
-    }).await?;
+    persist::persist(
+        tx,
+        persist::QuestWrite {
+            character,
+            root_revision: root.revision,
+            request: &request,
+            transition: &transition,
+            pin: &pin,
+            hash: &hash,
+            changes: &changes,
+            binding: &request_binding(character, &request),
+            state_exists: state.is_some(),
+        },
+    )
+    .await?;
     Ok(Some(notice))
 }

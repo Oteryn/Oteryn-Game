@@ -109,7 +109,12 @@ pub async fn answer_highscores(
         }
         page
     });
-    highscores_reply_with_details(page, Some(character), query.details.then_some(target))
+    highscores_reply_with_details(
+        page,
+        Some(character),
+        query.details.then_some(target),
+        query.page_count,
+    )
 }
 
 /// V2 resolves the own row by the admitted Character's account inside the World cut read.
@@ -135,7 +140,12 @@ pub(crate) async fn answer_loyalty_v2(
             (target == world).then_some(session),
         )
         .await;
-    highscores_reply_with_details(page, None, query.details.then_some(target))
+    highscores_reply_with_details(
+        page,
+        None,
+        query.details.then_some(target),
+        query.page_count,
+    )
 }
 
 /// The reply of one read for the asking `character`: the encoded page or its fail-closed
@@ -144,7 +154,12 @@ pub fn highscores_reply(
     page: Result<SnapshotPage, SnapshotError>,
     character: CharacterId,
 ) -> HighscoresReply {
-    legacy_reply(highscores_reply_with_details(page, Some(character), None))
+    legacy_reply(highscores_reply_with_details(
+        page,
+        Some(character),
+        None,
+        false,
+    ))
 }
 
 fn legacy_reply(reply: HighscoresReply) -> HighscoresReply {
@@ -158,6 +173,7 @@ fn highscores_reply_with_details(
     page: Result<SnapshotPage, SnapshotError>,
     character: Option<CharacterId>,
     world: Option<WorldId>,
+    page_count: bool,
 ) -> HighscoresReply {
     let page = match page {
         Ok(page) => page,
@@ -182,6 +198,7 @@ fn highscores_reply_with_details(
     let result = HighscoresResult {
         world,
         own_page: world.and(page.own_page),
+        total_pages: page_count.then_some(page.total_pages),
         category: u32::from(page.snapshot.category),
         snapshot_id: page.snapshot.snapshot_id,
         computed_at: page.snapshot.computed_at_ms,
@@ -219,7 +236,9 @@ fn snapshot_reply_distinguishes_checkout_contention_from_other_read_failure() {
         DurabilityError::RootNotReady,
         DurabilityError::InvalidStoredState,
     ]
-    .map(|error| highscores_reply_with_details(Err(SnapshotError::Unavailable(error)), None, None));
+    .map(|error| {
+        highscores_reply_with_details(Err(SnapshotError::Unavailable(error)), None, None, false)
+    });
     assert_eq!(
         replies,
         [

@@ -1,9 +1,9 @@
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::super::character_last_position::{
     LastPositionKey, LastPositionWrite, LastVitals, upsert_last_position,
 };
 use super::*;
+use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 
 /// Immutable return facts used to reconcile retries and retained death obligations.
 struct PreviousReturn {
@@ -212,7 +212,9 @@ pub(super) async fn return_in_transaction(
     let now = quest_activity_now_ms(tx, root).await?;
     let forced_death = if let Some(trigger) = terminal_trigger {
         if !matches!(r.reason, ActivityReturnReason::Death { .. }) || r.command_id.is_some() {
-            return Ok(ActivityReturnOutcome::Refused(ActivityRefusal::AuthorityRejected));
+            return Ok(ActivityReturnOutcome::Refused(
+                ActivityRefusal::AuthorityRejected,
+            ));
         }
         let proven = match trigger {
         ActivityReturnReason::StaffKick { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=2 AND s.current_transport_ref=$2 AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR game_security_session_revoked(s.game_session_id)))")
@@ -224,9 +226,15 @@ pub(super) async fn return_in_transaction(
         },
             _ => false,
         };
-        if !proven { return Ok(ActivityReturnOutcome::Refused(ActivityRefusal::AuthorityRejected)); }
+        if !proven {
+            return Ok(ActivityReturnOutcome::Refused(
+                ActivityRefusal::AuthorityRejected,
+            ));
+        }
         true
-    } else { false };
+    } else {
+        false
+    };
     let due = match r.reason {
         ActivityReturnReason::Exit | ActivityReturnReason::OwnerLost | ActivityReturnReason::Death { .. } => true,
         ActivityReturnReason::Abandoned { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions \
@@ -364,7 +372,12 @@ pub(super) async fn return_in_transaction(
         tx,
         root,
         super::entry::SuccessorSession {
-            terminal_security_return: forced_death || matches!(r.reason, ActivityReturnReason::StaffKick { .. } | ActivityReturnReason::StaffKickLost { .. }),
+            terminal_security_return: forced_death
+                || matches!(
+                    r.reason,
+                    ActivityReturnReason::StaffKick { .. }
+                        | ActivityReturnReason::StaffKickLost { .. }
+                ),
             source: r.source,
             destination: r.destination_game_session_id,
             decision: r.return_id,

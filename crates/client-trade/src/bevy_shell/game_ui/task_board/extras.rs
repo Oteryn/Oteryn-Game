@@ -1,15 +1,30 @@
 //! Preference and Soulseal controls reuse the retained Task Board and fight owners.
 use super::*;
 use crate::bevy_shell::ui::sheet;
+use model::task_board::{full::catalogue::Page as CreaturePage, soulpit::Fight};
 #[derive(Clone, PartialEq, Eq)]
 pub enum Action {
     Preferred(u8, String),
     Unwanted(u8, String),
     Unlock,
+    /// Spends the daily claim on a token that replaces the oldest of a full set.
+    ReplaceOldestToken,
     /// Takes the reward of the finished bounty.
     Claim,
+    /// Begins the week at this difficulty.
+    Start(u8),
     Fight(u16),
     Page(u16),
+}
+impl Action {
+    /// Costs nothing and can be changed again, so nobody is asked about it.
+    pub(super) fn is_free(&self) -> bool {
+        match self {
+            Self::Page(_) => true,
+            Self::Preferred(_, race) | Self::Unwanted(_, race) => !race.is_empty(),
+            _ => false,
+        }
+    }
 }
 /// One of the choices that stand in columns; without an action it waits.
 fn choice(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
@@ -18,8 +33,18 @@ fn choice(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) 
         row.button = true;
     }
 }
+/// A choice with the picture of its creature.
+fn creature(rows: &mut Vec<Entry>, text: String, action: Option<Kind>, race: &str) {
+    let picture = Picture::Creature(race.to_owned());
+    place(rows, Place::Creature(picture), text, action);
+    if let Some(row) = rows.last_mut() {
+        row.button = true;
+    }
+}
+/// The bounty points that the server takes for an empty place in a creature list.
+const CLEARING: u64 = 10;
 pub fn entries(panel: &TaskBoardPanel, tab: Tab) -> Vec<Entry> {
-    filtered(panel, tab, "", None, 0)
+    filtered(panel, tab, &State::default())
 }
 pub(super) fn category_label(category: Option<u8>) -> &'static str {
     category
@@ -37,26 +62,78 @@ pub(super) fn category_label(category: Option<u8>) -> &'static str {
         })
         .unwrap_or("All categories")
 }
-fn matches_fight(
-    fight: &model::task_board::soulpit::Fight,
-    search: &str,
-    category: Option<u8>,
-) -> bool {
+fn matches_fight(fight: &Fight, search: &str, category: Option<u8>) -> bool {
     fight.name.to_lowercase().contains(search) && category.is_none_or(|c| c == fight.stars)
 }
 
-pub(super) fn restart_filter(
+/// Keeps the fights of every page that has arrived, and enters the one that waits for a permit.
+pub(super) fn follow_fights(
     link: &crate::play::PlayLink,
     panel: &TaskBoardPanel,
     state: &mut State,
 ) {
-    if state.tab == Tab::Soulseals && state.fight_cursor != 0 {
-        if panel.fights.pending.is_some() {
-            state.restart_fights = true;
-            return;
+    use model::task_board::soulpit::Status;
+    if panel.fights.pending.is_some() {
+        return;
+    }
+    let Some(reply) = &panel.fights.reply else {
+        return;
+    };
+    if reply.status == Status::Catalogue {
+        for fight in &reply.entries {
+            let place = state
+                .fights
+                .binary_search_by_key(&fight.race, |known| known.race);
+            match place {
+                Ok(known) => {
+                    if let Some(known) = state.fights.get_mut(known)
+                        && *known != *fight
+                    {
+                        known.clone_from(fight);
+                    }
+                }
+                Err(place) => state.fights.insert(place, fight.clone()),
+            }
         }
-        state.fight_cursor = 0;
-        link.soulseal_catalogue_request(0);
+        state.fights_end |= reply.next.is_none();
+    }
+    if let Some(race) = state.enter.filter(|_| !panel.pending) {
+        state.enter = None;
+        if permitted(panel, race) {
+            link.soulseal_fight_bound(panel, race);
+        }
+    }
+}
+
+/// Whether the last answer lets the player enter this fight, with a second for the way there.
+fn permitted(panel: &TaskBoardPanel, race: u16) -> bool {
+    let fights = &panel.fights;
+    let fresh = |rules: &model::task_board::soulpit::EntryRules| {
+        let lasts = std::time::Duration::from_millis(u64::from(rules.authorization_ms));
+        fights
+            .received_at
+            .is_some_and(|at| at.elapsed() + std::time::Duration::from_secs(1) < lasts)
+    };
+    fights.reply.as_ref().is_some_and(|reply| {
+        reply.authorization.is_some()
+            && fresh(&reply.rules)
+            && reply.entries.iter().any(|fight| fight.race == race)
+    })
+}
+
+/// Enters a fight. A permit lives only some seconds and belongs to the page that it came with, so
+/// an old one is renewed first and the fight follows with the answer.
+pub(super) fn enter(
+    link: &crate::play::PlayLink,
+    panel: &TaskBoardPanel,
+    state: &mut State,
+    race: u16,
+) {
+    if permitted(panel, race) {
+        link.soulseal_fight_bound(panel, race);
+    } else if panel.fights.pending.is_none() {
+        state.enter = Some(race);
+        link.soulseal_catalogue_request(race.saturating_sub(1));
     }
 }
 
@@ -100,18 +177,32 @@ pub(super) fn next_matching_page(
     let Some(reply) = &panel.fights.reply else {
         return;
     };
-    let Some(after) = reply.next.filter(|next| *next > state.fight_cursor) else {
+    let Some(after) = next_page(reply, state).filter(|next| *next > state.fight_cursor) else {
         return;
     };
     let search = state.search.trim().to_lowercase();
-    if !reply
-        .entries
+    if !listed(reply, state)
         .iter()
         .any(|f| matches_fight(f, &search, state.category))
     {
         state.fight_cursor = after;
         link.soulseal_catalogue_request(after);
     }
+}
+
+/// The fights of all pages read so far; before the first one is kept, those of the answer.
+fn listed<'a>(reply: &'a model::task_board::soulpit::Reply, state: &'a State) -> &'a [Fight] {
+    if state.fights.is_empty() {
+        &reply.entries
+    } else {
+        &state.fights
+    }
+}
+
+/// Where the fights that are not read yet begin.
+fn next_page(reply: &model::task_board::soulpit::Reply, state: &State) -> Option<u16> {
+    let read = state.fights.last().map(|fight| fight.race);
+    reply.next.max(read).filter(|_| !state.fights_end)
 }
 
 /// The key of the creature with this name, as the server spells it.
@@ -123,14 +214,9 @@ fn named_creature(name: &str) -> Option<String> {
     (!words.is_empty()).then(|| format!("oteryn:creature.{}", words.join("_")))
 }
 
-pub(super) fn filtered(
-    panel: &TaskBoardPanel,
-    tab: Tab,
-    search: &str,
-    category: Option<u8>,
-    shown: u8,
-) -> Vec<Entry> {
-    let search = search.trim().to_lowercase();
+pub(super) fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<Entry> {
+    let (category, shown) = (state.category, state.list);
+    let search = state.search.trim().to_lowercase();
     let mut rows = Vec::new();
     if tab == Tab::Soulseals {
         // A question on its way does not move the fights that are already listed.
@@ -148,30 +234,32 @@ pub(super) fn filtered(
                 "Soulseals: {}",
                 reply
                     .balance
-                    .map_or_else(|| tr!("unavailable").into(), |v| v.to_string())
+                    .map_or_else(|| tr!("unavailable").into(), grouped)
             ),
             None,
         );
         mark(&mut rows, Mark::after(pictures::SOULSEALS));
-        for fight in reply
-            .entries
+        hover(&mut rows, help::soulseals());
+        let mut fights: Vec<_> = listed(reply, state)
             .iter()
             .filter(|f| matches_fight(f, &search, category))
-        {
-            choice(
-                &mut rows,
-                lfmt!(
-                    "{} · {} stars · {} Soulseals",
-                    fight.name,
-                    fight.stars,
-                    fight.cost
-                ),
-                (panel.fights.pending.is_none()
-                    && reply.balance.is_some_and(|b| b >= u64::from(fight.cost)))
-                .then_some(Kind::Extra(Action::Fight(fight.race))),
-            );
+            .collect();
+        fights.sort_by_cached_key(|fight| fight.name.to_lowercase());
+        for fight in fights {
+            let payable = panel.fights.pending.is_none()
+                && reply.balance.is_some_and(|b| b >= u64::from(fight.cost));
+            let shown = layout::FightRow {
+                picture: named_creature(&fight.name).map_or(Picture::Unknown, Picture::Creature),
+                difficulty: category_label(Some(fight.stars)),
+                cost: fight.cost,
+            };
+            let enter = payable.then_some(Kind::Extra(Action::Fight(fight.race)));
+            place(&mut rows, Place::Fight(shown), &fight.name, enter);
+            if let Some(row) = rows.last_mut() {
+                row.button = true;
+            }
         }
-        if let Some(after) = reply.next {
+        if let Some(after) = next_page(reply, state) {
             choice(
                 &mut rows,
                 tr!("Next fights"),
@@ -186,11 +274,24 @@ pub(super) fn filtered(
     };
     entry(
         &mut rows,
-        lfmt!("Bounty points: {}", reply.bounty_points),
+        lfmt!("Bounty points: {}", grouped(reply.bounty_points)),
         None,
     );
     mark(&mut rows, Mark::after(pictures::BOUNTY_POINTS));
-    let choices = model::creature_choices(panel);
+    let page = panel.creatures.as_ref();
+    let choices: Vec<String> = match page {
+        Some(page) => std::iter::once(String::new())
+            .chain(page.races.iter().cloned())
+            .collect(),
+        None => model::creature_choices(panel),
+    };
+    // The server has searched already; only a page of an older search is filtered here.
+    let searched = page.is_some_and(|page| page.search == search);
+    // A creature stands in one list only.
+    let used = |race: &str| {
+        let mut lists = reply.bounty.lists.iter();
+        lists.any(|list| list.preferred == race || list.unwanted == race)
+    };
     for (i, list) in reply.bounty.lists.iter().enumerate() {
         let Ok(slot) = u8::try_from(i) else {
             continue;
@@ -199,7 +300,7 @@ pub(super) fn filtered(
             let cost = i as u64 * 300;
             entry(
                 &mut rows,
-                lfmt!("Unlock list {} · {} bounty points", i + 1, cost),
+                lfmt!("Unlock list {} · {} bounty points", i + 1, grouped(cost)),
                 (reply.bounty_points >= cost).then_some(Kind::Extra(Action::Unlock)),
             );
             break;
@@ -209,61 +310,121 @@ pub(super) fn filtered(
             lfmt!(
                 "List {}: preferred {} · unwanted {}",
                 i + 1,
-                model::creature_name(&list.preferred),
-                model::creature_name(&list.unwanted)
+                race_name(&list.preferred),
+                race_name(&list.unwanted)
             ),
             (slot != shown).then_some(Kind::List(slot)),
         );
         if slot != shown {
             continue;
         }
+        let clearing = reply.bounty_points >= CLEARING;
         for race in choices.iter().filter(|key| {
-            key.is_empty() || model::creature_name(key).to_lowercase().contains(&search)
+            key.is_empty() || searched || race_name(key).to_lowercase().contains(&search)
         }) {
-            let label = if race.is_empty() {
+            let clear = race.is_empty();
+            if !clear && used(race) {
+                continue;
+            }
+            let label = if clear {
                 tr!("Clear (10 bounty points)").into()
             } else {
-                model::creature_name(race)
+                race_name(race)
             };
-            if race != &list.preferred {
-                choice(
-                    &mut rows,
-                    lfmt!("Preferred: {}", label),
-                    Some(Kind::Extra(Action::Preferred(slot, race.clone()))),
-                );
-            }
-            if race != &list.unwanted {
-                choice(
-                    &mut rows,
-                    lfmt!("Unwanted: {}", label),
-                    Some(Kind::Extra(Action::Unwanted(slot, race.clone()))),
-                );
+            for (now, preferred) in [(&list.preferred, true), (&list.unwanted, false)] {
+                if race == now {
+                    continue;
+                }
+                let (text, action) = if preferred {
+                    let action = Action::Preferred(slot, race.clone());
+                    (lfmt!("Preferred: {}", label), action)
+                } else {
+                    let action = Action::Unwanted(slot, race.clone());
+                    (lfmt!("Unwanted: {}", label), action)
+                };
+                let action = (!clear || clearing).then_some(Kind::Extra(action));
+                if clear {
+                    choice(&mut rows, text, action);
+                } else {
+                    creature(&mut rows, text, action, race);
+                }
             }
         }
         // The board only names the creatures on it; the server takes every other one by name.
-        if let Some(race) = named_creature(&search).filter(|race| !choices.contains(race)) {
-            let label = model::creature_name(&race);
-            choice(
-                &mut rows,
-                lfmt!("Preferred by exact name: {}", label),
-                Some(Kind::Extra(Action::Preferred(slot, race.clone()))),
-            );
-            choice(
-                &mut rows,
-                lfmt!("Unwanted by exact name: {}", label),
-                Some(Kind::Extra(Action::Unwanted(slot, race))),
-            );
+        if let Some(race) = named_creature(&search)
+            .filter(|race| page.is_none() && !choices.contains(race) && !used(race))
+        {
+            let label = race_name(&race);
+            let preferred = Kind::Extra(Action::Preferred(slot, race.clone()));
+            let text = lfmt!("Preferred by exact name: {}", label);
+            creature(&mut rows, text, Some(preferred), &race);
+            let unwanted = Kind::Extra(Action::Unwanted(slot, race.clone()));
+            let text = lfmt!("Unwanted by exact name: {}", label);
+            creature(&mut rows, text, Some(unwanted), &race);
         }
+    }
+    if let Some(page) = page {
+        creature_pages(&mut rows, page, panel.pending);
     }
     rows
 }
-pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
+
+/// Which part of all creatures is shown, and the way to the others.
+fn creature_pages(rows: &mut Vec<Entry>, page: &CreaturePage, pending: bool) {
+    let pages = usize::from(page.total)
+        .div_ceil(model::task_board::full::catalogue::SIZE)
+        .max(1);
+    let (creatures, number) = (
+        context_caption("Creatures", "Stworzenia"),
+        context_caption("page", "strona"),
+    );
+    let text = format!(
+        "{creatures}: {} · {number} {}/{pages}",
+        page.total,
+        usize::from(page.page) + 1
+    );
+    entry(rows, text, None);
+    if let Some(before) = page.page.checked_sub(1) {
+        let text = context_caption("Previous creatures", "Poprzednie stworzenia");
+        choice(rows, text, (!pending).then_some(Kind::Creatures(before)));
+    }
+    if page.has_next() {
+        let text = context_caption("Next creatures", "Następne stworzenia");
+        let next = Kind::Creatures(page.page + 1);
+        choice(rows, text, (!pending).then_some(next));
+    }
+}
+
+/// Asks the server for the creatures of the preferred lists: all of them, or those that the
+/// player's word names. Each word is asked once, so a refusal is not repeated.
+pub(super) fn browse_creatures(
+    link: &crate::play::PlayLink,
+    panel: &TaskBoardPanel,
+    state: &mut State,
+) {
+    if state.tab != Tab::Preferences || panel.pending || panel.weekly.is_none() {
+        return;
+    }
+    let search = state.search.trim().to_ascii_lowercase();
+    if state.creatures_asked.as_ref() == Some(&search) {
+        return;
+    }
+    state.creatures_asked = Some(search.clone());
+    if panel
+        .creatures
+        .as_ref()
+        .is_none_or(|page| page.search != search)
+    {
+        link.task_board_full_request(FullIntent::Creatures(0, search));
+    }
+}
+pub(super) fn summary(panel: &TaskBoardPanel, state: &State, action: &Action) -> String {
     match action {
         Action::Preferred(slot, race) | Action::Unwanted(slot, race) => {
             let (race, cost) = if race.is_empty() {
                 (tr!("none").into(), tr!("Clearing costs 10 bounty points."))
             } else {
-                (model::creature_name(race), tr!("No assignment cost."))
+                (race_name(race), tr!("No assignment cost."))
             };
             let list = slot + 1;
             let question = if matches!(action, Action::Preferred(..)) {
@@ -286,7 +447,7 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
             .fights
             .reply
             .as_ref()
-            .and_then(|r| r.entries.iter().find(|f| f.race == *race))
+            .and_then(|r| listed(r, state).iter().find(|f| f.race == *race))
             .map_or_else(
                 || tr!("Refresh the fight catalogue").into(),
                 |f| {
@@ -297,8 +458,25 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
                     )
                 },
             ),
+        Action::ReplaceOldestToken => context_caption(
+            "Use today's claim to replace the oldest reroll token? You will still have 10 tokens.",
+            "Użyć dzisiejszego żetonu zamiast najstarszego? Nadal będziesz mieć 10 żetonów.",
+        )
+        .into(),
         Action::Claim => tr!("Claim reward for completing the bounty task?").into(),
-        Action::Page(_) => tr!("Load the next fight page?").into(),
+        Action::Start(difficulty) => format!(
+            "{} {}? {}",
+            context_caption(
+                "Start the weekly tasks with the difficulty",
+                "Rozpocząć zadania tygodniowe na poziomie"
+            ),
+            tr(model::difficulty_name(*difficulty)),
+            context_caption(
+                "You cannot change it until the next week.",
+                "Nie zmienisz go do następnego tygodnia."
+            )
+        ),
+        Action::Page(_) => String::new(),
     }
 }
 pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, action: &Action) {
@@ -309,8 +487,17 @@ pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, acti
         Action::Unwanted(slot, race) => {
             link.task_board_action_bound(expected, FullIntent::Unwanted(*slot, race.clone()));
         }
+        Action::ReplaceOldestToken => {
+            link.task_board_action_bound(expected, FullIntent::ReplaceOldestBountyToken);
+        }
         Action::Unlock => {
             link.task_board_action_bound(expected, FullIntent::UnlockList);
+        }
+        Action::Start(difficulty) => {
+            let waits = expected.weekly.as_ref().is_some_and(|r| !r.weekly.started);
+            if waits && !expected.pending {
+                link.task_board_full_request(FullIntent::StartWeekly(*difficulty));
+            }
         }
         Action::Fight(race) => {
             link.soulseal_fight_bound(expected, *race);
@@ -343,10 +530,6 @@ pub(super) fn search(
     }
     state.search = value;
     state.dirty = true;
-    if let Some(play) = &owner.play {
-        let panel = play.link.task_board_panel();
-        restart_filter(&play.link, &panel, &mut state);
-    }
 }
 
 pub(super) fn search_controls(
@@ -412,7 +595,7 @@ pub fn questions(
 ) {
     if let Some(extra) = &state.extra {
         let yes = Kind::ConfirmExtra(extra.clone());
-        let text = summary(panel, extra);
+        let text = summary(panel, state, extra);
         layout::question(commands, skins, (head, state), &text, yes);
     }
     if let Some(offer) = state.shop_selection.and_then(|id| {
@@ -422,7 +605,7 @@ pub fn questions(
         let text = lfmt!(
             "Confirm purchase of {} for {} points?",
             model::shop_offer_name(offer),
-            offer.price
+            grouped(offer.price.into())
         );
         let yes = Kind::ConfirmShop(offer.index);
         layout::question(commands, skins, (head, state), &text, yes);
@@ -445,6 +628,7 @@ pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: T
     state.extra = None;
     state.tab = tab;
     state.search.clear();
+    state.creatures_asked = None;
     state.category = None;
     state.confirm = false;
     state.choices = None;

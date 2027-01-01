@@ -33,6 +33,9 @@ fn row() -> market::MarketRow {
         amount: 5,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     }
 }
@@ -564,13 +567,20 @@ fn parity_a_market_preview_includes_placement_fee_and_debit() -> TestResult {
     edit(&mut app, "market.create.amount", "10")?;
     edit(&mut app, "market.create.price", "1000")?;
     for (name, value) in [
-        ("market.create.gross", "10,000"),
+        ("market.create.gross", "+10,000"),
         ("market.create.fee", "250"),
-        ("market.create.total", "10,250"),
+        ("market.create.total", "+10,250"),
     ] {
         let label = find(&mut app, name)?;
         let text = app.world().get::<Text>(label).ok_or("sum")?;
         assert_eq!(text.0, value, "{name}");
+    }
+    // `onPiecePriceEdit` of OTClient: no sum stands for more gold than an offer can move.
+    edit(&mut app, "market.create.price", "999999999999")?;
+    for name in ["market.create.gross", "market.create.total"] {
+        let label = find(&mut app, name)?;
+        let text = app.world().get::<Text>(label).ok_or("sum")?;
+        assert_eq!(text.0, "TOO LARGE", "{name}");
     }
     Ok(())
 }

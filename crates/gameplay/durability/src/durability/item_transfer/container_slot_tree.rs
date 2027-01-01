@@ -207,7 +207,8 @@ pub(super) async fn lock_tree(
     let rows = graph(tx, request.source_item_instance_id).await?;
     if snapshots(&rows)? != snapshots(&hint)?
         || source_hint != load_source_read(tx, request.source_item_instance_id, false).await?
-        || snapshots(&carried_hint_rows)? != snapshots(&carried_rows(tx, character, union_limit).await?)?
+        || snapshots(&carried_hint_rows)?
+            != snapshots(&carried_rows(tx, character, union_limit).await?)?
     {
         // Abort this pass. A later explicit retry pays the existing RL08 charge.
         return Err(DurabilityError::Unavailable);
@@ -283,7 +284,11 @@ pub(super) async fn lock_tree(
             ItemTransferRefusal::UnsupportedContainerCapacity,
         )));
     }
-    Ok(Ok(Tree { items, locked, union_limit }))
+    Ok(Ok(Tree {
+        items,
+        locked,
+        union_limit,
+    }))
 }
 
 // This accessor checks only immutable receipt evidence. Replay remains valid

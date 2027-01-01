@@ -58,7 +58,7 @@ fn rows(row: Choice, state: &State, owner: &HostOwner) -> Vec<(Item, Option<Choi
     if inspection {
         group(&[(StashRowAction::Inspect, caption("Cyclopedia", "Cyklopedia"))]);
     }
-    if state.market_available {
+    if state.market_available && item.can_open_market() {
         let label = caption("Show in Market", "Pokaż na rynku");
         group(&[(StashRowAction::Market, label)]);
     }

@@ -134,7 +134,15 @@ pub(super) async fn exercise(
             page: 0,
             action: StashAction::Withdraw { row, amount },
         };
-        send(&mut client, 3, intent(old_row, 2001)).await?;
+        send(
+            &mut client,
+            3,
+            intent(
+                old_row,
+                oteryn_protocol_oteryn::stash::MAX_STASH_OUTPUTS * 100 + 1,
+            ),
+        )
+        .await?;
         let limit = result(&mut client, 3, &mut deltas).await?;
         assert_eq!(limit.outcome, StashOutcome::AmountLimit);
         assert_eq!(limit.rows[0].quantity, 100);
@@ -411,7 +419,7 @@ pub(super) async fn exercise(
                 page: 0,
                 action: StashAction::Withdraw {
                     row: stowed.rows[0].handle,
-                    amount: 2001,
+                    amount: oteryn_protocol_oteryn::stash::MAX_STASH_OUTPUTS * 100 + 1,
                 },
             },
             Some(fixture_filter()),

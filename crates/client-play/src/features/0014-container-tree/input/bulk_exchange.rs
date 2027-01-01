@@ -1,4 +1,5 @@
 use crate::play::feature_0023_presentation::state::ui_sound;
+use crate::play::mailbox::outcome_notices::Family;
 use crate::play::mailbox::{
     Mailbox,
     logout::{
@@ -8,7 +9,6 @@ use crate::play::mailbox::{
 };
 use oteryn_client_runtime::inventory::{self, ItemMoveOutcome, MoveRequest};
 use std::collections::VecDeque;
-use crate::play::mailbox::outcome_notices::Family;
 
 const MOVING: &str = "Moving container contents; stops at the first refusal";
 
@@ -122,15 +122,21 @@ impl ExchangeProjection for BulkAttempt {
         let feedback = inventory::feedback(Some(response));
         let moved = response.outcome == ItemMoveOutcome::Moved;
         self.moved += usize::from(moved);
-        if let Some(sound) = ui_sound::UiSound::moved(self.move_item.destination, response.outcome) {
+        if let Some(sound) = ui_sound::UiSound::moved(self.move_item.destination, response.outcome)
+        {
             ui_sound::hear(mailbox, sound);
         }
         let feedback = oteryn_client_ui::localization::tr(feedback);
         if self.moved == 0 {
-            mailbox.connection.notices.confirm(ExchangeSlot::ItemMove, feedback);
+            mailbox
+                .connection
+                .notices
+                .confirm(ExchangeSlot::ItemMove, feedback);
         } else {
             mailbox.connection.notices.confirm_bulk(
-                self.moved, self.total, (!moved).then_some(feedback),
+                self.moved,
+                self.total,
+                (!moved).then_some(feedback),
             );
         }
         if !current {
@@ -167,12 +173,17 @@ impl ExchangeProjection for BulkAttempt {
         sent: bool,
     ) {
         if sent && outcome == ExchangeOutcome::Released(Release::Uncertain) {
-            mailbox.connection.notices.record(Family::ItemMove, id, Some((self.moved, self.total)));
+            mailbox
+                .connection
+                .notices
+                .record(Family::ItemMove, id, Some((self.moved, self.total)));
         }
         mailbox.item_movement.pending = false;
         let failure = match outcome {
             ExchangeOutcome::Released(Release::QueueClosed) => Some(tr!("Session ended")),
-            ExchangeOutcome::Released(Release::Unavailable) => Some(oteryn_client_ui::localization::tr(inventory::feedback(None))),
+            ExchangeOutcome::Released(Release::Unavailable) => Some(
+                oteryn_client_ui::localization::tr(inventory::feedback(None)),
+            ),
             _ => None,
         };
         match self.feedback {

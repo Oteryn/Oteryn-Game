@@ -26,8 +26,10 @@ fn asked(live: &mut Live, house: &str, selector: HouseAclSelector) -> TestResult
         house: house.into(),
         selector,
     };
-    let query =
+    let mut query =
         encode_house_acl_read_query(WORLD, THAIS, &read).map_err(|error| format!("{error:?}"))?;
+    // The client also asks for the names of the members.
+    query.extend([32, 1]);
     assert_eq!(payload, query);
     Ok(id)
 }
@@ -41,6 +43,7 @@ fn holds(live: &mut Live, text: &str) -> TestResult {
 /// `query_house_acl` (dispatch-house) answers with the current list.
 fn loaded(live: &mut Live, id: u64, revision: u64, line: &str) -> TestResult {
     let snapshot = encode_house_acl_snapshot(&HouseAclSnapshot {
+        member_names: Vec::new(),
         revision,
         members: vec![GUEST],
         guild_selectors: Some(vec![line.into()]),
@@ -118,6 +121,7 @@ fn members_saved(live: &mut Live, revision: u64, members: Vec<[u8; 16]>) -> Test
         (
             VILLAGE_1,
             HouseAction::Acl {
+                names: Vec::new(),
                 subowners: false,
                 revision,
                 members,
@@ -164,13 +168,23 @@ fn a_single_player_is_added_to_and_removed_from_the_guest_list() -> TestResult {
     })
 }
 #[test]
-fn a_line_that_is_no_character_id_is_not_sent() -> TestResult {
+fn a_player_is_put_on_the_list_by_name() -> TestResult {
     scenario(|| {
         let mut live = guests(SIZES[0])?;
-        typed(&mut live, MEMBERS, "Bubble")?;
+        typed(&mut live, MEMBERS, &format!("{GUEST_ID}\nSir Bubble"))?;
         press(&mut live, Act::Submit)?;
-        noticed(&mut live, "Enter one character ID per line")?;
-        assert!(live.client.link()?.house_panel().model.pending.is_none());
+        let (_, payload) = live.request(COMMAND_TYPE_HOUSE_INTENT)?;
+        let intent =
+            decode_house_intent_selected(&payload, true).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            intent.action,
+            HouseAction::Acl {
+                names: vec!["Sir Bubble".into()],
+                subowners: false,
+                revision: 4,
+                members: vec![GUEST],
+            }
+        );
         Ok(())
     })
 }
@@ -255,6 +269,7 @@ fn house_list_window_shortcut_save_and_session_cleanup() -> TestResult {
                 (
                     VILLAGE_1.to_owned(),
                     HouseAction::Acl {
+                        names: Vec::new(),
                         subowners: false,
                         revision: 4,
                         members: Vec::new(),

@@ -6,9 +6,13 @@ use serde_json::{Value, json};
 pub(super) fn plan(request: &RewardClaimMintRequest) -> Value {
     Value::Array(
         std::iter::once((0, request.root_charges_remaining))
-            .chain(request.contents.iter().enumerate().map(|(index, child)| {
-                (index + 1, child.charges_remaining)
-            }))
+            .chain(
+                request
+                    .contents
+                    .iter()
+                    .enumerate()
+                    .map(|(index, child)| (index + 1, child.charges_remaining)),
+            )
             .filter_map(|(ordinal, charges)| {
                 charges.map(|charges| json!({"ordinal": ordinal, "charges_remaining": charges}))
             })
@@ -61,9 +65,12 @@ pub(super) async fn apply(
     reservation: &Reservation,
 ) -> std::result::Result<(), DurabilityError> {
     for (ordinal, charges) in std::iter::once((0, frozen.request.root_charges_remaining)).chain(
-        frozen.request.contents.iter().enumerate().map(|(index, child)| {
-            (index + 1, child.charges_remaining)
-        }),
+        frozen
+            .request
+            .contents
+            .iter()
+            .enumerate()
+            .map(|(index, child)| (index + 1, child.charges_remaining)),
     ) {
         let Some(charges) = charges else {
             continue;

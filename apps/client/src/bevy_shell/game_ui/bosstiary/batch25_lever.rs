@@ -27,6 +27,7 @@ fn slots(
 ) -> TestResult {
     let reply = BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 50,
             bonuses: [50, if second.is_empty() { 0 } else { 50 }],
             boosted: String::new(),

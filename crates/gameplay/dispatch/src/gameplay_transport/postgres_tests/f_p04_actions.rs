@@ -1,3 +1,6 @@
+#[path = "task_board/replace_oldest.rs"]
+mod replace_oldest;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -143,7 +146,9 @@ async fn knight_vocation(
         .map_err(debug)?;
     assert_eq!(before.vocation(), NO_VOCATION);
     let formula = crate::spell::mana_training::CompiledTrainingFormula::from_profile(
-        include_bytes!("../../../../../../tools/content-schema/native-gameplay/build-training.json"),
+        include_bytes!(
+            "../../../../../../tools/content-schema/native-gameplay/build-training.json"
+        ),
         "content-1",
     )
     .map_err(debug)?;

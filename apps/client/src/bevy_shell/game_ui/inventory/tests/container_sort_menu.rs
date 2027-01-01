@@ -18,30 +18,52 @@ fn client(size: [u32; 2], warn: bool) -> TestResult<Client> {
         preferences.visible_panels.retain(|panel| panel != "battle");
         preferences.gameplay.sort_recursive = false;
         preferences.gameplay.warn_recursive_sort = warn;
-        PlayLink::bevy_items_fixture(
-            outbox,
-            Some(CharacterInventory {
-                main_backpack: None,
-                entries: Vec::new(),
-                equipment: Vec::new(),
-            }),
-            Some(ContainerViews {
-                views: vec![ContainerView {
-                    view_id: 3,
-                    container_handle: 50.try_into()?,
-                    parent_handle: None,
-                    capacity: 8,
-                    entries: vec![entry(11, 7)?, entry(12, 3)?],
-                    browse: None,
-                }],
-            }),
-            false,
-            true,
-        );
-        outbox.bevy_sort_fixture();
-        PlayLink::bevy_manual_sort_fixture(outbox, true);
-        Ok(())
+        one_bag(outbox)
     })
+}
+
+/// A session with one open bag that can be sorted.
+fn one_bag(outbox: &crate::play::Outbox) -> TestResult {
+    PlayLink::bevy_items_fixture(
+        outbox,
+        Some(CharacterInventory {
+            main_backpack: None,
+            entries: Vec::new(),
+            equipment: Vec::new(),
+        }),
+        Some(ContainerViews {
+            views: vec![ContainerView {
+                view_id: 3,
+                container_handle: 50.try_into()?,
+                parent_handle: None,
+                capacity: 8,
+                entries: vec![entry(11, 7)?, entry(12, 3)?],
+                browse: None,
+            }],
+        }),
+        false,
+        true,
+    );
+    outbox.bevy_sort_fixture();
+    PlayLink::bevy_manual_sort_fixture(outbox, true);
+    Ok(())
+}
+
+/// The character `id` enters with a session of its own.
+fn login(client: &mut Client, id: u8) -> TestResult {
+    let (link, commands, outbox) = play_channel();
+    link.use_shared_frontend();
+    one_bag(&outbox)?;
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+    let phase = owner.phase;
+    owner.enter_character(Some([id; 16]));
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    owner.phase = phase;
+    (client.commands, client.outbox) = (commands, outbox);
+    client.app.update();
+    Ok(())
 }
 
 fn open(client: &mut Client) -> TestResult {
@@ -107,6 +129,7 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                     key: SortKey::Weight,
                     descending: true,
                     recursive: false,
+                    containers_first: false,
                 }
             );
             assert!(client.menu_rows().is_empty());
@@ -123,6 +146,21 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                 .collect();
             assert_eq!(marked, ["Sort Descending by Weight [x]"]);
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_sort_keeps_the_bags_first_when_the_menu_says_so() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        open(&mut client)?;
+        client.choose("Sort Containers First")?;
+        open(&mut client)?;
+        client.drain();
+        client.choose("Sort Ascending by Name")?;
+        let request = sorted(&mut client)?;
+        assert!(request.containers_first && !request.recursive);
         Ok(())
     })
 }
@@ -240,6 +278,70 @@ fn a_menu_opened_first_in_manual_sort_mode_leaves_the_nested_choice_off() -> Tes
         client.drain();
         client.choose("Sort Ascending by Name")?;
         assert!(!sorted(&mut client)?.recursive);
+        Ok(())
+    })
+}
+
+#[test]
+fn the_choices_of_the_menu_come_back_at_the_next_login_of_the_character() -> TestResult {
+    const CHOSEN: [&str; 4] = [
+        "Sort Ascending by Weight [x]",
+        "Sort Containers First [x]",
+        "Sort Nested Containers [x]",
+        "Move Nested Containers [x]",
+    ];
+    let marked = |client: &mut Client| -> TestResult<Vec<String>> {
+        open(client)?;
+        let mut rows = client.menu_rows();
+        rows.retain(|row| row.contains("[x]"));
+        Ok(rows)
+    };
+    scenario(move || {
+        let mut client = client(SIZES[1], false)?;
+        login(&mut client, 3)?;
+        for row in ["Move Nested Containers", "Sort Containers First"] {
+            open(&mut client)?;
+            client.choose(row)?;
+        }
+        open(&mut client)?;
+        client.choose("Sort Nested Containers")?;
+        open(&mut client)?;
+        client.choose("Sort Ascending by Weight")?;
+
+        login(&mut client, 4)?;
+        assert!(marked(&mut client)?.is_empty(), "another character");
+        client.choose("Move Nested Containers")?;
+
+        login(&mut client, 3)?;
+        assert_eq!(marked(&mut client)?, CHOSEN);
+        // The manual mode comes back too, and the marks of the orders go with it.
+        client.choose("Use Manual Sort Mode")?;
+        login(&mut client, 3)?;
+        assert!(client.link()?.container_manual_sort_active());
+        let manual = ["Use Manual Sort Mode [x]", "Move Nested Containers [x]"];
+        assert_eq!(marked(&mut client)?, manual);
+        Ok(())
+    })
+}
+
+#[test]
+fn the_option_opens_a_container_with_all_its_rows() -> TestResult {
+    use crate::bevy_shell::game_ui::hud_panes::containers::{ContainerPanes, ROW};
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        let height = |client: &Client| {
+            let panes = client.app.world().resource::<ContainerPanes>();
+            panes.height(3, None)
+        };
+        client.app.update();
+        assert_eq!(height(&client), ROW, "two items fill one of two rows");
+        let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+        let gameplay = &mut owner.settings.preferences.gameplay;
+        gameplay.open_containers_maximised = true;
+        client.app.update();
+        assert_eq!(height(&client), ROW, "an open container keeps its height");
+        login(&mut client, 3)?;
+        assert_eq!(height(&client), 2. * ROW);
         Ok(())
     })
 }

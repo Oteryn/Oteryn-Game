@@ -1,8 +1,8 @@
 //! MAIL recipient resolution and atomic posting of letters and empty parcels.
 
-use super::db::pass_locks::PassKeys;
 use super::DurabilityError;
 use super::character_progression::uuid_text;
+use super::db::pass_locks::PassKeys;
 use crate::domain::character_name::{CharacterName, NAMING_POLICY_REVISION};
 use crate::domain::{CharacterId, WorldId};
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
@@ -102,16 +102,13 @@ impl crate::durability::DurabilityRoot {
                     {
                         return Ok(None);
                     }
-                    let replay =
-                        match read_post_intent(&mut tx, command, &fence).await? {
-                            Some(receipt)
-                                if receipt.matches_resolved(&item, mailbox) =>
-                            {
-                                MailPostReplay::Posted
-                            }
-                            Some(_) => MailPostReplay::Conflicting,
-                            None => MailPostReplay::Absent,
-                        };
+                    let replay = match read_post_intent(&mut tx, command, &fence).await? {
+                        Some(receipt) if receipt.matches_resolved(&item, mailbox) => {
+                            MailPostReplay::Posted
+                        }
+                        Some(_) => MailPostReplay::Conflicting,
+                        None => MailPostReplay::Absent,
+                    };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Some(replay))
                 })
@@ -157,23 +154,37 @@ impl crate::durability::DurabilityRoot {
         {
             return Ok(None);
         }
-        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            lock_admission_relations(&mut tx).await?;
-            lock_mail_command(&mut tx, command).await?;
-            if crate::durability::character_progression::observe_item_only_fence(
-                &mut tx, &fence, &node,
-            ).await?.is_err() {
-                return Ok(None);
-            }
-            let result = read_post_intent(&mut tx, command, &fence).await?
-                .and_then(|receipt| receipt.wire.map(|stored| direct_replay(&stored, &wire)));
-            commit_semantic_read(tx, deadline).await?;
-            Ok(result)
-        })).await
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_mail_command(&mut tx, command).await?;
+                    if crate::durability::character_progression::observe_item_only_fence(
+                        &mut tx, &fence, &node,
+                    )
+                    .await?
+                    .is_err()
+                    {
+                        return Ok(None);
+                    }
+                    let result =
+                        read_post_intent(&mut tx, command, &fence)
+                            .await?
+                            .and_then(|receipt| {
+                                receipt.wire.map(|stored| direct_replay(&stored, &wire))
+                            });
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
     }
 
     /// `ReplayOnly` can return an existing receipt for the exact intent, but cannot post mail.
@@ -186,7 +197,8 @@ impl crate::durability::DurabilityRoot {
         item: [u8; 16],
         target: MailPostTarget,
     ) -> Result<MailPostOutcome, DurabilityError> {
-        self.post_admitted_mail_intent(recovery, node, fence, command_id, item, target, None).await
+        self.post_admitted_mail_intent(recovery, node, fence, command_id, item, target, None)
+            .await
     }
 
     /// Bind the Direct Post request in the same transaction as its delivery.

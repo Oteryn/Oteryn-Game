@@ -250,11 +250,13 @@ fn npc_shop_identical_offers_keep_the_later_server_index() -> Result<(), String>
         offers: vec![offer, offer],
         details: vec![
             npc_service::NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "beer".into(),
                 packed: None,
                 maximum_quantity: 1,
             },
             npc_service::NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "wine".into(),
                 packed: None,
                 maximum_quantity: 2,
@@ -338,14 +340,15 @@ fn npc_shop_full_backpack_can_pay_with_its_last_coin_stack()
 }
 
 #[test]
-fn successful_trade_reports_completion_without_assuming_inventory_refresh() {
+fn a_successful_trade_says_nothing_of_its_own() {
     let mut shop = LiveShop {
         pending: true,
+        feedback: "Too far away.".into(),
         ..Default::default()
     };
     shop.result(NpcIntentDisposition::Ok);
     assert!(!shop.pending);
-    assert_eq!(shop.text().lines().nth(1), Some("Completed"));
+    assert_eq!(shop.text().lines().nth(1), Some(""));
 }
 
 #[test]

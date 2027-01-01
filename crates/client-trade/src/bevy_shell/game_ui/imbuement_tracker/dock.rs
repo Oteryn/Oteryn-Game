@@ -4,13 +4,22 @@ use super::super::{
     parts::{self, HoverText},
 };
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_layout::ResizeCursor};
+use bevy::{
+    picking::{
+        events::{PointerDrag, PointerDragEnd, PointerDragStart},
+        hover::Hovered,
+        pointer::{PointerButton, PointerId},
+    },
+    window::SystemCursorIcon,
+};
 use oteryn_client_ui::imbue::equipment_tracker::Timer;
 use oteryn_session::ItemEntry;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Row {
     item: ItemEntry,
+    tier: u8,
     slots: Vec<(usize, Option<Timer>)>,
 }
 
@@ -52,7 +61,11 @@ pub(super) fn rows(
             }
         }
         if !slots.is_empty() {
-            rows.push(Row { item: *item, slots });
+            rows.push(Row {
+                item: *item,
+                tier: record.tier,
+                slots,
+            });
         }
     }
     rows
@@ -127,8 +140,12 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                     ))
                     .id();
                 commands.entity(cell).add_child(icon);
+                tier(commands, skins, cell, row.tier);
             } else if let Some(effect) = &row.slots[index - 1].1 {
-                let (label, color) = duration(effect.minutes);
+                let (mut label, color) = duration(effect.minutes);
+                if let Some(seconds) = effect.final_seconds {
+                    label = format!("{seconds}s");
+                }
                 let timer = commands
                     .spawn(source::text(label, source::font(skins.font.clone(), false)))
                     .try_insert(TextColor(color))
@@ -160,11 +177,118 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
     }
 }
 
+/// The tier at the top right of the item's picture.
+fn tier(commands: &mut Commands, skins: &Skins, cell: Entity, tier: u8) {
+    if tier > 0 {
+        commands
+            .spawn(source::text(
+                format!("T{tier}"),
+                source::font(skins.font.clone(), false),
+            ))
+            .try_insert((
+                sheet::text_color("inspect.tier"),
+                sheet::named("inspect.tier"),
+                ZIndex(3),
+                Pickable::IGNORE,
+                ChildOf(cell),
+            ));
+    }
+}
+
+/// The height of a window that the player never resized, as the sheet has it.
+pub(super) const HEIGHT: f32 = 204.;
+/// How far it can be dragged: `imbuementtracker.lua` keeps 80 px for the content.
+pub(super) const LEAST: f32 = 103.;
+pub(super) const MOST: f32 = 600.;
+
+/// The bottom edge that the player drags, with the height at the start of the gesture.
+#[derive(Component, Default)]
+pub(super) struct Grip(Option<(PointerId, f32)>);
+
+/// The edge of an open window; a locked one has a red line round it instead.
+pub(super) fn edge(commands: &mut Commands, root: Entity, state: &State) {
+    if state.locked {
+        // `UIMiniWindow:lock`
+        commands.entity(root).try_insert(Outline::new(
+            px(1.),
+            px(-1.),
+            Color::srgb_u8(211, 60, 60),
+        ));
+    } else if !state.fold {
+        commands
+            .spawn((
+                Grip::default(),
+                ResizeCursor(SystemCursorIcon::NsResize),
+                Hovered::default(),
+                sheet::named("imbuement_tracker.edge"),
+                ZIndex(4),
+                ChildOf(root),
+            ))
+            .observe(grab)
+            .observe(stretch)
+            .observe(let_go);
+    }
+}
+fn grab(
+    mut event: On<PointerDragStart>,
+    mut grips: Query<&mut Grip>,
+    state: Res<State>,
+    nodes: Query<&ComputedNode>,
+    guard: ModalGuard,
+) {
+    if event.button == PointerButton::Primary
+        && guard.allows(event.entity)
+        && let Some(node) = state.root.and_then(|root| nodes.get(root).ok())
+        && let Ok(mut grip) = grips.get_mut(event.entity)
+    {
+        // The height on the screen: the sheet can give an untouched window another one.
+        let height = node.size().y * node.inverse_scale_factor();
+        grip.0 = Some((event.pointer.id, height));
+        event.propagate(false);
+    }
+}
+fn stretch(
+    mut event: On<PointerDrag>,
+    grips: Query<&Grip>,
+    scale: Res<UiScale>,
+    mut state: ResMut<State>,
+    mut nodes: Query<&mut Node>,
+) {
+    let Some((_, start)) = grips
+        .get(event.entity)
+        .ok()
+        .and_then(|grip| grip.0)
+        .filter(|(pointer, _)| *pointer == event.pointer.id)
+    else {
+        return;
+    };
+    let height = start + event.distance.y / scale.0;
+    if event.button != PointerButton::Primary || !height.is_finite() {
+        return;
+    }
+    let height = height.clamp(LEAST, MOST).round();
+    state.height = Some(height);
+    if let Some(mut node) = state.root.and_then(|root| nodes.get_mut(root).ok()) {
+        node.height = px(height);
+    }
+    event.propagate(false);
+}
+fn let_go(event: On<PointerDragEnd>, mut grips: Query<&mut Grip>, mut state: ResMut<State>) {
+    if event.button == PointerButton::Primary
+        && let Ok(mut grip) = grips.get_mut(event.entity)
+        && grip.0.take().is_some()
+    {
+        // The rows take the new height again.
+        state.dirty = true;
+    }
+}
+
 #[derive(Component, Clone, Copy)]
 pub(super) enum Toggle {
     Menu,
     Fold,
     Details,
+    Lock,
 }
 pub(super) fn header(
     commands: &mut Commands,
@@ -172,7 +296,7 @@ pub(super) fn header(
     root: Entity,
     generation: u64,
     serial: u64,
-    folded: bool,
+    state: &State,
 ) {
     let bar = tracker::bar(
         commands,
@@ -190,7 +314,12 @@ pub(super) fn header(
         },
     );
     let says = |en, pl| if polish() { pl } else { en };
-    let fold = if folded {
+    let lock = if state.locked {
+        ("bar-locked", says("Unlock", "Odblokuj"))
+    } else {
+        ("bar-unlocked", says("Lock", "Zablokuj"))
+    };
+    let fold = if state.fold {
         ("widget-maximise", "+")
     } else {
         ("widget-minimise", "-")
@@ -203,6 +332,10 @@ pub(super) fn header(
         (
             Tool("widget-menu", "=", says("Filter", "Filtr")),
             Toggle::Menu,
+        ),
+        (
+            Tool(lock.0, super::super::art::fallback(lock.0), lock.1),
+            Toggle::Lock,
         ),
         (
             Tool(fold.0, fold.1, says("Minimise", "Zwiń lub rozwiń")),
@@ -253,6 +386,7 @@ fn toggle_panel(
             state.fold = false;
             state.menu = false;
         }
+        Toggle::Lock => state.locked = !state.locked,
     }
     state.dirty = true;
 }

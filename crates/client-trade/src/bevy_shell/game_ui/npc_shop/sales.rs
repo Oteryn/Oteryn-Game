@@ -33,7 +33,7 @@ pub(super) fn eligible(
     panel.live.quotes().into_iter().filter(|q| {
         q.side == NpcTradeSide::Sell
             && q.count == 1
-            && panel.live.sale_owned(q.item) > 0
+            && panel.live.quote_sale_owned(*q) > 0
             && !panel.sale_exclusions.contains(&q.item)
     })
 }
@@ -45,7 +45,7 @@ pub(super) fn summary(panel: &oteryn_client_ui::npc_shop::NpcShopPanel) -> Strin
     let mut total = 0_u64;
     let mut text = String::new();
     for quote in eligible(panel).filter(|quote| seen.insert(quote.item)) {
-        let owned = panel.live.sale_owned(quote.item);
+        let owned = panel.live.quote_sale_owned(quote);
         let worth = owned.saturating_mul(u64::from(quote.price));
         total = total.saturating_add(worth);
         let name = (panel.live.quote_name(quote))
@@ -90,7 +90,7 @@ pub(super) fn advance(
         oteryn_session::NpcIntentDisposition::Ok if result.sold_units > 0 => {
             if let Some(sale) = &mut state.sale_inventory {
                 let answered = *sale.answered.get_or_insert_with(Instant::now);
-                let left = panel.live.sale_owned(sale.quote.item);
+                let left = panel.live.quote_sale_owned(sale.quote);
                 if left >= sale.owned && answered.elapsed() < COUNT_FOLLOWS {
                     return;
                 }
@@ -131,7 +131,7 @@ pub(super) fn advance(
             state.stop_sales();
             return;
         }
-        let owned = panel.live.sale_owned(quote.item);
+        let owned = panel.live.quote_sale_owned(quote);
         let before = follow_up
             .take()
             .filter(|(again, _)| owned == 0 && *again == quote)

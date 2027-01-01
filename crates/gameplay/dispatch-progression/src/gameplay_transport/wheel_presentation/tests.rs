@@ -98,6 +98,23 @@ fn wheel_presentation_all_canonical_vocations_preserve_exact_graph_and_executed_
             None,
         )
         .ok_or("effects")?;
+        let effects = oteryn_gameplay_progression::wheel_effects::derive_runtime_effects(
+            data.wheel(),
+            &a,
+            vocation,
+            u32::MAX,
+            true,
+            true,
+        )
+        .ok_or("runtime effects")?;
+        let damage = effects.flat_damage_bonus().ok_or("damage")?;
+        let healing = effects.flat_healing_bonus().ok_or("healing")?;
+        let expected = if damage == healing {
+            format!("Damage and healing: +{damage}")
+        } else {
+            format!("Damage: +{damage}, healing: +{healing}")
+        };
+        assert!(current.contains(&expected), "{vocation}: {current:?}");
         let reply = wire::Reply {
             request: wire::Request {
                 nonce: 1,

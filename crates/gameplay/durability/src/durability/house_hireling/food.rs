@@ -1,5 +1,4 @@
 //! Cook delivery composes native Inbox MINT and the existing coin/bank fee owner.
-use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -8,7 +7,7 @@ use super::super::character_inbox::{
     RewardClaimInboxOutcome, RewardClaimInboxPlan,
 };
 use super::super::character_progression::CurrentCharacterGameplayFence;
-use super::super::db::{begin_semantic_transaction};
+use super::super::db::begin_semantic_transaction;
 use super::super::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, HirelingFeeChange, burn_hireling_fee_in_transaction,
 };
@@ -19,6 +18,7 @@ use super::super::item_transfer::{
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use crate::domain::{CharacterId, hireling::food::FoodPlan};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{ChannelId, CommandRef};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -97,9 +97,10 @@ pub(crate) async fn service_in_transaction(
 }
 
 fn valid_food(plan: FoodPlan) -> bool {
-    FOOD_OFFERS.offers.iter().any(|&(price, low, high)| {
-        plan.gold == price && (low..=high).contains(&plan.item_id)
-    })
+    FOOD_OFFERS
+        .offers
+        .iter()
+        .any(|&(price, low, high)| plan.gold == price && (low..=high).contains(&plan.item_id))
 }
 
 fn source_binding(request: &HirelingFoodRequest) -> [u8; 32] {

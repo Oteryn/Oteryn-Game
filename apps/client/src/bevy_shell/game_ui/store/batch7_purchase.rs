@@ -47,6 +47,7 @@ fn offers(total: u64) -> TestResult<Vec<u8>> {
     let products = [LARGE, SMALL]
         .into_iter()
         .map(|(key, title, price)| browse::Product {
+            details: None,
             category: "featured".into(),
             revision: format!("{key}-revision"),
             artwork: browse::Artwork::default(),

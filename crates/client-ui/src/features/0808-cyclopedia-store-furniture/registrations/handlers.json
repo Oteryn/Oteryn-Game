@@ -1,0 +1,22 @@
+{
+  "mechanic": "0808-cyclopedia-store-furniture",
+  "kind": "handlers",
+  "id": "0808-cyclopedia-store-furniture-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 808,
+  "entry_owner": "native",
+  "entry": "features/0199-cyclopedia-character/protocol.rs::Outbox::cyclopedia_character_result",
+  "test": "features/0199-cyclopedia-character/tests/history.rs::store_summary_uses_newest_entitlement_revision_for_navigation",
+  "shared_commands": [
+    388
+  ],
+  "not_applicable": {
+    "state": "Cyclopedia Character holds the validated Store summary.",
+    "protocol": "Command 388 appends the delivered furniture count to the self Store summary.",
+    "view": "The Store summary cards include purchased furniture.",
+    "input": "The existing Store tab requests the summary.",
+    "settings": "Purchases belong to the character on the server."
+  }
+}

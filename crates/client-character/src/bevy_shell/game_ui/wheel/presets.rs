@@ -2,9 +2,10 @@
 //! the drawn points only, and OK or Apply sends them.
 use super::{
     parts::{FillCell, SearchSpec, check_box, search},
-    shell::{SHORT, button, group, label},
+    shell::{DIM, SHORT, button, group, label},
     *,
 };
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as words;
 use crate::bevy_shell::pending_text::editing;
 use crate::bevy_shell::ui::sheet;
 use bevy::{input_focus::tab_navigation::TabGroup, ui::Checked, ui_widgets::ValueChange};
@@ -316,7 +317,14 @@ fn open(
             max: 64,
             ..default()
         };
-        let entity = search(commands, skins, frame, spec);
+        let place = group(commands, frame, sheet::named("wheel.preset.field"));
+        let entity = search(commands, skins, place, spec);
+        example(
+            commands,
+            skins,
+            (place, entity),
+            words("Enter a unique name", "Wpisz niepowtarzalną nazwę"),
+        );
         commands
             .entity(entity)
             .try_insert(Name::new("Preset name"))
@@ -344,7 +352,17 @@ fn open(
             max: 2048,
             ..default()
         };
-        let entity = search(commands, skins, frame, spec);
+        let place = group(commands, frame, sheet::named("wheel.preset.field"));
+        let entity = search(commands, skins, place, spec);
+        example(
+            commands,
+            skins,
+            (place, entity),
+            words(
+                "Enter copied export code or URL of the planner",
+                "Wklej skopiowany kod lub adres URL planera",
+            ),
+        );
         commands
             .entity(entity)
             .try_insert(Name::new("Preset code"))
@@ -384,6 +402,38 @@ fn open(
         buttons: Region::new(buttons),
         hint: Region::new(hint),
     });
+}
+
+/// The grey text that says what belongs into the field it names.
+#[derive(Component)]
+pub struct Example(Entity);
+
+fn example(
+    commands: &mut Commands,
+    skins: &Skins,
+    (place, field): (Entity, Entity),
+    text: &'static str,
+) {
+    let line = group(commands, place, sheet::named("wheel.preset.example"));
+    commands
+        .entity(line)
+        .try_insert((Example(field), Pickable::IGNORE));
+    let text = label(commands, skins, line, text, Some(DIM));
+    commands.entity(text).try_insert(Pickable::IGNORE);
+}
+/// An example goes as soon as the player writes in its field.
+pub(super) fn examples(
+    mut lines: Query<(&Example, &mut Visibility)>,
+    fields: Query<&EditableText>,
+) {
+    for (example, mut seen) in &mut lines {
+        let empty = fields.get(example.0).is_ok_and(|field| field.value() == "");
+        seen.set_if_neq(if empty {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
 }
 
 fn named(event: On<ValueChange<String>>, mut state: ResMut<State>) {

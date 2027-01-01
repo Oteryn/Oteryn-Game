@@ -336,14 +336,16 @@ fn the_further_items_are_read_without_a_button() -> TestResult {
             };
             for (after, next, items) in [(0, Some(full), first), (full, None, vec![last])] {
                 let (id, request) = preview(&mut live)?;
-                assert_eq!(request.selection, wire::Selection::Browse { after });
+                assert_eq!(request.selection, wire::Selection::BrowseSlots { after });
+                let places = vec![5; items.len()];
                 let page = wire::Page {
                     after,
                     next,
                     items,
                     resources: resources(30_000, 100, 2),
                 };
-                answer(&mut live, id, request.nonce, wire::Payload::Page(page))?;
+                let payload = wire::Payload::SlotPage(page, places);
+                answer(&mut live, id, request.nonce, payload)?;
             }
             // Only both pages together have a pair.
             live.client.shown("the item", cell(pair::Role::Fuse, 0))?;

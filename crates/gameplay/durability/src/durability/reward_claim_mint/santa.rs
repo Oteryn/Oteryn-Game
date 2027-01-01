@@ -1,8 +1,8 @@
 //! Santa's permanent source flag uses the existing once-claim MINT owner.
 //! Gift, bag children, once claim, receipt and audit commit in one transaction.
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 
 pub const SANTA_PRESENT_CLAIM: &str = "oteryn:reward-claim.santa-claus-present";
 

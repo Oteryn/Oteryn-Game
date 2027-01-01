@@ -70,12 +70,12 @@ pub async fn monster_ground_item_movable(
     item: &DurableTileItem,
 ) -> Result<bool, SpellItemError> {
     check_scope_transaction(tx, authority).await?;
-    Ok(sqlx::query_scalar(
-        "SELECT game_monster_item_push_movable(encode($1,'hex')::uuid)",
+    Ok(
+        sqlx::query_scalar("SELECT game_monster_item_push_movable(encode($1,'hex')::uuid)")
+            .bind(item.item_instance_id.as_slice())
+            .fetch_one(&mut **tx)
+            .await?,
     )
-    .bind(item.item_instance_id.as_slice())
-    .fetch_one(&mut **tx)
-    .await?)
 }
 
 /// Qualify the top down-item, including capacity and source attributes. A
@@ -141,11 +141,16 @@ pub async fn push_monster_ground_items_in_transaction(
     for push in pushes {
         let item = push.item;
         if !source.items.contains(item)
-            || source.target.spatial_position.get(8..) != Some(push.destination.floor.to_be_bytes().as_slice())
+            || source.target.spatial_position.get(8..)
+                != Some(push.destination.floor.to_be_bytes().as_slice())
         {
             return Err(SpellItemError::Rejected("monster push cohort"));
         }
-        let xy = [push.destination.x.to_be_bytes(), push.destination.y.to_be_bytes()].concat();
+        let xy = [
+            push.destination.x.to_be_bytes(),
+            push.destination.y.to_be_bytes(),
+        ]
+        .concat();
         let receiver = push.stack.as_ref().map(|s| s.item.as_slice());
         let receiver_revision = push.stack.map(|s| s.revision.to_string());
         let maximum = push.stack.map(|s| i32::from(s.maximum));

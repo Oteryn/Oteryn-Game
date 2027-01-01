@@ -100,6 +100,11 @@ fn scenario() -> TestResult {
         );
         let (status, bytes) = exchange(&owner, &mut admitted, 4, 6372, &[0]).await?;
         assert_eq!((status, bytes), (CommandStatus::Rejected, vec![]));
+        let (status, bytes) = exchange(&owner, &mut admitted, 5, 6372, &[1]).await?;
+        assert_eq!(
+            (status, bytes),
+            (CommandStatus::Accepted, vec![60, 0, 0, 0, 80, 0, 0, 0])
+        );
         drop(owner);
         drop(authority);
         drop(seal);

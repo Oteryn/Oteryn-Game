@@ -256,10 +256,10 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
     let [window, button] = popup.spawn(&mut commands, &skins, &text);
     commands
         .entity(button)
-        .insert(Action { shown, next: true })
+        .try_insert(Action { shown, next: true })
         .observe(activate);
     if popup.button.is_none() {
-        commands.entity(window).insert(ClosedByKeys);
+        commands.entity(window).try_insert(ClosedByKeys);
     }
     state.panel = Some(window);
 }

@@ -38,7 +38,7 @@ struct Lists;
 /// The two texts of the open access list.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 pub(super) enum Editor {
-    /// The players, by their character IDs: the server names no list member.
+    /// The players, by name or character ID, one per line.
     Members,
     /// The guilds and ranks.
     Ranks,
@@ -207,10 +207,10 @@ impl Build<'_, '_, '_> {
         if !state.list_loaded {
             return;
         }
-        let players = state.panel.fields[4].split_whitespace().count();
+        let players = members(&state.panel.fields[4]).len();
         let text = format!("{} {players}", caption("Players on this list:"));
         self.text(form, &text, TEXT, below(6.));
-        let hint = caption("Character IDs, one per line");
+        let hint = caption("Character names or IDs, one per line");
         self.text(form, hint, LABEL, below(4.));
         self.editor(form, Editor::Members, &state.panel.fields[4], 48.);
         if !state.panel.model.guild_acl_selected {
@@ -447,19 +447,22 @@ pub(super) fn submit(
     state.question = Some(ask(&mut commands, &skins, view.overlay, title, &question));
 }
 
-/// The character IDs of a list without repeated ones, or nothing when a line is none.
-fn members(text: &str) -> Option<Vec<String>> {
+/// The characters of a list, by ID or name, without repeated ones. A line of IDs holds as many.
+fn members(text: &str) -> Vec<String> {
     let mut members = Vec::new();
-    for word in text.split_whitespace() {
-        let id = word.replace('-', "").to_ascii_lowercase();
-        if id.len() != 32 || !id.chars().all(|letter| letter.is_ascii_hexdigit()) {
-            return None;
-        }
-        if !members.contains(&id) {
-            members.push(id);
+    for line in rules(text) {
+        let ids: Option<Vec<String>> = line.split_whitespace().map(character_id).collect();
+        for member in ids.unwrap_or_else(|| vec![line.to_owned()]) {
+            if !members.contains(&member) {
+                members.push(member);
+            }
         }
     }
-    Some(members)
+    members
+}
+fn character_id(word: &str) -> Option<String> {
+    let id = word.replace('-', "").to_ascii_lowercase();
+    (id.len() == 32 && id.chars().all(|letter| letter.is_ascii_hexdigit())).then_some(id)
 }
 fn rules(text: &str) -> Vec<&str> {
     let lines = text.lines().map(str::trim);
@@ -470,10 +473,7 @@ impl HouseWindow {
     /// Saves what the player changed in the open access list. The guest and subowner lists take
     /// their players and their guilds in two commands, the second after the first one's answer.
     fn save_list(&mut self, link: &crate::play::PlayLink, typed: &str, ranks: Option<String>) {
-        let Some(typed) = members(typed) else {
-            self.notice = caption("Enter one character ID per line").into();
-            return;
-        };
+        let typed = members(typed);
         // Both halves must be good before the first one is sent.
         if self.draft.list < 2
             && let Some(ranks) = &ranks
@@ -483,7 +483,7 @@ impl HouseWindow {
             self.notice = caption(problem).into();
             return;
         }
-        let changed = members(&self.loaded[0]).as_ref() != Some(&typed);
+        let changed = members(&self.loaded[0]) != typed;
         let typed = typed.join("\n");
         let list = self.draft.list;
         if list < 2

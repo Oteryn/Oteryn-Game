@@ -57,3 +57,64 @@ impl AdmissionOwners<'_, '_, '_> {
         })
     }
 }
+
+/// The two boosted lines of a login (Crystal login.lua:57-58).
+fn boosted_lines(creature: &str, boss: &str) -> [String; 2] {
+    [
+        format!(
+            "Today's boosted creature: {creature}.\nBoosted creatures yield more experience points, \
+             carry more loot than usual, and respawn at a faster rate."
+        ),
+        format!(
+            "Today's boosted boss: {boss}.\nBoosted bosses contain more loot and count more kills \
+             for your Bosstiary."
+        ),
+    ]
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Tells a player who logged in which creature and boss are boosted today.
+    pub async fn push_boosted_lines(&self, session: crate::foundation::GameSessionId) {
+        let Some(native) = self
+            .active_generation
+            .and_then(crate::content::ActiveGeneration::native_gameplay)
+        else {
+            return;
+        };
+        let name = |key: &str| {
+            native
+                .policies()
+                .policies()
+                .iter()
+                .find(|policy| policy.definition_key == key)
+                .map(|policy| policy.display_name.as_str())
+        };
+        let lines = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .daily_boost()
+                .and_then(|boost| Some(boosted_lines(name(&boost.creature)?, name(&boost.boss)?)))
+        };
+        for line in lines.iter().flatten() {
+            self.states.chat.push_system_feedback(session, line);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_login_names_the_boosted_creature_and_boss() {
+        let [creature, boss] = super::boosted_lines("Rat", "Ferumbras");
+        assert_eq!(
+            creature,
+            "Today's boosted creature: Rat.\nBoosted creatures yield more experience points, carry \
+             more loot than usual, and respawn at a faster rate."
+        );
+        assert_eq!(
+            boss,
+            "Today's boosted boss: Ferumbras.\nBoosted bosses contain more loot and count more \
+             kills for your Bosstiary."
+        );
+    }
+}

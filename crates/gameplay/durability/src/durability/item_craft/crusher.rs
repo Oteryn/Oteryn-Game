@@ -32,8 +32,10 @@ pub(super) async fn stack_output<C: ItemLoopContent>(
     count: u32,
     content: &C,
 ) -> Result<Option<Value>, DurabilityError> {
-    let Some((maximum, true)) = content.loop_facts(output)
-        .and_then(|facts| stack_maximum(facts.stack).ok()) else {
+    let Some((maximum, true)) = content
+        .loop_facts(output)
+        .and_then(|facts| stack_maximum(facts.stack).ok())
+    else {
         return Ok(None);
     };
     if count == 0 || count >= maximum {

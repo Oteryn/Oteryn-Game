@@ -14,6 +14,7 @@ pub struct HouseAclQuery {
 pub struct HouseAclView {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
+    pub member_names: Vec<String>,
     pub guild_selectors: Option<Vec<String>>,
     pub rules: Option<oteryn_protocol_oteryn::house::HouseAclRules>,
 }
@@ -93,8 +94,15 @@ impl DurabilityRoot {
                 let role = observe_house_access(tx, &house, fence.character_id).await?;
                 if role.as_deref() != Some("SUBOWNER") || list != HouseManagementList::Guest { return Ok(Err(HouseManagementError::Rejected)); }
             }
-            let ids: Vec<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(character_id) FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3 ORDER BY character_id LIMIT 201")
+            let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
+                "SELECT uuid_send(a.character_id), COALESCE(r.name,'') FROM game_house_acl_entries a
+                 LEFT JOIN game_character_roots r ON r.character_id=a.character_id
+                     AND r.world_id=a.world_id AND r.lifecycle=1
+                 WHERE a.world_id=encode($1,'hex')::uuid AND a.house_key=$2 AND a.list_key=$3
+                 ORDER BY a.character_id LIMIT 201",
+            )
                 .bind(&world).bind(key).bind(&list_key).fetch_all(&mut **tx).await?;
+            let (ids, member_names): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
             if ids.len() > HOUSE_ACL_MEMBERS_MAX { return Ok(Err(HouseManagementError::Rejected)); }
             let Ok(members) = ids.into_iter().map(|id| id.try_into()).collect::<std::result::Result<Vec<[u8;16]>,_>>() else {
                 return Ok(Err(HouseManagementError::Rejected));
@@ -150,6 +158,7 @@ impl DurabilityRoot {
                 rules,
                 revision: numeric_u64(&property, "acl_revision")?,
                 members,
+                member_names,
                 guild_selectors,
             }))
         })).await?

@@ -25,7 +25,8 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
             "Player name to add",
             "Player row to remove (from 1)",
             "Marked permissions",
-            "Guild",
+            "Guild name",
+            "Guild list",
         ],
         buttons: if lock(&link.mailbox).exiva.list.is_some() {
             &[
@@ -63,8 +64,11 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 vec![
                     String::new(),
                     String::new(),
-                    panel.unapplied().map_or_else(String::new, |modes| modes.to_string()),
+                    panel
+                        .unapplied()
+                        .map_or_else(String::new, |modes| modes.to_string()),
                     String::new(),
+                    (panel.unapplied_guilds()).map_or_else(String::new, |modes| modes.to_string()),
                 ],
                 text,
             )
@@ -72,6 +76,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         set_open: |mailbox, value| {
             mailbox.exiva.open = value;
             mailbox.exiva.draft = None;
+            mailbox.exiva.guild_draft = None;
             mailbox.exiva.added.clear();
         },
         submit: |mailbox, commands, action, values| {
@@ -86,6 +91,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
             } else {
                 field(&values, 2).parse().ok()
             };
+            mailbox.exiva.guild_draft = (field(&values, 4).parse().ok()).filter(|_| action != 0);
             // A pasted list has a name in each line, or commas between them.
             let mut names: Vec<String> = Vec::new();
             for name in field(&values, 0).split(['\n', '\r', ',', ';']) {
@@ -127,17 +133,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                     }
                     payload
                 }
-                // The first byte asks to allow the guild, or to take that back.
-                4 | 5 => match crate::play::feature_0115_mail::protocol::uuid(field(&values, 3)) {
-                    Ok(guild) => {
-                        let operation = if action == 4 { 3 } else { 4 };
-                        Some([&[operation][..], &guild].concat())
-                    }
-                    Err(_) => {
-                        mailbox.exiva.error = Some(tr!("Choose a guild from the list first"));
-                        None
-                    }
-                },
+                4 | 5 => guild_change(&mut mailbox.exiva, field(&values, 3).trim(), action == 4),
                 _ => None,
             };
             if let Some(payload) = payload
@@ -149,6 +145,26 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
             }
         },
     }
+}
+
+/// Puts a guild on the list by its name, or takes it from the list again.
+fn guild_change(
+    panel: &mut oteryn_client_ui::exiva_settings::ExivaPanel,
+    name: &str,
+    add: bool,
+) -> Option<Vec<u8>> {
+    if add && !name.is_empty() {
+        return Some([&[8][..], name.as_bytes()].concat());
+    }
+    let listed = panel.guild_list.as_ref().and_then(|list| {
+        let mut guilds = list.players.iter();
+        guilds.find(|(_, guild)| guild.eq_ignore_ascii_case(name))
+    });
+    let payload = listed.map(|(guild, _)| [&[4][..], guild].concat());
+    if payload.is_none() {
+        panel.error = Some(tr!("Choose a guild from the list first"));
+    }
+    payload
 }
 
 fn holds(names: &[String], name: &str) -> bool {
@@ -177,6 +193,9 @@ fn apply(
     let mut changes = Vec::new();
     if let Some(modes) = mailbox.exiva.unapplied() {
         changes.push((vec![0, modes], tr!("the permissions").to_owned()));
+    }
+    if let Some(modes) = mailbox.exiva.unapplied_guilds() {
+        changes.push((vec![9, modes], tr!("the permissions").to_owned()));
     }
     // The field keeps its words after "Add": a name that is in the list needs nothing more, also
     // when the player removes it from the list afterwards.

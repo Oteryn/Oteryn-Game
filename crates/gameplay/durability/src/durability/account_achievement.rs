@@ -491,8 +491,12 @@ pub(super) async fn qualify_boss_recipient(
     .bind(recipient.session.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(connection) = connection else { return Ok(false); };
-    let connection = connection.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+    let Some(connection) = connection else {
+        return Ok(false);
+    };
+    let connection = connection
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
     let fence = CurrentCharacterItemFence {
         character_id: recipient.character_id,
         game_session_id: recipient.session,
@@ -504,7 +508,10 @@ pub(super) async fn qualify_boss_recipient(
     };
     match assert_item_only_fence(tx, &fence, node).await? {
         Ok(_) => Ok(true),
-        Err(CharacterProgressionError::AuthorityRejected | CharacterProgressionError::ProgressionContextMismatch) => Ok(false),
+        Err(
+            CharacterProgressionError::AuthorityRejected
+            | CharacterProgressionError::ProgressionContextMismatch,
+        ) => Ok(false),
         Err(CharacterProgressionError::Unavailable(error)) => Err(error),
         Err(_) => Err(DurabilityError::CommitRejected),
     }
@@ -517,8 +524,12 @@ struct RetainedBossRecipient {
     account: String,
 }
 
-fn decode_boss_roster(row: &sqlx::postgres::PgRow) -> Result<Vec<RetainedBossRecipient>, DurabilityError> {
-    row.try_get::<StoredBossRoster, _>("recipients")?.0.into_iter()
+fn decode_boss_roster(
+    row: &sqlx::postgres::PgRow,
+) -> Result<Vec<RetainedBossRecipient>, DurabilityError> {
+    row.try_get::<StoredBossRoster, _>("recipients")?
+        .0
+        .into_iter()
         .map(|(character, session, lease_generation, account)| {
             let character = sqlx::types::Uuid::parse_str(&character)
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -596,9 +607,15 @@ async fn grant_retained_boss_rewards(
     death: &[u8],
 ) -> Result<(), DurabilityError> {
     let character = recipient.lease.character_id;
-    let occurrence = Sha256::new().chain_update(character.as_bytes()).chain_update(death).finalize();
+    let occurrence = Sha256::new()
+        .chain_update(character.as_bytes())
+        .chain_update(death)
+        .finalize();
     let held = held_boss_achievements(tx, &recipient.account, awards).await?;
-    for key in awards.iter().filter(|key| !held.iter().any(|held| held == *key)) {
+    for key in awards
+        .iter()
+        .filter(|key| !held.iter().any(|held| held == *key))
+    {
         let catalogue = embedded_lookup(key)?;
         let AchievementCatalogueLookup::Earnable { revision } = &catalogue else {
             if catalogue == AchievementCatalogueLookup::Retired {
@@ -614,9 +631,15 @@ async fn grant_retained_boss_rewards(
                 event_id: occurrence.to_vec(),
             },
         };
-        write_achievement_grant(tx, character.as_bytes(), &recipient.account, &request, revision)
-            .await?
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        write_achievement_grant(
+            tx,
+            character.as_bytes(),
+            &recipient.account,
+            &request,
+            revision,
+        )
+        .await?
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
     }
     Ok(())
 }
@@ -644,7 +667,13 @@ async fn grant_mitmah_outfit(
     .await?;
     if completed {
         use super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
-        grant_quest_outfit(tx, character, death, QuestOutfitGrant::AncientAucarSecondAddon).await?;
+        grant_quest_outfit(
+            tx,
+            character,
+            death,
+            QuestOutfitGrant::AncientAucarSecondAddon,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -684,9 +713,12 @@ async fn finish_boss_achievement(
     }
     // The earning-account guard must see the immutable roster before it is consumed.
     sqlx::query("SET CONSTRAINTS game_account_achievement_request_consumed IMMEDIATE")
-        .execute(&mut **tx).await?;
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("DELETE FROM game_boss_death_achievement_pending WHERE death=$1")
-        .bind(death).execute(&mut **tx).await?;
+        .bind(death)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -699,53 +731,78 @@ impl DurabilityRoot {
         death: CreatureDeathOccurrenceKey,
         mut work: BossDeathAchievementWork,
     ) -> Result<(), DurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            super::db::lock_admission_relations(&mut tx).await?;
-            let scope = death.runtime_scope();
-            let generation = death.scope_ownership_generation();
-            if !super::character_progression::assert_runtime_scope_fence(
-                &mut tx, scope, generation, &node,
-            ).await? {
-                return Err(DurabilityError::CommitRejected);
-            }
-            let row = sqlx::query(
-                "SELECT recipients FROM game_boss_death_achievement_pending
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::db::lock_admission_relations(&mut tx).await?;
+                    let scope = death.runtime_scope();
+                    let generation = death.scope_ownership_generation();
+                    if !super::character_progression::assert_runtime_scope_fence(
+                        &mut tx, scope, generation, &node,
+                    )
+                    .await?
+                    {
+                        return Err(DurabilityError::CommitRejected);
+                    }
+                    let row = sqlx::query(
+                        "SELECT recipients FROM game_boss_death_achievement_pending
                  WHERE death=$1 AND scope_key=$2 AND generation=$3::text::numeric AND boss=$4
                  FOR UPDATE",
-            )
-            .bind(death.native_bytes())
-            .bind(super::runtime_scope_assignment::assignment_scope_key(scope).as_slice())
-            .bind(generation.get().to_string())
-            .bind(work.boss.number())
-            .fetch_optional(&mut *tx).await?;
-            if let Some(row) = row {
-                finish_boss_achievement(&mut tx, &node, scope, Some(generation),
-                    &death.native_bytes(), work.boss, decode_boss_roster(&row)?).await?;
-            } else {
-                // A lost commit reply can leave no pending row. Every still-eligible
-                // recipient must already hold the awards on the original earning account.
-                let (_, awards) = work.boss.awards();
-                work.recipients.sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
-                for recipient in work.recipients {
-                    if !qualify_boss_recipient(&mut tx, &node, scope, generation, recipient).await? {
-                        continue;
-                    }
-                    let account = boss_earning_account(&mut tx, recipient).await?
-                        .ok_or(DurabilityError::InvalidStoredState)?;
-                    let held = held_boss_achievements(&mut tx, &account, &awards).await?;
-                    for key in awards.iter().filter(|key| !held.iter().any(|held| held == *key)) {
-                        if embedded_lookup(key)? != AchievementCatalogueLookup::Retired {
-                            return Err(DurabilityError::CommitRejected);
+                    )
+                    .bind(death.native_bytes())
+                    .bind(super::runtime_scope_assignment::assignment_scope_key(scope).as_slice())
+                    .bind(generation.get().to_string())
+                    .bind(work.boss.number())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    if let Some(row) = row {
+                        finish_boss_achievement(
+                            &mut tx,
+                            &node,
+                            scope,
+                            Some(generation),
+                            &death.native_bytes(),
+                            work.boss,
+                            decode_boss_roster(&row)?,
+                        )
+                        .await?;
+                    } else {
+                        // A lost commit reply can leave no pending row. Every still-eligible
+                        // recipient must already hold the awards on the original earning account.
+                        let (_, awards) = work.boss.awards();
+                        work.recipients
+                            .sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
+                        for recipient in work.recipients {
+                            if !qualify_boss_recipient(&mut tx, &node, scope, generation, recipient)
+                                .await?
+                            {
+                                continue;
+                            }
+                            let account = boss_earning_account(&mut tx, recipient)
+                                .await?
+                                .ok_or(DurabilityError::InvalidStoredState)?;
+                            let held = held_boss_achievements(&mut tx, &account, &awards).await?;
+                            for key in awards
+                                .iter()
+                                .filter(|key| !held.iter().any(|held| held == *key))
+                            {
+                                if embedded_lookup(key)? != AchievementCatalogueLookup::Retired {
+                                    return Err(DurabilityError::CommitRejected);
+                                }
+                            }
                         }
                     }
-                }
-            }
-            commit_semantic_transaction(tx, deadline).await
-        })).await
+                    commit_semantic_transaction(tx, deadline).await
+                })
+            })
+            .await
     }
 
     /// Reconcile one pending death before accepting new work on an empty runtime.
@@ -757,7 +814,9 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
     ) -> Result<bool, DurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

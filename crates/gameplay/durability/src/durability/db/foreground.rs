@@ -36,7 +36,9 @@ impl State {
     fn prefers_foreground(&self, now: Instant) -> bool {
         self.foreground > 0
             && self.until.is_some_and(|until| now < until)
-            && self.active.is_none_or(|active| now <= active + FOREGROUND_QUIET)
+            && self
+                .active
+                .is_none_or(|active| now <= active + FOREGROUND_QUIET)
     }
 
     fn touch(&mut self, now: Instant) {
@@ -45,7 +47,8 @@ impl State {
 
     fn background_has_turn(&self, now: Instant) -> bool {
         self.background_turn_until.is_some_and(|until| now < until)
-            || self.active_background
+            || self
+                .active_background
                 .as_ref()
                 .and_then(Weak::upgrade)
                 .and_then(|grant| grant.get().copied())
@@ -70,9 +73,9 @@ pub(super) async fn operation<F: Future>(priority: &Arc<HolderPriority>, future:
     // root must still arbitrate independently.
     if BACKGROUND_OPERATION
         .try_with(|operation| {
-            operation
-                .as_ref()
-                .is_some_and(|(current, grant)| Arc::ptr_eq(current, priority) && grant.strong_count() > 0)
+            operation.as_ref().is_some_and(|(current, grant)| {
+                Arc::ptr_eq(current, priority) && grant.strong_count() > 0
+            })
         })
         .unwrap_or(false)
     {
@@ -80,10 +83,7 @@ pub(super) async fn operation<F: Future>(priority: &Arc<HolderPriority>, future:
     }
     let grant = Arc::new(OnceLock::new());
     BACKGROUND_OPERATION
-        .scope(
-            Some((Arc::clone(priority), Arc::downgrade(&grant))),
-            future,
-        )
+        .scope(Some((Arc::clone(priority), Arc::downgrade(&grant))), future)
         .await
 }
 
@@ -108,13 +108,20 @@ pub(super) async fn own_operation<F: Future>(
 }
 
 /// Observe a scheduler branch without extending any of its unit grants.
-pub(super) async fn sweep_progress<F: Future>(priority: &Arc<HolderPriority>, future: F) -> (F::Output, bool) {
+pub(super) async fn sweep_progress<F: Future>(
+    priority: &Arc<HolderPriority>,
+    future: F,
+) -> (F::Output, bool) {
     let progress = Arc::new(AtomicBool::new(false));
-    let mut observers = BACKGROUND_PROGRESS.try_with(Clone::clone).unwrap_or_default();
+    let mut observers = BACKGROUND_PROGRESS
+        .try_with(Clone::clone)
+        .unwrap_or_default();
     observers.push((Arc::clone(priority), Arc::clone(&progress)));
     // A shared sweep may be reached from an admitted actor's granted cadence.
     // Its population must arbitrate afresh; restore the caller's grant on exit.
-    let output = BACKGROUND_PROGRESS.scope(observers, BACKGROUND_OPERATION.scope(None, future)).await;
+    let output = BACKGROUND_PROGRESS
+        .scope(observers, BACKGROUND_OPERATION.scope(None, future))
+        .await;
     (output, progress.load(Ordering::Relaxed))
 }
 
@@ -131,24 +138,38 @@ pub(super) async fn operation_progress<F: Future>(
         .unwrap_or_default();
     observers.push((Arc::clone(priority), Arc::clone(&progress)));
     let future = BACKGROUND_PROGRESS.scope(observers, future);
-    if let Some(granted) = BACKGROUND_OPERATION.try_with(|operation| {
-        operation.as_ref().and_then(|(current, granted)|
-            (Arc::ptr_eq(current, priority) && granted.strong_count() > 0).then(|| granted.clone()))
-    }).ok().flatten() {
+    if let Some(granted) = BACKGROUND_OPERATION
+        .try_with(|operation| {
+            operation.as_ref().and_then(|(current, granted)| {
+                (Arc::ptr_eq(current, priority) && granted.strong_count() > 0)
+                    .then(|| granted.clone())
+            })
+        })
+        .ok()
+        .flatten()
+    {
         let output = future.await;
         let acquired = granted.upgrade().is_some_and(|grant| grant.get().is_some());
         return (output, acquired || progress.load(Ordering::Relaxed));
     }
     let granted = Arc::new(OnceLock::new());
     let output = BACKGROUND_OPERATION
-        .scope(Some((Arc::clone(priority), Arc::downgrade(&granted))), future)
+        .scope(
+            Some((Arc::clone(priority), Arc::downgrade(&granted))),
+            future,
+        )
         .await;
-    (output, granted.get().is_some() || progress.load(Ordering::Relaxed))
+    (
+        output,
+        granted.get().is_some() || progress.load(Ordering::Relaxed),
+    )
 }
 
 pub(super) fn inherit_operation<F: Future>(future: F) -> impl Future<Output = F::Output> {
     let operation = BACKGROUND_OPERATION.try_with(Clone::clone).ok().flatten();
-    let progress = BACKGROUND_PROGRESS.try_with(Clone::clone).unwrap_or_default();
+    let progress = BACKGROUND_PROGRESS
+        .try_with(Clone::clone)
+        .unwrap_or_default();
     BACKGROUND_PROGRESS.scope(progress, BACKGROUND_OPERATION.scope(operation, future))
 }
 
@@ -195,13 +216,16 @@ impl HolderPriority {
         self.current_grant()
             .and_then(|grant| grant.get().copied())
             .is_some_and(|until| now < until)
-            || self.state.lock().is_ok_and(|state| !state.prefers_foreground(now))
+            || self
+                .state
+                .lock()
+                .is_ok_and(|state| !state.prefers_foreground(now))
     }
 
     pub(super) fn foreground_can_attempt(&self, now: Instant) -> bool {
-        self.state.lock().is_ok_and(|state| {
-            !state.background_has_turn(now)
-        })
+        self.state
+            .lock()
+            .is_ok_and(|state| !state.background_has_turn(now))
     }
 
     pub(super) fn foreground_checkout<T>(
@@ -227,7 +251,9 @@ impl HolderPriority {
     // A scheduled owner that actually encounters a busy holder can wait for one
     // return. Foreground cannot repeatedly win that return after its window.
     pub(super) fn reserve_background_turn(&self, now: Instant, until: Instant) -> bool {
-        let Ok(mut state) = self.state.lock() else { return false };
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
         if state.prefers_foreground(now) {
             return false;
         }
@@ -264,7 +290,9 @@ impl HolderPriority {
         BACKGROUND_OPERATION
             .try_with(|operation| {
                 let (priority, grant) = operation.as_ref()?;
-                std::ptr::eq(self, Arc::as_ptr(priority)).then(|| grant.upgrade()).flatten()
+                std::ptr::eq(self, Arc::as_ptr(priority))
+                    .then(|| grant.upgrade())
+                    .flatten()
             })
             .ok()
             .flatten()
@@ -292,7 +320,11 @@ impl HolderPriority {
         state.background_turn_until = None;
         if !granted {
             let _ = BACKGROUND_PROGRESS.try_with(|observers| {
-                for (priority, observer) in observers { if std::ptr::eq(self, Arc::as_ptr(priority)) { observer.store(true, Ordering::Relaxed); } }
+                for (priority, observer) in observers {
+                    if std::ptr::eq(self, Arc::as_ptr(priority)) {
+                        observer.store(true, Ordering::Relaxed);
+                    }
+                }
             });
             state.until = (state.foreground > 0).then_some(now + window);
             state.touch(now);
@@ -395,14 +427,23 @@ mod tests {
         let demand = priority.foreground(start, WINDOW);
         assert!(demand.is_some());
         let quiet = Duration::from_millis(1);
-        assert_eq!(priority.background(start + FOREGROUND_QUIET, WINDOW, || Some(())), None);
+        assert_eq!(
+            priority.background(start + FOREGROUND_QUIET, WINDOW, || Some(())),
+            None
+        );
         // The foreground owner asks, and its pass ends later: each keeps the holder for it.
         let asked = start + FOREGROUND_QUIET;
         assert_eq!(priority.foreground_checkout(asked, || Some(())), Some(()));
-        assert_eq!(priority.background(asked + FOREGROUND_QUIET, WINDOW, || Some(())), None);
+        assert_eq!(
+            priority.background(asked + FOREGROUND_QUIET, WINDOW, || Some(())),
+            None
+        );
         let ended = asked + FOREGROUND_QUIET;
         priority.returned(ended);
-        assert_eq!(priority.background(ended + FOREGROUND_QUIET, WINDOW, || Some(())), None);
+        assert_eq!(
+            priority.background(ended + FOREGROUND_QUIET, WINDOW, || Some(())),
+            None
+        );
         // It waits for something else now, and the holder stands idle.
         let idle = ended + FOREGROUND_QUIET + quiet;
         assert!(priority.background_can_attempt(idle));
@@ -411,7 +452,10 @@ mod tests {
         priority.returned(idle);
         assert_eq!(priority.background(idle + quiet, WINDOW, || Some(())), None);
         drop(demand);
-        assert_eq!(priority.background(idle + quiet, WINDOW, || Some(())), Some(()));
+        assert_eq!(
+            priority.background(idle + quiet, WINDOW, || Some(())),
+            Some(())
+        );
     }
 
     #[test]
@@ -481,10 +525,13 @@ mod tests {
     #[test]
     fn nbhold_background_scope_inherits_root_tasks_and_cancels_without_a_ticket()
     -> Result<(), Box<dyn std::error::Error>> {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
         runtime.block_on(async {
             use super::super::{DurabilityRoot, holder_queue};
-            let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
+            let root =
+                DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
             let owner = holder_queue::current_owner();
             let ready = std::cell::Cell::new(false);
             let mut background = Box::pin(DurabilityRoot::with_background_holder(async {
@@ -492,38 +539,48 @@ mod tests {
                 assert_ne!(background_owner, owner);
                 assert!(root.holder_waiter().is_none());
                 let spawned = root.clone();
-                let inherited = root.spawn_task(async move {
-                    assert!(spawned.holder_waiter().is_none());
-                    holder_queue::current_owner()
-                }).await?;
+                let inherited = root
+                    .spawn_task(async move {
+                        assert!(spawned.holder_waiter().is_none());
+                        holder_queue::current_owner()
+                    })
+                    .await?;
                 assert_eq!(inherited, background_owner);
                 ready.set(true);
                 std::future::pending::<()>().await;
                 Ok::<(), Box<dyn std::error::Error>>(())
             }));
             // Poll until the spawned task has completed and the scope is parked.
-            tokio::time::timeout(Duration::from_secs(1), std::future::poll_fn(|cx| {
-                if let std::task::Poll::Ready(result) = background.as_mut().poll(cx) {
-                    return std::task::Poll::Ready(result.and(
-                        Err("background scope ended instead of parking".into()),
-                    ));
-                }
-                if ready.get() {
-                    std::task::Poll::Ready(Ok(()))
-                } else {
-                    std::task::Poll::Pending
-                }
-            })).await??;
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                std::future::poll_fn(|cx| {
+                    if let std::task::Poll::Ready(result) = background.as_mut().poll(cx) {
+                        return std::task::Poll::Ready(
+                            result.and(Err("background scope ended instead of parking".into())),
+                        );
+                    }
+                    if ready.get() {
+                        std::task::Poll::Ready(Ok(()))
+                    } else {
+                        std::task::Poll::Pending
+                    }
+                }),
+            )
+            .await??;
             drop(background);
             assert_eq!(holder_queue::current_owner(), owner);
             let ticket = root.holder_waiter();
-            assert!(ticket.is_some(), "cancellation restores ordinary FIFO ownership");
+            assert!(
+                ticket.is_some(),
+                "cancellation restores ordinary FIFO ownership"
+            );
             Ok::<(), Box<dyn std::error::Error>>(())
         })
     }
 
     #[test]
-    fn background_operation_keeps_one_grant_across_passes() -> Result<(), Box<dyn std::error::Error>> {
+    fn background_operation_keeps_one_grant_across_passes() -> Result<(), Box<dyn std::error::Error>>
+    {
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         runtime.block_on(async {
             let priority = Arc::new(HolderPriority::default());
@@ -533,7 +590,10 @@ mod tests {
             assert!(demand.is_some());
             operation(&priority, async {
                 assert_eq!(priority.background(now, WINDOW, || Some(())), None);
-                assert_eq!(priority.background::<()>(now + WINDOW, WINDOW, || None), None);
+                assert_eq!(
+                    priority.background::<()>(now + WINDOW, WINDOW, || None),
+                    None
+                );
                 assert_eq!(
                     priority.background(now + WINDOW, WINDOW, || Some(())),
                     Some(())
@@ -595,7 +655,8 @@ mod tests {
                         assert_eq!(second, Some(()));
                         holder.set(second);
                     }
-                }).await;
+                })
+                .await;
                 // A queued foreground owner can take the returned holder between units.
                 let foreground_holder = holder.take();
                 assert_eq!(foreground_holder, Some(()));
@@ -607,8 +668,11 @@ mod tests {
     }
 
     #[test]
-    fn background_sweep_observation_never_grants_the_sweep() -> Result<(), Box<dyn std::error::Error>> {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    fn background_sweep_observation_never_grants_the_sweep()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
         runtime.block_on(async {
             let priority = Arc::new(HolderPriority::default());
             let other = Arc::new(HolderPriority::default());
@@ -619,19 +683,30 @@ mod tests {
                     let inherited = Arc::clone(&priority);
                     tokio::spawn(inherit_operation(async move {
                         operation(&inherited, async {
-                            assert_eq!(inherited.background(now + WINDOW, WINDOW, || Some(())), Some(()));
-                            assert_eq!(inherited.background(now + WINDOW, WINDOW, || Some(())), Some(()));
-                        }).await;
-                    })).await?;
+                            assert_eq!(
+                                inherited.background(now + WINDOW, WINDOW, || Some(())),
+                                Some(())
+                            );
+                            assert_eq!(
+                                inherited.background(now + WINDOW, WINDOW, || Some(())),
+                                Some(())
+                            );
+                        })
+                        .await;
+                    }))
+                    .await?;
                     operation(&priority, async {
                         assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(())), None);
-                    }).await;
+                    })
+                    .await;
                     Ok::<(), Box<dyn std::error::Error>>(())
-                }).await;
+                })
+                .await;
                 result?;
                 assert!(!unrelated, "progress belongs to the observed root");
                 Ok::<(), Box<dyn std::error::Error>>(())
-            }).await;
+            })
+            .await;
             result?;
             assert!(observed);
             Ok::<(), Box<dyn std::error::Error>>(())
@@ -639,7 +714,8 @@ mod tests {
     }
 
     #[test]
-    fn background_progress_advances_only_on_acquisition() -> Result<(), Box<dyn std::error::Error>> {
+    fn background_progress_advances_only_on_acquisition() -> Result<(), Box<dyn std::error::Error>>
+    {
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         runtime.block_on(async {
             let priority = Arc::new(HolderPriority::default());
@@ -647,19 +723,29 @@ mod tests {
             let _demand = priority.foreground(now, WINDOW);
             let (_, acquired) = operation_progress(&priority, async {
                 assert_eq!(priority.background(now, WINDOW, || Some(())), None);
-            }).await;
+            })
+            .await;
             assert!(!acquired);
             let (_, acquired) = operation_progress(&priority, async {
-                assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(())), Some(()));
+                assert_eq!(
+                    priority.background(now + WINDOW, WINDOW, || Some(())),
+                    Some(())
+                );
                 let (_, nested) = operation_progress(&priority, async {
-                    assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(())), Some(()));
-                }).await;
+                    assert_eq!(
+                        priority.background(now + WINDOW, WINDOW, || Some(())),
+                        Some(())
+                    );
+                })
+                .await;
                 assert!(nested);
-            }).await;
+            })
+            .await;
             assert!(acquired);
             let (_, acquired) = operation_progress(&priority, async {
                 assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(())), None);
-            }).await;
+            })
+            .await;
             assert!(!acquired);
             // A unit whose step takes a turn of its own has reached the holder as well.
             let now = Instant::now() + Duration::from_secs(60);
@@ -737,10 +823,7 @@ mod tests {
             priority.background(now + WINDOW, WINDOW, || Some(1)),
             Some(1)
         );
-        assert_eq!(
-            priority.background(now + WINDOW, WINDOW, || Some(2)),
-            None
-        );
+        assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(2)), None);
         assert_eq!(
             priority.background(now + WINDOW * 2, WINDOW, || Some(3)),
             Some(3)
@@ -753,7 +836,10 @@ mod tests {
         let now = Instant::now();
         let demand = priority.foreground(now, WINDOW);
         assert!(demand.is_some());
-        assert_eq!(priority.background::<()>(now + WINDOW, WINDOW, || None), None);
+        assert_eq!(
+            priority.background::<()>(now + WINDOW, WINDOW, || None),
+            None
+        );
         assert_eq!(
             priority.background(now + WINDOW, WINDOW, || Some(())),
             Some(())

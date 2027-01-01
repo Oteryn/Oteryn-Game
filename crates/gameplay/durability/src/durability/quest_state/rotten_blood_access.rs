@@ -1,10 +1,10 @@
 //! Fixed Rotten Blood access payment composed with the existing fee and Quest owners.
-use crate::durability::db::commit_semantic_read;
 use super::super::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts, burn_fee_in_transaction,
 };
 use super::super::item_mint_audit::Type2Transaction;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_quests::quest::rotten_blood as rules;
 
 #[derive(Debug, Clone)]

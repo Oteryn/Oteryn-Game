@@ -65,6 +65,7 @@ pub(in crate::play) enum FeatureRoute {
     PageSeek,
     Depot,
     Cyclopedia,
+    Guide,
     LiveStatus,
     Console,
     Analyser,
@@ -168,6 +169,7 @@ impl FeatureRoute {
                 Self::DailyRewardDetails
             }
             197 => Self::CyclopediaTracker,
+            199 => Self::Guide,
             207 => Self::Property(Property::HouseFurnitureWrap),
             225 => Self::BossDifficulty,
             250 => Self::HirelingManagement,

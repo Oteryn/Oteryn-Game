@@ -98,6 +98,7 @@ async fn scenario(h: &Harness) -> TestResult {
                 page: 1,
                 snapshot_id: 0,
                 world: None,
+                page_count: false,
                 details: true,
             },
         )

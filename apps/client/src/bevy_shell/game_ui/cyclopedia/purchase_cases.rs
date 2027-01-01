@@ -12,6 +12,7 @@ fn the_store_summary_lists_the_known_boosts_and_reward_access() -> TestResult {
     general_response(&outbox)?;
     app.update();
     let summary = TabView::StoreSummary(StoreSummary {
+        purchased_furniture: None,
         blessings: Vec::new(),
         permanent_prey_slots: 1,
         prey_wildcards: 3,

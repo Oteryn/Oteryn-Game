@@ -59,8 +59,7 @@ pub(in crate::durability) fn claim_key(
         .ok_or(DurabilityError::InvalidStoredState)?;
     let mut input = rule.clone();
     if plan.quest == oteryn_gameplay_quests::quest::hot_cuisine::QUEST
-        && let Some(index) =
-            rule.strip_prefix(CLAIM_RULES.cook_prefix)
+        && let Some(index) = rule.strip_prefix(CLAIM_RULES.cook_prefix)
     {
         let index: u8 = index
             .parse()
@@ -87,9 +86,7 @@ pub(in crate::durability) fn claim_key(
             return Err(DurabilityError::InvalidStoredState);
         }
         input.push_str(&format!("/{}", change.after));
-    } else if plan.quest == CLAIM_RULES.oramond
-        && CLAIM_RULES.tools.contains(&rule.as_str())
-    {
+    } else if plan.quest == CLAIM_RULES.oramond && CLAIM_RULES.tools.contains(&rule.as_str()) {
         // Doubleday's tool handouts use a persisted equipment epoch.
         let key = CLAIM_RULES.epoch;
         let mut changes = plan.track_changes.iter().filter(|change| change.key == key);
@@ -110,7 +107,9 @@ pub(in crate::durability) fn claim_key(
         claim.update(command.game_session_id().as_bytes());
         claim.update(command.command_id().get().to_be_bytes());
     }
-    let hash = claim.finalize().iter()
+    let hash = claim
+        .finalize()
+        .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     Ok(format!("oteryn:reward-claim.npc-program.{hash}"))
@@ -130,12 +129,13 @@ pub(in crate::durability) struct ClaimRules {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static CLAIM_RULES: std::sync::LazyLock<ClaimRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../../content/quests/npc-claim-rules.json"
-    ))
-    .expect("invalid quests/npc-claim-rules.json")
-});
+pub(in crate::durability) static CLAIM_RULES: std::sync::LazyLock<ClaimRules> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/quests/npc-claim-rules.json"
+        ))
+        .expect("invalid quests/npc-claim-rules.json")
+    });
 
 #[test]
 fn loads_claim_rules() {

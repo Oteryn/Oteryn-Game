@@ -15,6 +15,8 @@ pub struct HouseAclRead {
 pub struct HouseAclSnapshot {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
+    /// Aligned display names for a details read. A missing character leaves an empty entry.
+    pub member_names: Vec<String>,
     /// Absent on legacy replies. A present empty list means there are no active guild selectors.
     pub guild_selectors: Option<Vec<String>>,
 }
@@ -95,6 +97,15 @@ pub fn encode_house_acl_snapshot(snapshot: &HouseAclSnapshot) -> Result<Vec<u8>>
         }
         bytes(&mut nested, 1, member);
     }
+    if !snapshot.member_names.is_empty() && snapshot.member_names.len() != snapshot.members.len() {
+        return Err(Error::Malformed);
+    }
+    for name in &snapshot.member_names {
+        if !name.is_empty() {
+            member_name(name.as_bytes())?;
+        }
+        bytes(&mut nested, 3, name.as_bytes());
+    }
     if let Some(rules) = &snapshot.guild_selectors {
         if rules.len() > MAX_GUILD_SELECTORS {
             return Err(Error::LimitExceeded);
@@ -110,6 +121,9 @@ pub fn encode_house_acl_snapshot(snapshot: &HouseAclSnapshot) -> Result<Vec<u8>>
     }
     let mut out = encode_house_result(HouseDisposition::Ok, snapshot.revision);
     bytes(&mut out, 5, &nested);
+    if out.len() > MAX_RESULT_BYTES {
+        return Err(Error::LimitExceeded);
+    }
     Ok(out)
 }
 
@@ -137,6 +151,7 @@ fn decode_acl_result(body: &[u8]) -> Result<Option<HouseAclSnapshot>> {
         return Err(Error::LimitExceeded);
     }
     let (mut at, mut disposition, mut revision, mut members) = (0, None, None, None);
+    let mut member_names = Vec::new();
     let mut guild_selectors = None;
     while at < body.len() {
         match read_varint(body, &mut at)? {
@@ -157,6 +172,17 @@ fn decode_acl_result(body: &[u8]) -> Result<Option<HouseAclSnapshot>> {
                             }
                             decoded.push(member);
                         }
+                        26 => {
+                            if member_names.len() == MAX_MEMBERS {
+                                return Err(Error::LimitExceeded);
+                            }
+                            let name = read_bytes(nested, &mut at)?;
+                            member_names.push(if name.is_empty() {
+                                String::new()
+                            } else {
+                                member_name(name)?
+                            });
+                        }
                         18 => set_once(
                             &mut guild_selectors,
                             decode_guild_selectors(read_bytes(nested, &mut at)?)?,
@@ -172,7 +198,11 @@ fn decode_acl_result(body: &[u8]) -> Result<Option<HouseAclSnapshot>> {
     let revision = revision.ok_or(Error::Malformed)?;
     match (disposition, members) {
         (Some(disposition), Some(members)) if disposition == HouseDisposition::Ok as u64 => {
+            if !member_names.is_empty() && member_names.len() != members.len() {
+                return Err(Error::Malformed);
+            }
             Ok(Some(HouseAclSnapshot {
+                member_names,
                 revision,
                 members,
                 guild_selectors,

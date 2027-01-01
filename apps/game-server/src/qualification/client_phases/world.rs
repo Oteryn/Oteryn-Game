@@ -5560,6 +5560,7 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
             unit_price: 20,
         }],
         details: vec![trade_details::NpcQuoteDetails {
+            nested_sell_units: 0,
             name: "Shield".to_owned(),
             packed: None,
             maximum_quantity: 1,

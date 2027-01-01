@@ -65,8 +65,7 @@ impl DurabilityRoot {
                         waiter = self.holder_waiter_by(deadline);
                     }
                     let now = tokio::time::Instant::now();
-                    let latest = (now + Duration::from_millis(50))
-                        .min(deadline);
+                    let latest = (now + Duration::from_millis(50)).min(deadline);
                     if !self.wait_holder_turn(now, latest).await {
                         tokio::time::sleep_until(latest).await;
                     }
@@ -135,7 +134,9 @@ impl DurabilityRoot {
         let pass = if wait_for_holder {
             self.cast_privacy_worker_pass(worker.valid_until()).await?
         } else if worker.valid() {
-            let remaining = worker.valid_until().saturating_duration_since(Instant::now());
+            let remaining = worker
+                .valid_until()
+                .saturating_duration_since(Instant::now());
             self.try_issue_semantic_pass_by(tokio::time::Instant::now() + remaining)?
         } else {
             self.issue_semantic_pass_in_turn().await?

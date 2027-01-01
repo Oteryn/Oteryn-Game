@@ -362,9 +362,58 @@ fn extra_click(
 }
 
 mod elite;
+mod replacement;
 
 #[test]
-fn taskboard_preference_panels_confirm_both_assignments_through_owner()
+fn catalogue_button_requests_only_the_first_page() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut app, mut commands, _) = extra_fixture(panel())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Creatures(0)))?;
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("catalogue command".into());
+    };
+    let request = decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!((request.action, request.selection), (catalogue::ACTION, 0));
+    assert!(request.race.is_empty());
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn taskboard_browses_species_outside_current_offers() -> Result<(), &'static str> {
+    let mut p = panel();
+    p.weekly.as_mut().ok_or("board")?.bounty.lists = vec![ListSlot {
+        unlocked: true,
+        preferred: String::new(),
+        unwanted: String::new(),
+    }];
+    let race = "oteryn:creature.cave_rat";
+    assert!(!model::creature_choices(&p).iter().any(|key| key == race));
+    let query = model::full_request(&mut p, FullIntent::Creatures(1, "rat".into()))
+        .ok_or("catalogue command")?;
+    let request = decode_request(&query.payload).map_err(|_| "decode")?;
+    assert_eq!(request.action, catalogue::ACTION);
+    assert_eq!(request.selection, 1);
+    p.pending = false;
+    p.creatures = Some(catalogue::Page {
+        page: 1,
+        total: 13,
+        search: "rat".into(),
+        races: vec![race.into()],
+    });
+    let rows = extras::filtered(&p, Tab::Preferences, "rat", None);
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row.action, Some(Kind::Creatures(0))))
+    );
+    assert!(rows.iter().any(|row| matches!(
+        &row.action, Some(Kind::Extra(extras::Action::Preferred(0, key))) if key == race
+    )));
+    Ok(())
+}
+
+#[test]
+fn taskboard_preference_panels_send_both_assignments_through_owner()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     for preferred in [true, false] {
@@ -386,8 +435,7 @@ fn taskboard_preference_panels_confirm_both_assignments_through_owner()
             }
             _ => false,
         })?;
-        assert!(commands.try_recv().is_err());
-        extra_click(&mut app, |kind| matches!(kind, Kind::ConfirmExtra(_)))?;
+        // Costs nothing, so one click is enough.
         let PlayCommand::Feature(command) = commands.try_recv()? else {
             return Err("preference command".into());
         };
@@ -530,7 +578,8 @@ fn taskboard_talisman_panel_shows_jeweller_and_sends_upgrade()
         "Damage",
         "Level 1",
         "Bonus: 3.00%",
-        "Upgrade (10 bounty points)",
+        "Upgrade to 3.50%",
+        "10",
     ] {
         assert!(texts.iter().any(|t| t == line), "{line}");
     }
@@ -544,15 +593,17 @@ fn taskboard_talisman_panel_shows_jeweller_and_sends_upgrade()
     reply.bounty_points = 15;
     reply.talisman[0] = TalismanPath {
         level: 2,
-        bonus: 625,
+        bonus: 350,
         next_cost: 20,
     };
     outbox.bevy_task_board_full_result(&result(&reply)?);
     app.update();
     let texts = shown(&mut app);
-    for line in ["Level 2", "Bonus: 6.25%", "Upgrade (20 bounty points)"] {
+    for line in ["Level 2", "Bonus: 3.50%", "Upgrade to 4.00%", "20"] {
         assert!(texts.iter().any(|t| t == line), "{line}");
     }
+    // 15 points do not pay for a level of 20.
+    assert!(extra_click(&mut app, |kind| matches!(kind, Kind::UpgradeTalisman(0))).is_err());
     Ok(())
 }
 
@@ -601,7 +652,7 @@ fn preference_search_filters_choices_while_typing() -> Result<(), Box<dyn std::e
         .iter(app.world())
         .map(|t| t.0.clone())
         .collect();
-    assert!(rows.iter().any(|r| r == "Preferred: rat"));
+    assert!(rows.iter().any(|r| r == "Preferred: Rat"));
     assert!(!rows.iter().any(|r| r.contains("monster0")));
     Ok(())
 }
@@ -675,11 +726,11 @@ fn soulseal_filters_combine_name_and_difficulty() -> Result<(), Box<dyn std::err
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .filter(|t| t.0.contains(" stars ·"))
+            .filter(|t| matches!(t.0.as_str(), "Dragon" | "Rat"))
             .map(|t| t.0.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(fights(&mut app), ["Dragon · 3 stars · 40 Soulseals"]);
+    assert_eq!(fights(&mut app), ["Dragon"]);
     extra_click(&mut app, |k| matches!(k, Kind::Open(Choices::Category)))?;
     extra_click(&mut app, |k| matches!(k, Kind::Category(Some(0))))?;
     assert!(fights(&mut app).is_empty());
@@ -744,12 +795,13 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("Dragon · 3 stars"))
+            .any(|t| t.0 == "Dragon")
     );
     Ok(())
 }
 
 mod batch16_clicks;
+mod board_as_in_tibia;
 mod daily_bounty;
 mod pictures;
 

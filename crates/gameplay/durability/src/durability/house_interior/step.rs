@@ -2,9 +2,9 @@
 //! The same Character -> Guild -> House -> house-items locks as native placement
 //! protect missing-row collision checks. A published step may release its
 //! original native entry reservation through the existing handoff owner.
-use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_equipment::EquipmentSnapshot;
 use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 
 #[derive(Debug, Clone)]
 pub struct HouseStepReadRequest {
@@ -78,7 +78,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let mut context = (Some(publish), None);
-        let read = self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+        let read = self
+            .issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run_with_context(&mut context, move |holder, deadline, (publish, result)| {
                 Box::pin(async move {
@@ -86,20 +87,31 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if !super::super::house_hireling::fence::assert_house_inventory_fence(
-                        &mut tx, &node, &fence, origin_channel,
-                    ).await? {
+                        &mut tx,
+                        &node,
+                        &fence,
+                        origin_channel,
+                    )
+                    .await?
+                    {
                         return Err(DurabilityError::CommitRejected);
                     }
-                    let snapshots = super::super::house_hireling::read_house_hirelings_in_transaction(
-                        &mut tx, &fence,
-                    ).await?;
-                    *result = Some(publish.take().ok_or(DurabilityError::Unavailable)?(snapshots)?);
+                    let snapshots =
+                        super::super::house_hireling::read_house_hirelings_in_transaction(
+                            &mut tx, &fence,
+                        )
+                        .await?;
+                    *result = Some(publish.take().ok_or(DurabilityError::Unavailable)?(
+                        snapshots,
+                    )?);
                     super::super::db::commit_semantic_read(tx, deadline).await
                 })
             })
             .await;
         // The cleanup has no durable writes and cannot undo native publication.
-        context.1.map_or_else(|| read.and(Err(DurabilityError::Unavailable)), Ok)
+        context
+            .1
+            .map_or_else(|| read.and(Err(DurabilityError::Unavailable)), Ok)
     }
 
     /// `operation` is synchronous while all native current-read locks remain
@@ -270,6 +282,9 @@ fn house_door_access_requires_the_exact_floor_and_coordinates() {
     assert!(!guest.permits(32309, 32804, -8));
     assert!(!guest.permits(32310, 32804, -7));
     assert!(!guest.permits(32309, 32805, -7));
-    let owner = HouseDoorAccess { all_doors: true, lists: Vec::new() };
+    let owner = HouseDoorAccess {
+        all_doors: true,
+        lists: Vec::new(),
+    };
     assert!(owner.permits(32310, 32804, -7));
 }

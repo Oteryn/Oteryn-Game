@@ -217,7 +217,7 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
             if let Some(first) = state.sales.pop_front() {
                 let sent = play.link.npc_sell_all_request(first);
                 state.sale_inventory =
-                    sent.then(|| sales::Sale::new(first, panel.live.sale_owned(first.item)));
+                    sent.then(|| sales::Sale::new(first, panel.live.quote_sale_owned(first)));
                 if sent {
                     state.clear_feedback();
                 } else {

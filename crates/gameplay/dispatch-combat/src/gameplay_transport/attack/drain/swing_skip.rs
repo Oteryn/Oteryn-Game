@@ -122,12 +122,15 @@ impl DueSwing {
         self.held = None;
     }
 
-    /// Reports a typed refusal at once.
-    pub fn refused(&mut self, reason: Reason) {
+    /// Returns whether this refusal passed the per-attacker reporting limit.
+    pub fn refused(&mut self, reason: Reason) -> bool {
         if let Some(held) = self.held.take()
             && self.skips.left(self.key(held), self.now, 0)
         {
             report(held.attacker, held.target, held.command, reason);
+            true
+        } else {
+            false
         }
     }
 }
@@ -258,13 +261,15 @@ mod tests {
         pass(9_000_000, false, "hit").settled();
         assert!(leave(9_050_000, 9_050_000 + INTERVAL, false).is_empty());
         let lines = oteryn_error_codes::capture(|| {
-            pass(12_000_000, false, "select").refused(Reason::SpellPending);
+            use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ShotRefusal;
+            let empty = || Reason::Ranged(ShotRefusal::NoAmmunition);
+            assert!(pass(12_000_000, false, "select").refused(empty()));
             drop(pass(12_050_000, false, "select"));
-            pass(12_100_000, false, "select").refused(Reason::SpellPending);
+            assert!(!pass(12_100_000, false, "select").refused(empty()));
             pass(12_150_000, false, "select").waits();
         });
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("reason=SpellPending"));
+        assert!(lines[0].contains("reason=Ranged.NoAmmunition"));
 
         // An attacker that left the Channel leaves no count behind.
         skips.keep(&[]);

@@ -7,8 +7,13 @@ impl Outbox {
         payload: &[u8],
     ) -> Result<(), oteryn_session::SessionError> {
         let result = session.exiva(payload).await?;
-        if payload != [5] && accepted(&result) && result.payload == [1] {
-            let refresh = session.exiva(&[5]).await;
+        if !matches!(payload, [5] | [7]) && accepted(&result) && result.payload == [1] {
+            let tag = if matches!(payload.first(), Some(3 | 4 | 8 | 9)) {
+                7
+            } else {
+                5
+            };
+            let refresh = session.exiva(&[tag]).await;
             let mut mailbox = lock(&self.0);
             let panel = &mut mailbox.exiva;
             panel.answered(true);
@@ -20,7 +25,9 @@ impl Outbox {
                 .as_ref()
                 .is_ok_and(|result| accepted(result) && panel.apply(&result.payload))
             {
-                panel.list = None;
+                if tag == 5 {
+                    panel.list = None;
+                }
                 panel.error = Some(tr!("Exiva settings saved; refresh the list"));
             }
             // The edit is confirmed. A refresh left without an answer must not settle it again.
@@ -30,6 +37,25 @@ impl Outbox {
             };
         }
         self.exiva_result(&result);
+        if payload == [5] && accepted(&result) {
+            return self.exiva_guilds(session).await;
+        }
+        Ok(())
+    }
+
+    /// The window shows the allowed guilds beside the players. A server without that list refuses,
+    /// and the window goes on without it.
+    async fn exiva_guilds(
+        &self,
+        session: &mut impl crate::play::Stepper,
+    ) -> Result<(), oteryn_session::SessionError> {
+        let result = match session.exiva(&[7]).await {
+            Err(oteryn_session::SessionError::LogoutInterrupted { .. }) => return Ok(()),
+            result => result?,
+        };
+        if accepted(&result) && result.payload.first() == Some(&3) {
+            lock(&self.0).exiva.apply(&result.payload);
+        }
         Ok(())
     }
 

@@ -17,6 +17,9 @@ pub(super) fn offer() -> oteryn_client_runtime::market::market::MarketRow {
         amount: 5,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: true,
     }
 }
@@ -679,6 +682,8 @@ fn accepted_and_refused_settlement_replies_release_pending_and_display_actual_fe
                 .query::<&Text>()
                 .iter(app.world())
                 .any(|text| text.0 == feedback)
+                == (code != 1),
+            "only a refusal is told"
         );
         assert!(commands.try_recv().is_err());
     }

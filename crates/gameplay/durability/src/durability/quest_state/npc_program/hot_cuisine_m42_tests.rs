@@ -53,7 +53,8 @@ fn m42_locked_source_selects_all_fifteen_utc_recipes() -> std::result::Result<()
                     &tracks,
                     &catalogue,
                     1_785_542_400,
-                    NpcEvaluationFacts { appearance: (&BTreeMap::new(), 0),
+                    NpcEvaluationFacts {
+                        appearance: (&BTreeMap::new(), 0),
                         eligibility: &eligibility,
                         player_name: None
                     },
@@ -69,11 +70,12 @@ fn m42_locked_source_selects_all_fifteen_utc_recipes() -> std::result::Result<()
             &tracks,
             &catalogue,
             1_785_542_400,
-            NpcEvaluationFacts { appearance: (&BTreeMap::new(), 0),
+            NpcEvaluationFacts {
+                appearance: (&BTreeMap::new(), 0),
                 eligibility: &NpcEligibility {
                     level: 35,
                     premium_current: true,
-                completed_areas: None,
+                    completed_areas: None,
                     vocation: "oteryn:vocation.none".into(),
                 },
                 player_name: None,
@@ -108,11 +110,12 @@ fn m42_locked_source_selects_all_fifteen_utc_recipes() -> std::result::Result<()
                 &tracks,
                 &catalogue,
                 1_785_542_400,
-                NpcEvaluationFacts { appearance: (&BTreeMap::new(), 0),
+                NpcEvaluationFacts {
+                    appearance: (&BTreeMap::new(), 0),
                     eligibility: &NpcEligibility {
                         level: 35,
                         premium_current: true,
-                completed_areas: None,
+                        completed_areas: None,
                         vocation: "oteryn:vocation.none".into()
                     },
                     player_name: None

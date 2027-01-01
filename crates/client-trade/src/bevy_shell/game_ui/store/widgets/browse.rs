@@ -643,6 +643,13 @@ fn details(
             several,
         );
     }
+    // What the server says about the product and who may buy it.
+    if let Some(info) = product.and_then(|product| product.details.as_ref()) {
+        label(commands, skin, root, &info.description);
+        for restriction in &info.restrictions {
+            label(commands, skin, root, restriction);
+        }
+    }
     extras(commands, skin, root, key, panel, fields, offer);
 }
 /// One amount of a product: its Buy button over its price.
@@ -668,7 +675,9 @@ fn amount(
         .spawn((sheet::named("store.details.amount"), ChildOf(parent)))
         .id();
     let count = offers::stack(&offer.title).0;
-    let caption = if several || count > 1 {
+    let caption = if offers::configurable(offer) {
+        tr!("Configurable").to_owned()
+    } else if several || count > 1 {
         lfmt!("Buy {count}x", count = count)
     } else {
         tr!("Buy").to_owned()

@@ -87,8 +87,19 @@ fn run_case(case: Case) -> TestResult {
                     // The durable map rotation proves the active Content pin of its Channel.
                     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
                     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-                    let rotated = owner.use_object(deps.actor, command, target.clone()).await;
-                    assert_eq!(rotated.disposition, UseDisposition::Committed);
+                    // Rotate changes the public chair. Ordinary USE must still reject the old revision.
+                    let mut admitted = deps.admitted;
+                    admitted.runtime_actor = Some(deps.actor);
+                    admitted.item_fence = Some(fence);
+                    admitted.continuity.connection_generation = fence.connection_generation.get();
+                    let wire = oteryn_protocol_oteryn::item_rotate::encode(
+                        &oteryn_protocol_oteryn::world_object::UseTarget::WorldObject(target.clone()),
+                    ).map_err(debug)?;
+                    let rotated = owner.rotate_item(
+                        admitted, command.command_id,
+                        crate::gameplay_transport::item_rotate::Target::Map(target.clone()), &wire,
+                    ).await;
+                    assert_eq!(rotated, Some(UseDisposition::Committed));
                     assert_eq!(map.facts.object_revision(key), 1);
 
                     let held = h.root.issue_ready_semantic_pass().await?;
@@ -222,7 +233,14 @@ async fn cake_isle_steps(
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
     let step = |direction| async move {
-        assert_eq!(owner.paced_step(actor, session, direction).await.0.disposition, StepDisposition::Moved);
+        assert_eq!(
+            owner
+                .paced_step(actor, session, direction)
+                .await
+                .0
+                .disposition,
+            StepDisposition::Moved
+        );
     };
     let facts = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/i_did_my_part'")
@@ -231,7 +249,11 @@ async fn cake_isle_steps(
     };
 
     step(StepDirection::East).await;
-    assert_eq!(facts().await?, 0, "the base tile alone is insufficient during stage two");
+    assert_eq!(
+        facts().await?,
+        0,
+        "the base tile alone is insufficient during stage two"
+    );
     step(StepDirection::West).await;
     sqlx::query("UPDATE game_cake_phases SET stage=3, layer=4 WHERE event_year=2026")
         .execute(&h.pool)

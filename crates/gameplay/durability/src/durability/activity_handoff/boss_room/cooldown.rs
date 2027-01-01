@@ -1,5 +1,5 @@
-use sqlx::{Postgres, Transaction};
 use crate::foundation::WorldId;
+use sqlx::{Postgres, Transaction};
 
 pub(crate) async fn latest_boss_boost_epoch(
     tx: &mut Transaction<'_, Postgres>,

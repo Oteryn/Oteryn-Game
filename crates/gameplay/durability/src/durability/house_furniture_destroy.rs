@@ -1,7 +1,6 @@
 //! Fenced House destruction owner; SQL owns custody, receipts and timed arming.
-use super::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -10,6 +9,7 @@ use super::item_mint::TypedDefinitionRef;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
+use crate::durability::db::commit_semantic_read;
 use serde_json::{Value, json};
 
 // Exact source/target definition triples followed by item and ACL revisions.
@@ -215,7 +215,10 @@ impl DurabilityRoot {
     /// Advisory deadline check for a resident's periodic service. The indexed
     /// House floor is bounded by the interior owner. The expiry writer rechecks
     /// actual custody, current authority and deadlines under its own locks.
-    pub async fn observe_due_house_furniture(&self, house: &HouseId) -> Result<bool, DurabilityError> {
+    pub async fn observe_due_house_furniture(
+        &self,
+        house: &HouseId,
+    ) -> Result<bool, DurabilityError> {
         let world = *house.world_id().as_bytes();
         let house_key = house.house_key().to_owned();
         self.run_unfenced_look(move |tx| {
@@ -239,7 +242,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         house: HouseId,
     ) -> Result<u32, DurabilityError> {
-        self.expire_house_furniture_inner(node, fence, house, false).await
+        self.expire_house_furniture_inner(node, fence, house, false)
+            .await
     }
 
     /// Periodic expiry retries on the next tick when admission owns the relations.
@@ -249,7 +253,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         house: HouseId,
     ) -> Result<u32, DurabilityError> {
-        self.expire_house_furniture_inner(node, fence, house, true).await
+        self.expire_house_furniture_inner(node, fence, house, true)
+            .await
     }
 
     async fn expire_house_furniture_inner(

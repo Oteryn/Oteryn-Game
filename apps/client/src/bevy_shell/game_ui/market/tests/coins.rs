@@ -25,14 +25,41 @@ fn request(
     }
 }
 
-fn enter_offer(app: &mut App) -> TestResult {
-    for (index, value) in ["2", "100", "1"].into_iter().enumerate() {
-        let field = named(app, &format!("coin_market.field.{index}"))?;
-        app.world_mut()
-            .entity_mut(field)
-            .insert(EditableText::new(value));
-    }
+fn notice(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
+    let notice = named(app, "coin_market.notice")?;
+    Ok((app.world().get::<Text>(notice).ok_or("the notice")?.0).clone())
+}
+fn stopped(app: &mut App, name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    let button = named(app, name)?;
+    let entity = app.world().entity(button);
+    Ok(entity.contains::<bevy::ui::InteractionDisabled>())
+}
+fn press(app: &mut App, name: &str) -> TestResult {
+    let button = named(app, name)?;
+    app.world_mut().trigger(Activate { entity: button });
     Ok(())
+}
+/// The server's answer to the last request.
+fn answer(outbox: &Outbox, id: u64, reply: &serde_json::Value) -> TestResult {
+    outbox.bevy_coin_market_response(&GatedCommandResult {
+        command_id: id,
+        server_sequence: id,
+        status: CommandStatus::Accepted,
+        payload: coin_wire::encode_reply(&reply.to_string())
+            .map_err(|error| format!("{error:?}"))?,
+    });
+    Ok(())
+}
+/// A book with the last five coins of one sell offer.
+fn five_coins(price: u64) -> serde_json::Value {
+    serde_json::json!({"result": "ok", "offers": [{
+        "offer": "07070707-0707-7007-8007-070707070707",
+        "remaining": 5, "price": price, "side": "sell", "state": 1,
+    }]})
+}
+fn coins(app: &App) -> Result<oteryn_client_ui::market::CoinPanel, &'static str> {
+    let play = app.world().non_send::<HostOwner>().play.as_ref();
+    Ok(play.ok_or("play")?.link.market_panel().coins)
 }
 
 /// The market and the coin market as the client shows them.
@@ -56,12 +83,11 @@ fn dress(app: &mut App) {
 }
 
 #[test]
-fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
+fn coin_market_accept_sends_the_shown_terms_once_and_only_from_its_session() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     dress(&mut app);
     app.update();
-    let open = named(&mut app, "market.operations.coins")?;
-    app.world_mut().trigger(Activate { entity: open });
+    press(&mut app, "market.operations.coins")?;
     let book = request(&mut commands)?;
     assert_eq!(
         coin_wire::decode(&book.payload)
@@ -70,192 +96,109 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
         1
     );
     app.update();
-    // The body is drawn again with every answer and keeps its scroll position.
-    let body = named(&mut app, "coin_market.body")?;
-    assert!(
-        app.world()
-            .get::<crate::bevy_shell::game_ui::dialog::RememberScroll>(body)
-            .is_some()
-    );
-    let waiting = named(&mut app, "coin_market.action.6")?;
-    assert!(
-        app.world()
-            .get::<bevy::ui::InteractionDisabled>(waiting)
-            .is_some()
-    );
-    outbox.bevy_coin_market_response(&GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload: coin_wire::encode_reply(r#"{"result":"depot_required"}"#)
-            .map_err(|error| format!("{error:?}"))?,
-    });
+    // The lists are drawn again with every answer and keep their scroll position.
+    let world = app.world_mut();
+    let kept = world
+        .query::<&crate::bevy_shell::game_ui::dialog::RememberScroll>()
+        .iter(world)
+        .filter(|kept| kept.0 == "coin_market")
+        .count();
+    assert_eq!(kept, 2);
+    assert!(stopped(&mut app, "coin_market.accept.sell")?);
+    answer(&outbox, 1, &serde_json::json!({"result": "depot_required"}))?;
     app.update();
-    let label = named(&mut app, "coin_market.server")?;
-    assert!(
-        app.world()
-            .get::<Text>(label)
-            .ok_or("coin market message")?
-            .0
-            .contains("Open the Coin Market while standing at a depot.")
+    assert_eq!(
+        notice(&mut app)?,
+        "Open the Coin Market while standing at a depot."
     );
-    let refresh = named(&mut app, "coin_market.action.0")?;
-    app.world_mut().trigger(Activate { entity: refresh });
+
+    // A sum beyond every number is no offer: nothing is sent.
+    press(&mut app, "coin_market.tab.market")?;
     assert_eq!(request(&mut commands)?, book);
-    outbox.bevy_coin_market_response(&GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload: coin_wire::encode_reply(r#"{"result":"ok","offers":[{"offer":"07070707-0707-7007-8007-070707070707","remaining":5,"price":18446744073709551615,"side":"sell","state":1}]}"#)
-            .map_err(|error| format!("{error:?}"))?,
-    });
+    answer(&outbox, 1, &five_coins(u64::MAX))?;
     app.update();
-    let confirm = named(&mut app, "coin_market.action.6")?;
-    app.world_mut().trigger(Activate { entity: confirm });
+    press(&mut app, "coin_market.accept.sell")?;
     assert!(commands.try_recv().is_err());
     app.update();
-    enter_offer(&mut app)?;
-    let review = named(&mut app, "coin_market.action.4")?;
-    app.world_mut().trigger(Activate { entity: review });
-    app.update();
-    let label = named(&mut app, "coin_market.server")?;
-    assert!(
-        app.world()
-            .get::<Text>(label)
-            .ok_or("invalid coin review")?
-            .0
-            .contains("Enter valid amount, price and an offer row")
-    );
-    let confirm = named(&mut app, "coin_market.action.6")?;
-    app.world_mut().trigger(Activate { entity: confirm });
-    assert!(commands.try_recv().is_err());
-    app.update();
-    let refresh = named(&mut app, "coin_market.action.0")?;
-    app.world_mut().trigger(Activate { entity: refresh });
+    assert_eq!(notice(&mut app)?, "Invalid amount or price.");
+
+    press(&mut app, "coin_market.tab.market")?;
     assert_eq!(request(&mut commands)?, book);
-    outbox.bevy_coin_market_response(&GatedCommandResult {
-        command_id: 2,
-        server_sequence: 2,
-        status: CommandStatus::Accepted,
-        payload: coin_wire::encode_reply(r#"{"result":"ok","offers":[{"offer":"07070707-0707-7007-8007-070707070707","remaining":5,"price":100,"side":"sell","state":1}]}"#)
-            .map_err(|error| format!("{error:?}"))?,
-    });
+    answer(&outbox, 2, &five_coins(100))?;
     app.update();
-    enter_offer(&mut app)?;
-    let review = named(&mut app, "coin_market.action.4")?;
-    app.world_mut().trigger(Activate { entity: review });
-    assert!(commands.try_recv().is_err());
-    app.update();
-    let label = named(&mut app, "coin_market.server")?;
-    assert!(
-        app.world()
-            .get::<Text>(label)
-            .ok_or("coin review")?
-            .0
-            .contains("REVIEW Buy from sell offer")
-    );
-    let confirm = named(&mut app, "coin_market.action.6")?;
+    assert_eq!(notice(&mut app)?, "");
+    assert!(!stopped(&mut app, "coin_market.accept.sell")?);
+    // A window on top keeps the press from the trade.
     let modal = app
         .world_mut()
         .spawn((GameModal, GlobalZIndex(999), Node::default()))
         .id();
-    app.world_mut().trigger(Activate { entity: confirm });
+    press(&mut app, "coin_market.accept.sell")?;
     assert!(commands.try_recv().is_err());
     app.world_mut().despawn(modal);
     app.update();
-    app.world_mut().trigger(Activate { entity: confirm });
+    press(&mut app, "coin_market.accept.sell")?;
     let accepted = request(&mut commands)?;
     let decoded = coin_wire::decode(&accepted.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!((decoded.action, decoded.amount), (5, 2));
-    app.world_mut().trigger(Activate { entity: confirm });
+    assert_eq!((decoded.action, decoded.amount), (5, 5));
+    assert_eq!(
+        decoded.offer,
+        [7, 7, 7, 7, 7, 7, 0x70, 7, 0x80, 7, 7, 7, 7, 7, 7, 7]
+    );
+    press(&mut app, "coin_market.accept.sell")?;
     assert!(commands.try_recv().is_err());
-    // The recorded trade still waits for the Platform, so its confirmation is retained.
-    let operation = app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .market_panel()
-        .coins
-        .last_operation;
-    let recorded = serde_json::json!({
-        "result": "ok",
-        "operation": operation,
-        "kind": "settle",
-        "amount": 2,
-        "price": 100,
-        "pending": true,
-        "error": "",
-        "receipt": null
-    });
-    outbox.bevy_coin_market_response(&GatedCommandResult {
-        command_id: 3,
-        server_sequence: 3,
-        status: CommandStatus::Accepted,
-        payload: coin_wire::encode_reply(&recorded.to_string())
-            .map_err(|error| format!("{error:?}"))?,
-    });
-    app.update();
-    let retry = named(&mut app, "coin_market.action.7")?;
-    let retry_panel = app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .market_panel()
-        .coins;
-    app.world_mut().trigger(Activate { entity: retry });
-    assert_eq!(request(&mut commands)?, accepted);
-    app.world_mut().trigger(Activate { entity: retry });
-    assert!(commands.try_recv().is_err());
-    app.update();
-    let close = named(&mut app, "coin_market.close")?;
-    app.world_mut().trigger(Activate { entity: close });
-    assert!(commands.try_recv().is_err());
-    let original_play = app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?;
-    assert!(!original_play.link.market_panel().coins.open);
 
-    outbox.bevy_coin_market_panel(retry_panel.clone());
+    // The recorded trade still waits for the Platform, so its confirmation is retained while the
+    // book is read again.
+    let operation = coins(&app)?.last_operation;
+    let recorded = serde_json::json!({
+        "result": "ok", "operation": operation, "kind": "settle", "amount": 5, "price": 100,
+        "pending": true, "error": "", "receipt": null,
+    });
+    answer(&outbox, 3, &recorded)?;
     app.update();
-    let retry = named(&mut app, "coin_market.action.7")?;
+    assert_eq!(request(&mut commands)?, book);
+    answer(&outbox, 4, &five_coins(100))?;
+    app.update();
+    assert_eq!(notice(&mut app)?, "This trade is still being settled.");
+    assert!(stopped(&mut app, "coin_market.accept.sell")?);
+    let retained = coins(&app)?;
+    press(&mut app, "coin_market.retry")?;
+    assert_eq!(request(&mut commands)?, accepted);
+    press(&mut app, "coin_market.retry")?;
+    assert!(commands.try_recv().is_err());
+    app.update();
+    press(&mut app, "coin_market.close")?;
+    assert!(commands.try_recv().is_err());
+    assert!(!coins(&app)?.open);
+    app.update();
+    assert!(named(&mut app, "coin_market.overlay").is_err());
+
+    // A press for one session never reaches the next one.
+    outbox.bevy_coin_market_panel(retained.clone());
+    app.update();
     let (replacement, mut replacement_commands, replacement_outbox) = play_channel();
     replacement_outbox.bevy_market_initialize(true);
-    replacement_outbox.bevy_coin_market_panel(retry_panel);
+    replacement_outbox.bevy_coin_market_panel(retained);
     let active = &mut app.world_mut().non_send_mut::<HostOwner>().play;
     let original = std::mem::replace(&mut active.as_mut().ok_or("play")?.link, replacement);
-    app.world_mut().trigger(Activate { entity: retry });
+    press(&mut app, "coin_market.retry")?;
     assert!(replacement_commands.try_recv().is_err());
     assert!(commands.try_recv().is_err());
     drop(original);
 
     app.update();
-    let retry = named(&mut app, "coin_market.action.7")?;
-    app.world_mut().trigger(Activate { entity: retry });
+    press(&mut app, "coin_market.retry")?;
     assert_eq!(request(&mut replacement_commands)?, accepted);
-    replacement_outbox.bevy_coin_market_response(&GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload: coin_wire::encode_reply(r#"{"result":"junior"}"#)
-            .map_err(|error| format!("{error:?}"))?,
-    });
+    answer(
+        &replacement_outbox,
+        1,
+        &serde_json::json!({"result": "junior"}),
+    )?;
     app.update();
-    let label = named(&mut app, "coin_market.server")?;
-    assert!(
-        app.world()
-            .get::<Text>(label)
-            .ok_or("coin market message")?
-            .0
-            .contains("Junior characters cannot trade coins. Use a character that has graduated.")
+    assert_eq!(
+        notice(&mut app)?,
+        "Junior characters cannot trade coins. Use a character that has graduated."
     );
     Ok(())
 }
@@ -267,60 +210,46 @@ fn an_answer_keeps_the_coin_market_and_an_equal_one_its_buttons() -> TestResult 
         "coin_market.panel",
         "coin_market.close",
     ];
-    fn answer(outbox: &Outbox, command_id: u64, price: u64) -> TestResult {
-        let offers = serde_json::json!({"result": "ok", "offers": [{
-            "offer": "07070707-0707-7007-8007-070707070707",
-            "remaining": 5, "price": price, "side": "sell", "state": 1,
-        }]});
-        outbox.bevy_coin_market_response(&GatedCommandResult {
-            command_id,
-            server_sequence: command_id,
-            status: CommandStatus::Accepted,
-            payload: coin_wire::encode_reply(&offers.to_string())
-                .map_err(|error| format!("{error:?}"))?,
-        });
-        Ok(())
-    }
+    const BOOK: &str = "coin_market.tab.market";
     fn entities(app: &mut App) -> Result<Vec<Entity>, Box<dyn std::error::Error>> {
         NAMES.iter().map(|name| named(app, name)).collect()
     }
-    fn stopped(app: &mut App) -> Result<bool, Box<dyn std::error::Error>> {
-        let book = named(app, "coin_market.action.0")?;
-        Ok(app
-            .world()
-            .get::<bevy::ui::InteractionDisabled>(book)
-            .is_some())
+    fn reads(app: &mut App, total: &str) -> bool {
+        let world = app.world_mut();
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == total)
     }
     let (mut app, mut commands, outbox, _) = app()?;
     dress(&mut app);
+    // The amount writes the price of the chosen offer beside its slider.
+    app.add_systems(Last, crate::bevy_shell::game_ui::parts::amount::project);
     app.update();
-    let open = named(&mut app, "market.operations.coins")?;
-    app.world_mut().trigger(Activate { entity: open });
+    press(&mut app, "market.operations.coins")?;
     request(&mut commands)?;
-    answer(&outbox, 1, 100)?;
+    answer(&outbox, 1, &five_coins(100))?;
     app.update();
     let shown = entities(&mut app)?;
-    let book = named(&mut app, "coin_market.action.0")?;
-    assert!(!stopped(&mut app)?);
+    assert!(!stopped(&mut app, BOOK)?);
+    assert!(reads(&mut app, "Total: 500"));
 
     // The question stops the buttons where they are, and the same book frees them.
-    app.world_mut().trigger(Activate { entity: book });
+    press(&mut app, BOOK)?;
     request(&mut commands)?;
     app.update();
     assert_eq!(entities(&mut app)?, shown);
-    assert!(stopped(&mut app)?);
-    answer(&outbox, 2, 100)?;
+    assert!(stopped(&mut app, BOOK)?);
+    answer(&outbox, 2, &five_coins(100))?;
     app.update();
     assert_eq!(entities(&mut app)?, shown);
-    assert!(!stopped(&mut app)?);
+    assert!(!stopped(&mut app, BOOK)?);
 
-    app.world_mut().trigger(Activate { entity: book });
+    press(&mut app, BOOK)?;
     request(&mut commands)?;
-    answer(&outbox, 3, 777)?;
+    answer(&outbox, 3, &five_coins(777))?;
     app.update();
-    let label = named(&mut app, "coin_market.server")?;
-    let text = app.world().get::<Text>(label).ok_or("coin market text")?;
-    assert!(text.0.contains("777"));
+    assert!(reads(&mut app, "Total: 3,885"));
     let changed = entities(&mut app)?;
     assert_eq!(changed[..2], shown[..2]);
     assert_ne!(changed[2], shown[2]);

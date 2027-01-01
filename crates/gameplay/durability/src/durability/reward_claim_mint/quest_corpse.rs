@@ -90,7 +90,10 @@ pub(super) async fn record(
 
 /// Lock the same corpse custody as sampling, then replace exactly the bound
 /// instance. The reward source and its MINT must finish in the caller's transaction.
-#[allow(clippy::too_many_arguments, reason = "binds the fenced quest, selected tool and corpse proof")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "binds the fenced quest, selected tool and corpse proof"
+)]
 pub(super) async fn transform(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
@@ -110,7 +113,11 @@ pub(super) async fn transform(
         return Ok(None);
     };
     permit.check_scope(fence.runtime_scope)?;
-    let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+    let crate::foundation::RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = fence.runtime_scope
+    else {
         return Ok(None);
     };
     let Some(index) = native.item_index() else {
@@ -118,11 +125,17 @@ pub(super) async fn transform(
     };
     let expected = format!("oteryn:item.tibia.i{}", spec.appearance);
     let replacement = format!("oteryn:item.tibia.i{}", rule.replacement);
-    let (Some(revision), Some(replacement_revision)) = (index.revision(&expected), index.revision(&replacement)) else {
+    let (Some(revision), Some(replacement_revision)) =
+        (index.revision(&expected), index.revision(&replacement))
+    else {
         return Ok(None);
     };
-    let next = native.item_policy(&expected, revision)
-        .and_then(|policy| crate::durability::spell_items_abi::QualifiedItemDefinition::from_native_policy(policy).ok())
+    let next = native
+        .item_policy(&expected, revision)
+        .and_then(|policy| {
+            crate::durability::spell_items_abi::QualifiedItemDefinition::from_native_policy(policy)
+                .ok()
+        })
         .and_then(|definition| definition.decay)
         .and_then(|decay| decay.target);
     if next.is_none_or(|definition| {
@@ -137,7 +150,11 @@ pub(super) async fn transform(
         "SELECT item_instance_id FROM game_item_instances WHERE item_instance_id=$1 AND lifecycle=1
          AND definition_production_key=$2 AND definition_revision_ref=$3 FOR UPDATE",
     )
-    .bind(corpse).bind(&expected).bind(revision).fetch_optional(&mut **tx).await?;
+    .bind(corpse)
+    .bind(&expected)
+    .bind(revision)
+    .fetch_optional(&mut **tx)
+    .await?;
     if locked.is_none() {
         return Ok(None);
     }
@@ -180,8 +197,12 @@ pub(super) async fn transform(
     let Some(row) = row else { return Ok(None) };
     let cell = crate::durability::spell_items_abi::decode_ground_cell(
         &row.try_get::<Vec<u8>, _>("spatial_position")?,
-    ).map_err(|_| DurabilityError::InvalidStoredState)?;
-    if actor_at[0].abs_diff(cell.x)>1 || actor_at[1].abs_diff(cell.y)>1 || actor_at[2]!=-cell.z {
+    )
+    .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if actor_at[0].abs_diff(cell.x) > 1
+        || actor_at[1].abs_diff(cell.y) > 1
+        || actor_at[2] != -cell.z
+    {
         return Ok(None);
     }
     let ingress = serde_json::to_vec(&serde_json::json!({"carried_use": carried}))
@@ -210,7 +231,7 @@ pub(super) async fn transform(
          WHERE item_instance_id=$1",
     )
     .bind(corpse).bind(replacement).bind(replacement_revision).bind(transaction).execute(&mut **tx).await?;
-    if changed.rows_affected()!=1 {
+    if changed.rows_affected() != 1 {
         return Err(DurabilityError::InvalidStoredState);
     }
     let draw = u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?;

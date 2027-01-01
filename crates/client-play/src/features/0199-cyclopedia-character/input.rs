@@ -221,6 +221,13 @@ pub(in crate::play) fn is_cyclopedia_command(
         COMMAND_TYPE_DEATH_OCCURRENCE, COMMAND_TYPE_DEATH_REPORT_QUERY,
     };
     match command.capability {
+        199 if command.kind
+            == oteryn_session::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+            && command.payload.first()
+                == Some(&oteryn_session::cyclopedia_character::guide::SELECTOR) =>
+        {
+            false
+        }
         199 | ACHIEVEMENT_FILTER_CAPABILITY => true,
         584 => command.kind != COMMAND_TYPE_DEATH_REPORT_QUERY,
         595 => command.kind != COMMAND_TYPE_DEATH_OCCURRENCE,
@@ -533,7 +540,10 @@ pub(in crate::play) fn drain_cyclopedia_intents(mailbox: &mut Mailbox) {
     let mut follow_up_checked = false;
     while mailbox.cyclopedia_active.is_none() {
         if mailbox.cyclopedia_requests.front().is_some_and(|entry| {
-            entry.context.panel_order.is_some_and(|id| mailbox.cyclopedia_panel_read_pending(id))
+            entry
+                .context
+                .panel_order
+                .is_some_and(|id| mailbox.cyclopedia_panel_read_pending(id))
         }) {
             break;
         }

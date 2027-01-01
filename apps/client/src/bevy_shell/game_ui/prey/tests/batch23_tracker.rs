@@ -63,7 +63,7 @@ fn the_opened_prey_tracker_shows_the_time_left_of_each_reply() -> TestResult {
             live.client
                 .scroll_sidebar_to("the prey slot", |app| value(app).map(|(entity, _)| entity))?;
             let shown = value(&mut live.client.app).map(|(_, text)| text);
-            assert_eq!(shown.as_deref(), Some("rat\nExperience +25%\n01:30"));
+            assert_eq!(shown.as_deref(), Some("Rat\nExperience +25%\n01:30"));
             let query = encode_request(&Request::Query).map_err(|error| format!("{error:?}"))?;
             let sent = live.sent(COMMAND_TYPE_PREY);
             assert!(
@@ -74,7 +74,7 @@ fn the_opened_prey_tracker_shows_the_time_left_of_each_reply() -> TestResult {
             // The hunt went on: the next answer reports half an hour.
             left.store(1800, Ordering::Relaxed);
             live.until("the new time left", |app| {
-                value(app).is_some_and(|(_, text)| text == "rat\nExperience +25%\n00:30")
+                value(app).is_some_and(|(_, text)| text == "Rat\nExperience +25%\n00:30")
             })?;
 
             // A click on the slot opens the Prey window.

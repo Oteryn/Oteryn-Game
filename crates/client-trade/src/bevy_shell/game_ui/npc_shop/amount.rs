@@ -116,9 +116,10 @@ pub(super) fn limit(
     let mut limit = panel.live.maximum_amount(quote);
     if quote.side == NpcTradeSide::Sell && panel.live.inventory.is_some() {
         // A sale stops at the carried count (OTClient npc_trader.lua `getSellQuantity`).
-        // A closed bag may hold more, and the server sells from it too.
-        if !hides_stock(owner, &panel.live) {
-            let carried = panel.live.backpack_owned(quote.item) / u64::from(quote.count.max(1));
+        // A closed bag may hold more, and the server sells from it too; a new server tells
+        // how much.
+        if panel.live.nested_units(quote) > 0 || !hides_stock(owner, &panel.live) {
+            let carried = panel.live.quote_stock(quote) / u64::from(quote.count.max(1));
             limit = limit.min(u32::try_from(carried).unwrap_or(u32::MAX));
         }
     }
@@ -155,7 +156,7 @@ pub(super) fn settle(
     };
     let wanted = if std::mem::take(&mut state.reset_amount) {
         if quote.side == NpcTradeSide::Sell && shop.inventory.is_some() {
-            let carried = shop.backpack_owned(quote.item) / u64::from(quote.count.max(1));
+            let carried = shop.quote_stock(quote) / u64::from(quote.count.max(1));
             u32::try_from(carried)
                 .unwrap_or(u32::MAX)
                 .min(shop.maximum_amount(quote))

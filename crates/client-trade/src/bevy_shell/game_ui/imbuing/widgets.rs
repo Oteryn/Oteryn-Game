@@ -82,13 +82,7 @@ pub fn build(
         ))
         .id();
     commands.entity(window).add_child(body);
-    let status = layout::footer(
-        commands,
-        skins,
-        window,
-        (panel, selection.carried.as_ref()),
-        control,
-    );
+    let status = layout::footer(commands, skins, window, (panel, selection), control);
     if !panel.selected {
         text(
             commands,
@@ -301,7 +295,7 @@ pub fn build(
                     pictures::crown(commands, skins, entry);
                 }
             }
-            // One line about the chosen imbuement; the rest of it scrolls and stands in the hint.
+            // One line about the chosen imbuement.
             if selection.offer.is_some() {
                 let summary = costs::summary(panel, selection.offer);
                 let line = column(commands, quality, 9);
@@ -469,6 +463,10 @@ pub fn build(
                     );
                 }
             }
+            // The server takes the price from the backpack and the bank.
+            let short = selection
+                .gold
+                .is_some_and(|gold| gold < u64::from(model.clear_gold));
             let clear = layout::action(commands, actions);
             button(
                 commands,
@@ -476,7 +474,7 @@ pub fn build(
                 clear,
                 control(Kind::Clear),
                 (panel, localized("Clear slot…", "Usuń nasycenie…")),
-                selection.slot == Some(panel.slot) && panel.can_clear(),
+                selection.slot == Some(panel.slot) && panel.can_clear() && !short,
             );
             let hover = shrine_format!(
                 "Clear cost: {} gold",
@@ -487,7 +485,7 @@ pub fn build(
                 commands,
                 skins,
                 clear,
-                (u64::from(model.clear_gold), false),
+                (u64::from(model.clear_gold), short),
                 hover,
             );
         }

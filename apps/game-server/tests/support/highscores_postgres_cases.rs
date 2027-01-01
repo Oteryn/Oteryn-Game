@@ -1265,6 +1265,7 @@ async fn client_reply(
 ) -> TestResult<HighscoresReply> {
     let payload = encode_highscores_query(HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         category,
         vocation,
@@ -1290,6 +1291,7 @@ fn session_resolution_rejects_another_world_an_unknown_session_and_an_unadmitted
         assert_eq!(snapshots, SNAPSHOTS_PER_CUT);
         let payload = encode_highscores_query(HighscoresQuery {
             world: None,
+            page_count: false,
             details: false,
             category: 1,
             vocation: 0,

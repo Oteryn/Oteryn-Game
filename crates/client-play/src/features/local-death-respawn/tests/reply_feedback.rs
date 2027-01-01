@@ -1,10 +1,11 @@
-use super::{audit_cases::{push_respawn, receipt_id}, *};
+use super::{
+    audit_cases::{push_respawn, receipt_id},
+    *,
+};
 use crate::combat_input::PlayCommand;
 use oteryn_session::{
     CommandStatus, GatedCommandResult,
-    death_protection::{
-        COMMAND_TYPE_DEATH_OCCURRENCE, DeathProtection, DeathProtectionReply,
-    },
+    death_protection::{COMMAND_TYPE_DEATH_OCCURRENCE, DeathProtection, DeathProtectionReply},
 };
 
 fn result(status: CommandStatus, payload: Vec<u8>) -> GatedCommandResult {
@@ -231,9 +232,18 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
     use oteryn_session::death_protection::{COMMAND_TYPE_DEATH_REPORT_QUERY, DeathReportReply};
 
     for (status, feedback) in [
-        (CommandStatus::Rejected, "The server refused the death report query."),
-        (CommandStatus::Accepted, "The server sent an invalid death report reply."),
-        (CommandStatus::DuplicateOutcomeExpired, "The death report reply has expired."),
+        (
+            CommandStatus::Rejected,
+            "The server refused the death report query.",
+        ),
+        (
+            CommandStatus::Accepted,
+            "The server sent an invalid death report reply.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The death report reply has expired.",
+        ),
     ] {
         let (link, mut commands, outbox) = play_channel();
         let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
@@ -269,7 +279,10 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
         ));
         outbox.death_report_result(&result(status, vec![]));
         refresh(3);
-        assert!(outbox.death_command(&mut commands).is_err(), "retry is bounded");
+        assert!(
+            outbox.death_command(&mut commands).is_err(),
+            "retry is bounded"
+        );
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         assert!(view.acknowledge_death(&link));
 
@@ -278,7 +291,9 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
             outbox.death_command(&mut commands),
             Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
         ));
-        let payload = DeathReportReply(None).encode().ok_or("encode empty report")?;
+        let payload = DeathReportReply(None)
+            .encode()
+            .ok_or("encode empty report")?;
         outbox.death_report_result(&result(CommandStatus::Accepted, payload));
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         let notice = view.death_modal_notice().ok_or("new death notice")?;

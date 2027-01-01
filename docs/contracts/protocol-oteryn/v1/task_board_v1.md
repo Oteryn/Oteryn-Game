@@ -228,9 +228,15 @@ kill owner. Dust overflow keeps the existing dust limit/lost-amount ledger rules
 
 ## Daily bounty token and delivery references
 
-Capability **578** requires 72. Command **6319** takes only full action **20**
-(selection 0, empty race) and returns a full reply. Action 20 is valid only on
-6319. Action 12 stays retired and the codec rejects it on every command.
+Capability **578** requires 72. Command **6319** accepts full action **20**
+or **23** (selection 0, empty race) and returns a full reply. Both require
+6319. Action 23 also requires capability 741 and replaces the oldest reroll
+token only at exactly ten stored tokens, with an unused daily claim. The
+client asks for confirmation first. The same fenced receipt records one
+token spent and one granted. The quantity ledger stays unchanged. The board
+stores acquisition days oldest first with unknown dates for legacy stock.
+Replacement and ordinary claims share one entitlement per committed reset.
+The ordinary action 20 retains its refusal at the cap. Action 12 stays retired and the codec rejects it on every command.
 
 Crystal `201189f8` `src/io/iobountytasks.cpp:353–376` grants one token and
 refuses a claim at the token cap before testing the deadline. Oteryn allows
@@ -261,3 +267,23 @@ field carries the donor identifier (uint16) in its original wire format.
 Delivery slot numbers and custody lookup are unchanged. New receipts freeze
 the canonical references with their delivery availability. Older receipts
 resolve their stored donor identifiers against the active Item catalogue.
+
+### Creature browser and promotion progress
+
+Command 89 action 22 reads the pinned Task Board creature catalogue.
+Selection is the zero-based page number. Field 3 is a UTF-8 search string
+of up to 128 bytes without control characters. Empty search lists the whole
+catalogue accepted by the preferred and unwanted list owner. Display names
+use spaces in place of underscores. Matching ignores ASCII case. This query
+does not change player state or require a durable mutation receipt.
+
+The response starts with ASCII `TC1`, then two big-endian u16 values for
+page and total matches. Search text and each sorted race key follow, each
+prefixed with its byte length as u8. Pages have 12 entries except the last.
+Page zero with zero matches is valid. Other empty pages are rejected.
+
+For shop kind 4, the primary field holds the number of purchased promotion
+points, from 0 to 50. Other kinds keep their item or appearance IDs.
+When a legacy server reports zero with a price above the initial 100 points,
+the client omits the unknown count. Cosmetic grants have no fixed dyes.
+The shop displays the selected appearance palette from the same session.

@@ -11,12 +11,10 @@ use bevy::{
     prelude::*,
     ui_widgets::{Activate, Button},
 };
-use oteryn_client_ui::{prey, task_board};
 use oteryn_client_ui_bevy as source;
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+mod rows;
+pub use rows::{Bar, Row, TaskRow, Tint, content};
+use std::time::{Duration, Instant};
 /// The name of the saved visibility of the character.
 const REMEMBERED: &str = "task_tracker";
 const REFRESH: Duration = Duration::from_secs(5);
@@ -24,7 +22,7 @@ const REFRESH: Duration = Duration::from_secs(5);
 const HIDDEN_REFRESH: Duration = Duration::from_secs(30);
 #[derive(Component)]
 pub struct Tracker(pub u64);
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
     Weekly,
     Prey,
@@ -44,11 +42,14 @@ pub struct State {
     due: [bool; 2],
     /// Whether this tracker or the prey tracker was open at the last look.
     watched: bool,
+    /// Whether the Task Board or the Prey window was open at the last look.
+    windowed: bool,
     pub root: Option<Entity>,
-    /// The title bar, the text and the buttons; the window itself stays in its place.
+    /// The title bar, the list and the buttons; the window itself stays in its place.
     parts: Vec<Entity>,
-    label: Option<Entity>,
-    text: String,
+    /// The list of the rows; a folded tracker has none.
+    list: Option<Entity>,
+    drawn: Vec<(Entity, Row)>,
     collapsed: bool,
     remembered: Option<bool>,
 }
@@ -58,8 +59,18 @@ impl State {
         self.collapsed = collapsed;
     }
 }
+/// Whether the open Task Board and Prey windows are read again while the player looks at them.
+#[derive(Resource)]
+pub struct OpenReads(pub bool);
+impl Default for OpenReads {
+    fn default() -> Self {
+        Self(true)
+    }
+}
 pub fn install(app: &mut App) {
-    app.init_resource::<State>().add_systems(Update, project);
+    app.init_resource::<State>()
+        .init_resource::<OpenReads>()
+        .add_systems(Update, project);
 }
 fn duration(seconds: u64) -> String {
     format!(
@@ -69,144 +80,18 @@ fn duration(seconds: u64) -> String {
         seconds % 60
     )
 }
-fn progress(name: &str, current: u32, required: u32) -> String {
-    format!(
-        "{name}: {current}/{required}{}",
-        if current >= required {
-            tr!(" (complete)")
-        } else {
-            ""
-        }
-    )
-}
-pub fn content(
-    board: &task_board::TaskBoardPanel,
-    prey: &prey::PreyPanel,
-    names: &BTreeMap<u32, String>,
-    server_time: Option<Duration>,
-) -> String {
-    let mut rows = Vec::new();
-    if !prey.selected {
-        rows.push(tr!("Prey unavailable in this session").into());
-    } else if let Some(reply) = &prey.confirmed {
-        let mut active = false;
-        for slot in &reply.slots {
-            if slot.state != 2 || slot.selected.is_empty() {
-                continue;
-            }
-            active = true;
-            rows.push(lfmt!("Prey · {}", prey::slot_text(slot)));
-            rows.push(lfmt!(
-                "Hunting time: {}",
-                duration(u64::from(slot.hunting_seconds))
-            ));
-            if let Some(remaining) = super::prey::reroll_remaining(slot.free_reroll_at, server_time)
-                && !remaining.is_zero()
-            {
-                let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
-                rows.push(lfmt!("Free reroll in {}", duration(seconds)));
-            }
-        }
-        if !active {
-            rows.push(tr!("No active Prey").into());
-        }
-    } else {
-        rows.push(tr!("Loading Prey…").into());
-    }
-    if !board.selected {
-        rows.push(tr!("Task Board unavailable in this session").into());
-    } else if let Some(reply) = &board.weekly {
-        let bounty = &reply.bounty;
-        if bounty.selected != 0 {
-            if let Some(offer) = bounty
-                .active
-                .as_ref()
-                .or_else(|| bounty.offers.get(usize::from(bounty.selected - 1)))
-            {
-                rows.push(lfmt!(
-                    "Bounty · {}",
-                    progress(
-                        &task_board::creature_name(&offer.race),
-                        bounty.current,
-                        offer.required
-                    )
-                ));
-                rows.push(lfmt!(
-                    "{} · {} XP · {} points · {} dust",
-                    oteryn_client_ui::localization::tr(task_board::rarity_name(offer.grade)),
-                    offer.experience,
-                    offer.points,
-                    offer.dust
-                ));
-            }
-        } else {
-            rows.push(tr!("No active Bounty").into());
-        }
-        let weekly = &reply.weekly;
-        if weekly.started {
-            rows.push(lfmt!(
-                "Weekly · week {} · x{}",
-                reply.period,
-                weekly.multiplier
-            ));
-            for task in &weekly.kills {
-                let name = if task.race.is_empty() {
-                    tr!("Any creature").into()
-                } else {
-                    task_board::creature_name(&task.race)
-                };
-                rows.push(progress(&name, task.current, task.required));
-            }
-            for task in &weekly.deliveries {
-                let name = names
-                    .get(&task.item)
-                    .cloned()
-                    .unwrap_or_else(|| lfmt!("Item {}", task.item));
-                rows.push(format!(
-                    "{}{}",
-                    progress(&name, task.current, task.required),
-                    if task.delivered {
-                        tr!(" (delivered)")
-                    } else {
-                        ""
-                    }
-                ));
-            }
-            rows.push(lfmt!(
-                "{} points · {} soulseals",
-                weekly.pending_points,
-                weekly.pending_soulseals
-            ));
-            rows.push(lfmt!(
-                "Kill XP {} · Delivery XP {}",
-                weekly.kill_experience,
-                weekly.delivery_experience
-            ));
-        } else {
-            rows.push(tr!("No active Weekly Tasks").into());
-        }
-    } else {
-        rows.push(tr!("Loading tasks…").into());
-    }
-    // The tracker asks by itself every few seconds; a line for that would move the whole sidebar.
-    if let Some(feedback) = board.feedback().filter(|_| !board.pending) {
-        rows.push(oteryn_client_ui::localization::tr(feedback).into());
-    }
-    if let Some(feedback) = prey.feedback {
-        rows.push(oteryn_client_ui::localization::tr(feedback).into());
-    }
-    rows.push(tr!("Click to open Task Board").into());
-    rows.join("\n")
-}
 fn project(
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
     sidebar: Res<Sidebar>,
     skins: Res<Skins>,
-    (time, prey_tracker): (Res<Time>, Option<Res<super::PreyTracker>>),
+    (time, reads): (Res<Time>, Res<OpenReads>),
+    (prey_tracker, prey_window): (
+        Option<Res<super::PreyTracker>>,
+        Option<Res<super::prey::State>>,
+    ),
     mut state: ResMut<State>,
-    mut texts: Query<&mut Text>,
 ) {
     #[cfg(feature = "live-ui")]
     if preview.is_some() {
@@ -239,74 +124,84 @@ fn project(
     let board = play.link.task_board_panel();
     let prey = play.link.prey_panel();
     let watched = visible || prey_tracker.is_some_and(|tracker| tracker.visible == generation);
-    if watched && !state.watched {
+    let windowed = reads.0 && (board.open || prey.open);
+    if windowed && !state.windowed {
+        // The window has just asked by itself.
+        state.next_refresh = time.elapsed().saturating_add(REFRESH);
+    } else if watched && !state.watched {
         // A tracker just opened shows what the server knows now.
         state.next_refresh = Duration::ZERO;
     }
     state.watched = watched;
+    state.windowed = windowed;
     // Before the server admits one of them there is nothing to ask, and no turn to spend on it.
     let admitted = prey.selected || board.selected;
     if admitted && time.elapsed() >= state.next_refresh {
-        let refresh = if watched { REFRESH } else { HIDDEN_REFRESH };
+        let refresh = if watched || windowed {
+            REFRESH
+        } else {
+            HIDDEN_REFRESH
+        };
         state.next_refresh = time.elapsed().saturating_add(refresh);
         state.due = [true; 2];
     }
-    // Read-only queries use the existing capability and pending guards. Do not
-    // interrupt selections or confirmation flows in either full editor.
-    state.due[0] &= board.selected && !board.open;
-    state.due[1] &= prey.selected && !prey.open;
+    // Read-only queries use the existing capability and pending guards. An answer closes a
+    // question of the Prey window, so that window is not read while the player chooses.
+    let choosing = prey.confirmation.is_some()
+        || prey.offered_slot.is_some()
+        || prey_window.is_some_and(|window| window.choosing());
+    state.due[0] &= board.selected && (!board.open || reads.0);
+    state.due[1] &= prey.selected && (!prey.open || (reads.0 && !choosing));
     // While the player walks, only one answer comes in before the next step is due.
     if state.due[0] && play.link.quiet_read() {
         state.due[0] = false;
-        play.link
-            .task_board_full_request(task_board::FullIntent::Refresh);
+        play.link.task_board_poll();
     }
     if state.due[1] && play.link.quiet_read() {
         state.due[1] = false;
-        play.link.prey_request(prey::Intent::Refresh);
+        play.link.prey_poll();
     }
     // The queries above also feed the prey tracker, so they go on while this one is hidden.
     if !visible {
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
             state.parts.clear();
-            state.label = None;
+            state.list = None;
+            state.drawn.clear();
         }
         return;
     }
-    let items: Vec<u32> = board
-        .weekly
-        .iter()
-        .flat_map(|reply| &reply.weekly.deliveries)
-        .map(|task| task.item)
-        .collect();
-    let names = play.link.item_names_in_a_gap(&items);
-    let server_time = super::prey::server_time_at(&play.link, Instant::now());
-    let text = if state.collapsed {
-        String::new()
+    let state = &mut *state;
+    let generation = owner.generation();
+    let rows = if state.collapsed {
+        Vec::new()
     } else {
+        let items: Vec<u32> = (board.weekly.iter())
+            .flat_map(|reply| &reply.weekly.deliveries)
+            .map(|task| task.item)
+            .collect();
+        let names = play.link.item_names_in_a_gap(&items);
+        let server_time = super::prey::server_time_at(&play.link, Instant::now());
         content(&board, &prey, &names, server_time)
     };
-    if state.root.is_some() && state.label.is_none() == state.collapsed {
-        if state.text == text {
-            return;
+    if state.root.is_some() && state.list.is_none() == state.collapsed {
+        if let Some(list) = state.list {
+            let place = (list, generation);
+            rows::show(&mut commands, &skins, place, &mut state.drawn, rows);
         }
-        if let Some(mut shown) = state.label.and_then(|label| texts.get_mut(label).ok()) {
-            shown.0.clone_from(&text);
-            state.text = text;
-            return;
-        }
+        return;
     }
     for part in state.parts.drain(..) {
         commands.entity(part).try_despawn();
     }
-    state.label = None;
+    state.list = None;
+    state.drawn.clear();
     let root = if let Some(root) = state.root {
         root
     } else {
         let root = commands
             .spawn((
-                Tracker(owner.generation()),
+                Tracker(generation),
                 Button,
                 tracker::panel(&skins),
                 sheet::named("task_tracker"),
@@ -317,31 +212,18 @@ fn project(
         state.root = Some(root);
         root
     };
-    let bar = title_bar(
-        &mut commands,
-        &skins,
-        root,
-        owner.generation(),
-        state.collapsed,
-    );
+    let bar = title_bar(&mut commands, &skins, root, generation, state.collapsed);
     state.parts.push(bar);
     if state.collapsed {
-        state.text = text;
         return;
     }
-    let label = commands
-        .spawn(source::text(&text, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            // Keep the 11 px face's original 13 px leading, including wrapped
-            // lines when the live editor changes the font size.
-            bevy::text::LineHeight::RelativeToFont(13. / 11.),
-            sheet::named("task_tracker.text"),
-        ))
+    let list = commands
+        .spawn((sheet::named("task_tracker.rows"), ChildOf(root)))
         .id();
-    commands.entity(root).add_child(label);
-    state.label = Some(label);
-    state.parts.push(label);
+    let place = (list, generation);
+    rows::show(&mut commands, &skins, place, &mut state.drawn, rows);
+    state.list = Some(list);
+    state.parts.push(list);
     for (kind, caption) in [
         (Destination::Weekly, tr!("Open weekly tasks")),
         (Destination::Prey, tr!("Open Prey")),
@@ -349,10 +231,7 @@ fn project(
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 160.),
-                TrackerControl {
-                    generation: owner.generation(),
-                    kind,
-                },
+                TrackerControl { generation, kind },
                 ChildOf(root),
             ))
             .with_child(source::button_caption(caption, skins.font.clone()))
@@ -360,7 +239,6 @@ fn project(
             .id();
         state.parts.push(button);
     }
-    state.text = text;
 }
 /// The title bar; a click beside its buttons does not open the board.
 fn title_bar(

@@ -12,13 +12,12 @@
 //! [`CharmFacts`] inside the command's transaction. Earned currency only grows, and every writer
 //! of the unlocks takes the same root lock and revision, so a double spend is impossible.
 
-use super::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
     observe_gameplay_fence, state_matches_root, uuid_text, valid_revision,
 };
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
     lock_admission_relations,
@@ -35,6 +34,7 @@ use crate::domain::charm::{
     CharmRuleError, CharmSlotEntitlement, CharmStage, derive_balance, plan_assign, plan_unlock,
 };
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::RuntimeScopeRefV1;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -139,20 +139,21 @@ impl BestiaryCharmFacts {
     /// The same embedded Bestiary race thresholds and rewards the live Charm command reads.
     pub(super) fn canonical() -> Option<&'static Self> {
         static FACTS: LazyLock<Option<BestiaryCharmFacts>> = LazyLock::new(|| {
-            let entries = crate::content::canonical_bestiary_rows(crate::content::ProjectEvidenceLimits {
-                max_documents: 6,
-                max_document_bytes: 2_500_000,
-                max_total_bytes: 8_000_000,
-                max_json_depth: 10,
-                max_decoded_fields: 65_000,
-                max_string_bytes: 1_000_000,
-                max_locator_bytes: 128,
-                max_locator_segments: 5,
-                max_reference_records: 4096,
-                max_import_records: 1,
-                max_reimport_states: 1,
-            })
-            .ok()?;
+            let entries =
+                crate::content::canonical_bestiary_rows(crate::content::ProjectEvidenceLimits {
+                    max_documents: 6,
+                    max_document_bytes: 2_500_000,
+                    max_total_bytes: 8_000_000,
+                    max_json_depth: 10,
+                    max_decoded_fields: 65_000,
+                    max_string_bytes: 1_000_000,
+                    max_locator_bytes: 128,
+                    max_locator_segments: 5,
+                    max_reference_records: 4096,
+                    max_import_records: 1,
+                    max_reimport_states: 1,
+                })
+                .ok()?;
             BestiaryCharmFacts::new(
                 entries
                     .into_iter()
@@ -448,6 +449,7 @@ pub struct CharmProgressionReadRequest {
 )]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterCharmProgressionSnapshot {
+    pub first_reset_free: bool,
     pub character_revision: CharacterRevision,
     pub state: CharacterCharmState,
     /// Only races of the admitted generation. Historical counters remain in storage.
@@ -534,43 +536,42 @@ impl DurabilityRoot {
             .map_err(|_| CharmStateError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    let root = match observe_gameplay_fence(tx, &fence, &node).await? {
-                        Ok(root) => root,
-                        Err(error) => return Ok(Err(fence_error(error))),
-                    };
-                    let row = sqlx::query(
-                        "SELECT character_revision::text, profile_revision, ruleset_revision, \
+            Box::pin(async move {
+                let root = match observe_gameplay_fence(tx, &fence, &node).await? {
+                    Ok(root) => root,
+                    Err(error) => return Ok(Err(fence_error(error))),
+                };
+                let row = sqlx::query(
+                    "SELECT character_revision::text, profile_revision, ruleset_revision, \
                                 content_revision FROM game_character_progression_state \
                           WHERE character_id = encode($1,'hex')::uuid",
-                    )
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut **tx)
-                    .await?;
-                    let Some(row) = row else {
-                        return Ok(Err(CharmStateError::MissingProgressionState));
-                    };
-                    if numeric_u64(&row, "character_revision")? != root.revision {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    if !state_matches_root(&row, &root)
-                        || row.try_get::<String, _>("content_revision")?
-                            != request.catalogue_revision
-                    {
-                        return Ok(Err(CharmStateError::CharmContextMismatch));
-                    }
-                    let result = load_progression_snapshot(
-                        tx,
-                        fence.character_id,
-                        fence.expected_character_revision,
-                        &request,
-                        &facts,
-                    )
-                    .await?;
-                    Ok(Ok(result))
-                })
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_optional(&mut **tx)
+                .await?;
+                let Some(row) = row else {
+                    return Ok(Err(CharmStateError::MissingProgressionState));
+                };
+                if numeric_u64(&row, "character_revision")? != root.revision {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                if !state_matches_root(&row, &root)
+                    || row.try_get::<String, _>("content_revision")? != request.catalogue_revision
+                {
+                    return Ok(Err(CharmStateError::CharmContextMismatch));
+                }
+                let result = load_progression_snapshot(
+                    tx,
+                    fence.character_id,
+                    fence.expected_character_revision,
+                    &request,
+                    &facts,
+                )
+                .await?;
+                Ok(Ok(result))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Read the receipt of a command whose session lost control, and the Charm view after it.
@@ -780,8 +781,12 @@ impl DurabilityRoot {
                             let level = u64::try_from(state.try_get::<i64, _>("level")?)
                                 .map_err(|_| DurabilityError::InvalidStoredState)?;
                             let entitlement = facts.slot_entitlement(&mut tx, fence.character_id).await?;
-                            let fee_gold_units = crate::domain::charm::reset_all_fee(level, entitlement)
-                                .ok_or(DurabilityError::InvalidStoredState)?;
+                            let fee_gold_units = if first_reset_free(&mut tx, fence.character_id).await? {
+                                0
+                            } else {
+                                crate::domain::charm::reset_all_fee(level, entitlement)
+                                    .ok_or(DurabilityError::InvalidStoredState)?
+                            };
                             (CharmCategory::Major, CharmCommandEffect::Reset { fee_gold_units })
                         }
                         CharmCommand::Remove { charm, .. } => {
@@ -878,7 +883,7 @@ impl DurabilityRoot {
                         ),
                     };
                     let fee_transaction = match &request.command {
-                        CharmCommand::Remove { fee, .. } | CharmCommand::ResetAll { fee, .. } => Some(fee.transaction_id),
+                        CharmCommand::Remove { fee, .. } | CharmCommand::ResetAll { fee, .. } if fee_gold != Some(0) => Some(fee.transaction_id),
                         _ => None,
                     };
                     let charm = request.command.charm();
@@ -992,40 +997,42 @@ impl DurabilityRoot {
                                 sqlx::query("DELETE FROM game_character_charm_unlocks WHERE character_id=encode($1,'hex')::uuid")
                                     .bind(fence.character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
                             }
-                            let (CharmCommand::Remove { fee, .. } | CharmCommand::ResetAll { fee, .. }) = &request.command else {
-                                return Err(DurabilityError::InvalidStoredState);
-                            };
-                            let burn = FeeBurnRequest {
-                                cause: FeeBurnCause::CharmUnassign {
-                                    charm: charm.clone(),
-                                    occurrence: request.occurrence,
-                                },
-                                fee_gold_units: *fee_gold_units,
-                                transaction_id: fee.transaction_id,
-                                event_id: fee.event_id,
-                                occurred_at_unix_ms: fee.occurred_at_unix_ms,
-                                server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
-                                change: fee.change.clone(),
-                            };
-                            match burn_fee_in_transaction(&mut tx, &fence, &burn).await {
-                                Ok(FeeBurnOutcome::Burned(_)) => (),
-                                // A new occurrence's fresh fee transaction cannot be retained.
-                                Ok(FeeBurnOutcome::AlreadyBurned(_)) => {
+                            if *fee_gold_units > 0 {
+                                let (CharmCommand::Remove { fee, .. } | CharmCommand::ResetAll { fee, .. }) = &request.command else {
                                     return Err(DurabilityError::InvalidStoredState);
+                                };
+                                let burn = FeeBurnRequest {
+                                    cause: FeeBurnCause::CharmUnassign {
+                                        charm: charm.clone(),
+                                        occurrence: request.occurrence,
+                                    },
+                                    fee_gold_units: *fee_gold_units,
+                                    transaction_id: fee.transaction_id,
+                                    event_id: fee.event_id,
+                                    occurred_at_unix_ms: fee.occurred_at_unix_ms,
+                                    server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
+                                    change: fee.change.clone(),
+                                };
+                                match burn_fee_in_transaction(&mut tx, &fence, &burn).await {
+                                    Ok(FeeBurnOutcome::Burned(_)) => (),
+                                    // A new occurrence's fresh fee transaction cannot be retained.
+                                    Ok(FeeBurnOutcome::AlreadyBurned(_)) => {
+                                        return Err(DurabilityError::InvalidStoredState);
+                                    }
+                                    Err(FeeBurnError::InsufficientFunds) => {
+                                        return Ok(Err(CharmStateError::InsufficientGold));
+                                    }
+                                    Err(
+                                        FeeBurnError::ChangeDoesNotFit
+                                        | FeeBurnError::CapacityExceeded,
+                                    ) => return Ok(Err(CharmStateError::FeeChangeDoesNotFit)),
+                                    Err(FeeBurnError::Unavailable(error)) => return Err(error),
+                                    Err(
+                                        FeeBurnError::InvalidInput
+                                        | FeeBurnError::CharacterMismatch
+                                        | FeeBurnError::ConflictingOccurrence,
+                                    ) => return Ok(Err(CharmStateError::InvalidInput)),
                                 }
-                                Err(FeeBurnError::InsufficientFunds) => {
-                                    return Ok(Err(CharmStateError::InsufficientGold));
-                                }
-                                Err(
-                                    FeeBurnError::ChangeDoesNotFit
-                                    | FeeBurnError::CapacityExceeded,
-                                ) => return Ok(Err(CharmStateError::FeeChangeDoesNotFit)),
-                                Err(FeeBurnError::Unavailable(error)) => return Err(error),
-                                Err(
-                                    FeeBurnError::InvalidInput
-                                    | FeeBurnError::CharacterMismatch
-                                    | FeeBurnError::ConflictingOccurrence,
-                                ) => return Ok(Err(CharmStateError::InvalidInput)),
                             }
                         }
                     }
@@ -1298,6 +1305,16 @@ fn check_view_request(request: &mut CharmProgressionReadRequest) -> Result<()> {
     Ok(())
 }
 
+/// Read under the character root lock held for both the command and its projection.
+/// Replayed receipts are resolved before pricing a new reset.
+async fn first_reset_free(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM game_character_charm_receipts WHERE character_id=encode($1,'hex')::uuid AND command_kind=4 AND reset_generation=0)")
+        .bind(character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?)
+}
+
 async fn load_progression_snapshot<F: CharmFacts>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character_id: CharacterId,
@@ -1334,6 +1351,7 @@ async fn load_progression_snapshot<F: CharmFacts>(
     let balance = derive_balance(&request.catalogue, &state.unlocks, points, promoted)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     Ok(CharacterCharmProgressionSnapshot {
+        first_reset_free: first_reset_free(tx, character_id).await?,
         character_revision,
         state,
         bestiary_counts,

@@ -40,6 +40,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::{Companion
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries::SwingCaller;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence::HitModifiers;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::player_block::PvpBlock;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ShotRefusal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::shared_experience::aggressive_monster;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     ActorAttack, ChannelAttackStates, WeaponFacts, creature_blow, in_protection_zone,
@@ -48,15 +49,17 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSettlementQueue;
 use oteryn_gameplay_dispatch_core::gameplay_transport::monster_reflection::MonsterReflection;
 use oteryn_gameplay_dispatch_core::gameplay_transport::node_metrics::RuntimeGuard;
+use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::WeaponProficiencyDispatch;
 use oteryn_gameplay_items::equipment_effects::apply_protection;
 use oteryn_gameplay_progression::charm_effects::{
     CharmAttackerFacts, CharmEffectOutcome, CharmHookEvent,
 };
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::{GameplayDecisionRoot, SemanticTimeMicros};
 use sha2::Digest;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tokio::time::Instant;
 pub mod melee_damage;
@@ -129,6 +132,24 @@ pub fn swing_candidate_targets(
     ));
     targets.push(selected.target);
     targets
+}
+
+/// Gives a held ranged weapon the tiles of its proficiency perk.
+fn set_range_perk(
+    entry: &mut ActorAttack,
+    proficiencies: &std::sync::Mutex<HashMap<GameSessionId, WeaponProficiencyDispatch>>,
+) {
+    if let Some(weapon) = &mut entry.weapon
+        && let Some(ranged) = &mut weapon.ranged
+        && let Some(key) = weapon.item_key.as_deref()
+        && let Ok(sessions) = proficiencies.lock()
+    {
+        let tiles = sessions
+            .get(&entry.session)
+            .and_then(|track| track.active_attack_effects(key))
+            .map_or(0, |effects| effects.attack_range);
+        ranged::RangedLoadout::set_range_bonus(ranged, tiles);
+    }
 }
 
 /// Identify the exact held target and command that require Soul War caster DATA.
@@ -1564,7 +1585,15 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let (digest, candidates) = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
-            let attack = self.states.attack.lock().await;
+            let mut attack = self.states.attack.lock().await;
+            // A loadout that was just read has no perk yet; the preview reaches as far as the swing.
+            for (actor, session) in rows.visited(&attack.entries) {
+                if let Some(index) = attack.index(actor, session)
+                    && rows.may_swing(&attack.entries[index])
+                {
+                    set_range_perk(&mut attack.entries[index], &self.states.proficiencies);
+                }
+            }
             let digest = runtime.content_pin().server_artifact_digest();
             let mut candidates = BTreeMap::new();
             let mut add = |target: ExactActorRef| {
@@ -1856,6 +1885,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 due.waits();
                 continue;
             }
+            set_range_perk(entry, &self.states.proficiencies);
             due.at("soul_war_source");
             // An unavailable source read defers only its own attacker.
             let source_fact = if let Some(target_lineage) =
@@ -1926,7 +1956,16 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     if matches!(reason, swing_skip::Reason::Cooldown) {
                         due.waits();
                     } else {
-                        due.refused(reason);
+                        let empty = matches!(
+                            reason,
+                            swing_skip::Reason::Ranged(ShotRefusal::NoAmmunition)
+                        );
+                        if due.refused(reason) && empty {
+                            self.states.server_messages.send_current(
+                                session,
+                                ServerMessage::StatusText("You have no ammunition.".into()),
+                            );
+                        }
                     }
                     continue;
                 }
@@ -4066,5 +4105,24 @@ pub fn settle_kill(
     // The shooter may have chosen another target while its shot was being paid.
     if clear && entry.state.target().is_none_or(|held| held == target) {
         entry.finish_primary();
+    }
+}
+
+#[cfg(test)]
+mod range_perk_tests {
+    /// The equipment of a player in an area shot is read for the targets of the preview only, so
+    /// the preview needs the perk tiles that the swing itself shoots with.
+    #[test]
+    fn the_target_preview_has_the_range_perk() -> Result<(), &'static str> {
+        let turn = include_str!("drain.rs")
+            .split_once("pub async fn auto_attack_turn(")
+            .ok_or("turn")?
+            .1;
+        let before_preview = turn
+            .split_once("in swing_candidate_targets(")
+            .ok_or("preview")?
+            .0;
+        assert!(before_preview.contains("set_range_perk(&mut attack.entries[index]"));
+        Ok(())
     }
 }

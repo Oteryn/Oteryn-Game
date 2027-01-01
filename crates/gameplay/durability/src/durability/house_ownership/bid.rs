@@ -138,7 +138,11 @@ pub(super) async fn bid_in_transaction(
         return Err(HouseOwnershipError::InvalidInput);
     };
     // Keep the bid custody limit even when the bank already holds a hard-cap credit.
-    if request.maximum.checked_add(first_rent).is_none_or(|wanted| wanted > super::super::bank_audit::BANK_BALANCE_MAX) {
+    if request
+        .maximum
+        .checked_add(first_rent)
+        .is_none_or(|wanted| wanted > super::super::bank_audit::BANK_BALANCE_MAX)
+    {
         return Err(HouseOwnershipError::InvalidInput);
     }
     let plan = plan_bid_value(

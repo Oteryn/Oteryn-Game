@@ -45,8 +45,15 @@ pub fn build(
     );
     let content = commands.spawn(sheet::named("journal.content")).id();
     commands.entity(root).add_child(content);
-    let left = pane(commands, skin, content, ("journal.lines", "Quest Lines"));
-    let right = pane(commands, skin, content, ("journal.missions", "Missions"));
+    let (left, _) = pane(commands, skin, content, ("journal.lines", "Quest Log"));
+    // The right half has the name of the chosen quest.
+    let (right, head) = pane(commands, skin, content, ("journal.missions", ""));
+    commands.spawn((
+        source::text("", source::font(skin.font.clone(), false)),
+        sheet::text_color("journal.missions.title"),
+        QuestTitle,
+        ChildOf(head),
+    ));
     let rows = scroll(commands, left, true, 0);
     let options = row(commands, left);
     option(commands, skin, options, key, Kind::Sort);
@@ -59,27 +66,50 @@ pub fn build(
         &quest.list_search,
         512,
     );
-    for (kind, label) in [(Kind::Search, "Search"), (Kind::Refresh, "Refresh")] {
-        action(commands, skin, search_row, key, kind, label, 43.);
-    }
-    // Tibia's two lines of filters below the search.
-    let filters = row(commands, left);
-    option(commands, skin, filters, key, Kind::Completed);
-    let marks = row(commands, left);
-    for (parent, kind, label) in [
-        (filters, Kind::ShowHidden, "Toggle hidden quests"),
-        (marks, Kind::Pin, "Pin / unpin selected quest"),
-        (marks, Kind::HideQuest, "Hide / restore selected quest"),
-    ] {
-        action(commands, skin, parent, key, kind, label, 154.);
-    }
     let hint = commands
         .spawn(source::text(
-            labels::caption("Search quest ID or known mission text"),
-            source::font(skin.font.clone(), true),
+            labels::caption("Type to search"),
+            source::font(skin.font.clone(), false),
+        ))
+        .try_insert((
+            SearchHint,
+            sheet::text_color("journal.field.hint"),
+            sheet::named("journal.field.hint"),
         ))
         .id();
-    commands.entity(left).add_child(hint);
+    commands.entity(search_row).add_child(hint);
+    parts::clear_button(commands, skin, search_row, search);
+    // Tibia's two check boxes below the search, each with its number of quests.
+    for (kind, label, count, counted) in [
+        (
+            Kind::Completed,
+            "Show completed",
+            Count::Completed,
+            "Quests completed:",
+        ),
+        (
+            Kind::ShowHidden,
+            "Show hidden",
+            Count::Hidden,
+            "Quests hidden:",
+        ),
+    ] {
+        let line = row(commands, left);
+        tick(commands, skin, line, (key, kind), label);
+        commands.spawn((sheet::named("journal.footer.space"), ChildOf(line)));
+        commands.spawn((
+            source::text(
+                labels::caption(counted),
+                source::font(skin.font.clone(), false),
+            ),
+            ChildOf(line),
+        ));
+        commands.spawn((
+            source::text("0", source::font(skin.font.clone(), false)),
+            count,
+            ChildOf(line),
+        ));
+    }
     let missions = scroll(commands, right, false, 1);
     let description = scroll(commands, right, true, 2);
     let detail = commands
@@ -93,28 +123,13 @@ pub fn build(
         ))
         .id();
     commands.entity(description).add_child(detail);
-    let tracker = scroll(commands, right, true, 3);
-    let text = commands
-        .spawn((
-            source::text("", source::font(skin.font.clone(), false)),
-            Tracker,
-        ))
-        .try_insert((TextLayout::default(), sheet::named("journal.tracker.text")))
-        .id();
-    commands.entity(tracker).add_child(text);
     let controls = row(commands, right);
-    action(
+    tick(
         commands,
         skin,
         controls,
-        key,
-        Kind::Track,
-        if quest.state.mission_tracking {
-            "Track / Untrack mission"
-        } else {
-            "Track / Untrack quest"
-        },
-        86.,
+        (key, Kind::Track),
+        "Show in quest tracker",
     );
     let status = commands
         .spawn((
@@ -129,19 +144,8 @@ pub fn build(
     commands
         .entity(footer)
         .try_insert(Name::new("journal.footer"));
-    let clean = if quest.state.mission_tracking {
-        "Remove completed tracked missions"
-    } else {
-        "Remove completed tracked quests"
-    };
-    for (kind, label) in [
-        (Kind::ClearTracker, "Clear tracker"),
-        (Kind::CleanTracker, clean),
-        (Kind::Quests, "Quest Log"),
-        (Kind::Spells, "Spells"),
-    ] {
-        action(commands, skin, footer, key, kind, label, 86.);
-    }
+    let tracker = (Kind::QuestTracker, "Quest Tracker");
+    action(commands, skin, footer, key, tracker.0, tracker.1, 86.);
     commands.spawn((sheet::named("journal.footer.space"), ChildOf(footer)));
     action(commands, skin, footer, key, Kind::Close, "Close", 43.);
     Widgets {
@@ -157,7 +161,7 @@ fn pane(
     skin: &Skins,
     parent: Entity,
     (name, title): (&'static str, &str),
-) -> Entity {
+) -> (Entity, Entity) {
     let pane = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
@@ -165,21 +169,49 @@ fn pane(
             ChildOf(parent),
         ))
         .id();
-    source::dialog_caption(commands, pane, labels::caption(title), skin.font.clone());
-    pane
+    let title = labels::caption(title);
+    let head = source::dialog_caption(commands, pane, title, skin.font.clone());
+    (pane, head)
 }
 /// A button whose caption shows its current choice.
 fn option(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, kind: Kind) {
-    let sort = matches!(kind, Kind::Sort);
-    let width = if sort { 200. } else { 154. };
-    let button = action(commands, skin, parent, key, kind, "", width);
-    if sort {
-        commands.entity(button).observe(sort_menu);
-    }
+    let button = action(commands, skin, parent, key, kind, "", 200.);
+    commands.entity(button).observe(sort_menu);
     commands.spawn((
         source::button_caption("", skin.font.clone()),
         FilterCaption(kind),
         ChildOf(button),
+    ));
+}
+/// A check box that does `kind`; [`refresh_labels`] draws its mark.
+fn tick(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    (key, kind): (Key, Kind),
+    label: &str,
+) {
+    let line = commands
+        .spawn((
+            Button,
+            TabIndex(0),
+            Action { key, kind },
+            source::checkbox_row(false),
+            ChildOf(parent),
+        ))
+        .observe(activate)
+        .id();
+    commands.spawn((
+        source::checkbox_indicator(skin.unchecked.clone()),
+        Tick(kind),
+        ChildOf(line),
+    ));
+    commands.spawn((
+        source::text(
+            labels::caption(label),
+            source::font(skin.font.clone(), false),
+        ),
+        ChildOf(line),
     ));
 }
 fn separator(commands: &mut Commands, parent: Entity) {
@@ -225,6 +257,41 @@ fn scroll(commands: &mut Commands, parent: Entity, grow: bool, role: u32) -> Ent
     scroll
 }
 pub const DONE: LocalPicture = LocalPicture::whole("images/icon-yes.png", 12, 9);
+const PIN: LocalPicture = LocalPicture::whole("images/icon-pin.png", 5, 8);
+const EYE: LocalPicture = LocalPicture::whole("images/icon-show-small-on.png", 8, 7);
+/// The eye and the pin at the right end of a quest: both on the chosen one, where they are
+/// buttons, else the one that applies.
+fn marks(commands: &mut Commands, skin: &Skins, line: Entity, key: Key, row: &model::Row) {
+    for (kind, on, picture, label) in [
+        (
+            Kind::HideQuest,
+            row.hidden,
+            EYE,
+            "Hide / restore selected quest",
+        ),
+        (Kind::Pin, row.pinned, PIN, "Pin / unpin selected quest"),
+    ] {
+        if !row.selected && !on {
+            continue;
+        }
+        let place = commands
+            .spawn((sheet::named("journal.entry.tool"), ChildOf(line)))
+            .id();
+        if row.selected {
+            commands
+                .entity(place)
+                .try_insert((
+                    Button,
+                    Action { key, kind },
+                    parts::HoverText(labels::caption(label).into()),
+                ))
+                .observe(activate);
+        } else {
+            commands.entity(place).try_insert(Pickable::IGNORE);
+        }
+        parts::exact(commands, skin, place, picture);
+    }
+}
 pub fn rows(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, rows: &[model::Row]) {
     for (index, row) in rows.iter().enumerate() {
         let kind = match row.id {
@@ -264,7 +331,15 @@ pub fn rows(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, row
             ))
             .try_insert((TextLayout::default(), sheet::named("journal.entry.text")))
             .id();
+        if row.pinned {
+            commands
+                .entity(label)
+                .try_insert(sheet::text_color("journal.entry.pinned"));
+        }
         commands.entity(button).add_child(label);
+        if let model::RowId::Quest(_) = row.id {
+            marks(commands, skin, button, key, row);
+        }
         commands.entity(parent).add_child(button);
     }
 }

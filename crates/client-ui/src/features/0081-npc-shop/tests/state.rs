@@ -52,7 +52,10 @@ fn replies_render_state_and_refusals() {
             result: Some(NpcShopResult::refused(NpcIntentDisposition::Stale)),
         },
     );
-    assert!(panel_text(&panel).contains("stale"));
+    assert_eq!(
+        panel_text(&panel),
+        "The shop quote changed. Check the new price before trading"
+    );
 }
 
 #[test]

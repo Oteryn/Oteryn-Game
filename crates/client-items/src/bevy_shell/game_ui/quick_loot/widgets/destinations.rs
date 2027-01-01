@@ -85,11 +85,7 @@ pub(super) fn header(
             parent,
             key,
             Kind::Request(Action::Managed(DestinationEdit::ToggleFallback)),
-            if saved.fallback_to_main {
-                "Backpack fallback: on"
-            } else {
-                "Backpack fallback: off"
-            },
+            FALLBACK,
             255.,
             panel,
         );
@@ -115,6 +111,7 @@ pub(super) fn render(
     footer: Entity,
     key: Key,
     panel: &Panel,
+    bags: &Bags,
 ) {
     let choices = column(commands, parent);
     choice_button(
@@ -126,13 +123,17 @@ pub(super) fn render(
         "Distribute items",
     );
     let Some(saved) = &panel.saved_destinations else {
+        // The list comes by itself; the button is for an answer that did not come.
+        if panel.pending.is_some() || panel.destinations_refresh {
+            return;
+        }
         button(
             commands,
             skins,
             parent,
             key,
             Kind::Request(Action::Managed(DestinationEdit::Review)),
-            "Read saved destinations",
+            "Refresh",
             165.,
             panel,
         );
@@ -180,10 +181,37 @@ pub(super) fn render(
                     None => "—",
                 },
             );
+            let picture = match target.map(|entry| (entry.recipient, entry.recipient_id)) {
+                Some((Recipient::MainContainer, _)) => bags.main,
+                Some((Recipient::Container, Some(id))) => panel
+                    .bags
+                    .get(&id)
+                    .and_then(|bag| bags.pictures.get(bag))
+                    .copied(),
+                _ => None,
+            };
+            if let Some(appearance) = picture {
+                let picture = item_facts::picture(commands, slot, appearance, 1, false);
+                commands
+                    .entity(picture)
+                    .try_insert(sheet::named("quick_loot.target.picture"));
+            }
             let row = row_node(commands, slot);
             commands
                 .entity(row)
                 .try_insert(sheet::named("quick_loot.target.buttons"));
+            if recipient == Some(Recipient::Container) {
+                button(
+                    commands,
+                    skins,
+                    row,
+                    key,
+                    Kind::OpenBag(kind, category),
+                    "Open",
+                    36.,
+                    panel,
+                );
+            }
             if recipient == Some(Recipient::MainContainer) {
                 button(
                     commands,
@@ -293,6 +321,38 @@ fn choice_button(
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+}
+
+/// The pictures of what the player carries, for the containers in the list.
+#[derive(Default)]
+pub(in crate::bevy_shell::game_ui::quick_loot) struct Bags {
+    main: Option<u16>,
+    pictures: BTreeMap<ItemHandle, u16>,
+}
+impl Bags {
+    pub(in crate::bevy_shell::game_ui::quick_loot) fn carried(
+        play: &crate::bevy_shell::owner::ActivePlay,
+    ) -> Self {
+        let seen = |appearance: u16| (appearance != 0).then_some(appearance);
+        let inventory = play.link.inventory_panel().inventory;
+        let main = inventory
+            .as_ref()
+            .and_then(|inventory| inventory.main_backpack)
+            .and_then(|main| seen(main.appearance_id));
+        let views = play.link.container_panel().views.unwrap_or_default();
+        let pictures = inventory
+            .iter()
+            .flat_map(|inventory| {
+                inventory
+                    .entries
+                    .iter()
+                    .chain(inventory.equipment.iter().map(|worn| &worn.item))
+            })
+            .chain(views.views.iter().flat_map(|view| &view.entries))
+            .filter_map(|item| Some((item.handle, seen(item.appearance_id)?)))
+            .collect();
+        Self { main, pictures }
+    }
 }
 
 pub(super) fn carried_containers(
@@ -418,13 +478,9 @@ fn choose(
                     choices,
                     *key,
                     Choice::From(handle),
-                    &match definition {
-                        Some(definition) => match names.get(&definition.get()) {
-                            Some(name) => format!("{name} ({handle})"),
-                            None => format!("{} #{definition} ({handle})", label_for("Container")),
-                        },
-                        None => format!("{} ({handle})", label_for("Container")),
-                    },
+                    definition
+                        .and_then(|definition| names.get(&definition.get()))
+                        .map_or("Container", String::as_str),
                 );
             }
         }

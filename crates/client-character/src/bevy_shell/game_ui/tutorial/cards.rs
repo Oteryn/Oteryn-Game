@@ -336,7 +336,7 @@ pub(super) fn choose(
         };
         commands
             .entity(button)
-            .insert((
+            .try_insert((
                 Name::new(name),
                 Choice {
                     generation: owner.generation(),

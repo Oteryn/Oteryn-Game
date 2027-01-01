@@ -16,6 +16,8 @@ pub struct StoreHistoryEntry {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreHistoryPage {
+    /// Omitted by legacy servers and when the bounded account count is exhausted.
+    pub total_pages: Option<u64>,
     pub entries: Vec<StoreHistoryEntry>,
     pub next_page_cursor: String,
 }
@@ -48,6 +50,35 @@ pub fn decode_history_request(i: &[u8]) -> Result<StoreHistoryRequest, StoreWire
         .into(),
     })
 }
+/// Command 501 only. Tag 3 requests the page count without changing the opaque cursor.
+pub fn encode_purchase_history_request(v: &StoreHistoryRequest) -> Result<Vec<u8>, StoreWireError> {
+    let mut bytes = encode_history_request(v)?;
+    push_message_field(&mut bytes, 3, &[1]);
+    Ok(bytes)
+}
+
+pub fn decode_purchase_history_request(
+    i: &[u8],
+) -> Result<(StoreHistoryRequest, bool), StoreWireError> {
+    if i.len() > MAX_STORE_REQUEST_BYTES {
+        return Err(StoreWireError::LimitExceeded);
+    }
+    let [cursor, reserved, totals] = decode_fields::<3>(i)?;
+    if reserved.is_some() || !matches!(totals, None | Some([1])) {
+        return Err(StoreWireError::Malformed);
+    }
+    let page_cursor = cursor
+        .map(|bytes| as_text(bytes, MAX_STORE_CURSOR_BYTES))
+        .transpose()?
+        .unwrap_or_default()
+        .to_owned();
+    Ok((StoreHistoryRequest { page_cursor }, totals.is_some()))
+}
+
+fn valid_count(pages: u64, empty: bool, more: bool) -> bool {
+    (empty || pages > 0) && (!more || pages >= 2)
+}
+
 pub fn encode_history_page(v: &StoreHistoryPage) -> Result<Vec<u8>, StoreWireError> {
     if v.entries.len() > MAX_STORE_PAGE_ENTRIES
         || (!v.next_page_cursor.is_empty()
@@ -78,6 +109,12 @@ pub fn encode_history_page(v: &StoreHistoryPage) -> Result<Vec<u8>, StoreWireErr
     if !v.next_page_cursor.is_empty() {
         push_message_field(&mut o, 2, v.next_page_cursor.as_bytes())
     }
+    if let Some(total) = v.total_pages {
+        if !valid_count(total, v.entries.is_empty(), !v.next_page_cursor.is_empty()) {
+            return Err(StoreWireError::Malformed);
+        }
+        push_varint_field(&mut o, 3, total);
+    }
     if o.len() > MAX_STORE_RESULT_BYTES {
         return Err(StoreWireError::LimitExceeded);
     }
@@ -89,6 +126,7 @@ pub fn decode_history_page(i: &[u8]) -> Result<StoreHistoryPage, StoreWireError>
     }
     let mut rows = Vec::new();
     let mut cursor = None;
+    let mut total_pages = None;
     let mut at = 0;
     while at < i.len() {
         match read_varint(i, &mut at)? {
@@ -98,6 +136,7 @@ pub fn decode_history_page(i: &[u8]) -> Result<StoreHistoryPage, StoreWireError>
                 }
                 rows.push(crate::charm_wire::read_bytes(i, &mut at)?)
             }
+            24 => set_once(&mut total_pages, read_varint(i, &mut at)?)?,
             18 => crate::charm_wire::set_once(
                 &mut cursor,
                 crate::charm_wire::read_bytes(i, &mut at)?,
@@ -163,7 +202,11 @@ pub fn decode_history_page(i: &[u8]) -> Result<StoreHistoryPage, StoreWireError>
         Some(v) => as_text(v, MAX_STORE_CURSOR_BYTES)?.into(),
         None => String::new(),
     };
+    if total_pages.is_some_and(|pages| !valid_count(pages, entries.is_empty(), !next.is_empty())) {
+        return Err(StoreWireError::Malformed);
+    }
     Ok(StoreHistoryPage {
+        total_pages,
         entries,
         next_page_cursor: next,
     })

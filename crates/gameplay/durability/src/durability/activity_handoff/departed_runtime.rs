@@ -1,9 +1,9 @@
 //! Origin-owner recovery after the native Instance process has disappeared.
 //! Discovery is inert. Every mutation repeats the existing departed-source,
 //! current origin, Character claim and immutable activity lineage checks.
-use crate::durability::runtime_scope_assignment::observe_current_incarnation;
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use crate::foundation::{ConnectionGeneration, GameSessionState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +89,10 @@ impl ActivityHandoffOwner {
                 .fetch_one(&mut **tx).await?)
         })).await?;
         if !found {
-            return Ok(DepartedActivityPage { activities: Vec::new(), next_after: None });
+            return Ok(DepartedActivityPage {
+                activities: Vec::new(),
+                next_after: None,
+            });
         }
         self.root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

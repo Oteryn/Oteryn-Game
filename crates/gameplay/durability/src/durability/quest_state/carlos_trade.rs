@@ -3,7 +3,9 @@ use super::{QuestCause, QuestTransitionRequest, persist};
 use crate::domain::CharacterId;
 use crate::durability::DurabilityError;
 use crate::durability::npc_trade::{NpcTradeRequest, NpcTradeSide};
-use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrackChange, QuestTransition};
+use oteryn_gameplay_quests::quest::{
+    QuestComparison, QuestEffect, QuestEffectKind, QuestTrackChange, QuestTransition,
+};
 use sqlx::Row;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/carlos-trade.json"),
@@ -67,17 +69,30 @@ pub(in crate::durability) async fn advance(
         experience: None,
         world_change: None,
     };
-    persist::persist(tx, persist::QuestWrite {
-        character,
-        root_revision: revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
-        request: &request,
-        transition: &transition,
-        pin: &pin,
-        hash: hash.as_slice().try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-        changes: &[QuestTrackChange { track: GREETING.to_owned(), before: FOOD_SALE.before, after: FOOD_SALE.after }],
-        binding: &super::request_binding(character, &request),
-        state_exists: true,
-    }).await?;
+    persist::persist(
+        tx,
+        persist::QuestWrite {
+            character,
+            root_revision: revision
+                .parse()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            request: &request,
+            transition: &transition,
+            pin: &pin,
+            hash: hash
+                .as_slice()
+                .try_into()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            changes: &[QuestTrackChange {
+                track: GREETING.to_owned(),
+                before: FOOD_SALE.before,
+                after: FOOD_SALE.after,
+            }],
+            binding: &super::request_binding(character, &request),
+            state_exists: true,
+        },
+    )
+    .await?;
     Ok(())
 }
 

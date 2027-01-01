@@ -792,6 +792,7 @@ impl std::fmt::Debug for WireEnvelopeView<'_> {
 // allocating from peer-controlled counts. Material/build strings borrow input.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BootstrapIngressView<'a> {
+    language: Option<&'a str>,
     schema_revision: u32,
     identity: [u8; 16],
     material: &'a [u8],
@@ -803,6 +804,8 @@ struct BootstrapIngressView<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ClientBootstrapView<'a> {
+    /// User interface locale, never identity or authorization.
+    pub language: Option<&'a str>,
     pub protocol_major: u32,
     pub transport_profile: u32,
     pub schema_revision: u32,
@@ -920,6 +923,21 @@ impl std::fmt::Debug for ClientBootstrapValue<'_> {
 pub fn encode_client_bootstrap(
     value: &ClientBootstrapValue<'_>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
+    encode_client_bootstrap_with_language(value, None)
+}
+
+fn bootstrap_language(code: &[u8]) -> Result<&str, FoundationProtocolError> {
+    if code.len() != 2 || !code.iter().all(u8::is_ascii_lowercase) {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    std::str::from_utf8(code).map_err(|_| FoundationProtocolError::MalformedEnvelope)
+}
+
+/// Include the optional UI language without altering the advertised capability set.
+pub fn encode_client_bootstrap_with_language(
+    value: &ClientBootstrapValue<'_>,
+    language: Option<&str>,
+) -> Result<Vec<u8>, FoundationProtocolError> {
     if value.schema_revision == 0 || value.client_build_id.is_empty() {
         return Err(FoundationProtocolError::MalformedEnvelope);
     }
@@ -947,6 +965,13 @@ pub fn encode_client_bootstrap(
     push_bytes(&mut payload, 5, value.admission_material);
     push_bytes(&mut payload, 6, value.character_id.as_bytes());
     push_bytes(&mut payload, 7, value.client_build_id.as_bytes());
+    if let Some(code) = language {
+        push_bytes(
+            &mut payload,
+            18,
+            bootstrap_language(code.as_bytes())?.as_bytes(),
+        );
+    }
     let mut output = vec![8, MessageType::ClientBootstrap as u8];
     push_bytes(&mut output, 4, &payload);
     Ok(output)
@@ -2382,6 +2407,7 @@ impl<'a> WireEnvelopeView<'a> {
             .as_ref()
             .ok_or(FoundationProtocolError::MalformedEnvelope)?;
         Ok(ClientBootstrapView {
+            language: view.language,
             protocol_major: PROTOCOL_MAJOR_V1,
             transport_profile: TRANSPORT_PROFILE_TCP_TLS13_V1,
             schema_revision: view.schema_revision,
@@ -2754,6 +2780,7 @@ fn validate_bootstrap_ingress(
     let mut material = None;
     let mut identity = None;
     let mut build_id = None;
+    let mut language = None;
     let mut capability_count = 0usize;
     let mut previous_capability = None;
     let mut capabilities = [0u32; MAX_CAPABILITY_COUNT];
@@ -2820,6 +2847,15 @@ fn validate_bootstrap_ingress(
             if value.is_empty() || std::str::from_utf8(value).is_err() {
                 return Err(FoundationProtocolError::MalformedEnvelope);
             }
+        } else if field == 18 && message_type == MessageType::ClientBootstrap {
+            read_singular_bytes(
+                payload,
+                &mut cursor,
+                wire,
+                &mut language,
+                2,
+                FoundationProtocolError::MalformedEnvelope,
+            )?;
         } else if sequence_field == Some(field) {
             read_singular_varint(payload, &mut cursor, wire, &mut last_applied_sequence)?;
         } else {
@@ -2846,6 +2882,7 @@ fn validate_bootstrap_ingress(
         return Err(FoundationProtocolError::MalformedEnvelope);
     }
     Ok(BootstrapIngressView {
+        language: language.map(bootstrap_language).transpose()?,
         schema_revision: u32::try_from(
             schema_revision.ok_or(FoundationProtocolError::MalformedEnvelope)?,
         )

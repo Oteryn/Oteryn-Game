@@ -462,9 +462,8 @@ fn closing_inactive_sidebar_clears_only_presentation_without_sending_cancel() ->
     terminal.state.as_mut().ok_or("state")?.reason = 2;
     update(&outbox, terminal.clone());
     app.update();
-    let close = control(&mut app, Kind::Close)?;
-    app.world_mut().trigger(Activate { entity: close });
-    app.update();
+    // The end of the trade takes the window away by itself.
+    assert!(control(&mut app, Kind::Close).is_err());
     assert!(commands.try_recv().is_err());
     let host = app.world().non_send::<HostOwner>();
     let current = host.play.as_ref().ok_or("play")?.link.player_trade_panel();
@@ -486,6 +485,15 @@ fn closing_inactive_sidebar_clears_only_presentation_without_sending_cancel() ->
             .player_trade_panel()
             .open
     );
+    app.update();
+    let close = control(&mut app, Kind::Close)?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(control(&mut app, Kind::Close).is_err());
+    assert!(commands.try_recv().is_err());
+    let host = app.world().non_send::<HostOwner>();
+    let current = host.play.as_ref().ok_or("play")?.link.player_trade_panel();
+    assert!(!current.open && !current.show_requested);
     Ok(())
 }
 
@@ -785,7 +793,7 @@ fn partner_caption_tracks_the_named_spatial_generation() -> TestResult {
 mod artwork_tests;
 
 #[test]
-fn terminal_trade_message_stays_visible_until_closed() -> TestResult {
+fn the_end_of_a_trade_closes_the_window_and_puts_its_message_on_the_screen() -> TestResult {
     let (mut app, mut commands, outbox) = app()?;
     let mut terminal = panel();
     let state = terminal.state.as_mut().ok_or("state")?;
@@ -797,17 +805,36 @@ fn terminal_trade_message_stays_visible_until_closed() -> TestResult {
     app.update();
     assert!(
         app.world_mut()
-            .query::<&Text>()
+            .query::<&Action>()
             .iter(app.world())
-            .any(|text| text.contains(message))
+            .next()
+            .is_none()
     );
-    assert!(control(&mut app, Kind::Accept).is_err());
-    assert!(control(&mut app, Kind::Offer).is_err());
-    let close = control(&mut app, Kind::Close)?;
-    app.world_mut().trigger(Activate { entity: close });
-    app.update();
-    assert!(control(&mut app, Kind::Close).is_err());
+    let host = app.world().non_send::<HostOwner>();
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    let notices = link.take_window_notices();
+    assert!(notices.iter().any(|notice| notice.text == message));
     assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn the_title_has_a_small_picture_of_the_first_offered_item() -> TestResult {
+    let (mut app, _commands, outbox) = app()?;
+    let mut offered = panel();
+    let own = offered.state.as_mut().and_then(|state| state.own.as_mut());
+    own.ok_or("own")?.appearance_id = std::num::NonZeroU16::new(3031);
+    update(&outbox, offered);
+    app.update();
+    let mut pictures = app
+        .world_mut()
+        .query::<(&Name, &super::super::projection::ItemArtwork)>();
+    let title: Vec<_> = pictures
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str() == "trade.title.picture")
+        .map(|(_, picture)| (picture.key.0, picture.show_count))
+        .collect();
+    assert_eq!(title, [(3031, false)]);
     Ok(())
 }
 

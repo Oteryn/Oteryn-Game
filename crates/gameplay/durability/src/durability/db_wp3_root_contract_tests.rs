@@ -513,7 +513,10 @@ fn join_sql_leaf_deadline_uses_later_of_join_and_pass_floor() {
     let now = TokioInstant::now();
     let expired = now - Duration::from_secs(1);
     let later = now + DB_PASS_DEADLINE + Duration::from_secs(1);
-    assert_eq!(join_leaf_deadline_from(Some(expired), now), now + DB_PASS_DEADLINE);
+    assert_eq!(
+        join_leaf_deadline_from(Some(expired), now),
+        now + DB_PASS_DEADLINE
+    );
     assert_eq!(join_leaf_deadline_from(Some(later), now), later);
     assert_eq!(join_leaf_deadline_from(None, now), now + DB_PASS_DEADLINE);
 }
@@ -619,7 +622,10 @@ fn read_connections_are_off_by_default_and_keep_the_transport_policy()
     let root = DurabilityRoot::new(config()?.with_read_connections(6))?;
     let clone = root.clone();
     let reads = root.read_pool()?.ok_or("no read pool")?;
-    assert!(std::ptr::eq(reads, clone.read_pool()?.ok_or("no read pool")?));
+    assert!(std::ptr::eq(
+        reads,
+        clone.read_pool()?.ok_or("no read pool")?
+    ));
     assert_eq!(reads.options().get_max_connections(), 6);
     assert_eq!(reads.options().get_min_connections(), 0);
     assert_eq!(reads.size(), 0);
@@ -705,9 +711,14 @@ async fn pooled_read_is_refused_before_the_holder_is_established() -> Result<(),
     let read = root
         .run_pooled_read(&mut (), |_, _, ()| Box::pin(async { Ok(()) }))
         .await;
-    assert!(matches!(read, Err(DurabilityError::HolderBusy(_))), "{read:?}");
+    assert!(
+        matches!(read, Err(DurabilityError::HolderBusy(_))),
+        "{read:?}"
+    );
     assert_eq!(
-        root.read_pool()?.ok_or(DurabilityError::Unavailable)?.size(),
+        root.read_pool()?
+            .ok_or(DurabilityError::Unavailable)?
+            .size(),
         0,
         "a refused read must not open a connection"
     );

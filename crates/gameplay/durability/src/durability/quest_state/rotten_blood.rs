@@ -85,16 +85,16 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    match observe_gameplay_fence(tx, &fence, &node).await? {
-                        Ok(_) => {}
-                        Err(error) => return Ok(Err(error)),
-                    }
-                    let state = observe_state(tx, fence.character_id).await?;
-                    Ok(Ok(state))
-                })
+            Box::pin(async move {
+                match observe_gameplay_fence(tx, &fence, &node).await? {
+                    Ok(_) => {}
+                    Err(error) => return Ok(Err(error)),
+                }
+                let state = observe_state(tx, fence.character_id).await?;
+                Ok(Ok(state))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Called only after the NPC owner verifies the current Bloodshade dialogue,
@@ -120,10 +120,17 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if let Some(stored) = replay(&mut tx, fence.character_id, &occurrence, &binding).await? {
-                        if let Err(error) = super::super::character_progression::observe_item_only_fence(
-                            &mut tx, &fence.item_fence(), &node,
-                        ).await? {
+                    if let Some(stored) =
+                        replay(&mut tx, fence.character_id, &occurrence, &binding).await?
+                    {
+                        if let Err(error) =
+                            super::super::character_progression::observe_item_only_fence(
+                                &mut tx,
+                                &fence.item_fence(),
+                                &node,
+                            )
+                            .await?
+                        {
                             return Ok(Err(error));
                         }
                         commit_semantic_read(tx, deadline).await?;
@@ -598,9 +605,9 @@ async fn stored_state(
     .fetch_one(&mut **tx)
     .await?;
     let row = sqlx::query(statement)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let access = u8::try_from(access).map_err(|_| DurabilityError::InvalidStoredState)?;
     let Some(row) = row else {
         return RottenBloodState::from_stored(access, 0, 0, false, false, None)

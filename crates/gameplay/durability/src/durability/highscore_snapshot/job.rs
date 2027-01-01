@@ -1,9 +1,11 @@
 //! One World's HIGHSCORES0 job. The composition root owns its dedicated projection-role Root
 //! and the actual planned-reset notifications. No client command can start or force this job.
 
-use super::{CutLimits, DurabilityRoot, SnapshotCatalogues, SnapshotError, SnapshotInfo, SnapshotRefresh};
 #[cfg(test)]
 use super::DurabilityError;
+use super::{
+    CutLimits, DurabilityRoot, SnapshotCatalogues, SnapshotError, SnapshotInfo, SnapshotRefresh,
+};
 use crate::foundation::WorldId;
 use std::sync::Arc;
 use std::time::Duration;

@@ -220,27 +220,41 @@ pub(super) async fn prepare(
     {
         return Ok(None);
     }
-    let Some((tool_id, corpse_id)) = source_id(&tool.production_key).zip(source_id(&corpse_key)) else {
+    let Some((tool_id, corpse_id)) = source_id(&tool.production_key).zip(source_id(&corpse_key))
+    else {
         return Ok(None);
     };
     let fishing = oteryn_gameplay_items::fishing::is_fishing_corpse(tool_id, corpse_id);
     let skinning_rule = oteryn_gameplay_items::fishing::corpse_skinning_rule(tool_id, corpse_id);
     let spent_item = match skinning_rule {
-        Some((oteryn_gameplay_items::fishing::GatheringTarget::Corpse { spent_item }, _)) if spent_item != 0 => spent_item,
+        Some((oteryn_gameplay_items::fishing::GatheringTarget::Corpse { spent_item }, _))
+            if spent_item != 0 =>
+        {
+            spent_item
+        }
         _ if fishing => {
             let owner: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(corpse_top_damage_character_id) FROM game_item_mint_receipts
                  WHERE item_instance_id=encode($1,'hex')::uuid
                    AND loot_purpose_key='CORPSE_MATERIALIZATION' AND draw_ordinal=0",
-            ).bind(request.corpse.as_slice()).fetch_one(&mut ***tx).await?;
-            if owner.as_deref().is_some_and(|owner| owner != fence.character_id.as_bytes()) {
+            )
+            .bind(request.corpse.as_slice())
+            .fetch_one(&mut ***tx)
+            .await?;
+            if owner
+                .as_deref()
+                .is_some_and(|owner| owner != fence.character_id.as_bytes())
+            {
                 return Ok(None);
             }
             GATHERING_RULES.spent_fishing_corpse
         }
         _ => return Ok(None),
     };
-    if native.item_policy(&tool.production_key, &tool.revision_ref).is_none() {
+    if native
+        .item_policy(&tool.production_key, &tool.revision_ref)
+        .is_none()
+    {
         return Ok(None);
     }
     // This transforms an existing source corpse, not a new materialization grant.
@@ -303,7 +317,11 @@ pub(super) async fn prepare(
     let draw = deterministic_decision_u64(
         &GameplayDecisionRoot::from_bytes(native.source_digest()),
         DecisionOccurrenceId::from_bytes(occurrence),
-        if fishing { "oteryn.corpse-fishing.v1" } else { "oteryn.skinning.v1" },
+        if fishing {
+            "oteryn.corpse-fishing.v1"
+        } else {
+            "oteryn.skinning.v1"
+        },
         0,
     )
     .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -354,7 +372,12 @@ pub(super) async fn prepare(
         },
         rabbit_feet: rabbit.then(|| output.map_or(0, |(_, count)| count)),
         conversion: oteryn_gameplay_items::item_craft::CookingConversion {
-            recipe: if fishing { "oteryn:fishing.corpse" } else { "oteryn:skinning.crystal" }.into(),
+            recipe: if fishing {
+                "oteryn:fishing.corpse"
+            } else {
+                "oteryn:skinning.crystal"
+            }
+            .into(),
             outputs,
         },
     }))

@@ -51,6 +51,7 @@ fn history(outbox: &Outbox, price: u64) -> ResultTest {
         server_sequence: 2,
         status: CommandStatus::Accepted,
         payload: encode_history_page(&StoreHistoryPage {
+            total_pages: None,
             entries: vec![StoreHistoryEntry {
                 order_id: [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1],
                 offer_key: "store:test".into(),

@@ -69,9 +69,6 @@ impl NpcShopPanel {
         self.request_id = None;
         self.pending = false;
         self.live.finish_trade();
-        if self.live.feedback == tr!("Trade pending") {
-            self.live.feedback.clear();
-        }
     }
 }
 
@@ -129,7 +126,7 @@ pub fn panel_text(panel: &NpcShopPanel) -> String {
         return tr!("NPC shop is unavailable in this session").into();
     }
     if panel.pending {
-        return tr!("NPC shop request pending").into();
+        return String::new();
     }
     if let Some(feedback) = panel.feedback {
         return feedback.into();
@@ -141,8 +138,7 @@ pub fn panel_text(panel: &NpcShopPanel) -> String {
             result.sold_units,
             result.total_gold_units
         ),
-        Some(_) => tr!("NPC shop ready").into(),
-        None => tr!("Select a live NPC trade offer").into(),
+        _ => String::new(),
     }
 }
 

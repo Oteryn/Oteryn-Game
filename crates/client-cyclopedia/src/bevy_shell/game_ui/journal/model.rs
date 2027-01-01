@@ -6,6 +6,8 @@ pub struct Row {
     pub label: String,
     pub completed: bool,
     pub selected: bool,
+    pub pinned: bool,
+    pub hidden: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowId {
@@ -19,6 +21,30 @@ pub struct Projection {
     pub detail: String,
     pub tracker: String,
     pub status: String,
+    /// The name over the missions.
+    pub title: String,
+    pub completed: usize,
+    pub hidden: usize,
+    /// Whether the tracker shows the chosen mission, or the chosen quest where the server tracks
+    /// whole quests.
+    pub tracked: bool,
+}
+/// What the check box beside the mission says. It turns at the click, before the server answers.
+fn tracked(panel: &QuestPanel, line: &quest_log::QuestLine) -> bool {
+    if !panel.state.mission_tracking {
+        return (panel.state.log.tracked.iter()).any(|other| other.quest_index == line.quest_index);
+    }
+    let Some(mission_index) = panel.mission else {
+        return false;
+    };
+    let pair = quest_log::TrackedMission {
+        quest_index: line.quest_index,
+        mission_index,
+    };
+    panel.wishes.get(&pair).copied().unwrap_or_else(|| {
+        !panel.mission_removals.contains(&pair)
+            && panel.confirmed_missions().any(|other| other == pair)
+    })
 }
 fn visible_quests(
     panel: &QuestPanel,
@@ -47,6 +73,8 @@ pub fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
             ),
             completed: entry.completed,
             selected: line.is_some_and(|line| line.quest_index == entry.quest_index),
+            pinned: panel.pinned.contains(&entry.quest_index),
+            hidden: panel.hidden.contains(&entry.quest_index),
         })
         .collect();
     let missions = line
@@ -81,6 +109,8 @@ pub fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
                     ),
                     completed: mission.done,
                     selected: panel.mission == Some(mission.mission_index),
+                    pinned: false,
+                    hidden: false,
                 })
                 .collect()
         })
@@ -140,37 +170,8 @@ pub fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
                 format!("Untrack {excess} more mission{plural} to keep {cap}.")
             }
         }
-    } else if labels::polish() {
-        let completed = panel.state.list.iter().filter(|q| q.completed).count();
-        let hidden = panel
-            .state
-            .list
-            .iter()
-            .filter(|q| panel.hidden.contains(&q.quest_index))
-            .count();
-        format!(
-            "Zadania: {}   •   Ukończone: {completed}   •   Ukryte: {hidden}   •   Śledzone: {}",
-            visible.len(),
-            panel.state.log.tracked.len()
-        )
     } else {
-        let tracked = if panel.state.mission_tracking {
-            format!("{} missions tracked", panel.state.log.tracked.len())
-        } else {
-            format!("{} tracked / 10", panel.state.log.tracked.len())
-        };
-        format!(
-            "{} quests · {} completed · {} hidden · {}",
-            visible.len(),
-            panel.state.list.iter().filter(|q| q.completed).count(),
-            panel
-                .state
-                .list
-                .iter()
-                .filter(|q| panel.hidden.contains(&q.quest_index))
-                .count(),
-            tracked
-        )
+        String::new()
     };
     Projection {
         rows,
@@ -178,5 +179,14 @@ pub fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
         detail,
         tracker: labels::tracker_text(panel),
         status,
+        title: line.map_or_else(
+            || labels::caption("No quest line selected").into(),
+            |line| panel.title(line.quest_index),
+        ),
+        completed: panel.state.list.iter().filter(|q| q.completed).count(),
+        hidden: (panel.state.list.iter())
+            .filter(|q| panel.hidden.contains(&q.quest_index))
+            .count(),
+        tracked: line.is_some_and(|line| tracked(panel, line)),
     }
 }

@@ -251,6 +251,9 @@ pub(super) fn initialize<T: Stepper>(
     outbox.guild_chat_publish(session);
     outbox.chat_initialize(session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1));
     outbox.chat_party_room_initialize(session.feature_selected(240));
+    outbox.guide_initialize(session.feature_selected(
+        oteryn_session::cyclopedia_character::guide::CAPABILITY_GUIDE_PROGRESS_V1,
+    ));
     let cyclopedia_selected = session.feature_selected(199);
     let owned_gallery_selected =
         session.feature_selected(oteryn_session::cyclopedia_character::gallery::owned::CAPABILITY);

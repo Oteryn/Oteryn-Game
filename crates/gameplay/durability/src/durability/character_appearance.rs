@@ -14,9 +14,9 @@ pub use stored::{
     verify_character_appearance_integrity,
 };
 // Preserve the original account-read seam while its runtime consumer awaits CP integration.
+use crate::durability::db::commit_semantic_read;
 #[allow(unused_imports)]
 pub use stored::{AccountAppearanceUnlock, read_account_appearance_unlocks};
-use crate::durability::db::commit_semantic_read;
 use stored::{decode_selection_fields, valid_provenance};
 
 use crate::domain::appearance::AppearanceSelection;
@@ -188,17 +188,31 @@ impl DurabilityRoot {
             AppearanceWriteError::Fence(CharacterProgressionError::AuthorityRejected)
         })?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if let Err(error) = super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await? {
-                return Ok(Err(error.into()));
-            }
-            let earned = grant_quest_outfit(&mut tx, fence.character_id, &death.native_bytes(), grant).await?;
-            commit_semantic_transaction(tx, deadline).await?;
-            Ok(Ok(earned))
-        })).await?
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if let Err(error) =
+                        super::character_progression::assert_item_only_fence(&mut tx, &fence, &node)
+                            .await?
+                    {
+                        return Ok(Err(error.into()));
+                    }
+                    let earned = grant_quest_outfit(
+                        &mut tx,
+                        fence.character_id,
+                        &death.native_bytes(),
+                        grant,
+                    )
+                    .await?;
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(earned))
+                })
+            })
+            .await?
     }
 
     /// Commit the selection under the native Character fence. The owner supplies its current
@@ -506,7 +520,6 @@ fn decode_appearance_receipt(row: &PgRow) -> Result<CommittedCharacterAppearance
     })
 }
 
-
 /// Shared native receipt and selection writer. Both callers hold the complete Character fence
 /// and have checked progression context, the current selection and entitlement eligibility.
 async fn store_selection(
@@ -516,12 +529,24 @@ async fn store_selection(
     request: &AppearanceChangeRequest,
     binding: &[u8],
 ) -> Result<u64, DurabilityError> {
-    let next = original_revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
+    let next = original_revision
+        .checked_add(1)
+        .ok_or(DurabilityError::InvalidStoredState)?;
     for query in [
         "UPDATE game_character_roots SET character_revision=$2::text::numeric(20,0) WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric(20,0)",
         "UPDATE game_character_progression_state SET character_revision=$2::text::numeric(20,0) WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric(20,0)",
     ] {
-        if sqlx::query(query).bind(character_id.as_bytes().as_slice()).bind(next.to_string()).bind(original_revision.to_string()).execute(&mut **tx).await?.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+        if sqlx::query(query)
+            .bind(character_id.as_bytes().as_slice())
+            .bind(next.to_string())
+            .bind(original_revision.to_string())
+            .execute(&mut **tx)
+            .await?
+            .rows_affected()
+            != 1
+        {
+            return Err(DurabilityError::InvalidStoredState);
+        }
     }
     let before = request.before.as_ref();
     let before_colours = before.map(|before| before.selection.colours.map(i32::from).to_vec());
@@ -533,11 +558,15 @@ async fn store_selection(
         .bind(before.map(|b| b.committed_character_revision.get().to_string()))
         .bind(&request.after.outfit_key).bind(&after_colours).bind(i16::from(request.after.addons)).bind(request.after.mount_key.as_deref())
         .bind(character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
-    if inserted.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+    if inserted.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     let updated = sqlx::query("INSERT INTO game_character_appearance(character_id,outfit_key,colours,addons,mount_key,content_revision,committed_character_revision,last_appearance_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,$3,$4,$5,$6,$7::text::numeric(20,0),encode($8,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET outfit_key=EXCLUDED.outfit_key,colours=EXCLUDED.colours,addons=EXCLUDED.addons,mount_key=EXCLUDED.mount_key,content_revision=EXCLUDED.content_revision,committed_character_revision=EXCLUDED.committed_character_revision,last_appearance_occurrence_id=EXCLUDED.last_appearance_occurrence_id")
         .bind(character_id.as_bytes().as_slice()).bind(&request.after.outfit_key).bind(after_colours).bind(i16::from(request.after.addons))
         .bind(request.after.mount_key.as_deref()).bind(&request.content_revision).bind(next.to_string()).bind(request.occurrence.0.as_slice())
         .execute(&mut **tx).await?;
-    if updated.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+    if updated.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     Ok(next)
 }

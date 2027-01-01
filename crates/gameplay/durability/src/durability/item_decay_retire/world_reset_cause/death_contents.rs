@@ -36,12 +36,16 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
     }
     if !matches!(
         step.cause,
-        RetireCause::WorldReset(_) | RetireCause::ActivityRetirement(_) | RetireCause::ArenaReset(_)
+        RetireCause::WorldReset(_)
+            | RetireCause::ActivityRetirement(_)
+            | RetireCause::ArenaReset(_)
     ) || !step.is_corpse_step()
         || (!matches!(step.cause, RetireCause::ArenaReset(_))
             && !crate::durability::world_reset::ground_step::is_death_container(
-                tx, step.corpse_item_instance_id,
-            ).await?)
+                tx,
+                step.corpse_item_instance_id,
+            )
+            .await?)
     {
         return Ok(RetiredContents {
             entries: 0,
@@ -69,8 +73,7 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
         profile.enter(RetirementPhase::GraphRecheck);
     }
     if rows.len() != tree.len()
-        || retirement_tree(tx, step.item_instance_id, &parent.world_id, arena).await?
-            != tree
+        || retirement_tree(tx, step.item_instance_id, &parent.world_id, arena).await? != tree
     {
         return Err(DurabilityError::InvalidStoredState);
     }
@@ -239,13 +242,15 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
     })
 }
 
-
 async fn retirement_tree(
     tx: &mut mint_audit::Type2Transaction<'_>,
     root: [u8; 16],
     world: &[u8; 16],
     arena: bool,
-) -> std::result::Result<Vec<crate::durability::world_reset::ground_step::DeathTreeEntry>, DurabilityError> {
+) -> std::result::Result<
+    Vec<crate::durability::world_reset::ground_step::DeathTreeEntry>,
+    DurabilityError,
+> {
     use crate::durability::world_reset::ground_step::{arena_tree, death_tree};
     if arena {
         arena_tree(tx, root, world).await

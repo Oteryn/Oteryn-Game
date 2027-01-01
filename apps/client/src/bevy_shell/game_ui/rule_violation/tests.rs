@@ -7,7 +7,18 @@ mod batch27_utilities;
 
 #[test]
 fn rule_violation_reasons_from_protocol() {
-    let reasons = reasons();
+    let named = reasons(true);
+    assert_eq!(named.len(), usize::from(wire::MAX_NAMED_REPORT_REASON) + 1);
+    assert!(
+        named
+            .last()
+            .is_some_and(|(_, text)| text.contains("Sanction evasion"))
+    );
+    assert_eq!(
+        suggestions().map(|(choice, _)| choice as u8),
+        [0, 1, 2, 3, 4, 5]
+    );
+    let reasons = reasons(false);
     assert_eq!(reasons.len(), usize::from(wire::MAX_REPORT_REASON) + 1);
     for (id, text) in reasons {
         assert!(text.contains(&format!("Reason {id}:")));

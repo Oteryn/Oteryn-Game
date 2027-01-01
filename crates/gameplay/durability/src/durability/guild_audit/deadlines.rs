@@ -45,7 +45,10 @@ mod tests {
             revision: 2,
             occurred_at_unix_ms: 1,
         };
-        assert_eq!(proposal.checked_bytes(), Some(serde_json::to_vec(&proposal)?));
+        assert_eq!(
+            proposal.checked_bytes(),
+            Some(serde_json::to_vec(&proposal)?)
+        );
         proposal.reason = 3;
         assert_eq!(proposal.checked_bytes(), None);
         Ok(())

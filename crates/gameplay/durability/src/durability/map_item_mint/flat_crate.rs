@@ -1,7 +1,7 @@
 //! Empty native containers on flat immutable map tiles.
-use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::super::item_transfer::ItemStackClass;
 use super::{ItemDefinitionFacts, MapItemPlacement};
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlatMapCrateProof {
@@ -36,7 +36,11 @@ impl FlatMapCrateProof {
             && depths.len() <= 64
             && usize::from(at.ordinal) < depths.len()
             && depths.iter().all(|depth| *depth == 0))
-        .then_some(Self { bundle, placement, capacity })
+        .then_some(Self {
+            bundle,
+            placement,
+            capacity,
+        })
     }
     pub(super) fn matches(
         &self,

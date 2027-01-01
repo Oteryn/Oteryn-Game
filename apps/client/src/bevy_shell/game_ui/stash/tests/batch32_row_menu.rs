@@ -42,6 +42,7 @@ fn page() -> Result<Vec<u8>, String> {
         definition_revision: "r1".into(),
         quantity: 7,
         migration_required: false,
+        marketable: None,
         stack_maximum: None,
     })
     .to_vec();
@@ -73,6 +74,9 @@ fn market(payload: &[u8]) -> Result<Vec<u8>, String> {
                     amount: 5,
                     price: 247,
                     state: 1,
+                    expires_at_us: None,
+                    occurred_at_us: None,
+                    holder_name: None,
                     anonymous: true,
                 }],
                 has_next: false,

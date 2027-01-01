@@ -7,7 +7,9 @@ use super::TestResult;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::{
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
+};
 pub(super) use oteryn_dev_client::client_runtime as runtime;
 use oteryn_protocol_oteryn as wire;
 
@@ -664,7 +666,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.root,
             )
             .retry_command_guard(async || {
-                owner.current_quest_fence_durable(admitted.game_session_id).await
+                owner
+                    .current_quest_fence_durable(admitted.game_session_id)
+                    .await
             })
             .await?
             .ok_or("movement gameplay fence")?;
@@ -699,7 +703,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue())
                     .map_err(debug)?,
             ));
-            owner.refresh_quest_session(admitted.game_session_id, true).await;
+            owner
+                .refresh_quest_session(admitted.game_session_id, true)
+                .await;
         }
         if matches!(case, Case::S14a) {
             // Only a Premium leader may advertise a team.
@@ -836,10 +842,7 @@ fn body(case: Case, admin: String) -> TestResult {
             supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
         }
         if matches!(case, Case::Add0066) {
-            supported.extend([
-                12,
-                wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
-            ]);
+            supported.extend([12, wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1]);
         }
         if matches!(case, Case::E01 | Case::E02) {
             supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
@@ -939,10 +942,18 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0146 => super::add0146::exercise(&h, &owner, admitted).await?,
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
-            Case::DailyBoostAfterRelog => super::daily_boost::exercise_relog(&owner, admitted).await?,
+            Case::DailyBoostAfterRelog => {
+                super::daily_boost::exercise_relog(&owner, admitted).await?
+            }
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch | Case::DepotSearchRollback => {
-                super::depot_search::exercise(&h, &owner, &mut admitted, matches!(case, Case::DepotSearchRollback)).await?
+                super::depot_search::exercise(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    matches!(case, Case::DepotSearchRollback),
+                )
+                .await?
             }
             Case::E01 => super::e01::exercise(&h, &owner, admitted).await?,
             Case::E02 => super::e02::exercise(&h, &owner, admitted).await?,
@@ -1061,9 +1072,11 @@ async fn seed_values(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING",
+    )
+    .execute(&mut *tx)
+    .await?;
     let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);
     let seed = format!(
         "INSERT INTO game_account_bank_operations(operation_occurrence_id,transaction_id,event_id,kind,request_binding,acting_character_id,account_id,world_id,channel_id,runtime_scope_ownership_generation,amount,outcome,occurred_at,envelope_sha256,committed_at,planned_platinum_item_instance_id,planned_gold_item_instance_id,backpack_item_instance_id) VALUES({}, {}, {},1,sha256('seed'),{},{},{},{},1,1000,0,1,sha256('seed'),0,{},{},{}); INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES({},{},{},{},1,1000,0,1000,{}); INSERT INTO game_account_bank_balances VALUES({},{},1000,{});",
@@ -1489,7 +1502,12 @@ pub(super) async fn sell_offer(
         assert_eq!(panel.rows.len(), 1);
         let row = &panel.rows[0];
         assert_eq!((row.offer, row.state), (offer, 2));
-        assert_eq!(row_text(row), format!("Item {definition} · sell · amount 1 · price 1 · total 1"));
+        let occurred: i64 = sqlx::query_scalar(
+            "SELECT occurred_at_us FROM game_market_history WHERE offer_id=encode($1,'hex')::uuid",
+        ).bind(offer.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(row.occurred_at_us, Some(occurred));
+        let date = oteryn_client_ui::house::format_ownership_date(occurred / 1000);
+        assert_eq!(row_text(row), format!("Item {definition} · sell · amount 1 · price 1 · total 1 · {date}"));
 
         panel.selected_offer = Some(offer);
         let cancel = request(&mut panel, Intent::CancelOffer).ok_or("closed offer cancellation")?;
@@ -1896,8 +1914,9 @@ pub(super) fn use_tool(
     appearance: u16,
 ) -> TestResult<runtime::world_interaction::Command> {
     let mut command = object_use(session, position)?;
-    command.action =
-        runtime::world_interaction::Action::UseOn(carried_handle_by_appearance(session, appearance)?);
+    command.action = runtime::world_interaction::Action::UseOn(carried_handle_by_appearance(
+        session, appearance,
+    )?);
     Ok(command)
 }
 

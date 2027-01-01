@@ -20,28 +20,9 @@ pub struct ToolUi {
     seen: Option<ToolSnapshot>,
     pending_sort: Option<(ToolAction, ToolSnapshot)>,
     locker: locker::Locker,
-    /// The order each bag of a session was sorted by last; it outlives the bag's window.
-    sorted: std::collections::BTreeMap<(u64, oteryn_session::ItemHandle), Order>,
 }
 
-/// What a bag is sorted by, and whether from the last to the first.
-pub(super) type Order = (oteryn_client_runtime::container_sort::SortKey, bool);
-
 impl ToolUi {
-    pub(super) fn order(&self, generation: u64, bag: oteryn_session::ItemHandle) -> Option<Order> {
-        self.sorted.get(&(generation, bag)).copied()
-    }
-
-    pub(super) fn keep_order(
-        &mut self,
-        generation: u64,
-        bag: oteryn_session::ItemHandle,
-        order: Order,
-    ) {
-        self.sorted.retain(|(session, _), _| *session == generation);
-        self.sorted.insert((generation, bag), order);
-    }
-
     /// Asks in the sort window before a sort from the container's menu reaches nested containers.
     pub(super) fn confirm_sort(
         &mut self,
@@ -74,7 +55,7 @@ pub(super) fn sort_container(
     play: &super::super::owner::ActivePlay,
     view: u8,
     (key, descending): (oteryn_client_runtime::container_sort::SortKey, bool),
-    recursive: bool,
+    (recursive, containers_first): (bool, bool),
 ) {
     // Another bag is about to be in this view, and the server would sort that one.
     if play.link.container_view_changes(view) {
@@ -85,6 +66,7 @@ pub(super) fn sort_container(
         key,
         descending,
         recursive,
+        containers_first,
     };
     let Some(bytes) = request.encode() else {
         return;
@@ -189,6 +171,7 @@ fn tool_activate(
     controls: Query<(&ToolControl, Has<InteractionDisabled>)>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<ToolUi>,
+    inventory: Option<ResMut<super::inventory::InventoryUi>>,
 ) {
     let Ok((control, false)) = controls.get(event.entity) else {
         return;
@@ -316,8 +299,13 @@ fn tool_activate(
                 state.seen = None;
                 return;
             }
-            sort_container(play, view, (key, descending), recursive);
-            state.keep_order(request.generation, handle, (key, descending));
+            let first = inventory
+                .as_ref()
+                .is_some_and(|inventory| inventory.containers_first(view, handle));
+            sort_container(play, view, (key, descending), (recursive, first));
+            if let Some(mut inventory) = inventory {
+                inventory.choose(&owner, |choices| choices.order = Some((key, descending)));
+            }
             // The question came from the container's menu, not from the sort window.
             if confirmed && request.view.is_some() {
                 state.request = None;

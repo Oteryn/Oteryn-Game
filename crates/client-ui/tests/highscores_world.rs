@@ -17,6 +17,7 @@ fn show_me_uses_stored_filter_position_instead_of_global_rank()
     .ok_or("request")?;
     let result = HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: Some(2),
         category: 1,
         snapshot_id: 9,
@@ -77,6 +78,7 @@ fn world_selection_resets_the_snapshot_and_rejects_a_foreign_reply()
         rows: vec![],
         own_row: None,
         world: None,
+        total_pages: None,
         own_page: None,
     };
     let response = |reply: &HighscoresResult| -> Result<ServerMechanicResponse, String> {

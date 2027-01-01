@@ -1,0 +1,13 @@
+{
+  "id": 806,
+  "name": "NPC_SALE_STOCK_V1",
+  "owner_decision": "Oteryn-Game #4212, point 53: report nested backpack sale units",
+  "owner": "NPC shop",
+  "requires": [
+    501
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES includes nested stock on sell quotes when trade details are selected."
+}

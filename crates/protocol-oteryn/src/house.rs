@@ -88,6 +88,7 @@ pub enum HouseAction {
         subowners: bool,
         revision: u64,
         members: Vec<[u8; 16]>,
+        names: Vec<String>,
     },
     Door {
         x: u16,
@@ -95,6 +96,7 @@ pub enum HouseAction {
         floor: i8,
         revision: u64,
         members: Vec<[u8; 16]>,
+        names: Vec<String>,
         guild_selectors: Option<Vec<String>>,
         ordered: bool,
     },
@@ -314,6 +316,7 @@ fn list_selected(body: &[u8], door: bool, allow_guild: bool) -> Result<HouseActi
             y,
             floor,
             revision,
+            names: Vec::new(),
             members,
             guild_selectors,
             ordered: ordered.unwrap_or(false),
@@ -327,6 +330,7 @@ fn list_selected(body: &[u8], door: bool, allow_guild: bool) -> Result<HouseActi
         Ok(HouseAction::Acl {
             subowners,
             revision,
+            names: Vec::new(),
             members,
         })
     }
@@ -335,14 +339,37 @@ pub fn decode_house_intent(body: &[u8]) -> Result<HouseIntent> {
     decode_house_intent_selected(body, false)
 }
 
+fn member_name(raw: &[u8]) -> Result<String> {
+    let name = std::str::from_utf8(raw).map_err(|_| Error::Malformed)?;
+    if !(2..=29).contains(&name.len())
+        || name.split(' ').any(str::is_empty)
+        || !name.bytes().all(|b| b.is_ascii_alphabetic() || b == b' ')
+    {
+        return Err(Error::Malformed);
+    }
+    Ok(name.to_owned())
+}
+
 pub fn decode_house_intent_selected(body: &[u8], allow_guild: bool) -> Result<HouseIntent> {
     if body.len() > MAX_INTENT_BYTES {
         return Err(Error::LimitExceeded);
     }
     let (mut c, mut binding, mut action) = (0, None, None);
+    let mut names = Vec::new();
     while c < body.len() {
         let key = read_varint(body, &mut c)?;
         let nested = read_bytes(body, &mut c)?;
+        if key == 74 {
+            if names.len() == MAX_MEMBERS {
+                return Err(Error::LimitExceeded);
+            }
+            let name = member_name(nested)?;
+            if names.contains(&name) {
+                return Err(Error::Malformed);
+            }
+            names.push(name);
+            continue;
+        }
         if key == 66 {
             set_once(&mut binding, target(nested)?)?;
             continue;
@@ -370,10 +397,31 @@ pub fn decode_house_intent_selected(body: &[u8], allow_guild: bool) -> Result<Ho
         set_once(&mut action, value)?;
     }
     let (world, house) = binding.ok_or(Error::Malformed)?;
+    let mut action = action.ok_or(Error::Malformed)?;
+    if !names.is_empty() {
+        match &mut action {
+            HouseAction::Acl {
+                members,
+                names: target,
+                ..
+            }
+            | HouseAction::Door {
+                members,
+                names: target,
+                ..
+            } => {
+                if members.len() + names.len() > MAX_MEMBERS {
+                    return Err(Error::LimitExceeded);
+                }
+                *target = names;
+            }
+            _ => return Err(Error::Malformed),
+        }
+    }
     Ok(HouseIntent {
         world,
         house,
-        action: action.ok_or(Error::Malformed)?,
+        action,
     })
 }
 pub fn encode_house_guild_acl(

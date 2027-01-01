@@ -205,12 +205,17 @@ impl DurabilityRoot {
                         .await?;
                         let mut field_changes = 0;
                         if authority.channel_bytes().is_some() {
-                            field_changes =
-                                super::field_removal::retire_restarted_fields(&mut tx, &authority, LIMIT)
-                                    .await?;
+                            field_changes = super::field_removal::retire_restarted_fields(
+                                &mut tx, &authority, LIMIT,
+                            )
+                            .await?;
                             field_changes += expire_due_spell_items_bounded(
-                                &mut tx, &authority, LIMIT - field_changes,
-                            ).await?.len();
+                                &mut tx,
+                                &authority,
+                                LIMIT - field_changes,
+                            )
+                            .await?
+                            .len();
                         }
                         // Crystal 201189f data/items/items.xml:73328-73347:
                         // the Primal corpse uses the same absolute chain inside
@@ -240,17 +245,24 @@ impl DurabilityRoot {
                             tx = begin_spell_owner_transaction(holder, deadline).await?;
                             authority = match assert_spell_item_scope_with_recovery(
                                 &mut tx, permit, &record, &node, scope, generation,
-                            ).await {
+                            )
+                            .await
+                            {
                                 Ok(authority) => authority,
                                 Err(error) => return Ok(Err(error)),
                             };
                         }
-                        let items = match super::spell_item_temporal::drain_due_items_in_transaction(
-                            &mut tx, &authority, LIMIT - changed,
-                        ).await {
-                            Ok(items) => items,
-                            Err(error) => return Ok(Err(error)),
-                        };
+                        let items =
+                            match super::spell_item_temporal::drain_due_items_in_transaction(
+                                &mut tx,
+                                &authority,
+                                LIMIT - changed,
+                            )
+                            .await
+                            {
+                                Ok(items) => items,
+                                Err(error) => return Ok(Err(error)),
+                            };
                         changed += items.changed;
                         carried = items.carried > 0;
                         if items.rest {
@@ -1113,7 +1125,10 @@ pub async fn read_standing_player_tile_in_transaction(
 impl<T: Send + 'static> DetachedSpellReceipt<T> {
     /// Reconcile the standing tile under the exact lane marker that owns this
     /// attempt. The lane guard is released after the read.
-    #[allow(clippy::too_many_arguments, reason = "the standing read keeps its full fence")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the standing read keeps its full fence"
+    )]
     pub async fn read_standing_player_tile(
         &mut self,
         tx: &mut Transaction<'_, Postgres>,
@@ -1126,8 +1141,16 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
     ) -> Result<StandingTileRead> {
         let permit = self.try_permit().ok_or(DurabilityError::Unavailable)?;
         read_standing_player_tile_in_transaction(
-            tx, &permit, root, recovery, node, fence, content_digest, target,
-        ).await
+            tx,
+            &permit,
+            root,
+            recovery,
+            node,
+            fence,
+            content_digest,
+            target,
+        )
+        .await
     }
 }
 
@@ -1206,7 +1229,6 @@ async fn check_standing_player_fence(
     }
     Ok(())
 }
-
 
 pub async fn assert_spell_item_scope_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -1411,7 +1433,10 @@ impl SpellItemScopeObservation<'_, '_> {
 
     /// Keep the scope's Ground custody stable until the caller's synchronous
     /// relocation. The caller resumes the lane only after this read returns.
-    pub async fn read_locked_tile(&mut self, target: &SpellGroundTarget) -> Result<DurableTileItems> {
+    pub async fn read_locked_tile(
+        &mut self,
+        target: &SpellGroundTarget,
+    ) -> Result<DurableTileItems> {
         lock_ground_scope(self.tx, self.scope).await?;
         decode_tile_rows(
             scoped_tile_rows(self.tx, self.scope, self.generation, target, true).await?,
@@ -1625,7 +1650,10 @@ pub async fn assert_spell_item_authority_in_transaction(
 /// A field source may record harm in the transaction of a sealed standing
 /// read. The read already owns Ground serialization; the source still has to
 /// qualify independently against the canonical current Character and node.
-#[allow(clippy::too_many_arguments, reason = "scope and Character authority are proved independently")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "scope and Character authority are proved independently"
+)]
 pub async fn assert_standing_field_source(
     tx: &mut Transaction<'_, Postgres>,
     write: &StandingTileWrite<'_>,
@@ -1983,8 +2011,13 @@ async fn locked_tile_rows(
 ) -> Result<Vec<sqlx::postgres::PgRow>> {
     check_transaction(tx, authority).await?;
     scoped_tile_rows(
-        tx, authority.runtime_scope(), authority.scope_generation(), target, true,
-    ).await
+        tx,
+        authority.runtime_scope(),
+        authority.scope_generation(),
+        target,
+        true,
+    )
+    .await
 }
 
 fn opposite_ground_floor(position: &[u8]) -> Option<Vec<u8>> {
@@ -2258,7 +2291,10 @@ pub async fn read_utility_rune_tile_in_transaction(
     let tile = decode_locked_tile_rows(&rows, authority.ownership_generation, target)?;
     let mut corpse_origins = std::collections::BTreeSet::new();
     for (row, item) in rows.iter().zip(&tile.items) {
-        if row.try_get::<Option<&[u8]>, _>("corpse_mint_envelope")?.is_some() {
+        if row
+            .try_get::<Option<&[u8]>, _>("corpse_mint_envelope")?
+            .is_some()
+        {
             corpse_origins.insert(item.item_instance_id);
         }
     }
@@ -2335,12 +2371,7 @@ fn decode_locked_tile_rows(
             && !row.try_get::<bool, _>("corpse")?
             && flags[..3].contains(&None)
         {
-            corpse_projection::project_loop_drop_flags(
-                row,
-                target,
-                loop_receipt,
-                &mut flags[..3],
-            )?;
+            corpse_projection::project_loop_drop_flags(row, target, loop_receipt, &mut flags[..3])?;
         }
         let blocks_movement = flags[0].ok_or(SpellItemError::Rejected(
             "item has no qualified current movement flags",

@@ -11,7 +11,7 @@ use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Result<T = ()> = std::result::Result<T, Error>;
 const DEADLINE: Duration = Duration::from_secs(5);
-const FIRST_LOYALTY_QUERY: &[u8] = &[0x08, 13, 0x18, 1, 0x30, 1];
+const FIRST_LOYALTY_QUERY: &[u8] = &[0x08, 13, 0x18, 1, 0x30, 1, 0x38, 1];
 
 fn id(tag: u8) -> [u8; 16] {
     [
@@ -148,6 +148,7 @@ async fn dialogue(
             query,
             HighscoresQuery {
                 world: None,
+                page_count: true,
                 details: true,
                 category: LOYALTY_CATEGORY,
                 vocation: expected.vocation,
@@ -170,6 +171,7 @@ async fn dialogue(
             } => {
                 let payload = encode_highscores_result(&HighscoresResult {
                     world: Some(wire::WorldId::decode(&id(2))?),
+                    total_pages: None,
                     own_page: own_rank.then_some(2),
                     own_row: own_rank.then(|| score(51, "Account Hero")),
                     category: LOYALTY_CATEGORY,
@@ -608,6 +610,7 @@ fn highscores_wire_refusals(filtered: bool) -> Result {
                         let payload =
                             wire::highscores::encode_highscores_result(&HighscoresResult {
                                 world: Some(wire::WorldId::decode(&self::id(2))?),
+                                total_pages: None,
                                 own_page: None,
                                 own_row: None,
                                 category: query.category,

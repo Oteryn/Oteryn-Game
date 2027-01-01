@@ -1,6 +1,6 @@
 //! One original source expiry, admitted under current authority and the quest revision owner.
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_quests::quest::timers::{self, Recipe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,10 +36,20 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         // The source check locks the World's reset state, so only an expired lease takes the pass.
-        let asked = vec![sqlx::types::Uuid::from_bytes(*fence.game_session_id.as_bytes())];
-        let expired = self.run_look_once(recovery.clone(), move |tx| Box::pin(async move {
-            Ok(sqlx::query_scalar::<_, sqlx::types::Uuid>(EXPIRED_LEASES).bind(asked).fetch_optional(&mut **tx).await?.is_some())
-        })).await?;
+        let asked = vec![sqlx::types::Uuid::from_bytes(
+            *fence.game_session_id.as_bytes(),
+        )];
+        let expired = self
+            .run_look_once(recovery.clone(), move |tx| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar::<_, sqlx::types::Uuid>(EXPIRED_LEASES)
+                        .bind(asked)
+                        .fetch_optional(&mut **tx)
+                        .await?
+                        .is_some())
+                })
+            })
+            .await?;
         if !expired {
             return Ok(Vec::new());
         }

@@ -43,21 +43,45 @@ struct State {
     fold: bool,
     menu: bool,
     details: bool,
+    /// The height that the player dragged the window to.
+    height: Option<f32>,
+    /// A locked window keeps its height.
+    locked: bool,
     snapshot: Option<(String, String, [bool; 4])>,
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Update, (remember, project).chain());
 }
-/// The hidden duration groups come back at the character's next login.
-fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, [bool; 4])>>) {
+/// How the window of a character stands: whether it is open, its height and its lock.
+type Stood = (bool, Option<f32>, bool);
+const WINDOW: &str = "imbuement_tracker_window";
+
+/// The window and the hidden duration groups come back at the character's next login.
+fn remember(
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    mut last: Local<Option<(u64, [bool; 4])>>,
+    mut stood: Local<Stood>,
+) {
     let Some(play) = &owner.play else {
         *last = None;
         return;
     };
     let generation = owner.generation();
-    let hidden = play.link.imbue_panel().tracker_hidden;
+    let panel = play.link.imbue_panel();
+    let hidden = panel.tracker_hidden;
     if last.is_none_or(|(old, _)| old != generation) {
+        let (open, height, locked) = owner.recall::<Stood>(WINDOW).unwrap_or_default();
+        state.height = height
+            .filter(|height| height.is_finite())
+            .map(|height| height.clamp(dock::LEAST, dock::MOST));
+        state.locked = locked;
+        state.dirty = true;
+        if open {
+            play.link.open_imbue_tracker();
+        }
+        *stood = (open || panel.tracker_open, state.height, locked);
         let saved: Option<[bool; 4]> = owner.recall("imbuement_tracker");
         for (group, saved) in saved.unwrap_or(hidden).into_iter().enumerate() {
             if saved != hidden[group] {
@@ -65,9 +89,16 @@ fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, [bool; 4])>>
             }
         }
         *last = Some((generation, saved.unwrap_or(hidden)));
-    } else if *last != Some((generation, hidden)) {
+        return;
+    }
+    if *last != Some((generation, hidden)) {
         owner.remember("imbuement_tracker", &hidden);
         *last = Some((generation, hidden));
+    }
+    let window = (panel.tracker_open, state.height, state.locked);
+    if *stood != window {
+        owner.remember(WINDOW, &window);
+        *stood = window;
     }
 }
 #[allow(clippy::too_many_arguments)] // Projection owns the retained window, its timers and its dock together.
@@ -212,7 +243,11 @@ fn build(
                 } else {
                     px(176.)
                 },
-                height: px(if state.fold { 19. } else { 218. }),
+                height: px(if state.fold {
+                    19.
+                } else {
+                    state.height.unwrap_or(dock::HEIGHT)
+                }),
                 flex_shrink: 0.,
                 padding: UiRect::new(px(4.), px(4.), px(0.), px(4.)),
                 flex_direction: FlexDirection::Column,
@@ -220,7 +255,8 @@ fn build(
             },
         ))
         .id();
-    dock::header(commands, skins, root, generation, serial, state.fold);
+    dock::header(commands, skins, root, generation, serial, state);
+    dock::edge(commands, root, state);
     let menu = commands
         .spawn(sheet::styled(
             "imbuement_tracker.menu",
@@ -400,11 +436,11 @@ fn compact_text(text: String) -> String {
                     "Refreshing equipment…"
                 }
             }
-            "Times are server-reported whole minutes while fighting." => {
+            "Times are server-reported combat durations." => {
                 if pl {
-                    "Czas walki w minutach."
+                    "Czas walki według serwera."
                 } else {
-                    "Combat time in minutes."
+                    "Server combat time."
                 }
             }
             _ => line,

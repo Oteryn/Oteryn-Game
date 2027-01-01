@@ -84,7 +84,11 @@ fn late_target_inspection_and_refusal_do_not_overwrite_newer_battle_selection()
             command_id: 2,
             server_sequence: 2,
             status: oteryn_session::CommandStatus::Accepted,
-            payload: encode_reply(&accepted).map_err(|error| format!("{error:?}"))?,
+            payload: oteryn_client_ui::inspection::encode_player_reply(
+                &accepted,
+                Some("You see Test."),
+            )
+            .map_err(|error| format!("{error:?}"))?,
         },
     );
     outbox.discovery_result(
@@ -97,6 +101,12 @@ fn late_target_inspection_and_refusal_do_not_overwrite_newer_battle_selection()
         },
     );
     assert_eq!(link.inspection_panel().reply, Some(accepted));
+    assert_eq!(
+        link.inspection_panel().player_description.as_deref(),
+        Some("You see Test.")
+    );
+    assert!(link.inspect(first));
+    assert!(link.inspection_panel().player_description.is_none());
     Ok(())
 }
 

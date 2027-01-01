@@ -27,9 +27,14 @@ impl DurabilityRoot {
     ) -> Result<Projection> {
         let definition = definition.ok_or_else(invalid)?;
         self.market_projection_by(
-            authority, node, fence, Some(definition), (town, page, Vec::new()),
+            authority,
+            node,
+            fence,
+            Some(definition),
+            (town, page, Vec::new()),
             tokio::time::Instant::now() + super::MARKET_REQUEST_BUDGET,
-        ).await
+        )
+        .await
     }
 
     pub async fn market_projection_by(

@@ -26,7 +26,9 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 fn id(text: &str) -> Result<[u8; 16], Box<dyn std::error::Error>> {
-    hex(text).try_into().map_err(|_| "capture id is not 16 bytes".into())
+    hex(text)
+        .try_into()
+        .map_err(|_| "capture id is not 16 bytes".into())
 }
 
 fn text(hex: &[u8]) -> String {
@@ -34,7 +36,8 @@ fn text(hex: &[u8]) -> String {
 }
 
 fn summary(house: &str, acl_revision: u64) -> wire::HouseSummary {
-    wire::HouseSummary { details: None,
+    wire::HouseSummary {
+        details: None,
         house: house.into(),
         kind: wire::HouseKind::PrivateHouse,
         state: 1,
@@ -131,7 +134,10 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     };
     assert_eq!((command.capability, command.kind), (49, 56));
     if let Some(request) = &capture.request {
-        assert_eq!(&command.payload, request, "client request differs from the accepted one");
+        assert_eq!(
+            &command.payload, request,
+            "client request differs from the accepted one"
+        );
     }
     assert_eq!(
         wire::decode_house_intent(&command.payload).map_err(|error| format!("{error:?}"))?,
@@ -139,6 +145,7 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
             world: capture.world,
             house: capture.house.clone(),
             action: wire::HouseAction::Acl {
+                names: Vec::new(),
                 subowners: false,
                 revision: capture.page_acl_revision,
                 members: vec![capture.member],
@@ -149,7 +156,10 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     let panel = link.house_panel();
     assert!(panel.model.pending.is_none());
     assert_eq!(panel.model.feedback, "House updated");
-    assert_eq!(panel.model.page.rows[position].acl_revision, capture.acl_revision);
+    assert_eq!(
+        panel.model.page.rows[position].acl_revision,
+        capture.acl_revision
+    );
     assert!(capture.acl_revision > capture.page_acl_revision);
 
     // The stale refusal (disposition 3) answers a resend of the update and changes nothing.
@@ -165,7 +175,10 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
         panel.model.feedback,
         "The server refused the action: catalogue changed; refresh before retrying"
     );
-    assert_eq!(panel.model.page.rows[position].acl_revision, capture.acl_revision);
+    assert_eq!(
+        panel.model.page.rows[position].acl_revision,
+        capture.acl_revision
+    );
     Ok(())
 }
 
@@ -185,8 +198,7 @@ fn guildhall_bid_dispositions_reach_player_feedback() -> Result<(), Box<dyn std:
     let Some(query) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("catalogue query was not enqueued".into());
     };
-    let page = wire::encode_house_page(&[row], None, true)
-        .map_err(|error| format!("{error:?}"))?;
+    let page = wire::encode_house_page(&[row], None, true).map_err(|error| format!("{error:?}"))?;
     outbox.properties_result(&query, &reply(&page));
 
     link.house_edit(2, "1".into());
@@ -195,7 +207,10 @@ fn guildhall_bid_dispositions_reach_player_feedback() -> Result<(), Box<dyn std:
         (D::NotGuildLeader, "only the guild leader can bid"),
         (D::GuildInactive, "guild is inactive"),
         (D::GuildAlreadyHasHall, "guild already owns a guildhall"),
-        (D::GuildAlreadyBidding, "guild is already bidding on a guildhall"),
+        (
+            D::GuildAlreadyBidding,
+            "guild is already bidding on a guildhall",
+        ),
         (D::StaleLeader, "guild leadership changed"),
         (D::NoChange, "No changes were made"),
     ] {
@@ -397,7 +412,7 @@ fn house_gap_0515_guild_acl() -> Result<(), WireError> {
                 world: WORLD,
                 house: HOUSE.into(),
                 action: wire::HouseAction::GuildAcl {
-                ordered: false,
+                    ordered: false,
                     subowners: false,
                     revision: 7,
                     rules: vec!["@Silver Blades".into(), "Vice Leader@Moon Guard".into()]
@@ -435,6 +450,7 @@ fn house_gap_0515_guild_acl() -> Result<(), WireError> {
 
 fn acl_snapshot(revision: u64, guild_selectors: Option<Vec<String>>) -> Result<Vec<u8>, WireError> {
     wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+        member_names: Vec::new(),
         revision,
         members: vec![],
         guild_selectors,
@@ -527,6 +543,7 @@ fn missing_guild_acl_snapshot_blocks_save(
         .map_err(|error| format!("{error:?}"))?;
         let expected = if kind == 56 {
             wire::HouseAction::Door {
+                names: Vec::new(),
                 ordered: false,
                 x: 101,
                 y: 200,

@@ -1,7 +1,7 @@
 //! Read the existing once-claim owner; a gate never creates a shadow quest track.
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 
 impl DurabilityRoot {
     /// Resolve the destination definition for a canonical chest USE under the current
@@ -16,7 +16,8 @@ impl DurabilityRoot {
         claim: TypedDefinitionRef,
         cooldown_hours: Option<std::num::NonZeroU16>,
     ) -> Result<TypedDefinitionRef> {
-        let (world, channel) = scope_of(&fence).map_err(|_| RewardClaimMintError::AuthorityRejected)?;
+        let (world, channel) =
+            scope_of(&fence).map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
@@ -73,7 +74,6 @@ impl DurabilityRoot {
             .await?
     }
 
-
     /// Current fenced presence of one exact RewardClaim. This read writes no row.
     pub async fn reward_claim_is_claimed(
         &self,
@@ -82,7 +82,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         claim: String,
     ) -> Result<bool> {
-        self.reward_claimed_before_use(authority, node, fence, claim, None).await
+        self.reward_claimed_before_use(authority, node, fence, claim, None)
+            .await
     }
 
     /// Let the original USE reach the writer for exact receipt validation on replay.

@@ -14,7 +14,13 @@ pub(in crate::durability) async fn completed_areas(
     character: CharacterId,
     membership: &[(u32, u32)],
 ) -> Result<BTreeSet<u32>, DurabilityError> {
-    areas_from(tx, character, membership, concat!(progress_sql!(), " FOR SHARE")).await
+    areas_from(
+        tx,
+        character,
+        membership,
+        concat!(progress_sql!(), " FOR SHARE"),
+    )
+    .await
 }
 
 async fn areas_from(
@@ -25,7 +31,8 @@ async fn areas_from(
 ) -> Result<BTreeSet<u32>, DurabilityError> {
     let row = sqlx::query(statement)
         .bind(character.as_bytes().as_slice())
-        .fetch_optional(&mut **tx).await?;
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(row) = row else {
         return Ok(BTreeSet::new());
     };
@@ -41,7 +48,10 @@ async fn areas_from(
         let discovered = progress.subareas.get(subarea).is_some_and(|p| p.discovered);
         *completed.entry(*area).or_insert(true) &= discovered;
     }
-    Ok(completed.into_iter().filter_map(|(area, done)| done.then_some(area)).collect())
+    Ok(completed
+        .into_iter()
+        .filter_map(|(area, done)| done.then_some(area))
+        .collect())
 }
 
 impl DurabilityRoot {
@@ -54,16 +64,21 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         membership: &[(u32, u32)],
     ) -> Result<BTreeSet<u32>, CharacterProgressionError> {
-        let recovery = authority.record_for(self)
+        let recovery = authority
+            .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let membership = membership.to_vec();
-        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
-            if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
-                return Ok(Err(error));
-            }
-            let areas = areas_from(tx, fence.character_id, &membership, progress_sql!()).await?;
-            Ok(Ok(areas))
-        })).await?
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                let areas =
+                    areas_from(tx, fence.character_id, &membership, progress_sql!()).await?;
+                Ok(Ok(areas))
+            })
+        })
+        .await?
     }
 }

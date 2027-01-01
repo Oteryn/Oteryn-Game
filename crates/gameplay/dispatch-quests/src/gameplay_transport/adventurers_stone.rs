@@ -40,6 +40,9 @@ pub fn adventurers_stone_content_invariants() {
     assert!(STONE.temples.windows(2).all(|w| w[0].0 < w[1].0));
 }
 
+/// Crystal `CONST_ME_POFF`, shown where the stone refuses (adventurers_stone.lua:56-58).
+const REFUSED_EFFECT: u16 = 3;
+
 pub fn tile(at: MovementLocalPosition) -> Option<TilePos> {
     Some(TilePos {
         x: u16::try_from(at.x).ok()?,
@@ -107,6 +110,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .map_err(|_| UseDisposition::Rejected)?;
             let at = expected.position();
             let source = tile(at).ok_or_else(|| self.refuse_stone(session))?;
+            let refuse = || {
+                let _ = map.facts.emit_movement_effect(source, REFUSED_EFFECT);
+                self.refuse_stone(session)
+            };
             let zones = self.movement_cells().spell_tiles().lookup(
                 self.movement_cells().scope(),
                 crate::content::LogicalCell {
@@ -131,7 +138,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 || map.facts.house_tile(source)
                 || !zones.is_ok_and(|zone| zone.flags().protection_zone)
             {
-                return Err(self.refuse_stone(session));
+                return Err(refuse());
             }
             let town = town
                 .filter(|town| {
@@ -141,7 +148,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .town(*town)
                         .is_some_and(|area| area.temple.is_some())
                 })
-                .ok_or_else(|| self.refuse_stone(session))?;
+                .ok_or_else(refuse)?;
             (expected, town)
         };
         let id = CommandId::new(command.command_id).map_err(|_| UseDisposition::Rejected)?;

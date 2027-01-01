@@ -317,7 +317,7 @@ impl RenderedRow {
         match self.line.as_ref()? {
             ChatLine::Local {
                 speaker_name, mode, ..
-            } if *mode != oteryn_session::ChatSpeechMode::MonsterSay => Some(speaker_name),
+            } if !mode.is_monster() => Some(speaker_name),
             ChatLine::Private { speaker_name, .. } => {
                 Some(self.recipient.as_deref().unwrap_or(speaker_name))
             }

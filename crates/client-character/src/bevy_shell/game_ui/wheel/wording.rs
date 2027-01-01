@@ -1,5 +1,6 @@
 //! The words, numbers and drawn gems the three tabs share.
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as words;
 use bevy::{
     asset::RenderAssetUsages,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -8,7 +9,74 @@ use bevy::{
 pub(super) const QUALITIES: [&str; 3] = ["Lesser", "Regular", "Greater"];
 pub(super) const GRADES: [&str; 4] = ["I", "II", "III", "IV"];
 
-pub(super) fn gem_name(quality: u8) -> String {
+/// The names of the three gems and the item number of the lesser one.
+type GemItems = ([&'static str; 3], u32);
+static ITEMS: [(&str, GemItems); 5] = [
+    (
+        "knight",
+        (
+            [
+                "Lesser Guardian Gem",
+                "Guardian Gem",
+                "Greater Guardian Gem",
+            ],
+            44602,
+        ),
+    ),
+    (
+        "paladin",
+        (
+            [
+                "Lesser Marksman Gem",
+                "Marksman Gem",
+                "Greater Marksman Gem",
+            ],
+            44605,
+        ),
+    ),
+    (
+        "sorcerer",
+        (["Lesser Sage Gem", "Sage Gem", "Greater Sage Gem"], 44608),
+    ),
+    (
+        "druid",
+        (
+            ["Lesser Mystic Gem", "Mystic Gem", "Greater Mystic Gem"],
+            44611,
+        ),
+    ),
+    (
+        "monk",
+        (
+            [
+                "Lesser Spiritualist Gem",
+                "Spiritualist Gem",
+                "Greater Spiritualist Gem",
+            ],
+            49371,
+        ),
+    ),
+];
+/// The gems of the character's vocation, once the server told it.
+fn items(panel: &WheelPanel) -> Option<&'static GemItems> {
+    let vocation = gems::current(panel)?.vocation.to_ascii_lowercase();
+    ITEMS
+        .iter()
+        .find(|(name, _)| vocation.contains(name))
+        .map(|(_, gems)| gems)
+}
+/// The gem as the item in the backpack looks; the client's own drawing where it has no picture.
+pub(super) fn gem_item(panel: &WheelPanel, quality: u8) -> Option<Picture> {
+    let (_, first) = items(panel)?;
+    let key = format!("oteryn:item.tibia.i{}", first + u32::from(quality.min(2)));
+    Some(Picture::item_key(&key, 1)).filter(|picture| *picture != Picture::Unknown)
+}
+
+pub(super) fn gem_name(panel: &WheelPanel, quality: u8) -> String {
+    let item = items(panel).and_then(|(names, _)| names.get(usize::from(quality)));
+    if let Some(name) = item {
+        return (*name).to_owned();
+    }
     let quality = QUALITIES.get(usize::from(quality)).copied();
     lfmt!(
         "{} Gem",
@@ -108,33 +176,107 @@ pub fn effects(panel: &WheelPanel, (kind, id): Modifier, grade: u8) -> Vec<Strin
         .iter()
         .filter_map(|effect| {
             let value = *effect.values.get(usize::from(grade))?;
-            let sign = if value < 0 { '-' } else { '+' };
-            let mut number = format!("{sign}{}", value.unsigned_abs() / 1000);
-            let rest = value.unsigned_abs() % 1000;
-            if rest != 0 {
-                number.push_str(format!(".{rest:03}").trim_end_matches('0'));
-            }
-            let unit = match effect.unit {
-                0 => "%",
-                1 => "",
-                2 => " s",
-                _ => tr!(" points"),
-            };
-            let name = if effect
-                .name
-                .replace('_', "")
-                .eq_ignore_ascii_case("MasteryIncrease")
-            {
-                tr!("Revelation Mastery").to_owned()
-            } else {
-                effect.name.replace('_', " ")
-            };
-            let mut line = format!("{number}{unit} {name}");
-            if !effect.target.is_empty() {
-                line.push_str(&format!(" ({})", effect.target.replace('_', " ")));
-            }
-            Some(line)
+            Some(effect_line(
+                &effect.name,
+                &effect.target,
+                effect.unit,
+                value,
+            ))
         })
+        .collect()
+}
+
+/// The name of a mod with its grade, and what it gives at that grade.
+pub(super) fn told(panel: &WheelPanel, modifier: Modifier) -> String {
+    let grade = active_grade(panel, modifier);
+    let mut text = format!(
+        "{} ({})",
+        modifier_name(panel, modifier),
+        GRADES[usize::from(grade)]
+    );
+    for line in effects(panel, modifier, grade) {
+        text.push('\n');
+        text.push_str(&line);
+    }
+    text
+}
+
+/// One effect of a mod, such as "+1.5% Fire Resistance".
+fn effect_line(name: &str, target: &str, unit: u8, value: i64) -> String {
+    let (name, lowers) = effect_name(name);
+    // "-900 s Cooldown": the server sends by how much a cooldown gets shorter.
+    let sign = if (value < 0) == lowers { '+' } else { '-' };
+    let mut number = format!("{sign}{}", value.unsigned_abs() / 1000);
+    let rest = value.unsigned_abs() % 1000;
+    if rest != 0 {
+        number.push_str(format!(".{rest:03}").trim_end_matches('0'));
+    }
+    let unit = match unit {
+        0 => "%",
+        1 => "",
+        2 => " s",
+        _ => tr!(" points"),
+    };
+    let mut line = format!("{number}{unit} {name}");
+    if !target.is_empty() {
+        line.push_str(&format!(" ({})", target.replace('_', " ")));
+    }
+    line
+}
+/// The words for an effect, and whether its value is taken away.
+fn effect_name(name: &str) -> (String, bool) {
+    let key = name.replace('_', " ").to_ascii_lowercase();
+    let known = match key.as_str() {
+        "mastery increase" | "masteryincrease" | "revelation mastery points" => {
+            tr!("Revelation Mastery")
+        }
+        "life leech" => tr!("Life Leech"),
+        "mana leech" => tr!("Mana Leech"),
+        "critical extra damage" => tr!("Critical Extra Damage"),
+        "dodge" => tr!("Dodge"),
+        "momentum chance" => words("Momentum", "Rozpęd"),
+        "base damage bonus" => words("Base Damage", "Obrażenia bazowe"),
+        "base healing bonus" => words("Base Healing", "Leczenie bazowe"),
+        "cooldown reduction" => return (tr!("Cooldown").to_owned(), true),
+        _ => return (name.replace('_', " "), false),
+    };
+    (known.to_owned(), false)
+}
+
+/// What the mods of all gems in open vessels give together, one line for each kind of effect.
+pub fn gem_totals(panel: &WheelPanel) -> Vec<String> {
+    let Some(reply) = gems::current(panel) else {
+        return Vec::new();
+    };
+    let mut sums: Vec<(&str, &str, u8, i64)> = Vec::new();
+    let held = vessels(panel)
+        .into_iter()
+        .filter(|vessel| vessel.open)
+        .filter_map(|vessel| gem(panel, vessel.gem?))
+        .flat_map(modifiers);
+    for (kind, id) in held {
+        let grade = usize::from(active_grade(panel, (kind, id)));
+        let found = reply
+            .modifiers
+            .iter()
+            .find(|modifier| modifier.kind == kind && modifier.id == id);
+        for effect in found.into_iter().flat_map(|modifier| &modifier.effects) {
+            let value = effect.values.get(grade).copied().unwrap_or_default();
+            if value == 0 {
+                continue;
+            }
+            let (name, target) = (effect.name.as_str(), effect.target.as_str());
+            match sums
+                .iter_mut()
+                .find(|sum| (sum.0, sum.1, sum.2) == (name, target, effect.unit))
+            {
+                Some(sum) => sum.3 = sum.3.saturating_add(value),
+                None => sums.push((name, target, effect.unit, value)),
+            }
+        }
+    }
+    sums.into_iter()
+        .map(|(name, target, unit, value)| effect_line(name, target, unit, value))
         .collect()
 }
 
@@ -210,10 +352,10 @@ impl Vessel {
             }
             None => lfmt!("{name}\nEmpty", name = name),
             Some(gem) => {
-                let mut text = gem_name(gem.quality);
+                let mut text = gem_name(panel, gem.quality);
                 for modifier in modifiers(gem) {
                     text.push('\n');
-                    text.push_str(&modifier_name(panel, modifier));
+                    text.push_str(&told(panel, modifier));
                 }
                 text
             }

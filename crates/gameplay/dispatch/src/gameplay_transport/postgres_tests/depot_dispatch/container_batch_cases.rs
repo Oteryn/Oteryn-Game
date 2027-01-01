@@ -28,7 +28,9 @@ fn managed_container_move_postgres_dispatch_confirms_recursive_plan_and_conserve
 
 #[test]
 fn managed_container_move_postgres_prefers_armor_over_equipment() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
     run_case(admin, Mode::ManagedArmor, Some(EntitlementState::Active))
 }
 
@@ -52,7 +54,11 @@ pub(super) async fn nest_fixture(pool: &sqlx::PgPool, bag: [u8; 16], item: [u8; 
     let inserted = sqlx::query(
         "WITH old AS (DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid             RETURNING item_instance_id,world_id,placed_transaction_id)          INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)          SELECT item_instance_id,world_id,encode($2,'hex')::uuid,1,placed_transaction_id FROM old",
     ).bind(item.as_slice()).bind(bag.as_slice()).execute(&mut *tx).await?;
-    assert_eq!(inserted.rows_affected(), 1, "the fixture must nest a live stack");
+    assert_eq!(
+        inserted.rows_affected(),
+        1,
+        "the fixture must nest a live stack"
+    );
     tx.commit().await?;
     Ok(())
 }
@@ -169,8 +175,12 @@ pub(super) async fn exercise(
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("DELETE FROM game_item_bindings WHERE item_instance_id=encode($1,'hex')::uuid")
-                .bind(bound.as_slice()).execute(&mut *tx).await?;
+            sqlx::query(
+                "DELETE FROM game_item_bindings WHERE item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(bound.as_slice())
+            .execute(&mut *tx)
+            .await?;
             tx.commit().await?;
             3
         };

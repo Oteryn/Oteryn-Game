@@ -51,7 +51,9 @@ fn public_badge_visibility_caller_waits_for_server_and_filters_confirmed_state()
         }
     );
     assert!(
-        link.cyclopedia_character_panel().server_hidden_badges.is_empty(),
+        link.cyclopedia_character_panel()
+            .server_hidden_badges
+            .is_empty(),
         "no optimistic visibility change"
     );
     outbox.cyclopedia_character_result(&reply(vec![Badge::FledgelingHero])?);
@@ -73,8 +75,15 @@ fn public_badge_visibility_caller_waits_for_server_and_filters_confirmed_state()
         command_id: 2,
         server_sequence: 2,
     });
-    assert!(link.cyclopedia_character_panel().server_hidden_badges.contains(&1));
-    assert!(link.cyclopedia_character_panel().hidden_badges.contains(&1), "server visibility updates preserve local hiding");
+    assert!(
+        link.cyclopedia_character_panel()
+            .server_hidden_badges
+            .contains(&1)
+    );
+    assert!(
+        link.cyclopedia_character_panel().hidden_badges.contains(&1),
+        "server visibility updates preserve local hiding"
+    );
     lock(&outbox.0)
         .cyclopedia_character
         .change_target(Some([7; 16]));

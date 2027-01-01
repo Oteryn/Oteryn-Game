@@ -12,6 +12,8 @@ pub struct PreyPanel {
     pub selected: bool,
     pub open: bool,
     pub pending: Option<prey::Request>,
+    /// The pending question is the open window's own read, which the player did not ask for.
+    pub quiet: bool,
     pub confirmed: Option<prey::Reply>,
     pub candidate: [Option<u8>; 3],
     pub offered_slot: Option<u8>,

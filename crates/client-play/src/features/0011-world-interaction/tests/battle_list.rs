@@ -26,7 +26,7 @@ fn battle_list_look_sends_the_visible_creature_position() -> Result<(), Box<dyn 
     Ok(())
 }
 
-fn battle_list_creature(detail: oteryn_session::EntityDetail) -> WorldSpatialEntity {
+pub(super) fn battle_list_creature(detail: oteryn_session::EntityDetail) -> WorldSpatialEntity {
     WorldSpatialEntity {
         motion: None,
         display_name: None,

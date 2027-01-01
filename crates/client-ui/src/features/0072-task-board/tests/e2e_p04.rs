@@ -381,6 +381,9 @@ fn verify_rendered_shop(text: &str, reply: &Reply) -> Result<(), Error> {
             Some(shortfall) if shortfall > 0 => format!("{shortfall} points short"),
             _ => "Available — server confirms purchase".into(),
         };
+        if offer.kind == 4 {
+            return format!("Shop {} — {label}\n  Bought 0 of 50\n  {} task points — {availability}\n", offer.index+1, offer.price);
+        }
         format!("Shop {} — {label}\n  Reward {} / {} (addon {})\n  {} task points — {availability}\n",
             offer.index + 1, offer.primary, offer.secondary, offer.addon, offer.price)
     }).collect::<String>();

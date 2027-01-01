@@ -47,7 +47,9 @@ impl DurabilityRoot {
             }
         }
 
-        let clock = self.fixture_quest_clock().ok_or(DurabilityError::InvalidStoredState)?;
+        let clock = self
+            .fixture_quest_clock()
+            .ok_or(DurabilityError::InvalidStoredState)?;
         self.set_test_quest_clock(unix_seconds)?;
         Ok(ResetClock(Arc::clone(clock)))
     }

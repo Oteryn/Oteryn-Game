@@ -260,6 +260,7 @@ impl Stepper for Peer {
                 definition_revision: "r1".into(),
                 quantity: 12,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: None,
             }],
         };
@@ -311,13 +312,13 @@ impl Stepper for Peer {
         }
         if self.amount_limit {
             match intent.action {
-                stash::StashAction::Browse => reply.rows[0].quantity = 5_000,
+                stash::StashAction::Browse => reply.rows[0].quantity = 55_000,
                 stash::StashAction::Stow(handle) => {
                     assert_eq!(self.carried.map(|item| item.handle), Some(handle));
                     reply.outcome = stash::StashOutcome::AmountLimit;
                 }
                 stash::StashAction::Withdraw { row, amount } => {
-                    assert_eq!((row, amount), ([7; 16], 2_100));
+                    assert_eq!((row, amount), ([7; 16], 50_100));
                     reply.outcome = stash::StashOutcome::AmountLimit;
                 }
                 _ => return Err(SessionError::SessionUnusable),
@@ -623,9 +624,9 @@ fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), 
                     (
                         Intent::Withdraw {
                             row: 0,
-                            amount: 2_100,
+                            amount: 50_100,
                         },
-                        "You can only withdraw up to 20 stacks at a time from the stash.",
+                        "You can only withdraw up to 500 stacks at a time from the stash.",
                     ),
                 ] {
                     link.stash_request(intent);

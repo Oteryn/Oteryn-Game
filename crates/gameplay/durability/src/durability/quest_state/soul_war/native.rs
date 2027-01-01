@@ -16,13 +16,9 @@ pub async fn soul_war_experience_in_transaction(
     creature: &str,
     raw_experience: i64,
 ) -> Result<i64> {
-    let [experience] = soul_war_experience_for_shares_in_transaction(
-        tx,
-        character,
-        creature,
-        [raw_experience],
-    )
-    .await?;
+    let [experience] =
+        soul_war_experience_for_shares_in_transaction(tx, character, creature, [raw_experience])
+            .await?;
     Ok(experience)
 }
 

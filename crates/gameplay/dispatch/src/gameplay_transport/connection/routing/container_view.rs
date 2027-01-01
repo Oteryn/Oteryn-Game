@@ -44,7 +44,21 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         ) {
             (Some(views), Some(view), Ok(intent)) => {
                 let before = views.containers();
-                let decided = match views.plan(view, intent) {
+                let plan = if let wire::ContainerViewIntent::OpenDestination { obtain, category } =
+                    intent
+                {
+                    let selected = admitted.continuity.selected_capabilities;
+                    if !selected.contains(wire::CAPABILITY_CONTAINER_TREE_V1)
+                        || !selected.contains(oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1)
+                    {
+                        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+                    }
+                    let bag = Box::pin(authority.quick_loot_bag(*admitted, obtain, category)).await;
+                    Ok(views.plan_destination(bag))
+                } else {
+                    views.plan(view, intent)
+                };
+                let decided = match plan {
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
                         let observation =

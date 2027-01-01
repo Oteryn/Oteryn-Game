@@ -462,6 +462,7 @@ mod tests {
     #[test]
     fn house_acl_rules_reply_requires_request_and_capability() -> Result<(), String> {
         let snapshot = house::HouseAclSnapshot {
+            member_names: Vec::new(),
             revision: 7,
             members: vec![],
             guild_selectors: None,

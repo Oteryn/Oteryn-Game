@@ -39,6 +39,31 @@ pub fn decode_mana_shield_remaining(payload: &[u8]) -> Option<u32> {
     Some(u32::from_le_bytes(payload.try_into().ok()?))
 }
 
+/// Command 6372 can opt in to an atomic remaining/maximum sample.
+pub const MANA_SHIELD_WITH_MAXIMUM: &[u8] = &[1];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManaShieldStatus {
+    pub remaining: u32,
+    /// Absent only on the legacy four-byte response.
+    pub maximum: Option<u32>,
+}
+
+pub fn decode_mana_shield_status(payload: &[u8]) -> Option<ManaShieldStatus> {
+    let (amount, tail) = payload.split_at_checked(4)?;
+    let remaining = decode_mana_shield_remaining(amount)?;
+    let maximum = if tail.is_empty() {
+        None
+    } else {
+        let maximum = decode_mana_shield_remaining(tail)?;
+        if remaining > maximum || (remaining == 0 && maximum != 0) {
+            return None;
+        }
+        Some(maximum)
+    };
+    Some(ManaShieldStatus { remaining, maximum })
+}
+
 /// SPELL-D7 bound. The canonical worst case is 26 bytes: `spell` (1 tag + 5-byte uint32 varint = 6),
 /// `target` (1 + 1 = 2), `target_position` (1 tag + 1 length + x 6 + y 6 + Global floor 2 = 16) and
 /// `aim_at_target` (1 + 1 = 2). WU26-14 `aim_mode` (1 + 1 = 2) excludes `aim_at_target`, so with
@@ -690,6 +715,40 @@ fn check_death_occurrence(vitals: &ActorVitals) -> Result<(), ActorSpellError> {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    #[test]
+    fn mana_shield_distinguishes_legacy_capacity_and_expiry() {
+        assert_eq!(
+            decode_mana_shield_status(&[60, 0, 0, 0]),
+            Some(ManaShieldStatus {
+                remaining: 60,
+                maximum: None
+            })
+        );
+        assert_eq!(
+            decode_mana_shield_status(&[60, 0, 0, 0, 80, 0, 0, 0]),
+            Some(ManaShieldStatus {
+                remaining: 60,
+                maximum: Some(80)
+            })
+        );
+        assert_eq!(
+            decode_mana_shield_status(&[0; 8]),
+            Some(ManaShieldStatus {
+                remaining: 0,
+                maximum: Some(0)
+            })
+        );
+        for invalid in [
+            &[][..],
+            &[1; 5],
+            &[0; 9],
+            &[2, 0, 0, 0, 1, 0, 0, 0],
+            &[0, 0, 0, 0, 1, 0, 0, 0],
+        ] {
+            assert_eq!(decode_mana_shield_status(invalid), None);
+        }
+    }
+
     #[test]
     fn self_origin_requires_selection_and_excludes_position_and_aim_fields() {
         let wire = [8, 1, 16, 4];

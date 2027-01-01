@@ -5,7 +5,7 @@ mod state;
 mod view;
 pub use input::open_key;
 pub use protocol::apply;
-pub use state::NoticePanel;
+pub use state::{GuideProgress, NoticePanel};
 pub use view::{hint_text, panel_text};
 #[cfg(test)]
 mod tests;

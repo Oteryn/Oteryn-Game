@@ -763,6 +763,12 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                     ));
                     return None;
                 }
+                if reason == Refusal::NoAccess && !intent.exit {
+                    // housetile.cpp:80 with tools.cpp:1459.
+                    self.states
+                        .chat
+                        .push_system_feedback(session, "You are not invited.");
+                }
                 return refusal(reason);
             }
         };

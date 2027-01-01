@@ -11,6 +11,9 @@ pub enum Operation {
     RemoveGuild,
     List,
     AddName,
+    GuildList,
+    AddGuildName,
+    SetGuildList,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
@@ -59,10 +62,28 @@ impl Request {
                 guild: None,
                 name: None,
             }),
-            [6, rest @ ..] => {
+            [7] => Some(Self {
+                operation: Operation::GuildList,
+                modes: 0,
+                player: None,
+                guild: None,
+                name: None,
+            }),
+            [9, enabled @ (0 | 1)] => Some(Self {
+                operation: Operation::SetGuildList,
+                modes: *enabled,
+                player: None,
+                guild: None,
+                name: None,
+            }),
+            [tag @ (6 | 8), rest @ ..] => {
                 let name = std::str::from_utf8(rest).ok()?;
                 valid_name(name).then(|| Self {
-                    operation: Operation::AddName,
+                    operation: if *tag == 8 {
+                        Operation::AddGuildName
+                    } else {
+                        Operation::AddName
+                    },
                     modes: 0,
                     player: None,
                     guild: None,
@@ -90,7 +111,7 @@ pub struct PlayerList {
 }
 impl PlayerList {
     pub fn encode(&self) -> Option<Vec<u8>> {
-        if self.modes & !31 != 0 || self.players.len() > 100 {
+        if self.modes & !31 != 0 || self.players.len() > 200 {
             return None;
         }
         let mut bytes = vec![2, self.modes, u8::try_from(self.players.len()).ok()?];
@@ -109,7 +130,7 @@ impl PlayerList {
             return None;
         };
         let mut rest = rest;
-        if modes & !31 != 0 || *count > 100 {
+        if modes & !31 != 0 || *count > 200 {
             return None;
         }
         let mut players = Vec::new();
@@ -222,7 +243,22 @@ mod list_boundary_tests {
             .encode()
             .is_none()
         );
-        assert!(PlayerList::decode(&[2, 0, 101]).is_none());
+        assert!(PlayerList::decode(&[2, 0, 201]).is_none());
+        let mut full = PlayerList {
+            modes: 1,
+            players: (0..200u8).map(|id| ([id; 16], "Guild".into())).collect(),
+        };
+        assert_eq!(
+            PlayerList::decode(&full.encode().ok_or("list")?),
+            Some(full.clone())
+        );
+        full.players.push(([200; 16], "Guild".into()));
+        assert!(full.encode().is_none());
+        assert_eq!(
+            Request::decode(b"\x08Guild").map(|r| r.operation),
+            Some(Operation::AddGuildName)
+        );
+        assert!(Request::decode(&[9, 2]).is_none());
         Ok(())
     }
 }

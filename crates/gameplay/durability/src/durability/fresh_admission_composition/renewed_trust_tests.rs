@@ -203,7 +203,12 @@ impl Login {
     async fn prepare(&self, key_id: &str, account_revision: u64) -> TestResult<Prepared> {
         let subject = self.subject(key_id)?;
         let seal = self.h.recovery.seal_current().map_err(debug)?;
-        let authority = self.h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = self
+            .h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let now = clock(&self.h.pool).await?;
         self.h
             .root
@@ -341,7 +346,12 @@ impl Login {
         inside: impl Fn() + Send + Sync + 'static,
     ) -> TestResult<FreshAdmissionDurableOutcomeV1> {
         let seal = self.h.recovery.seal_current().map_err(debug)?;
-        let authority = self.h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = self
+            .h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         Ok(self
             .commit_on(&self.h.root, &authority, login, inside)
             .await?)
@@ -372,11 +382,16 @@ impl Login {
     async fn assert_refused(&self, login: &Prepared, why: &str) -> TestResult {
         let outcome = self.commit(login).await?;
         assert!(
-            matches!(outcome, FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority),
+            matches!(
+                outcome,
+                FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority
+            ),
             "{why}: {outcome:?}"
         );
         assert_eq!(
-            self.h.count("game_durability_fresh_admission_receipts").await?,
+            self.h
+                .count("game_durability_fresh_admission_receipts")
+                .await?,
             0,
             "{why}"
         );
@@ -390,13 +405,15 @@ impl Login {
             .await?
             .pop()
             .flatten();
-        Ok(match row.map(|row| (row.source.source_revision, row.state)) {
-            None => None,
-            Some((revision, AdmissionAuthorityGuardStateV1::SigningTrust { trusted, .. })) => {
-                Some((revision, trusted))
-            }
-            Some(_) => return Err("not a trust guard".into()),
-        })
+        Ok(
+            match row.map(|row| (row.source.source_revision, row.state)) {
+                None => None,
+                Some((revision, AdmissionAuthorityGuardStateV1::SigningTrust { trusted, .. })) => {
+                    Some((revision, trusted))
+                }
+                Some(_) => return Err("not a trust guard".into()),
+            },
+        )
     }
 
     /// Trust of the committed guard, read without any lock.
@@ -598,7 +615,9 @@ fn login_is_refused_when_its_trust_was_revoked_replaced_or_is_too_old() -> TestR
         // The renewal does not extend the five seconds of the composed observation. The
         // account is read two seconds later, so that it is still young enough.
         let observed_at = clock(&login.h.pool).await?;
-        login.accept(login.trusted(OLD_KEY, 16, observed_at)).await?;
+        login
+            .accept(login.trusted(OLD_KEY, 16, observed_at))
+            .await?;
         login.wait_until(observed_at + 2).await?;
         let prepared = login.prepare(OLD_KEY, 4).await?;
         login
@@ -606,7 +625,9 @@ fn login_is_refused_when_its_trust_was_revoked_replaced_or_is_too_old() -> TestR
             .await?;
         assert_eq!(login.guard(OLD_KEY).await?, Some((17, true)));
         login.wait_until(observed_at + 6).await?;
-        login.assert_refused(&prepared, "older than five seconds").await?;
+        login
+            .assert_refused(&prepared, "older than five seconds")
+            .await?;
         assert!(login.renewed_rows().await?.is_empty());
         Ok(())
     })

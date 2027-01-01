@@ -87,44 +87,43 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let limit = i64::try_from(MAX_CHARACTERS + 1).unwrap_or(i64::MAX);
         self.run_publisher_look(recovery, move |tx| {
-                Box::pin(async move {
-                    let rows = sqlx::query(SNAPSHOT)
-                        .bind(limit)
-                        .fetch_all(&mut **tx)
-                        .await?;
-                    let Some(first) = rows.first() else {
-                        return Ok(Ok(None));
+            Box::pin(async move {
+                let rows = sqlx::query(SNAPSHOT)
+                    .bind(limit)
+                    .fetch_all(&mut **tx)
+                    .await?;
+                let Some(first) = rows.first() else {
+                    return Ok(Ok(None));
+                };
+                let mut snapshot = AccountSnapshot {
+                    account_id: first.try_get("account_id")?,
+                    projection_epoch: match positive(first.try_get("projection_epoch")?) {
+                        Ok(v) => v,
+                        Err(e) => return Ok(Err(e)),
+                    },
+                    projection_revision: match positive(first.try_get("projection_revision")?) {
+                        Ok(v) => v,
+                        Err(e) => return Ok(Err(e)),
+                    },
+                    source_observed_at: first.try_get("observed_at")?,
+                    characters: Vec::with_capacity(rows.len()),
+                };
+                for row in &rows {
+                    let Some(character_id) = row.try_get::<Option<String>, _>("character_id")?
+                    else {
+                        continue;
                     };
-                    let mut snapshot = AccountSnapshot {
-                        account_id: first.try_get("account_id")?,
-                        projection_epoch: match positive(first.try_get("projection_epoch")?) {
-                            Ok(v) => v,
-                            Err(e) => return Ok(Err(e)),
-                        },
-                        projection_revision: match positive(first.try_get("projection_revision")?) {
-                            Ok(v) => v,
-                            Err(e) => return Ok(Err(e)),
-                        },
-                        source_observed_at: first.try_get("observed_at")?,
-                        characters: Vec::with_capacity(rows.len()),
-                    };
-                    for row in &rows {
-                        let Some(character_id) =
-                            row.try_get::<Option<String>, _>("character_id")?
-                        else {
-                            continue;
-                        };
-                        snapshot.characters.push(CharacterSummary {
-                            character_id,
-                            world_id: row.try_get("world_id")?,
-                            name: row.try_get("name")?,
-                            availability: availability(row.try_get("lifecycle")?),
-                        });
-                    }
-                    Ok(Ok(Some(snapshot)))
-                })
+                    snapshot.characters.push(CharacterSummary {
+                        character_id,
+                        world_id: row.try_get("world_id")?,
+                        name: row.try_get("name")?,
+                        availability: availability(row.try_get("lifecycle")?),
+                    });
+                }
+                Ok(Ok(Some(snapshot)))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Clear the account's outbox rows the acknowledged snapshot covers: every

@@ -23,6 +23,7 @@ fn row((name, handle): (&str, u8), quantity: u32) -> StashRow {
         definition_revision: "r1".into(),
         quantity,
         migration_required: false,
+        marketable: None,
         stack_maximum: None,
     }
 }

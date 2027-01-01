@@ -17,7 +17,6 @@
 //! first, charges [`ProficiencyModificationRateCap`](crate::domain::weapon_proficiency::ProficiencyModificationRateCap) only for an unseen occurrence, then
 //! commits through a [`RevisionSlot`](super::character_revision_sequencer::RevisionSlot).
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_forge_dust::{
     ForgeDustOutcome, ForgeDustSpendCause, ForgeDustWriteError, ForgeDustWriteIds,
@@ -45,6 +44,7 @@ use crate::domain::weapon_proficiency::{
     proficiency_modification_active, proficiency_shaping_seed,
 };
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::RuntimeScopeRefV1;
 use sha2::{Digest, Sha256};
 use sqlx::Row;

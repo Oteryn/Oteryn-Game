@@ -3,10 +3,10 @@
 //! metadata, fresh identities, the Inbox destination receipt and tag-4 audit.
 //! No value write opens a second transaction or delegates authority to input.
 
-use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::db::FinalSemanticPass;
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use crate::durability::item_mint::{TypedDefinitionRef, uuid_text};
 use crate::durability::item_mint_audit::{
     self as common, AuditError, OneItemStateV1, OneItemTypedDefinitionRevisionV1,
@@ -119,7 +119,9 @@ fn mint_spec(request: &RewardClaimInboxMintRequest) -> Result<Vec<u8>, RewardCla
             && item.container_capacity == Some(20)
             && item.stack == ItemStackClass::NonStackable
             && output.key_number.is_none();
-        if item.container_slot_equip_pattern || (item.container_capacity.is_some() && !is_gold_pouch) {
+        if item.container_slot_equip_pattern
+            || (item.container_capacity.is_some() && !is_gold_pouch)
+        {
             return Err(RewardClaimInboxError::InvalidPlan);
         }
         let (maximum, _) =

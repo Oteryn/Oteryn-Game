@@ -27,7 +27,7 @@ pub(super) async fn exercise(
         assert_eq!(stack.count.get(), 5);
         let request = MoveRequest {
             source: stack.handle,
-            destination: ItemMoveDestination::Ground(WorldTilePosition { x: 2, y: 0, floor: 7 }),
+            destination: ItemMoveDestination::Ground(WorldTilePosition { x: 30, y: 0, floor: 7 }),
             count: None,
         };
         let ground = async || -> TestResult<Option<i64>> {

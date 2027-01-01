@@ -5,6 +5,9 @@ pub fn panel_text(panel: &Panel) -> String {
     }
     let mut text = lfmt!("Store — Purchase history\r\n{}", panel.feedback);
     if let Some(page) = &panel.page {
+        if let Some(total) = page.total_pages {
+            text.push_str(&format!("\r\nTotal pages: {total}"));
+        }
         if page.entries.is_empty() {
             text.push_str(tr!("\r\nNo purchases on this page"));
         }

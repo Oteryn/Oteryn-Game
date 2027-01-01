@@ -19,12 +19,19 @@ impl BundleHouseCatalogue {
         let mut tiles = Vec::new();
         let visited = bundle::visit(bytes, |_, sector| {
             tiles.extend(
-                sector.tiles.into_iter().filter(|tile| tile.house != 0)
+                sector
+                    .tiles
+                    .into_iter()
+                    .filter(|tile| tile.house != 0)
                     .map(|tile| (sector.floor, tile.x, tile.y, tile.house)),
             );
             Ok(())
         })?;
-        let digest_hex: String = visited.digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let digest_hex: String = visited
+            .digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         Ok(Self {
             digest: visited.digest,
             map_revision: format!("sha256:{digest_hex}"),

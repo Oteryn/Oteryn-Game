@@ -61,6 +61,22 @@ not its sorted wire definition reference. Canary `52550d5e`,
 An optional trusted catalogue `preview` binding selects an admitted item policy,
 cosmetic key or mount key (kind 1/2/3); it changes artwork only, never delivery.
 
+## Product details
+
+Commands 6118 and 6335 accept an opt-in `SBQ2` header with the same fields as `SBQ1`.
+Legacy queries retain the original result. Cursor binding uses the original query
+encoding for both versions. Nonempty detailed pages use `SBR2`. After each pair
+of artwork IDs comes a nonempty UTF-8 description (u16-LE byte length, up to 256
+bytes), a u8 count of up to eight distinct restriction labels (same encoding,
+up to 96 bytes each), and a u64-LE coin shortfall. Empty pages may use `SBR1`.
+The page size limit is unchanged.
+
+Game derives these descriptions from admitted delivery units and services. The
+restriction labels describe catalogue eligibility. The shortfall is the quoted
+coin price minus available coins, floored at zero. It applies only to the coin
+quote. Checkout still verifies eligibility and payment on the selected tender.
+Excluded offers remain excluded.
+
 ## Store Home extension
 
 Capability 586 requires selected STORE_V1 (154). It is offered when the existing

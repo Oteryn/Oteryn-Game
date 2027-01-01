@@ -3,14 +3,14 @@
 //! `data/libs/systems/concoctions.lua:179-205`: instant effect, per-kind 24h cooldown.
 //! Receipt reads are historical evidence, never permission to reset current actor state.
 
-use crate::durability::character_progression::assert_item_only_fence;
-use crate::durability::character_authority::assert_recovery_fence;
-use crate::durability::db::pass_locks::PassKeys;
 use super::super::super::db::{
     begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
 };
 use super::super::*;
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::character_progression::assert_item_only_fence;
 use crate::durability::command_replay::encode_receipt_fence;
+use crate::durability::db::pass_locks::PassKeys;
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 
@@ -59,7 +59,8 @@ impl DurabilityRoot {
         }
         read_fenced_use(self, authority, None, fence, move |connection| {
             Box::pin(async move { read_receipt(connection, fence, command, &wire).await })
-        }).await
+        })
+        .await
     }
 
     async fn find_kooldown_aid_receipt(
@@ -201,15 +202,14 @@ impl DurabilityRoot {
     }
 }
 
-
 async fn read_receipt(
     connection: &mut PgConnection,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     wire: &[u8],
 ) -> Result<bool> {
-                    let matches: Option<bool> = sqlx::query_scalar(
-                        "SELECT (u.character_id=encode($3,'hex')::uuid AND e.original_fence=$4
+    let matches: Option<bool> = sqlx::query_scalar(
+        "SELECT (u.character_id=encode($3,'hex')::uuid AND e.original_fence=$4
                                    AND e.wire_intent=$5) IS TRUE
                            FROM game_item_use_records u
                            LEFT JOIN game_character_concoction_effects e USING(transaction_id)

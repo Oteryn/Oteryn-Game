@@ -161,6 +161,8 @@ pub struct Tile {
     pub disabled: bool,
     pub hover: String,
     pub button: bool,
+    /// The item definition whose value colours the frame around the picture.
+    pub valued: Option<u32>,
 }
 impl Default for Tile {
     fn default() -> Self {
@@ -172,6 +174,7 @@ impl Default for Tile {
             disabled: false,
             hover: String::new(),
             button: false,
+            valued: None,
         }
     }
 }
@@ -198,7 +201,12 @@ pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) 
     if !tile.hover.is_empty() {
         commands.entity(entity).try_insert(HoverText(tile.hover));
     }
-    picture(commands, skins, entity, &tile.picture, tile.size);
+    let drawn = picture(commands, skins, entity, &tile.picture, tile.size);
+    if let Some(definition) = tile.valued {
+        commands
+            .entity(drawn)
+            .try_insert(super::super::projection::ItemValue(definition));
+    }
     if tile.disabled {
         commands.entity(entity).try_insert(InteractionDisabled);
         cover(commands, entity, style::DISABLED_SHADE, Color::NONE, 1);

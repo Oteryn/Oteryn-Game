@@ -195,7 +195,7 @@ fn vampirism_goes_into_slot_two_for_its_price_and_is_cleared_again() -> TestResu
                 &mut live,
                 "Vampirism — tier 3 — 250000 gold (premium required)",
             )?;
-            live.shows("Apply total: 250000 gold + required materials (premium required)")?;
+            live.shows("Converts 25% of damage to hit points.")?;
             for result in [ImbuementResult::InsufficientFunds, ImbuementResult::Ok] {
                 press(&mut live, "Imbue")?;
                 live.shows(

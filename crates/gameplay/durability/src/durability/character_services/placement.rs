@@ -3,8 +3,8 @@
 use super::{DurabilityError, DurabilityRoot, Tx, in_session, trusted_now, world_transfer};
 use crate::durability::SqlxFailureClass;
 use oteryn_admin_contracts::{
-    ErrorCode as E, PlacementOutcome, PlacementParams, PlacementResult, PreviewImpact,
-    Request, digest, effect_intent_digest,
+    ErrorCode as E, PlacementOutcome, PlacementParams, PlacementResult, PreviewImpact, Request,
+    digest, effect_intent_digest,
 };
 
 pub struct PreparedPlacement {
@@ -40,7 +40,13 @@ impl DurabilityRoot {
             .execute(&mut **tx)
             .await?;
         super::lock_service_operation(tx, params.transfer_operation_id.as_str()).await?;
-        super::super::fresh_admission::lock_admission_portfolios(tx, &[params.account_id.as_str()], false, false).await
+        super::super::fresh_admission::lock_admission_portfolios(
+            tx,
+            &[params.account_id.as_str()],
+            false,
+            false,
+        )
+        .await
     }
 
     pub async fn prepare_admin_placement(
@@ -62,8 +68,12 @@ impl DurabilityRoot {
         let Some(generation) = generation else {
             return Err(DurabilityError::Unavailable);
         };
-        let policy_allowed: bool = sqlx::query_scalar("SELECT game_character_lock_placement_policy($1::numeric,$2)")
-            .bind(policy).bind(params.authorization.profile()).fetch_one(&mut **tx).await?;
+        let policy_allowed: bool =
+            sqlx::query_scalar("SELECT game_character_lock_placement_policy($1::numeric,$2)")
+                .bind(policy)
+                .bind(params.authorization.profile())
+                .fetch_one(&mut **tx)
+                .await?;
         if !policy_allowed {
             return Ok(Err(E::AdmForbidden));
         }
@@ -71,16 +81,21 @@ impl DurabilityRoot {
         let native_id_in_use: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT FROM game_character_service_receipts WHERE operation_id=$1::uuid)",
         ).bind(params.transfer_operation_id.as_str()).fetch_one(&mut **tx).await?;
-        if native_id_in_use || super::operation_decided_by_another_profile(tx, params.transfer_operation_id.as_str()).await? {
+        if native_id_in_use
+            || super::operation_decided_by_another_profile(
+                tx,
+                params.transfer_operation_id.as_str(),
+            )
+            .await?
+        {
             return Ok(Err(E::AdmIdempotencyConflict));
         }
-        let closed_attempt: bool = sqlx::query_scalar(
-            "SELECT game_character_placement_has_closed_attempt($1::uuid,$2)",
-        )
-        .bind(params.transfer_operation_id.as_str())
-        .bind(&binding)
-        .fetch_one(&mut **tx)
-        .await?;
+        let closed_attempt: bool =
+            sqlx::query_scalar("SELECT game_character_placement_has_closed_attempt($1::uuid,$2)")
+                .bind(params.transfer_operation_id.as_str())
+                .bind(&binding)
+                .fetch_one(&mut **tx)
+                .await?;
         if closed_attempt {
             return Ok(Err(E::AdmIdempotencyConflict));
         }
@@ -117,22 +132,32 @@ impl DurabilityRoot {
             "SELECT world_id::text,lifecycle,character_revision::text
              FROM game_admin_lock_character_root($1::uuid) WHERE account_id=$2::uuid",
         )
-        .bind(character).bind(account).fetch_optional(&mut **tx).await?;
+        .bind(character)
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
         let Some((current_world, lifecycle, before_revision)) = root else {
             return Ok(Err(E::AdmTargetNotFound));
         };
-        if lifecycle != 1 || current_world != from_world
+        if lifecycle != 1
+            || current_world != from_world
             || before_revision != params.expected_character_revision.as_str()
             || before_revision != params.expected_lifecycle_revision.as_str()
         {
-            return Ok(Err(if request.dry_run { E::AdmPreconditionFailed } else { E::AdmPreviewStale }));
+            return Ok(Err(if request.dry_run {
+                E::AdmPreconditionFailed
+            } else {
+                E::AdmPreviewStale
+            }));
         }
         if in_session(tx, character, account).await? {
             return Ok(Err(E::AdmPreconditionFailed));
         }
         let now = trusted_now(tx, Some(account)).await?;
         let closed: bool = sqlx::query_scalar("SELECT game_account_closure_closed($1::uuid)")
-            .bind(account).fetch_one(&mut **tx).await?;
+            .bind(account)
+            .fetch_one(&mut **tx)
+            .await?;
         if closed {
             return Ok(Err(E::AdmPreconditionFailed));
         }
@@ -146,13 +171,21 @@ impl DurabilityRoot {
                 return Ok(Err(E::AdmPreconditionFailed));
             }
             PlacementOutcome::TransferCharacterChannel {
-                world_id: world.into(), from_channel_id: from_channel.into(), channel_id: channel.into(),
+                world_id: world.into(),
+                from_channel_id: from_channel.into(),
+                channel_id: channel.into(),
             }
         } else {
-            if world_transfer::refusal(self, tx, character, from_world, world, now).await?.is_some() {
+            if world_transfer::refusal(self, tx, character, from_world, world, now)
+                .await?
+                .is_some()
+            {
                 return Ok(Err(E::AdmPreconditionFailed));
             }
-            PlacementOutcome::TransferCharacterWorld { from_world_id: from_world.into(), world_id: world.into() }
+            PlacementOutcome::TransferCharacterWorld {
+                from_world_id: from_world.into(),
+                world_id: world.into(),
+            }
         };
         let Some(destination_fence) = destination_fence(tx, world, channel).await? else {
             return Ok(Err(E::AdmTargetUnavailable));
@@ -162,12 +195,19 @@ impl DurabilityRoot {
         ).bind(character).fetch_optional(&mut **tx).await?;
         let (projection_epoch, projection_revision) = projection(tx, account).await?;
         let result = PlacementResult {
-            account_id: account.into(), character_id: character.into(), recovery_generation: generation, placement,
+            account_id: account.into(),
+            character_id: character.into(),
+            recovery_generation: generation,
+            placement,
             character_revision: successor(&before_revision)?,
             projection_epoch,
             projection_revision: successor(&projection_revision)?,
         };
-        Ok(Ok(PreparedPlacement { result, destination_fence, lease_generation }))
+        Ok(Ok(PreparedPlacement {
+            result,
+            destination_fence,
+            lease_generation,
+        }))
     }
 
     pub async fn commit_admin_placement(
@@ -177,16 +217,22 @@ impl DurabilityRoot {
         agent: &str,
         prepared: PreparedPlacement,
     ) -> Result<PlacementResult, DurabilityError> {
-        let applied: bool = sqlx::query_scalar("SELECT game_admin_apply_character_placement($1,$2)")
-            .bind(sqlx::types::Json(request))
-            .bind(agent)
-            .fetch_one(&mut **tx)
-            .await?;
+        let applied: bool =
+            sqlx::query_scalar("SELECT game_admin_apply_character_placement($1,$2)")
+                .bind(sqlx::types::Json(request))
+                .bind(agent)
+                .fetch_one(&mut **tx)
+                .await?;
         if !applied {
             return Err(DurabilityError::Unavailable);
         }
         let actual = projection(tx, prepared.result.account_id.as_str()).await?;
-        if actual != (prepared.result.projection_epoch.clone(), prepared.result.projection_revision.clone()) {
+        if actual
+            != (
+                prepared.result.projection_epoch.clone(),
+                prepared.result.projection_revision.clone(),
+            )
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
         Ok(prepared.result)
@@ -194,7 +240,10 @@ impl DurabilityRoot {
 }
 
 pub fn placement_lock_busy(error: &DurabilityError) -> bool {
-    matches!(error, DurabilityError::Database(SqlxFailureClass::RetryableStatement))
+    matches!(
+        error,
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
 }
 
 async fn channel_move_allowed(
@@ -215,7 +264,12 @@ async fn channel_move_allowed(
         ) AND NOT game_channel_full($1::uuid,$2::uuid,$4::uuid)
           AND game_channel_switch_lock($1::uuid,$2::uuid,$4::uuid) IS NULL",
     )
-    .bind(character).bind(world).bind(from).bind(to).fetch_one(&mut **tx).await?)
+    .bind(character)
+    .bind(world)
+    .bind(from)
+    .bind(to)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 async fn destination_fence(
@@ -228,8 +282,12 @@ async fn destination_fence(
                 holder_registration_revision::text,publication_revision::text
          FROM game_admin_lock_ready_channel($1::uuid,$2::uuid,true)",
     )
-    .bind(world).bind(channel).fetch_optional(&mut **tx).await?;
-    row.map(|fence| digest(&fence).map_err(|_| DurabilityError::InvalidStoredState)).transpose()
+    .bind(world)
+    .bind(channel)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|fence| digest(&fence).map_err(|_| DurabilityError::InvalidStoredState))
+        .transpose()
 }
 
 async fn projection(tx: &mut Tx<'_>, account: &str) -> Result<(String, String), DurabilityError> {
@@ -242,6 +300,10 @@ async fn projection(tx: &mut Tx<'_>, account: &str) -> Result<(String, String), 
 }
 
 fn successor(revision: &str) -> Result<String, DurabilityError> {
-    revision.parse::<u64>().ok().and_then(|v| v.checked_add(1))
-        .map(|v| v.to_string()).ok_or(DurabilityError::InvalidStoredState)
+    revision
+        .parse::<u64>()
+        .ok()
+        .and_then(|v| v.checked_add(1))
+        .map(|v| v.to_string())
+        .ok_or(DurabilityError::InvalidStoredState)
 }

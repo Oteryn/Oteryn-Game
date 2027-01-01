@@ -10,7 +10,8 @@ pub(super) async fn prepare(
     cannon: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
 ) -> Result<Option<ActionPlan>, DurabilityError> {
     use oteryn_protocol_oteryn::world_object::decode_use_intent_target;
-    if definition.production_key != super::super::item_loop_move::first_move_decay::MIMAR_CRYSTAL_KEY
+    if definition.production_key
+        != super::super::item_loop_move::first_move_decay::MIMAR_CRYSTAL_KEY
         || request.target.is_some()
         || !decode_use_intent_target(&[4, 15], &request.intent)
             .is_ok_and(|intent| intent.use_with == Some(cannon))

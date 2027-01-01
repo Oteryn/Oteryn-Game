@@ -5,8 +5,7 @@ use crate::charm_wire::{push_message_field, push_varint_field, read_bytes, read_
 
 pub const CAPABILITY_SPECTATE_V1: u32 = 33;
 pub const OBSERVER_MESSAGE_TYPE: u64 = 15;
-pub const COMMAND_TYPE_OBSERVE_GRANT_SET: u32 = 34;
-pub const COMMAND_TYPE_OBSERVE_GRANT_REVOKE: u32 = 35;
+// Command IDs 34 and 35 remain reserved until observer grants have a server route.
 pub const STATE_DOMAIN_OBSERVE_TARGET: u32 = 25;
 pub const CODE_BYTES: usize = 16;
 

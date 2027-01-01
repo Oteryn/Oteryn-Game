@@ -1,4 +1,4 @@
-use oteryn_client_runtime::combat::EntityRef;
+use oteryn_client_runtime::{combat::EntityRef, raw_feature::live_status::ManaShieldStatus};
 
 #[derive(Debug, Clone, Copy)]
 pub enum QueryError {
@@ -14,7 +14,7 @@ pub struct ActorLiveState {
     pub follow_pending: bool,
     pub shield_pending: bool,
     pub follow: Option<Result<Option<EntityRef>, QueryError>>,
-    pub shield: Option<Result<u32, QueryError>>,
+    pub shield: Option<Result<ManaShieldStatus, QueryError>>,
 }
 
 impl ActorLiveState {
@@ -24,7 +24,7 @@ impl ActorLiveState {
         }
     }
 
-    pub fn finish_shield(&mut self, capacity: Result<u32, QueryError>) {
+    pub fn finish_shield(&mut self, capacity: Result<ManaShieldStatus, QueryError>) {
         if std::mem::take(&mut self.shield_pending) {
             self.shield = Some(capacity);
         }
@@ -34,10 +34,10 @@ impl ActorLiveState {
         self.follow.and_then(Result::ok).flatten()
     }
 
-    pub fn shield_capacity(&self) -> Option<u32> {
+    pub fn shield_capacity(&self) -> Option<ManaShieldStatus> {
         self.shield
             .and_then(Result::ok)
-            .filter(|&amount| amount > 0)
+            .filter(|shield| shield.remaining > 0)
     }
 
     pub fn retain_visible(&mut self, visible: impl FnOnce(EntityRef) -> bool) {
@@ -71,15 +71,26 @@ mod tests {
             ..Default::default()
         };
         state.finish_follow(Ok(Some(target)));
-        state.finish_shield(Ok(1));
+        let shield = ManaShieldStatus {
+            remaining: 1,
+            maximum: Some(3),
+        };
+        state.finish_shield(Ok(shield));
         assert_eq!(state.follow_target(), Some(target));
-        assert_eq!(state.shield_capacity(), Some(1));
+        assert_eq!(state.shield_capacity(), Some(shield));
+        assert_eq!(
+            super::super::view::shield_capacity(state.shield_capacity()).as_deref(),
+            Some("1/3")
+        );
         state.retain_visible(|_| false);
         assert_eq!(state.follow_target(), None);
         state.finish_follow(Ok(Some(target)));
         assert_eq!(state.follow_target(), None);
         state.shield_pending = true;
-        state.finish_shield(Ok(0));
+        state.finish_shield(Ok(ManaShieldStatus {
+            remaining: 0,
+            maximum: Some(0),
+        }));
         assert_eq!(state.shield_capacity(), None);
     }
 }

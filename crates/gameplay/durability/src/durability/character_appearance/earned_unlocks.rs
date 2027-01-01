@@ -12,7 +12,10 @@ pub(in crate::durability) async fn read(
     grant_keys: &[String],
 ) -> Result<Vec<(String, String)>, AppearanceReadError> {
     Ok(read_with_sources(connection, character, grant_keys)
-        .await?.into_iter().map(|(fact, _)| fact).collect())
+        .await?
+        .into_iter()
+        .map(|(fact, _)| fact)
+        .collect())
 }
 
 pub(super) async fn read_with_sources(
@@ -44,10 +47,12 @@ pub(super) async fn read_with_sources(
                 _ => return None,
             };
             Some(((fact.unlock_key, fact.content_revision), source))
-        }).collect();
+        })
+        .collect();
     // Token grants belong to the Character. A committed Platform delivery
     // also requires the purchasing Account to still own that Character.
-    let store: Vec<String> = sqlx::query_scalar("SELECT g.offer_key FROM game_character_store_cosmetics g \
+    let store: Vec<String> = sqlx::query_scalar(
+        "SELECT g.offer_key FROM game_character_store_cosmetics g \
         JOIN game_cosmetic_token_purchases t USING(purchase_id,character_id) \
         WHERE g.character_id=encode($1,'hex')::uuid \
           AND g.offer_key=ANY($2::text[]) AND g.operation_id=t.purchase_id \
@@ -56,10 +61,18 @@ pub(super) async fn read_with_sources(
         JOIN store_delivery_receipts r ON r.entitlement_key='store-cosmetic:'||requested.offer_key \
         WHERE r.account_id=encode($3,'hex')::uuid AND r.character_id=encode($1,'hex')::uuid \
           AND r.entitlement_key LIKE 'store-cosmetic:%' \
-        ORDER BY offer_key")
-        .bind(character.as_bytes().as_slice()).bind(grant_keys).bind(account.as_bytes().as_slice()).fetch_all(connection).await?;
+        ORDER BY offer_key",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(grant_keys)
+    .bind(account.as_bytes().as_slice())
+    .fetch_all(connection)
+    .await?;
     facts.extend(store.into_iter().map(|key| {
-        ((key, crate::content::store_cosmetics::PROVENANCE.into()), Source::Store)
+        (
+            (key, crate::content::store_cosmetics::PROVENANCE.into()),
+            Source::Store,
+        )
     }));
     Ok(facts)
 }

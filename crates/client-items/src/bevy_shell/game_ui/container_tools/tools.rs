@@ -196,6 +196,7 @@ pub(super) fn project_tools(
                         (SortKey::Weight, "weight"),
                         (SortKey::Expiry, "expiry"),
                         (SortKey::StackSize, "stack size"),
+                        (SortKey::Charges, "charges"),
                     ] {
                         for descending in [false, true] {
                             button(

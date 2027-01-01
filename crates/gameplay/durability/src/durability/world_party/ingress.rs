@@ -243,8 +243,13 @@ pub async fn read_hunt_receipt(
     authority: &SpellItemAuthority,
     binding: [u8; 32],
 ) -> std::result::Result<Option<Vec<u8>>, RefusalDetail> {
-    read_hunt_receipt_for_command(tx, authority.command(), authority.character_id_bytes(), binding)
-        .await
+    read_hunt_receipt_for_command(
+        tx,
+        authority.command(),
+        authority.character_id_bytes(),
+        binding,
+    )
+    .await
 }
 
 async fn read_hunt_receipt_for_command(
@@ -265,11 +270,15 @@ async fn read_hunt_receipt_for_command(
     .await
     .map_err(|_| RefusalDetail::Unavailable)?;
     let Some(row) = row else { return Ok(None) };
-    let stored: Vec<u8> = row.try_get("binding").map_err(|_| RefusalDetail::Unavailable)?;
+    let stored: Vec<u8> = row
+        .try_get("binding")
+        .map_err(|_| RefusalDetail::Unavailable)?;
     if stored != binding {
         return Err(RefusalDetail::ReplayConflict);
     }
-    let result: Value = row.try_get("result").map_err(|_| RefusalDetail::Unavailable)?;
+    let result: Value = row
+        .try_get("result")
+        .map_err(|_| RefusalDetail::Unavailable)?;
     let payload = serde_json::from_value(result["hunt_reply"].clone())
         .map_err(|_| RefusalDetail::Unavailable)?;
     Ok(Some(payload))
@@ -290,19 +299,32 @@ impl crate::durability::DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            lock_world_owner(&mut tx, fence.runtime_scope.world_id().as_bytes()).await?;
-            let reply = read_hunt_receipt_for_command(&mut tx, command, *fence.character_id.as_bytes(), binding)
-                .await.map_err(|reason| match reason {
-                    RefusalDetail::Unavailable => DurabilityError::Unavailable,
-                    _ => DurabilityError::InvalidStoredState,
-                })?;
-            commit_semantic_read(tx, deadline).await?;
-            Ok(reply)
-        })).await
+        let record = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    lock_world_owner(&mut tx, fence.runtime_scope.world_id().as_bytes()).await?;
+                    let reply = read_hunt_receipt_for_command(
+                        &mut tx,
+                        command,
+                        *fence.character_id.as_bytes(),
+                        binding,
+                    )
+                    .await
+                    .map_err(|reason| match reason {
+                        RefusalDetail::Unavailable => DurabilityError::Unavailable,
+                        _ => DurabilityError::InvalidStoredState,
+                    })?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(reply)
+                })
+            })
+            .await
     }
 }
 
@@ -319,7 +341,8 @@ pub async fn write_hunt_receipt(
     let intent = serde_json::to_vec(&json!({
         "schema": "WORLD_PARTY_HUNT_COMMAND/v1",
         "command_type": command_type,
-    })).map_err(|_| DurabilityError::InvalidStoredState)?;
+    }))
+    .map_err(|_| DurabilityError::InvalidStoredState)?;
     let receipt: Vec<u8> = sqlx::query_scalar(
         "INSERT INTO game_world_party_receipts
          (game_session_id,command_id,receipt_id,world_id,character_id,connection_generation,

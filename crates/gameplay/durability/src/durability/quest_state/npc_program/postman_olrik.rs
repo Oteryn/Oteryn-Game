@@ -5,13 +5,14 @@ use super::{
 };
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
 use crate::durability::item_fee_burn::{
-    FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts, burn_quest_reward_fee_in_transaction,
+    FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts,
+    burn_quest_reward_fee_in_transaction,
 };
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_mint_audit::Type2Transaction;
-use sqlx::PgConnection;
 use oteryn_gameplay_quests::quest::npc_rules::NpcRuleEffect;
+use sqlx::PgConnection;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,7 +119,10 @@ pub(super) async fn charge<C: ItemLoopContent>(
         Ok::<_, DurabilityError>(TypedDefinitionRef {
             family: COIN_DEFINITION_FAMILY.into(),
             production_key: key.into(),
-            revision_ref: index.revision(key).ok_or(DurabilityError::InvalidStoredState)?.into(),
+            revision_ref: index
+                .revision(key)
+                .ok_or(DurabilityError::InvalidStoredState)?
+                .into(),
         })
     };
     let character = fence.character_id.as_bytes().as_slice();
@@ -132,14 +136,19 @@ pub(super) async fn charge<C: ItemLoopContent>(
     .await?;
     let backpack = match backpack {
         Some((production_key, revision_ref)) => TypedDefinitionRef {
-            family: "Item".into(), production_key, revision_ref,
+            family: "Item".into(),
+            production_key,
+            revision_ref,
         },
         None => {
             let key = OLRIK.item;
             TypedDefinitionRef {
                 family: "Item".into(),
                 production_key: key.into(),
-                revision_ref: index.revision(key).ok_or(DurabilityError::InvalidStoredState)?.into(),
+                revision_ref: index
+                    .revision(key)
+                    .ok_or(DurabilityError::InvalidStoredState)?
+                    .into(),
             }
         }
     };
@@ -152,7 +161,14 @@ pub(super) async fn charge<C: ItemLoopContent>(
     )
     .fetch_one(&mut ***tx)
     .await?;
-    let [occurrence, transaction_id, event_id, platinum_change, gold_change] = ids.as_slice() else {
+    let [
+        occurrence,
+        transaction_id,
+        event_id,
+        platinum_change,
+        gold_change,
+    ] = ids.as_slice()
+    else {
         return Err(DurabilityError::InvalidStoredState);
     };
     let fee = FeeBurnRequest {
@@ -178,7 +194,11 @@ pub(super) async fn charge<C: ItemLoopContent>(
     let tuple = tx.tuple();
     let committed = match burn_quest_reward_fee_in_transaction(tx, &fence, &fee, tuple).await {
         Ok(crate::durability::item_fee_burn::FeeBurnOutcome::Burned(receipt)) => receipt,
-        Err(FeeBurnError::InsufficientFunds | FeeBurnError::CapacityExceeded | FeeBurnError::ChangeDoesNotFit) => return Ok(false),
+        Err(
+            FeeBurnError::InsufficientFunds
+            | FeeBurnError::CapacityExceeded
+            | FeeBurnError::ChangeDoesNotFit,
+        ) => return Ok(false),
         Err(FeeBurnError::Unavailable(error)) => return Err(error),
         _ => return Err(DurabilityError::InvalidStoredState),
     };
@@ -253,7 +273,11 @@ mod tests {
             assert_eq!(plan.inventory_after.money, 0);
             assert_eq!(plan.inventory_after.bank, 0);
             assert!(plan.effects.iter().any(|effect| matches!(
-                effect, NpcRuleEffect::TakeMoney { amount: WAGER, include_bank: true }
+                effect,
+                NpcRuleEffect::TakeMoney {
+                    amount: WAGER,
+                    include_bank: true
+                }
             )));
             assert_eq!(plan.next_topic, i32::from(face != 6));
             assert_eq!(

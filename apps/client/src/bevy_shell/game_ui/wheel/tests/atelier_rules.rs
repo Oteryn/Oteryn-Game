@@ -151,7 +151,7 @@ fn wheel_opens_installed_gem_and_its_workshop_modifier() -> TestResult {
     );
     let (mut app, _commands, _) = fixture(p)?;
     activate_kind(&mut app, Kind::Vessel(1))?;
-    assert!(says(&mut app, "Lesser Gem") && says(&mut app, "Fire Resistance (I)"));
+    assert!(says(&mut app, "Lesser Guardian Gem") && says(&mut app, "Fire Resistance (I)"));
     activate_kind(&mut app, Kind::ChangeGem(1))?;
     let state = app.world().resource::<State>();
     assert_eq!((state.tab, state.gems.gem), (GEMS, Some([1; 16])));

@@ -44,7 +44,7 @@ fn the_death_report_lists_the_blessing_and_every_loss_after_ok() -> TestResult {
     let replies = vec![
         (664, vec![], vec![0]),
         general(legacy_stats()),
-        (6331, vec![], report),
+        (6331, vec![1], report),
     ];
     play_reports_with_peer(
         SELECTED,

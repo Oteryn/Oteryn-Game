@@ -66,6 +66,8 @@ pub struct Selection {
     pub confirmation: Option<(ImbuePanel, Intent)>,
     /// The materials and the gold that the client sees.
     pub carried: Option<carried::Carried>,
+    /// The gold that the server counted, with the bank.
+    pub gold: Option<u64>,
 }
 impl Selection {
     /// What is chosen before the player's first click.
@@ -150,6 +152,8 @@ pub struct State {
     pub dirty: bool,
     /// The last operation succeeded; the window says so until the next action.
     pub succeeded: bool,
+    /// The gold is to be counted: the window opened or an operation took some.
+    pub gold_due: bool,
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(
@@ -324,6 +328,9 @@ fn project(
     let carried = play
         .filter(|_| panel.is_some())
         .and_then(|play| carried::Carried::read(&play.link));
+    if panel.is_some() && state.panel.is_none() {
+        state.gold_due = true;
+    }
     if let (Some(play), Some(panel)) = (play, &panel)
         && panel.window.is_some()
         && panel.details_selected
@@ -345,8 +352,19 @@ fn project(
             .imbue_dispatch_bound(shown, ImbueViewAction::Request(Intent::Refresh))
     {
         state.succeeded = true;
+        state.gold_due = true;
         panel = Some(play.link.imbue_panel()).filter(|panel| panel.open);
     }
+    if let Some(play) = play.filter(|_| panel.is_some())
+        && state.gold_due
+        && !play.link.gold_being_counted()
+    {
+        state.gold_due = false;
+        play.link.market_refresh_funds();
+    }
+    let gold = play
+        .filter(|_| panel.is_some())
+        .and_then(|play| play.link.counted_gold());
     let notice = play
         .and_then(|play| play.link.imbue_outcome_notice())
         .or_else(|| {
@@ -361,6 +379,7 @@ fn project(
         && state.notice == notice
         && state.items == items
         && state.selection.carried == carried
+        && state.selection.gold == gold
         && !state.dirty
     {
         // The controls act on what the server said last.
@@ -401,6 +420,7 @@ fn project(
     state.notice = notice;
     state.items = items;
     state.selection.carried = carried;
+    state.selection.gold = gold;
     state.polish = polish();
     state.dirty = false;
     if state.drawn.is_some() {

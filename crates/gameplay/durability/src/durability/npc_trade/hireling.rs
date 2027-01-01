@@ -1,9 +1,9 @@
 //! Hirelings extend the existing NPC trade owner with named-House authority and present contents.
-use crate::durability::db::commit_semantic_read;
 use super::super::item_transfer::{ItemWeightLookup, validate_facts};
 use super::super::npc_trade_audit::OneItemHirelingPackageV1;
 use super::*;
 use crate::domain::hireling::catalogue::{PACKAGES, PRESENT_ITEM_ID, ROWS};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::ChannelId;
 
 #[derive(Debug, Clone)]
@@ -170,11 +170,7 @@ impl Extra {
                 hash.update((s.source_row as u64).to_be_bytes());
                 hash.update(s.full_charges.unwrap_or(0).to_be_bytes());
                 if let Some(target) = &s.wrapped_target {
-                    hash.update(b"house-furniture-kit:v1");
-                    for value in [&target.family, &target.production_key, &target.revision_ref] {
-                        hash.update((value.len() as u64).to_be_bytes());
-                        hash.update(value.as_bytes());
-                    }
+                    shop_kit::digest_target(&mut hash, target);
                 }
             }
             Self::Package(s) => {

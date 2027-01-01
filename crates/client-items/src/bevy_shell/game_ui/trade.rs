@@ -8,8 +8,7 @@ use super::{
     modal::ModalGuard,
 };
 use crate::play::feature_0060_player_trade::view::{
-    TradeAction, TradePhase, same_presentation, trade_action_enabled, trade_phase,
-    trade_picker_available,
+    TradeAction, same_presentation, trade_action_enabled, trade_phase, trade_picker_available,
 };
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::player_trade::{Intent, PlayerTradePanel};
@@ -61,13 +60,7 @@ pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);
 }
 fn visible(panel: &PlayerTradePanel) -> bool {
-    let phase = trade_phase(panel);
-    let terminal_message = phase == TradePhase::Inactive
-        && panel
-            .state
-            .as_ref()
-            .is_some_and(|state| !state.message.is_empty());
-    panel.selected && (panel.open || panel.show_requested && (phase.active() || terminal_message))
+    panel.selected && (panel.open || panel.show_requested && trade_phase(panel).active())
 }
 fn project(
     mut commands: Commands,

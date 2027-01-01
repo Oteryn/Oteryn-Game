@@ -192,7 +192,9 @@ async fn recorded(connection: &mut PgConnection, transaction_id: &[u8; 16]) -> R
     .fetch_optional(&mut *connection)
     .await?
     .map(|_| ())
-    .ok_or(ItemUseError::Unavailable(DurabilityError::InvalidStoredState))
+    .ok_or(ItemUseError::Unavailable(
+        DurabilityError::InvalidStoredState,
+    ))
 }
 
 /// The daily claim's seven-day deadline for one delivered scroll, in the claim transaction: one

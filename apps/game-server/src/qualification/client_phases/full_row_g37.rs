@@ -32,7 +32,9 @@ const UNDRIVEN: &str =
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(failures)) if failures.is_empty() => ("FAIL", UNDRIVEN.to_owned()),
         Ok(Ok(failures)) => ("FAIL", token(&failures.join(";"))),
@@ -60,6 +62,7 @@ fn record(failures: &mut Vec<String>, probe: &str, result: TestResult) {
 async fn highscores(client: &mut DevClientSession) -> TestResult {
     let query = hs::HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         category: 1,
         vocation: 0,

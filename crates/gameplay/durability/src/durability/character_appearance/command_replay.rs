@@ -1,8 +1,8 @@
 //! Stable native CommandRef association, recovered through the existing APP-1 receipt.
 //! Reconciliation is historical data; it never authorizes a new write or publication.
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 use crate::foundation::CommandRef;
 
 impl AppearanceChangeOccurrence {

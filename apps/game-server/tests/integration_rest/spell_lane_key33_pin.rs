@@ -63,6 +63,7 @@ const SQL_KEY33_FUNCTIONS: [(&str, &str, &str); 6] = [
 #[rustfmt::skip]
 const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/arena_match/pit_reset.rs", "retire_arena_pit_items"),
+    ("crates/gameplay/durability/src/durability/character_stash.rs", "apply"),
     ("crates/gameplay/durability/src/durability/consume_transform.rs", "consume_count"),
     ("crates/gameplay/durability/src/durability/consume_transform.rs", "persist_action"),
     ("crates/gameplay/durability/src/durability/consume_transform/dispenser.rs", "prepare"),

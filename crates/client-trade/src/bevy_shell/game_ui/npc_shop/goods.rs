@@ -40,7 +40,7 @@ pub(super) fn sort(shop: &LiveShop, side: Option<NpcTradeSide>, order: Sort, row
         (Sort::Weight, true) => rows.sort_by_key(|quote| Reverse(weight(quote))),
     }
     if selling {
-        rows.sort_by_cached_key(|quote| Reverse(shop.sale_owned(quote.item)));
+        rows.sort_by_cached_key(|quote| Reverse(shop.quote_sale_owned(*quote)));
     }
 }
 
@@ -62,7 +62,7 @@ pub(super) fn pick(
         .filter(|quote| {
             keep || quote.side == NpcTradeSide::Buy
                 || shop.inventory.is_none()
-                || shop.backpack_owned(quote.item) > 0
+                || shop.quote_stock(*quote) > 0
         })
         .or_else(|| rows.first().copied())
 }
@@ -91,7 +91,7 @@ pub fn price(shop: &LiveShop, quote: Quote) -> String {
 pub fn color(shop: &LiveShop, quote: Quote) -> Color {
     let possible = match quote.side {
         NpcTradeSide::Buy => funds(shop).is_none_or(|funds| funds >= u64::from(quote.price)),
-        NpcTradeSide::Sell => shop.inventory.is_none() || shop.sale_owned(quote.item) > 0,
+        NpcTradeSide::Sell => shop.inventory.is_none() || shop.quote_sale_owned(quote) > 0,
     };
     if possible {
         Color::srgb_u8(0xc0, 0xc0, 0xc0)

@@ -2,7 +2,7 @@
 use super::*;
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
-    game_ui::parts::{Symbol, arrow},
+    game_ui::parts::{HoverText, Symbol, arrow},
     local_art::Art,
 };
 
@@ -60,6 +60,7 @@ pub(super) fn streak_steps(commands: &mut Commands, skin: &Skins, parent: Entity
                 } else {
                     Color::srgb_u8(44, 44, 44)
                 }),
+                HoverText(words::step(level, chance)),
                 ChildOf(steps),
             ))
             .id();
@@ -109,16 +110,13 @@ pub(super) fn state_lines(
         label(commands, skin, parent, feedback);
     }
     if let Some(access) = panel.access {
-        label(
-            commands,
-            skin,
-            parent,
-            &localized_format!(
-                "Instant Reward Access tokens: {}",
-                "Żetony zdalnego odbioru: {}",
-                access.instant_access_tokens
-            ),
+        let tokens = localized_format!(
+            "Instant Reward Access tokens: {}",
+            "Żetony zdalnego odbioru: {}",
+            access.instant_access_tokens
         );
+        let file = "images/instant-reward-access-icon.png";
+        pictures::resource(commands, skin, parent, (file, &tokens), words::tokens());
     }
     if panel.access_selected
         && panel.access.is_none()
@@ -144,8 +142,8 @@ pub(super) fn state_lines(
             skin,
             parent,
             local(
-                "Collect unavailable. Open a reward shrine within reach, then refresh.",
-                "Podejdź do kapliczki nagród, otwórz ją i kliknij „Odśwież”.",
+                "Collect unavailable. Use a reward shrine to collect your daily reward.",
+                "Użyj kapliczki nagród, aby odebrać nagrodę dzienną.",
             ),
         );
     }
@@ -155,13 +153,13 @@ pub(super) fn lower_part(
     commands: &mut Commands,
     skin: &Skins,
     body: Entity,
-    panel: &DailyRewardPanel,
+    (selected, premium): (bool, Option<bool>),
     control: Control,
 ) -> Entity {
     let lower = commands
         .spawn((sheet::named("reward_wall.lower"), ChildOf(body)))
         .id();
-    let premium = commands
+    let side = commands
         .spawn((
             sheet::named("reward_wall.premium_box"),
             sheet::border_color("reward_wall.premium_box"),
@@ -173,13 +171,20 @@ pub(super) fn lower_part(
         ..control
     };
     let caption = local("Premium offers", "Oferty premium");
-    let offers = button(commands, skin, premium, offers, caption, panel.selected);
+    // A Premium player has nothing to buy here.
+    let has = premium == Some(true);
+    let offers = button(commands, skin, side, offers, caption, selected && !has);
+    let picture = if has {
+        Art::new("images/dailyreward/icon-have-premium.png", 92, 19)
+    } else {
+        Art::new("images/dailyreward/icon-get-premium.png", 107, 19)
+    };
     commands
         .entity(offers)
         .try_insert((
             Name::new("reward_wall.premium_offers"),
             Symbol {
-                pictures: [Art::new("images/dailyreward/icon-get-premium.png", 107, 19); 2],
+                pictures: [picture; 2],
                 size: [128., 37.],
                 hover: caption.to_owned(),
             },
@@ -189,11 +194,18 @@ pub(super) fn lower_part(
     label(
         commands,
         skin,
-        premium,
-        local(
-            "A Premium account receives the Premium rewards.",
-            "Konto premium otrzymuje nagrody premium.",
-        ),
+        side,
+        if has {
+            local(
+                "Great! You benefit from the best possible rewards and bonuses due to your premium status.",
+                "Świetnie! Dzięki kontu premium otrzymujesz najlepsze nagrody i premie.",
+            )
+        } else {
+            local(
+                "With a Premium account, you would benefit from even better rewards and bonuses.",
+                "Konto premium daje jeszcze lepsze nagrody i premie.",
+            )
+        },
     );
     commands
         .spawn((sheet::named("reward_wall.detail"), ChildOf(lower)))

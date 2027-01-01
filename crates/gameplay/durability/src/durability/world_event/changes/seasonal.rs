@@ -56,7 +56,16 @@ async fn clock(
         .bind(i32::from(season.reward_last_day))
         .fetch_one(&mut **tx)
         .await?;
-    Ok((year, now, Timing { opens_at, closes_at, bonus_until, next_save_at }))
+    Ok((
+        year,
+        now,
+        Timing {
+            opens_at,
+            closes_at,
+            bonus_until,
+            next_save_at,
+        },
+    ))
 }
 
 async fn progress(
@@ -74,8 +83,11 @@ async fn progress(
          WHERE world_id=encode($1,'hex')::uuid AND season_key=$2 AND season_year=$3"
     };
     let row = sqlx::query_scalar::<_, sqlx::types::Json<Progress>>(statement)
-        .bind(world.as_bytes().as_slice()).bind(&season.key).bind(year)
-        .fetch_optional(&mut **tx).await?;
+        .bind(world.as_bytes().as_slice())
+        .bind(&season.key)
+        .bind(year)
+        .fetch_optional(&mut **tx)
+        .await?;
     Ok(row.map_or_else(Progress::default, |row| row.0))
 }
 
@@ -88,86 +100,139 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
         death: BossDeath,
     ) -> Result<bool, DurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                return Ok(false);
-            }
-            let real_now: i64 = sqlx::query_scalar(
-                "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint"
-            ).fetch_one(&mut *tx).await?;
-            if death.at_ms < 0 || death.at_ms > real_now {
-                return Ok(false);
-            }
-            let world = scope.world_id();
-            let season = death.season;
-            let (year, now, timing) = clock(&mut tx, season, Some(death.at_ms)).await?;
-            if u64::try_from(year).ok() != Some(death.cohort_year)
-                || !(timing.opens_at..timing.closes_at).contains(&now)
-                || death.participants.is_empty()
-            {
-                return Ok(false);
-            }
-            sqlx::query("INSERT INTO game_world_change_seasons (world_id,season_key,season_year)
-                VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
-                .bind(world.as_bytes().as_slice()).bind(&season.key).bind(year)
-                .execute(&mut *tx).await?;
-            let mut state = progress(&mut tx, world, season, year, true).await?;
-            if !state.credit(&season.phases, timing, death.phase, &death.boss, now) {
-                return Ok(false);
-            }
-            sqlx::query("UPDATE game_world_change_seasons SET progress=$4
-                WHERE world_id=encode($1,'hex')::uuid AND season_key=$2 AND season_year=$3")
-                .bind(world.as_bytes().as_slice()).bind(&season.key).bind(year)
-                .bind(sqlx::types::Json(state)).execute(&mut *tx).await?;
-            let qualifies = season.participant_bosses.contains(&death.boss);
-            for character in death.participants.into_iter().filter(|_| qualifies) {
-                sqlx::query("INSERT INTO game_world_change_season_participants
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                        return Ok(false);
+                    }
+                    let real_now: i64 = sqlx::query_scalar(
+                        "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if death.at_ms < 0 || death.at_ms > real_now {
+                        return Ok(false);
+                    }
+                    let world = scope.world_id();
+                    let season = death.season;
+                    let (year, now, timing) = clock(&mut tx, season, Some(death.at_ms)).await?;
+                    if u64::try_from(year).ok() != Some(death.cohort_year)
+                        || !(timing.opens_at..timing.closes_at).contains(&now)
+                        || death.participants.is_empty()
+                    {
+                        return Ok(false);
+                    }
+                    sqlx::query(
+                        "INSERT INTO game_world_change_seasons (world_id,season_key,season_year)
+                VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(&season.key)
+                    .bind(year)
+                    .execute(&mut *tx)
+                    .await?;
+                    let mut state = progress(&mut tx, world, season, year, true).await?;
+                    if !state.credit(&season.phases, timing, death.phase, &death.boss, now) {
+                        return Ok(false);
+                    }
+                    sqlx::query(
+                        "UPDATE game_world_change_seasons SET progress=$4
+                WHERE world_id=encode($1,'hex')::uuid AND season_key=$2 AND season_year=$3",
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(&season.key)
+                    .bind(year)
+                    .bind(sqlx::types::Json(state))
+                    .execute(&mut *tx)
+                    .await?;
+                    let qualifies = season.participant_bosses.contains(&death.boss);
+                    for character in death.participants.into_iter().filter(|_| qualifies) {
+                        sqlx::query(
+                            "INSERT INTO game_world_change_season_participants
                     (world_id,season_key,season_year,character_id)
                     SELECT world_id,$2,$3,character_id FROM game_character_roots
                     WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($4,'hex')::uuid
-                    ON CONFLICT DO NOTHING")
-                    .bind(world.as_bytes().as_slice()).bind(&season.key).bind(year)
-                    .bind(character.as_bytes().as_slice()).execute(&mut *tx).await?;
-            }
-            commit_semantic_transaction(tx, deadline).await?;
-            Ok(true)
-        })).await
+                    ON CONFLICT DO NOTHING",
+                        )
+                        .bind(world.as_bytes().as_slice())
+                        .bind(&season.key)
+                        .bind(year)
+                        .bind(character.as_bytes().as_slice())
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(true)
+                })
+            })
+            .await
     }
 
     pub async fn seasonal_bosses(&self, world: WorldId) -> Result<Vec<Snapshot>, DurabilityError> {
-        self.run_unfenced_look(move |tx| Box::pin(async move {
-            let mut result = Vec::new();
-            for season in seasons() {
-                let (year, now, timing) = clock(tx, season, None).await?;
-                let state = progress(tx, world, season, year, false).await?;
-                let phase = state.active_phase(timing, now);
-                let available = phase.and_then(|idx| season.phases.get(idx)).map_or_else(Vec::new, |phase| {
-                    phase.bosses.iter().filter(|boss| state.boss_available(phase, boss, now)).cloned().collect()
-                });
-                result.push(Snapshot { season, phase, year: u64::try_from(year).map_err(|_| DurabilityError::InvalidStoredState)?, available });
-            }
-            Ok(result)
-        })).await
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let mut result = Vec::new();
+                for season in seasons() {
+                    let (year, now, timing) = clock(tx, season, None).await?;
+                    let state = progress(tx, world, season, year, false).await?;
+                    let phase = state.active_phase(timing, now);
+                    let available = phase.and_then(|idx| season.phases.get(idx)).map_or_else(
+                        Vec::new,
+                        |phase| {
+                            phase
+                                .bosses
+                                .iter()
+                                .filter(|boss| state.boss_available(phase, boss, now))
+                                .cloned()
+                                .collect()
+                        },
+                    );
+                    result.push(Snapshot {
+                        season,
+                        phase,
+                        year: u64::try_from(year)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                        available,
+                    });
+                }
+                Ok(result)
+            })
+        })
+        .await
     }
 
     pub async fn seasonal_regeneration(
-        &self, world: WorldId,
+        &self,
+        world: WorldId,
     ) -> Result<Option<(u64, u32)>, DurabilityError> {
-        self.run_unfenced_look(move |tx| Box::pin(async move {
-            let mut bonus = None;
-            for season in seasons() {
-                let (year, now, timing) = clock(tx, season, None).await?;
-                if progress(tx, world, season, year, false).await?.bonus_active(timing, now) {
-                    bonus = bonus.max(Some((season.regeneration_percent, timing.bonus_until.abs_diff(now))));
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let mut bonus = None;
+                for season in seasons() {
+                    let (year, now, timing) = clock(tx, season, None).await?;
+                    if progress(tx, world, season, year, false)
+                        .await?
+                        .bonus_active(timing, now)
+                    {
+                        bonus = bonus.max(Some((
+                            season.regeneration_percent,
+                            timing.bonus_until.abs_diff(now),
+                        )));
+                    }
                 }
-            }
-            Ok(bonus.map(|(percent, remaining)| (remaining, percent)))
-        })).await
+                Ok(bonus.map(|(percent, remaining)| (remaining, percent)))
+            })
+        })
+        .await
     }
 
     pub async fn seasonal_journal(
@@ -178,7 +243,9 @@ impl DurabilityRoot {
         season: &'static Season,
         claim: bool,
     ) -> Result<Journal, DurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         // Only a claim writes. A read is a projection, which a later claim proves again.
         self.run_read(!claim, &mut (), move |holder, deadline, ()| Box::pin(async move {

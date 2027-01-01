@@ -48,7 +48,7 @@ fn read(tab: Tab) -> (u32, u32, &'static [u8]) {
     let bytes: &[u8] = match tab {
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => &[1, 0, 0, 20],
         Tab::Character(CharacterTab::Offence) => &[8, 0, 0, 20],
-        Tab::Character(CharacterTab::Defence) => &[9, 0, 0, 20],
+        Tab::Character(CharacterTab::Defence) => &[9, 0, 0, 148],
         Tab::Character(CharacterTab::Misc) => &[10, 0, 0, 20],
         Tab::Character(CharacterTab::RecentDeaths) => &[2, 0, 0, 20],
         Tab::Character(CharacterTab::RecentPvpKills) => &[3, 0, 0, 20],
@@ -188,6 +188,7 @@ fn answer(tab: Tab) -> TestResult<Vec<u8>> {
                 permanent_prey_slots: 1,
                 prey_wildcards: 3,
                 hirelings: 0,
+                purchased_furniture: None,
             })
             .encode(),
         ),
@@ -252,8 +253,9 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
     let sent = client.wait(&format!("the read of {tab:?}"), |_| {
         while let Ok(command) = outbox.poll_cyclopedia_command(&mut commands) {
             if let PlayCommand::Feature(command) = command
-                && command.capability == capability
+                && (command.capability, command.kind) == (capability, kind)
             {
+                // The tab before may still ask again; its command has another kind.
                 found = Some(command);
                 return true;
             }

@@ -1,8 +1,8 @@
 //! Q10=B: the current native Channel owner can retire an independently observed
 //! empty room. The exact old visit remains a return obligation for an offline actor.
-use crate::durability::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::*;
 use crate::durability::character_progression::observe_runtime_scope_fence;
+use crate::durability::db::{begin_semantic_transaction, commit_semantic_transaction};
 
 impl DurabilityRoot {
     /// At most one ACTIVE visit per source room, hence at most thirty per Channel.

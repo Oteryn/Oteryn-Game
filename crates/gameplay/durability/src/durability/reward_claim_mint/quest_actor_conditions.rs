@@ -151,7 +151,8 @@ impl QuestActorConditionProof {
     pub fn wears_cult_look(conditions: &ConditionStore<String>, now: u64) -> bool {
         use oteryn_gameplay_domain::domain::condition::ConflictKey;
         conditions.outfit_at(now) == Some(oteryn_gameplay_quests::quest::make_believe::CULT_LOOK)
-            && conditions.active_at(ConflictKey::Outfit, now)
+            && conditions
+                .active_at(ConflictKey::Outfit, now)
                 .is_some_and(|condition| condition.definition().key() == "quest.disguise")
     }
 
@@ -186,7 +187,10 @@ impl QuestActorConditionProof {
                 && runtime.npc_key(npc.actor) == Some(key)
         })?;
         if let Some(companion) = companion
-            && !visible.npcs.iter().filter(nearby)
+            && !visible
+                .npcs
+                .iter()
+                .filter(nearby)
                 .any(|npc| runtime.npc_key(npc.actor) == Some(companion))
         {
             return None;

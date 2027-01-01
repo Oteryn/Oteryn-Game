@@ -1,5 +1,5 @@
-use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use super::*;
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use crate::native_admission_source::{account_closure::Publication, descriptor::Operation};
 use wire::digest;
 fn publication_identity(p: &Publication) -> Result<Option<String>, DurabilityError> {

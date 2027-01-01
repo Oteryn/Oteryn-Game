@@ -7,10 +7,10 @@ const MAX_CARRIED_ITEMS: usize = 500;
 const MAX_INPUTS_PER_ENTRY: usize = 20;
 
 pub(super) struct StowInput {
-    definition: TypedDefinitionRef,
-    count: u32,
-    parent: Vec<u8>,
-    line: Value,
+    pub(super) definition: TypedDefinitionRef,
+    pub(super) count: u32,
+    pub(super) parent: Vec<u8>,
+    pub(super) line: Value,
 }
 
 pub(super) async fn select<C: ItemLoopContent>(
@@ -35,7 +35,8 @@ pub(super) async fn select<C: ItemLoopContent>(
     )
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(world.as_bytes().as_slice())
-    .fetch_optional(&mut **tx).await?;
+    .fetch_optional(&mut **tx)
+    .await?;
     let Some(backpack) = backpack else {
         return Ok(Err(StashOutcome::NoBackpack));
     };
@@ -88,13 +89,20 @@ pub(super) async fn select<C: ItemLoopContent>(
     if rows.len() > MAX_CARRIED_ITEMS + 1 {
         return Ok(Err(StashOutcome::AmountLimit));
     }
-    let Some(selected) = rows.iter().find(|row| row.try_get::<Vec<u8>, _>("id").is_ok_and(|id| id == source)) else {
+    let Some(selected) = rows
+        .iter()
+        .find(|row| row.try_get::<Vec<u8>, _>("id").is_ok_and(|id| id == source))
+    else {
         return Ok(Err(StashOutcome::Stale));
     };
     let selected_definition = definition(selected)?;
     let contents = matches!(request.intent.action, StashAction::StowContents(_));
     if contents {
-        if content.loop_facts(&selected_definition).and_then(|facts| facts.container_capacity).is_none() {
+        if content
+            .loop_facts(&selected_definition)
+            .and_then(|facts| facts.container_capacity)
+            .is_none()
+        {
             return Ok(Err(StashOutcome::Unsupported));
         }
     } else if !eligible(selected, native, content)? {
@@ -136,8 +144,18 @@ pub(super) async fn select<C: ItemLoopContent>(
             "parent": &parent,
             "nested": row.try_get::<i32, _>("depth")? > 1,
         });
-        groups.entry((definition.production_key.clone(), definition.revision_ref.clone()))
-            .or_default().push(StowInput { definition, count, parent, line });
+        groups
+            .entry((
+                definition.production_key.clone(),
+                definition.revision_ref.clone(),
+            ))
+            .or_default()
+            .push(StowInput {
+                definition,
+                count,
+                parent,
+                line,
+            });
     }
     let mut batches = Vec::new();
     for inputs in groups.into_values() {
@@ -152,19 +170,20 @@ pub(super) async fn select<C: ItemLoopContent>(
     Ok(Ok(batches))
 }
 
-fn eligible<C: ItemLoopContent>(
+pub(super) fn eligible<C: ItemLoopContent>(
     row: &sqlx::postgres::PgRow,
     native: &NativeGameplayState,
     content: &C,
 ) -> Result<bool, DurabilityError> {
     let definition = definition(row)?;
     let quantity: i64 = row.try_get("quantity")?;
-    Ok(row.try_get::<i32,_>("depth")? > 0
-        && row.try_get::<bool,_>("plain")?
-        && row.try_get::<String,_>("definition_family")? == "Item"
+    Ok(row.try_get::<i32, _>("depth")? > 0
+        && row.try_get::<bool, _>("plain")?
+        && row.try_get::<String, _>("definition_family")? == "Item"
         && stowable(native, &definition)
         && content.loop_facts(&definition).is_some_and(|facts| {
-            facts.definition == definition && facts.container_capacity.is_none()
+            facts.definition == definition
+                && facts.container_capacity.is_none()
                 && stack_maximum(facts.stack).is_ok_and(|(maximum, stackable)| {
                     stackable && (1..=i64::from(maximum)).contains(&quantity)
                 })
@@ -185,9 +204,15 @@ pub(super) async fn plan(
         return Ok(Err(refusal));
     }
     let entry = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
-        .fetch_one(&mut **tx).await?;
+        .fetch_one(&mut **tx)
+        .await?;
     Ok(Ok(Plan {
-        definition, entry, amount, before, previous, parent,
+        definition,
+        entry,
+        amount,
+        before,
+        previous,
+        parent,
         lines: inputs.into_iter().map(|input| input.line).collect(),
     }))
 }

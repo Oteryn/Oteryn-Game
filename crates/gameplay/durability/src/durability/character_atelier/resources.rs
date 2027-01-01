@@ -1,8 +1,8 @@
 //! Crystal 201189f player_wheel.cpp:1634-1643: the seven live Atelier balances.
 //! Display counts are by item type, as in player.cpp:5190-5210; they are not a
 //! payment reservation and never enter the Atelier state or mutation receipt.
-use crate::durability::character_progression::observe_gameplay_fence;
 use super::*;
+use crate::durability::character_progression::observe_gameplay_fence;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResourceBalances {

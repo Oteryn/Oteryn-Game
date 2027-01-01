@@ -77,17 +77,37 @@ pub(super) async fn verify_echo(
 ) -> TestResult {
     // A real durable Warden earning must change only this character/species card.
     let current = crate::gameplay_transport::character_gameplay_fence::current(
-        owner, admitted.game_session_id, false,
-    ).await.ok_or("current fence")?;
-    let occurrence = crate::durability::bestiary_progress::BestiaryKillOccurrence::from_bytes(id(185)).map_err(debug)?;
+        owner,
+        admitted.game_session_id,
+        false,
+    )
+    .await
+    .ok_or("current fence")?;
+    let occurrence =
+        crate::durability::bestiary_progress::BestiaryKillOccurrence::from_bytes(id(185))
+            .map_err(debug)?;
     let race = 1;
     let species = races[usize::from(race - 1)].key();
     for replayed in [false, true] {
-        let reward = owner.root.credit_echo_warden_kill(
-            owner.character, owner.holder, current, occurrence, species, 1,
-        ).await.map_err(debug)?;
+        let reward = owner
+            .root
+            .credit_echo_warden_kill(
+                owner.character,
+                owner.holder,
+                current,
+                occurrence,
+                species,
+                1,
+            )
+            .await
+            .map_err(debug)?;
         assert_eq!(reward.replayed, replayed);
-        let payload = catalogue::encode_echo_request(Request { after: 0, race, category: 0 }).map_err(debug)?;
+        let payload = catalogue::encode_echo_request(Request {
+            after: 0,
+            race,
+            category: 0,
+        })
+        .map_err(debug)?;
         let (status, bytes) = exchange_payload(owner, admitted, payload).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let page = catalogue::decode_page(&bytes).map_err(debug)?;
@@ -95,26 +115,50 @@ pub(super) async fn verify_echo(
     }
     let mut stale = current.item_fence();
     stale.character_lease_generation += 1;
-    assert!(owner.root.read_current_echo_warden_completions(
-        owner.character, owner.holder, stale,
-    ).await.is_err());
-    let payload = catalogue::encode_echo_request(Request { after: 0, race: 0, category: 0 }).map_err(debug)?;
+    assert!(
+        owner
+            .root
+            .read_current_echo_warden_completions(owner.character, owner.holder, stale,)
+            .await
+            .is_err()
+    );
+    let payload = catalogue::encode_echo_request(Request {
+        after: 0,
+        race: 0,
+        category: 0,
+    })
+    .map_err(debug)?;
     let (status, bytes) = exchange_payload(owner, admitted, payload).await?;
     assert_eq!(status, CommandStatus::Accepted);
     let page = catalogue::decode_page(&bytes).map_err(debug)?;
     assert!(page.cards.len() >= 2);
-    for card in page.cards { assert_eq!(card.echo_warden_completed, Some(card.race == 1)); }
+    for card in page.cards {
+        assert_eq!(card.echo_warden_completed, Some(card.race == 1));
+    }
     // Legacy clients have a strict decoder: neither legacy browse nor named cards gain fields.
-    for payload in [catalogue::encode_request(Request { after: 0, race: 0, category: 0 }).map_err(debug)?, vec![255, 3, 1, 0, 2, 0]] {
+    for payload in [
+        catalogue::encode_request(Request {
+            after: 0,
+            race: 0,
+            category: 0,
+        })
+        .map_err(debug)?,
+        vec![255, 3, 1, 0, 2, 0],
+    ] {
         let (status, bytes) = exchange_payload(owner, admitted, payload).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let page = catalogue::decode_page(&bytes).map_err(debug)?;
-        assert!(page.cards.iter().all(|card| card.echo_warden_completed.is_none()));
+        assert!(
+            page.cards
+                .iter()
+                .all(|card| card.echo_warden_completed.is_none())
+        );
     }
-    eprintln!("POSTGRES_EXECUTED T185 Echo Warden incomplete/complete, reward replay, opt-in browse/detail and legacy-compatible cards through framed command84");
+    eprintln!(
+        "POSTGRES_EXECUTED T185 Echo Warden incomplete/complete, reward replay, opt-in browse/detail and legacy-compatible cards through framed command84"
+    );
     Ok(())
 }
-
 
 async fn verify_animus(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -122,8 +166,12 @@ async fn verify_animus(
     races: &[BestiaryRace],
 ) -> TestResult {
     use super::super::cyclopedia_fixtures::support::exchange;
-    let query = catalogue::encode_request(Request { after: 0, race: 0, category: 0 })
-        .map_err(debug)?;
+    let query = catalogue::encode_request(Request {
+        after: 0,
+        race: 0,
+        category: 0,
+    })
+    .map_err(debug)?;
     let id = admitted.continuity.next_command_id;
     assert_eq!(
         exchange(owner, admitted, id, 6389, &query).await?,
@@ -132,17 +180,28 @@ async fn verify_animus(
     let original = admitted.continuity.selected_capabilities;
     let offered = crate::gameplay_transport::animus_mastery::offered(
         &crate::gameplay_transport::charm_progression::offered(
-            owner.offered_capabilities(), owner.charm_progression_available(),
-        ), true,
+            owner.offered_capabilities(),
+            owner.charm_progression_available(),
+        ),
+        true,
     );
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, &[1, 67, 168, 613]).ok_or("Animus XP selection")?;
     let current = crate::gameplay_transport::character_gameplay_fence::current(
-        owner, admitted.game_session_id, false,
-    ).await.ok_or("current gameplay fence")?;
+        owner,
+        admitted.game_session_id,
+        false,
+    )
+    .await
+    .ok_or("current gameplay fence")?;
     for race in races.iter().skip(1).take(10) {
-        assert!(owner.root.complete_animus_mastery(owner.character, owner.holder, current, race.key())
-            .await.map_err(debug)?);
+        assert!(
+            owner
+                .root
+                .complete_animus_mastery(owner.character, owner.holder, current, race.key())
+                .await
+                .map_err(debug)?
+        );
     }
     let id = admitted.continuity.next_command_id;
     let (status, payload) = exchange(owner, admitted, id, 6389, &query).await?;
@@ -150,7 +209,14 @@ async fn verify_animus(
     let (page, bonuses) = catalogue::decode_animus_xp_page(&payload).map_err(debug)?;
     assert!(page.cards.len() >= 11);
     for (card, bonus) in page.cards.iter().zip(bonuses) {
-        assert_eq!(bonus, if (2..=11).contains(&card.race) { 210 } else { 0 });
+        assert_eq!(
+            bonus,
+            if (2..=11).contains(&card.race) {
+                210
+            } else {
+                0
+            }
+        );
     }
     let (status, legacy) = exchange_payload(owner, admitted, query).await?;
     assert_eq!(status, CommandStatus::Accepted);

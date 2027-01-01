@@ -6,11 +6,8 @@ use oteryn_session::{CommandStatus, SessionError};
 /// The read of the page that holds the row.
 pub(super) fn browse(panel: &StashPanel, row: [u8; 16]) -> Option<StashCommand> {
     let shown = panel.page_of(row);
-    let page = if panel.reverse {
-        panel
-            .last_server_page
-            .unwrap_or(0)
-            .saturating_sub(shown)
+    let page = if panel.reverse && panel.sort != Sort::Stock {
+        panel.last_server_page.unwrap_or(0).saturating_sub(shown)
     } else {
         shown
     };
@@ -23,7 +20,9 @@ pub(super) fn browse(panel: &StashPanel, row: [u8; 16]) -> Option<StashCommand> 
             search: oteryn_client_ui::stash::search_text(&panel.query),
             category: panel.category.trim().into(),
             trader: panel.trader.trim().into(),
+            include_marketability: panel.actions_selected,
             stock_order: panel.sort == Sort::Stock,
+            stock_ascending: panel.sort == Sort::Stock && panel.reverse,
         }),
     )
 }

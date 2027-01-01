@@ -206,7 +206,9 @@ impl QuestCause {
             "server_timer" if ordinal == 0 => {
                 Self::ServerTimer(server_timer::QuestTimerOccurrence::from_bytes(id)?)
             }
-            "native_hit" if ordinal == 0 => Self::NativeHit(native_hits::QuestHitOccurrence::from_bytes(id)?),
+            "native_hit" if ordinal == 0 => {
+                Self::NativeHit(native_hits::QuestHitOccurrence::from_bytes(id)?)
+            }
             "command" => Self::Command(command()?),
             "use" => Self::Use(command()?),
             "step" => Self::Step(command()?),
@@ -220,7 +222,9 @@ impl QuestCause {
             "nearby_use" if ordinal == 0 => Self::NearbyUse(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
-            "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),
+            "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => {
+                Self::GroundAdd(id)
+            }
             "source_step" if ordinal == 0 => Self::SourceStep(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
@@ -450,7 +454,10 @@ impl QuestStateCopy {
     #[must_use]
     pub fn has_save_event_scope(&self) -> bool {
         !self.save_restart_defaults.is_empty()
-            || self.states.keys().any(|quest| oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest).is_some())
+            || self.states.keys().any(|quest| {
+                oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest)
+                    .is_some()
+            })
     }
 
     /// A journal observer must reload scoped facts after a World save or an
@@ -474,7 +481,8 @@ impl QuestStateCopy {
     /// the copy to observe a new cycle or newly committed mission progress.
     #[must_use]
     pub fn counter_quest_progress(&self, quest: &str) -> Option<&CounterQuestProgress> {
-        let helper = oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest).unwrap_or(quest);
+        let helper = oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest)
+            .unwrap_or(quest);
         self.counter_quests.get(helper)
     }
 
@@ -490,24 +498,38 @@ impl QuestStateCopy {
     fn project_declared_initials(&mut self, catalogue: &QuestStateCatalogue) -> bool {
         // Most declarations use absent storage (-1). Resolve each stored quest's
         // predecessor once, then look up durable tracks only for visible defaults.
-        let legacy: BTreeMap<_, _> = self.states.iter().filter_map(|(quest, state)| {
-            oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
-                catalogue, quest, &state.definition_hash,
-            ).filter(|defaults| !defaults.is_empty()).map(|defaults| (quest, defaults))
-        }).collect();
+        let legacy: BTreeMap<_, _> = self
+            .states
+            .iter()
+            .filter_map(|(quest, state)| {
+                oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+                    catalogue,
+                    quest,
+                    &state.definition_hash,
+                )
+                .filter(|defaults| !defaults.is_empty())
+                .map(|defaults| (quest, defaults))
+            })
+            .collect();
         let has_venore_stage = self.tracks.contains_key(venore_predecessor::STAGE);
-        let missing: Vec<_> = catalogue.declared_tracks().filter_map(|track| {
-            let declared = legacy.get(&track.quest)
-                .and_then(|defaults| defaults.get(&track.key))
-                .copied().unwrap_or(track.initial);
-            let initial = if has_venore_stage {
-                venore_predecessor::inherited_value(&track.key, &self.tracks).unwrap_or(declared)
-            } else {
-                declared
-            };
-            (initial != -1 && !self.tracks.contains_key(&track.key))
-                .then(|| (track.key.clone(), initial))
-        }).collect();
+        let missing: Vec<_> = catalogue
+            .declared_tracks()
+            .filter_map(|track| {
+                let declared = legacy
+                    .get(&track.quest)
+                    .and_then(|defaults| defaults.get(&track.key))
+                    .copied()
+                    .unwrap_or(track.initial);
+                let initial = if has_venore_stage {
+                    venore_predecessor::inherited_value(&track.key, &self.tracks)
+                        .unwrap_or(declared)
+                } else {
+                    declared
+                };
+                (initial != -1 && !self.tracks.contains_key(&track.key))
+                    .then(|| (track.key.clone(), initial))
+            })
+            .collect();
         if self.tracks.len().saturating_add(missing.len()) > QUESTSTATE0_RL_08_TRACKS {
             return false;
         }
@@ -520,7 +542,11 @@ impl QuestStateCopy {
     }
 
     fn durable_track(&self, key: &str) -> Option<&i64> {
-        if self.projected_initials.contains(key) { None } else { self.tracks.get(key) }
+        if self.projected_initials.contains(key) {
+            None
+        } else {
+            self.tracks.get(key)
+        }
     }
 
     /// Source quest doors accept any durable value except `-1`. Authored doors
@@ -573,9 +599,7 @@ impl QuestStateCopy {
         }
         binding
             .and_then(|binding| self.durable_track(&binding.track))
-            .or_else(|| {
-                self.durable_track(&format!("oteryn:quest-progress/storage/{action}"))
-            })
+            .or_else(|| self.durable_track(&format!("oteryn:quest-progress/storage/{action}")))
             .is_some_and(|value| *value != -1)
     }
     /// Stored track values with supported read projections (including the Monk shrine count).
@@ -804,7 +828,11 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
     if let Some(catalogue) = catalogue
         && copy.read_tracks(catalogue).is_none()
     {
-        return QuestAdmission { copy: None, retry: false, unread: false };
+        return QuestAdmission {
+            copy: None,
+            retry: false,
+            unread: false,
+        };
     }
     match request_pending_obligations(
         sequencer,
@@ -1012,54 +1040,67 @@ pub(super) fn report_refused_experience(
 ) {
     match outcome {
         Ok(_) | Err(CharacterProgressionError::Unavailable(_)) => {}
-        Err(error) => { oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "durability", "quest_experience_refused").field("reason", oteryn_error_codes::FieldValue::Owned(error.to_string()))); },
+        Err(error) => {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Warn,
+                    "durability",
+                    "quest_experience_refused",
+                )
+                .field(
+                    "reason",
+                    oteryn_error_codes::FieldValue::Owned(error.to_string()),
+                ),
+            );
+        }
     }
 }
 
-pub(super) mod authored_admission;
 /// Insert the quest XP obligation of a committing transition: a fresh UUIDv7 occurrence (the
 /// transaction's statement time and database randomness), the amount and the quest's pin.
 pub mod adventurers_stone;
+pub(super) mod authored_admission;
 pub(super) mod capacity;
 pub mod capture_pickup;
-mod collection;
+pub mod carlos_trade;
 pub mod collect_outcome;
+mod collection;
+pub(super) mod committed_actions;
 pub mod encounter_deaths;
 pub mod grizzly;
 pub mod grizzly_boss;
 pub(super) mod ground_add;
 mod hero_of_bounac;
-pub mod native_doors;
 pub mod kill_objectives;
-pub mod carlos_trade;
-pub(super) mod committed_actions;
-pub(super) mod persist;
 mod lost_palace_raider;
-mod planegazer_finale;
+pub mod native_doors;
+pub(crate) mod native_events;
+pub mod native_hit_capture;
+pub mod native_hits;
 pub mod native_kills;
 pub(crate) mod native_observation;
 mod native_prerequisites;
-pub mod native_hits;
-pub mod native_hit_capture;
-pub(crate) mod native_events;
+pub(super) mod persist;
+mod planegazer_finale;
 pub mod rotten_area;
 pub mod rotten_blood;
 pub mod rotten_blood_access;
 pub mod rotten_essence;
 pub mod rotten_flame;
 pub mod soul_war;
-pub mod source_deaths;
 pub mod soul_war_source;
+pub mod source_deaths;
 mod stage_refusal;
 mod step_in_reuse;
 pub(super) mod storage;
 mod task_board_use;
 pub(super) mod terrain_use;
 pub use terrain_use::TerrainUseObservation;
-mod world_change_journal_rewards;
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests;
+mod world_change_journal_rewards;
 #[path = "quest_state/wrath_sleeping_dragon.rs"]
 mod wrath_sleeping_dragon;
 
@@ -1077,7 +1118,9 @@ pub(super) async fn credit_variant_fishing(
     command: CommandRef,
     credit: &super::item_craft::FishingQuestCredit,
 ) -> StoredResult<()> {
-    use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    use oteryn_gameplay_quests::quest::{
+        QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
+    };
     let site = credit.site;
     let id = character.as_bytes().as_slice();
     let revision: Option<String> = sqlx::query_scalar(
@@ -1085,8 +1128,14 @@ pub(super) async fn credit_variant_fishing(
          WHERE r.character_id=encode($1,'hex')::uuid
            AND NOT EXISTS (SELECT 1 FROM game_character_quest_states q
                            WHERE q.character_id=r.character_id AND q.quest_key=$2)",
-    ).bind(id).bind(site.quest).fetch_optional(&mut **tx).await?;
-    let Some(revision) = revision else { return Ok(()); };
+    )
+    .bind(id)
+    .bind(site.quest)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(revision) = revision else {
+        return Ok(());
+    };
     if !capacity::new_state_fits(tx, character).await?
         || !capacity::tracks_fit(tx, character, &[site.track], 0).await?
     {
@@ -1108,17 +1157,27 @@ pub(super) async fn credit_variant_fishing(
         transition_key: transition.key.clone(),
         cause: QuestCause::Command(command),
     };
-    persist::persist(tx, persist::QuestWrite {
-        character,
-        root_revision: revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
-        request: &request,
-        transition: &transition,
-        pin: &credit.pin,
-        hash: &credit.hash,
-        changes: &[QuestTrackChange { track: site.track.into(), before: 0, after: 1 }],
-        binding: &request_binding(character, &request),
-        state_exists: false,
-    }).await?;
+    persist::persist(
+        tx,
+        persist::QuestWrite {
+            character,
+            root_revision: revision
+                .parse()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            request: &request,
+            transition: &transition,
+            pin: &credit.pin,
+            hash: &credit.hash,
+            changes: &[QuestTrackChange {
+                track: site.track.into(),
+                before: 0,
+                after: 1,
+            }],
+            binding: &request_binding(character, &request),
+            state_exists: false,
+        },
+    )
+    .await?;
     Ok(())
 }
 

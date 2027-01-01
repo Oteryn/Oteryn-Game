@@ -11,8 +11,8 @@ use super::super::{
 };
 use super::codec::{uuid_string, uuid_v7};
 use super::storage::{
-    account_matches, assert_store_fence, lookup_delivery, raise_owner_revision, write_receipt,
-    ReceiptPayload,
+    ReceiptPayload, account_matches, assert_store_fence, lookup_delivery, raise_owner_revision,
+    write_receipt,
 };
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
@@ -52,8 +52,12 @@ impl StorePreyPack {
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StoreService {
-    PreyWildcards { count: StorePreyPack },
-    XpBoost { tier: i16 },
+    PreyWildcards {
+        count: StorePreyPack,
+    },
+    XpBoost {
+        tier: i16,
+    },
     WeeklyTaskExpansion,
     InstantRewardAccess {
         #[serde(default = "one_access")]
@@ -62,8 +66,13 @@ pub enum StoreService {
     TempleTeleport,
     MainCharacterChange,
     DeathRedemption,
-    PremiumTime { days: u16 },
-    Blessings { blessing_id: Option<u8>, count: i16 },
+    PremiumTime {
+        days: u16,
+    },
+    Blessings {
+        blessing_id: Option<u8>,
+        count: i16,
+    },
 }
 
 const fn one_access() -> i16 {
@@ -228,7 +237,9 @@ impl DurabilityRoot {
                 if !matches!(
                     fence.runtime_scope,
                     crate::foundation::RuntimeScopeRefV1::Channel { .. }
-                ) || observe_item_only_fence(tx, &fence.item_fence(), &node).await?.is_err()
+                ) || observe_item_only_fence(tx, &fence.item_fence(), &node)
+                    .await?
+                    .is_err()
                 {
                     return Ok(Err(StoreDurabilityError::AuthorityRejected));
                 }
@@ -269,16 +280,13 @@ impl DurabilityRoot {
                         return Ok(Err(error));
                     }
                     let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
-                    let state = match super::purchase::record_request_at(
-                        &mut tx,
-                        &request,
-                        Some(world),
-                    )
-                    .await
-                    {
-                        Ok(state) => state,
-                        Err(error) => return Ok(Err(error)),
-                    };
+                    let state =
+                        match super::purchase::record_request_at(&mut tx, &request, Some(world))
+                            .await
+                        {
+                            Ok(state) => state,
+                            Err(error) => return Ok(Err(error)),
+                        };
                     if state == PurchaseRequestState::Sent
                         && !reserve(
                             &mut tx,
@@ -445,7 +453,18 @@ pub(in crate::durability) async fn settle_service(
     {
         return Ok(Err(StoreDurabilityError::ConflictingOperation));
     }
-    let receipt = match write_receipt(tx, recovery, *operation_id, identity,ReceiptPayload{entitlement_key:Some("store-service"),..Default::default()}).await {
+    let receipt = match write_receipt(
+        tx,
+        recovery,
+        *operation_id,
+        identity,
+        ReceiptPayload {
+            entitlement_key: Some("store-service"),
+            ..Default::default()
+        },
+    )
+    .await
+    {
         Ok(receipt) => receipt,
         Err(error) => return Ok(Err(error)),
     };
@@ -661,7 +680,9 @@ async fn reserve(
             }
             None
         }
-        StoreService::PremiumTime { days: 30 | 90 | 180 | 360 } => None,
+        StoreService::PremiumTime {
+            days: 30 | 90 | 180 | 360,
+        } => None,
         StoreService::PremiumTime { .. } => return Ok(false),
     };
     let inserted = sqlx::query(

@@ -392,10 +392,33 @@ pub fn result_with_refusal(body: &[u8]) -> Result<(u64, u64, Option<RefusalDetai
     Ok((disposition, revision, reason))
 }
 
+/// Preserve the original action and revision. The writer resolves new display names in the ACL transaction.
+pub fn with_acl_names(mut command: FeatureCommand, names: &[String]) -> Result<FeatureCommand> {
+    require(
+        command.kind == wire::COMMAND_TYPE_HOUSE_INTENT,
+        "Invalid access list",
+    )?;
+    for name in names {
+        command.payload.extend(bytes(9, name.as_bytes()));
+        require(
+            command.payload.len() <= wire::MAX_INTENT_BYTES,
+            "House access list is too large",
+        )?;
+    }
+    wire::decode_house_intent_selected(&command.payload, true)
+        .map_err(|_| "Enter a unique character name or UUID per line")?;
+    Ok(command)
+}
+
 pub fn acl_query(world: [u8; 16], town: &str, read: &HouseAclRead) -> Result<FeatureCommand> {
-    let payload =
+    let mut payload =
         oteryn_session::property_services::house::encode_house_acl_read_query(world, town, read)
             .map_err(|_| "Invalid house ACL query")?;
+    payload.extend(number(4, 1));
+    require(
+        payload.len() <= wire::MAX_QUERY_BYTES,
+        "Invalid house ACL query",
+    )?;
     Ok(FeatureCommand {
         capability: 49,
         kind: 57,

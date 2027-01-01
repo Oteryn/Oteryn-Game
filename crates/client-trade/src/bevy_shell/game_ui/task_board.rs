@@ -1,6 +1,7 @@
 //! Task Board presentation over the retained session owner.
 pub mod delivery_market;
 pub mod extras;
+mod help;
 pub mod layout;
 pub mod pictures;
 pub mod weekly_results;
@@ -10,9 +11,11 @@ use super::{
     dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
     parts::{LocalPicture, Picture, picture},
+    shared::grouped,
+    species::race_name,
     window_focus::{DefaultButton, KeepFocus},
 };
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{gameplay_dialogs::popup::context_caption, ui::sheet};
 use bevy::{prelude::*, ui_widgets::Activate};
 use layout::{Card, Line, Place};
 use oteryn_client_ui::localization::tr;
@@ -54,7 +57,8 @@ pub enum Kind {
     Cancel,
     Deliver(u8),
     ConfirmDeliver,
-    Start(u8),
+    /// Another page of the creatures that the searched word names.
+    Creatures(u16),
     Store,
     Open(Choices),
     Category(Option<u8>),
@@ -73,6 +77,8 @@ pub struct Entry {
     place: Place,
     /// Beside a row that is not a card.
     mark: Option<Mark>,
+    /// What the row explains while the pointer rests on it.
+    pub hover: String,
     /// The delivered item, named by its number until the server has told its name.
     pub delivery_market: Option<u32>,
 }
@@ -86,6 +92,7 @@ pub fn place(rows: &mut Vec<Entry>, place: Place, text: impl Into<String>, actio
         action,
         place,
         mark: None,
+        hover: String::new(),
         delivery_market: None,
     });
 }
@@ -93,6 +100,12 @@ pub fn place(rows: &mut Vec<Entry>, place: Place, text: impl Into<String>, actio
 fn mark(rows: &mut [Entry], mark: Mark) {
     if let Some(row) = rows.last_mut() {
         row.mark = Some(mark);
+    }
+}
+/// Explains the row added last while the pointer rests on it.
+fn hover(rows: &mut [Entry], text: impl Into<String>) {
+    if let Some(row) = rows.last_mut() {
+        row.hover = text.into();
     }
 }
 fn completed(panel: &TaskBoardPanel) -> bool {
@@ -111,6 +124,21 @@ pub fn unopened(b: &model::task_board::full::Bounty) -> bool {
     b.selected == 0 && b.offers.is_empty() && b.active.is_none()
 }
 include!("task_board/entries.rs");
+/// A difficulty above the level of the character waits and says which level it needs.
+fn weekly_levels(rows: &mut [Entry], level: Option<u32>) {
+    for row in rows {
+        let Some(Kind::Extra(extras::Action::Start(difficulty))) = &row.action else {
+            continue;
+        };
+        let needed = model::WEEKLY_LEVELS.get(usize::from(*difficulty));
+        if let (Some(needed), Some(level)) = (needed, level)
+            && level < *needed
+        {
+            row.hover = help::needed_level(*needed);
+            row.action = None;
+        }
+    }
+}
 pub fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option<FullIntent> {
     if !panel.open || !panel.selected || panel.pending {
         return None;
@@ -141,9 +169,6 @@ pub fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option
         Kind::Cancel => {
             *confirm = false;
             None
-        }
-        Kind::Start(value) if r.is_some_and(|r| !r.weekly.started) => {
-            Some(FullIntent::StartWeekly(*value))
         }
         Kind::Buy(index)
             if r.is_some_and(|r| r.shop.iter().any(|o| o.index == *index && !o.bought)) =>
@@ -181,6 +206,16 @@ pub struct State {
     pub choices: Option<Choices>,
     pub list: u8,
     pub names: std::collections::BTreeMap<u32, String>,
+    /// The level of the character, which the Weekly difficulties ask for.
+    pub level: Option<u32>,
+    /// The fights of all pages read so far, in the order of the server.
+    pub fights: Vec<model::task_board::soulpit::Fight>,
+    /// The last page of fights has been read.
+    pub fights_end: bool,
+    /// The fight that is entered as soon as the server has given a new permit for it.
+    pub enter: Option<u16>,
+    /// The word that the creatures were last asked for.
+    pub creatures_asked: Option<String>,
     pub fight_cursor: u16,
     pub restart_fights: bool,
     pub shop_selection: Option<u16>,
@@ -201,6 +236,7 @@ pub struct State {
 impl State {
     /// Answers an open question with No.
     fn refuse(&mut self) -> bool {
+        self.enter = None;
         let open = std::mem::take(&mut self.confirm)
             | self.shop_selection.take().is_some()
             | self.delivery.take().is_some()
@@ -233,6 +269,7 @@ fn displayed(panel: &TaskBoardPanel, before: Option<&TaskBoardPanel>) -> TaskBoa
     shown.weekly_checked = false;
     shown.weekly_results_open = false;
     shown.weekly_results_seen = None;
+    shown.quiet = false;
     shown.fights.received_at = None;
     shown.fights.selected = None;
     if shown.weekly.is_some() {
@@ -245,6 +282,21 @@ fn displayed(panel: &TaskBoardPanel, before: Option<&TaskBoardPanel>) -> TaskBoa
         }
     }
     shown
+}
+/// The same board apart from the kills and what they earned, which an open question outlives.
+fn same_tasks(before: Option<&TaskBoardPanel>, after: Option<&TaskBoardPanel>) -> bool {
+    let still = |panel: &TaskBoardPanel| {
+        let mut panel = panel.clone();
+        if let Some(reply) = &mut panel.weekly {
+            reply.bounty.current = 0;
+            reply.weekly.kill_experience = 0;
+            for task in &mut reply.weekly.kills {
+                task.current = 0;
+            }
+        }
+        panel
+    };
+    before.map(still) == after.map(still)
 }
 /// The buttons that ask the server wait for its last answer.
 fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
@@ -260,7 +312,7 @@ fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
         | Kind::Open(_)
         | Kind::Category(_)
         | Kind::List(_) => false,
-        Kind::Extra(Fight(_) | Page(_)) | Kind::ConfirmExtra(Fight(_) | Page(_)) => {
+        Kind::Extra(Fight(_) | Page(_)) | Kind::ConfirmExtra(Fight(_)) => {
             panel.pending || panel.fights.pending.is_some()
         }
         _ => panel.pending,
@@ -331,6 +383,18 @@ fn project(
         state.names = names;
         state.dirty = true;
     }
+    let level = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.spellbook_actor_level());
+    if state.level != level {
+        state.level = level;
+        state.dirty |= state.tab == Tab::Weekly;
+    }
+    if !generation_changed && let (Some(panel), Some(play)) = (&panel, &owner.play) {
+        extras::follow_fights(&play.link, panel, &mut state);
+        extras::browse_creatures(&play.link, panel, &mut state);
+    }
     let before = state.drawn.as_ref().filter(|_| !generation_changed);
     let drawn = panel.as_ref().map(|panel| displayed(panel, before));
     if state.drawn == drawn && !generation_changed && !state.dirty {
@@ -360,6 +424,7 @@ fn project(
     if generation_changed || panel.is_none() {
         *state = State {
             names: std::mem::take(&mut state.names),
+            level,
             ..default()
         };
     }
@@ -370,7 +435,7 @@ fn project(
     if sealed(&panel) && !sealed(&state.seen) {
         state.tab = Tab::Soulseals;
     }
-    if state.drawn != drawn {
+    if !same_tasks(state.drawn.as_ref(), drawn.as_ref()) {
         state.shop_selection = None;
         state.delivery = None;
         state.extra = None;
@@ -405,9 +470,10 @@ fn project(
         draft.as_deref().unwrap_or(&state.search),
     );
     let rows = if matches!(state.tab, Tab::Preferences | Tab::Soulseals) {
-        extras::filtered(panel, state.tab, &state.search, state.category, state.list)
+        extras::filtered(panel, state.tab, &state)
     } else {
         let mut rows = entries(panel, state.tab, state.confirm);
+        weekly_levels(&mut rows, state.level);
         rows.retain(|row| {
             state.choices == Some(Choices::Difficulty)
                 || !matches!(row.action, Some(Kind::Difficulty(_)))
@@ -533,6 +599,13 @@ pub fn activate(
         Kind::Store => {
             play.link.task_board_store(&panel);
         }
+        Kind::Creatures(page) if state.tab == Tab::Preferences && !panel.pending => {
+            if let Some(shown) = &panel.creatures {
+                let search = shown.search.clone();
+                play.link
+                    .task_board_full_request(FullIntent::Creatures(page, search));
+            }
+        }
         Kind::Open(choices) => {
             state.choices = (state.choices != Some(choices)).then_some(choices);
             state.dirty = true;
@@ -549,7 +622,6 @@ pub fn activate(
         Kind::Category(category) => {
             state.choices = None;
             state.category = category;
-            extras::restart_filter(&play.link, &panel, &mut state);
             state.dirty = true;
         }
         Kind::Buy(index) => {
@@ -587,17 +659,25 @@ pub fn activate(
             state.confirm = false;
         }
         Kind::Tab(tab) => extras::select_tab(&play.link, &mut state, tab),
-        Kind::Extra(ref extra) => {
-            state.extra = Some(extra.clone());
-            state.dirty = true;
-        }
-        Kind::ConfirmExtra(ref extra) if state.extra.as_ref() == Some(extra) => {
+        Kind::Extra(ref extra) if extra.is_free() => {
             if let extras::Action::Page(after) = extra
                 && panel.fights.pending.is_none()
             {
                 state.fight_cursor = *after;
             }
             extras::send(&play.link, &panel, extra);
+            state.dirty = true;
+        }
+        Kind::Extra(ref extra) => {
+            state.extra = Some(extra.clone());
+            state.dirty = true;
+        }
+        Kind::ConfirmExtra(ref extra) if state.extra.as_ref() == Some(extra) => {
+            if let extras::Action::Fight(race) = extra {
+                extras::enter(&play.link, &panel, &mut state, *race);
+            } else {
+                extras::send(&play.link, &panel, extra);
+            }
             state.extra = None;
             state.dirty = true;
         }

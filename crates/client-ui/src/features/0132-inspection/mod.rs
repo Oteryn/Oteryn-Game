@@ -1,10 +1,13 @@
-pub use oteryn_client_runtime::discovery::inspection::*;
+// Panel requests opt in to the public look text. Other requests keep their original bytes.
+pub use oteryn_client_runtime::discovery::inspection::{encode_panel_request as encode_request, *};
 mod input;
 mod protocol;
 mod state;
 mod view;
 pub use input::open_key;
-pub use protocol::{apply_result, request, request_equipment, request_page, request_sources};
+pub use protocol::{
+    apply_result, request, request_aside, request_equipment, request_page, request_sources,
+};
 pub use state::Panel;
 pub use view::{catalogue_text, panel_text};
 

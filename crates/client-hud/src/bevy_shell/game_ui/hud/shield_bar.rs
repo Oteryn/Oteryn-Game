@@ -16,8 +16,8 @@ pub struct ShieldFill;
 #[derive(Component)]
 pub struct ShieldText;
 
-/// What is left of the shield and its size. The server sends only what is left, so the
-/// highest amount seen is the size.
+/// What is left of the shield and its size. An old server sends only what is left, and
+/// then the highest amount seen is the size.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ManaShield {
     generation: u64,
@@ -76,11 +76,11 @@ pub fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
 }
 
 pub(super) fn observe(owner: NonSend<HostOwner>, mut shield: ResMut<ManaShield>) {
-    let left = owner
+    let held = owner
         .play
         .as_ref()
-        .and_then(|play| play.link.actor_live_state().shield_capacity())
-        .unwrap_or(0);
+        .and_then(|play| play.link.actor_live_state().shield_capacity());
+    let left = held.map_or(0, |shield| shield.remaining);
     let generation = owner.generation();
     let seen = if left == 0 || shield.generation != generation {
         0
@@ -90,7 +90,9 @@ pub(super) fn observe(owner: NonSend<HostOwner>, mut shield: ResMut<ManaShield>)
     shield.set_if_neq(ManaShield {
         generation,
         left,
-        size: left.max(seen),
+        size: held
+            .and_then(|shield| shield.maximum)
+            .unwrap_or_else(|| left.max(seen)),
     });
 }
 

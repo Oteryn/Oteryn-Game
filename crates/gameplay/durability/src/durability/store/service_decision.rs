@@ -426,9 +426,7 @@ impl DurabilityRoot {
                             continue;
                         };
                         // It fails on a stored value before it writes anything.
-                        let receipt = match ledger
-                            .attest(&mut tx, &intent, code, decided_at)
-                            .await
+                        let receipt = match ledger.attest(&mut tx, &intent, code, decided_at).await
                         {
                             Err(DurabilityError::InvalidStoredState) => {
                                 pending.push(Err(operation.to_string()));

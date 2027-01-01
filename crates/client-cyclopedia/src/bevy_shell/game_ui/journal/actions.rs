@@ -105,6 +105,13 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, values:
                     return false;
                 }
             }
+            Kind::QuestTracker => {
+                if link.quest_tracker_visible() {
+                    link.quest_close_tracker();
+                } else {
+                    link.open_quest_tracker();
+                }
+            }
             Kind::ShowHidden => {
                 link.quest_toggle_hidden_filter();
             }

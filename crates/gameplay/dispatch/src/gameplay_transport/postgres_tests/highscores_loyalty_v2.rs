@@ -25,6 +25,7 @@ const V2_ONLY: &[u32] = &[CAPABILITY_HIGHSCORES_V1, catalogue::CAPABILITY, V2];
 const FIRST_LOYALTY_PAGE: HighscoresQuery = HighscoresQuery {
     category: LOYALTY_CATEGORY,
     page: 1,
+    page_count: false,
     details: true,
     world: None,
     vocation: 0,

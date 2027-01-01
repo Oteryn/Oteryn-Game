@@ -9,6 +9,7 @@ use super::{
     GameModal,
     dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
+    parts::Progress,
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::daily_reward::{DailyRewardPanel, Intent};
@@ -16,10 +17,16 @@ use oteryn_client_ui::daily_reward::{DailyRewardPanel, Intent};
 pub struct DayCell;
 #[derive(Component)]
 struct ResetClock;
+/// A bar with the time to the next daily reward; it is hidden until the server says it.
+#[derive(Component)]
+pub struct ResetBar;
+/// The minutes between two daily rewards.
+const CYCLE: u64 = 24 * 60;
 
 fn update_clock(
     owner: NonSend<HostOwner>,
     mut clocks: Query<&mut Text, With<ResetClock>>,
+    mut bars: Query<(&mut Progress, &mut Node), With<ResetBar>>,
     time: Res<Time<Real>>,
     mut refreshed: Local<Option<(u64, u64)>>,
 ) {
@@ -43,9 +50,27 @@ fn update_clock(
             }
         }
     }
+    let left = countdown.and_then(|(_, deadline)| deadline.checked_duration_since(now));
+    for (mut bar, mut node) in &mut bars {
+        let display = if left.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let (value, text) = left.map_or((0, String::new()), |left| {
+            let minutes = left.as_secs().div_ceil(60);
+            (minutes.min(CYCLE), hours_minutes(left.as_secs()))
+        });
+        if bar.value != value || bar.text != text {
+            bar.value = value;
+            bar.text = text;
+        }
+    }
     for mut clock in &mut clocks {
-        let label = countdown
-            .and_then(|(_, deadline)| deadline.checked_duration_since(now))
+        let label = left
             .map(|duration| {
                 let minutes = duration.as_millis().div_ceil(60_000);
                 let left = time_left(minutes);
@@ -109,6 +134,8 @@ struct State {
     asking: bool,
     rendered_asking: bool,
     rendered_polish: bool,
+    /// Whether the account is Premium, once the server said it.
+    premium: Option<bool>,
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -183,6 +210,11 @@ fn project(
     let polish =
         oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let drawn = panel.as_ref().map(displayed);
+    let premium = owner
+        .play
+        .as_ref()
+        .filter(|_| panel.is_some())
+        .and_then(|play| play.link.premium_watch());
     if state.generation == owner.generation()
         && state.drawn == drawn
         && state.history == state.rendered_history
@@ -190,6 +222,7 @@ fn project(
         && state.preview == state.rendered_preview
         && state.asking == state.rendered_asking
         && state.rendered_polish == polish
+        && state.premium == premium
     {
         // The controls act on what the server said last.
         state.snapshot = panel;
@@ -229,6 +262,7 @@ fn project(
     }
     state.rendered_asking = state.asking;
     state.rendered_polish = polish;
+    state.premium = premium;
     state.rendered_preview = state.preview;
     state.generation = owner.generation();
     let Some(revision) = state.revision.checked_add(1) else {
@@ -255,7 +289,7 @@ fn project(
             frame,
             panel,
             (state.history, state.help),
-            (state.preview, state.asking),
+            (state.preview, state.asking, state.premium),
             Control {
                 generation: state.generation,
                 revision,
@@ -413,9 +447,23 @@ fn time_left(minutes: u128) -> String {
         (hours, minutes) => format!("{hours} h {minutes} min"),
     }
 }
+/// The time on a bar, as `formatCountdownHHMM` of `game_rewardwall.lua` writes it.
+fn hours_minutes(seconds: u64) -> String {
+    if seconds < 60 {
+        return String::from("< 1 min");
+    }
+    let minutes = seconds.div_ceil(60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bar_tells_hours_and_minutes() {
+        let told = [59, 60, 180, 72_540].map(super::hours_minutes);
+        assert_eq!(told, ["< 1 min", "00:01", "00:03", "20:09"]);
+    }
+
     #[test]
     fn the_reset_time_is_told_in_hours_and_minutes() {
         let told = [3, 60, 1210].map(super::time_left);

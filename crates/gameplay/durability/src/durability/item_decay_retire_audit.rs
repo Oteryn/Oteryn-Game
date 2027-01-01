@@ -177,33 +177,36 @@ pub fn check_decay_retire(value: &OneItemDecayRetireV1) -> Result<DecayRetireSha
     }
     let shape = if let Some(entry) = &value.ground_container_entry {
         world_reset::check_entry(entry, &before.item_instance_id)?;
-        if entry.tree_root_item_instance_id.as_deref() != Some(cause.corpse_item_instance_id.as_slice())
+        if entry.tree_root_item_instance_id.as_deref()
+            != Some(cause.corpse_item_instance_id.as_slice())
             || entry.parent_item_instance_id == cause.corpse_item_instance_id
         {
             return Err(AuditError::InvalidInput);
         }
         DecayRetireShape::GroundContainerEntry
-    } else { match value.corpse_entry.as_ref() {
-        None => {
-            // The corpse's own step retires the corpse named by the cause.
-            if before.item_instance_id != cause.corpse_item_instance_id {
-                return Err(AuditError::InvalidInput);
+    } else {
+        match value.corpse_entry.as_ref() {
+            None => {
+                // The corpse's own step retires the corpse named by the cause.
+                if before.item_instance_id != cause.corpse_item_instance_id {
+                    return Err(AuditError::InvalidInput);
+                }
+                DecayRetireShape::Corpse
             }
-            DecayRetireShape::Corpse
-        }
-        Some(entry) => {
-            // An entry's step: a direct entry of the cause's corpse, never
-            // the corpse itself, at an ordinal allowed for that body.
-            let max = corpse_placement_max(ground);
-            if entry.corpse_item_instance_id != cause.corpse_item_instance_id
-                || entry.corpse_item_instance_id == before.item_instance_id
-                || !(1..=max).contains(&entry.placement_ordinal)
-            {
-                return Err(AuditError::InvalidInput);
+            Some(entry) => {
+                // An entry's step: a direct entry of the cause's corpse, never
+                // the corpse itself, at an ordinal allowed for that body.
+                let max = corpse_placement_max(ground);
+                if entry.corpse_item_instance_id != cause.corpse_item_instance_id
+                    || entry.corpse_item_instance_id == before.item_instance_id
+                    || !(1..=max).contains(&entry.placement_ordinal)
+                {
+                    return Err(AuditError::InvalidInput);
+                }
+                DecayRetireShape::Entry
             }
-            DecayRetireShape::Entry
         }
-    }};
+    };
     DECAY_RETIRE_USAGE.check()?;
     Ok(shape)
 }
