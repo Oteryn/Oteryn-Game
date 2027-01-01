@@ -170,9 +170,18 @@ fn apply(
     if let Some(modes) = mailbox.exiva.unapplied() {
         changes.push((vec![0, modes], tr!("the permissions").to_owned()));
     }
+    // The field keeps its words after "Add": a name that is in the list needs nothing more.
+    let listed = mailbox.exiva.list.as_ref().map(|list| &list.players);
     changes.extend(
         names
             .into_iter()
+            .filter(|name| {
+                listed.is_none_or(|players| {
+                    !players
+                        .iter()
+                        .any(|(_, player)| player.eq_ignore_ascii_case(name))
+                })
+            })
             .map(|name| ([&[6][..], name.as_bytes()].concat(), name)),
     );
     if changes.is_empty() {

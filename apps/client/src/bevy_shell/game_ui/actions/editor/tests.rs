@@ -233,6 +233,7 @@ fn action_assignment_waits_for_queued_editor_changes() -> TestResult {
         source::GlobalUiPlugin,
     ))
     .init_asset::<Image>()
+    .init_resource::<crate::bevy_shell::game_ui::actions::drag_picture::SlotDrag>()
     .init_resource::<EditorState>()
     .init_resource::<InputFocus>()
     .init_resource::<UiScale>()

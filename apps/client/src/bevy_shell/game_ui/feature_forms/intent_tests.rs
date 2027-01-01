@@ -278,6 +278,8 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
         assert!(commands.try_recv().is_err(), "row {row:?} was removed");
         assert!(summary(&mut app).contains("Enter a player row from the list"));
     }
+    // Apply also sends the typed names.
+    set(&mut app, 0, "");
     for bit in 0..5 {
         set(&mut app, 2, &(2 ^ (1 << bit)).to_string());
         click(&mut app, Some(3))?;

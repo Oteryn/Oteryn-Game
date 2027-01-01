@@ -70,6 +70,10 @@ pub const SYMBOLS: &[(&str, Art)] = &[
         Art::new("images/icon-arrowskiptoend.png", 8, 9),
     ),
     (
+        "control-house-podium",
+        Art::new("store/Product_HouseEquipment_PodiumOfTenacity.png", 64, 64),
+    ),
+    (
         "control-house-transfer",
         Art::new("images/icon-charactertrade.png", 15, 15),
     ),
@@ -80,6 +84,10 @@ pub const SYMBOLS: &[(&str, Art)] = &[
     (
         "control-party-effects",
         Art::new("images/skin/classic/icon-partyhunt-widget.png", 12, 12),
+    ),
+    (
+        "control-item-hotkeys",
+        Art::new("images/icon-equipmentdetails.png", 32, 28),
     ),
     (
         "control-potion-durations",

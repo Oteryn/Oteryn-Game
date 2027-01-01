@@ -629,6 +629,8 @@ pub(super) fn container(
     commands.entity(row).entry::<Node>().and_modify(|mut node| {
         node.width = percent(100.);
         node.justify_content = JustifyContent::Center;
+        // The arrow of the scrollbar stands at the right end of this row.
+        node.padding.right = px(super::super::super::otui::SCROLL_W);
     });
     if let Some(page) = page {
         page_controls(

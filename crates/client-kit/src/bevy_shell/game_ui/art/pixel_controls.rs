@@ -28,6 +28,8 @@ pub(super) fn symbol(key: &str) -> Option<[u8; 7]> {
         "control-hireling" => [28, 28, 8, 62, 93, 20, 54],
         "control-house-move-out" => [8, 28, 34, 73, 71, 73, 120],
         "control-house-transfer" => [16, 56, 124, 42, 63, 42, 56],
+        "control-house-podium" => [28, 28, 8, 28, 127, 62, 127],
+        "control-item-hotkeys" => [127, 85, 127, 93, 127, 0, 0],
         "control-party-effects" => [34, 119, 34, 8, 28, 42, 8],
         "control-potion-durations" => [28, 8, 8, 20, 34, 62, 28],
         "control-raid-schedule" => [65, 127, 85, 127, 93, 73, 127],

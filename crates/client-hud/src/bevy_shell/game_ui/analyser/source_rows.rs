@@ -179,15 +179,14 @@ fn shown(opened: bool) -> Display {
 fn toggle(
     event: On<Activate>,
     rows: Query<&Row>,
-    guard: ModalGuard,
+    mut nodes: ParamSet<(ModalGuard, Query<(&Types, &mut Node)>)>,
     owner: NonSend<HostOwner>,
     mut lists: Query<&mut List>,
-    mut types: Query<(&Types, &mut Node)>,
 ) {
     let Ok(Row(key)) = rows.get(event.entity) else {
         return;
     };
-    if !guard.allows(event.entity) || owner.input_locked() {
+    if !nodes.p0().allows(event.entity) || owner.input_locked() {
         return;
     }
     for mut list in &mut lists {
@@ -198,7 +197,7 @@ fn toggle(
         if !opened {
             list.opened.remove(key);
         }
-        for (types, mut node) in &mut types {
+        for (types, mut node) in &mut nodes.p1() {
             if types.0 == *key {
                 node.display = shown(opened);
             }
