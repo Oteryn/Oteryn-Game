@@ -81,6 +81,7 @@ fn game() -> TestResult<Client> {
         owner.settings.apply(preferences.clone());
         outbox.bevy_npc_dialogue_supported();
         outbox.bevy_quick_loot_selected(true);
+        outbox.bevy_diagonal_movement_selected(true);
         let play = owner.play.as_mut().ok_or("play")?;
         play.view
             .set_preferences(preferences)
@@ -118,7 +119,14 @@ fn does_its_own(id: &str, chord: &str, does: Does) -> TestResult {
         Does::SelectsLocalChat => {
             link.chat_console_tab(ConsoleTab::Guild);
         }
-        Does::TurnsChatOn => link.chat_set_mode(ComposerMode::Off),
+        // The keypad writes numbers while the chat is on.
+        _ if does == Does::TurnsChatOn || chord.starts_with("NUMPAD") => {
+            link.chat_set_mode(ComposerMode::Off);
+            client.app.world_mut().resource_mut::<InputFocus>().clear();
+            client.wait("the chat to let go of the keyboard", |app| {
+                app.world().resource::<InputFocus>().get().is_none()
+            })?;
+        }
         _ => {}
     }
     if chord.is_empty() {

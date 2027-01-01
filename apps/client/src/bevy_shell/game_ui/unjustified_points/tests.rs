@@ -76,7 +76,8 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         .query_filtered::<&Node, With<Details>>()
         .single(world)?;
     assert_eq!(details.display, Display::None);
-    assert_eq!(summary_bars(&mut app), [50., 50., 100.].map(percent));
+    // With a red skull the next one is black, so the bars run to the limits of the black skull.
+    assert_eq!(summary_bars(&mut app), [25., 50., 100.].map(percent));
     let labels: Vec<_> = app
         .world_mut()
         .query::<&Text>()

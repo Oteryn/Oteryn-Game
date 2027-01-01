@@ -268,6 +268,13 @@ impl crate::play::Outbox {
         crate::play::mailbox::lock(&self.0).diagonal_movement_selected = selected;
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+impl crate::play::Outbox {
+    pub fn bevy_diagonal_movement_selected(&self, selected: bool) {
+        self.diagonal_movement_initialize(selected);
+    }
+}
 impl PlayView {
     /// Releases, focus resets and modifier keys must arrive even when another handler consumes
     /// the input.

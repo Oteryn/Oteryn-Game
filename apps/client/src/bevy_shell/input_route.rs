@@ -112,6 +112,7 @@ pub(in crate::bevy_shell) fn route(
         {
             play.view.cancel_touch_controls();
         }
+        let moves = moves_on_keypad(&event.event);
         let events = match input.adapter.process_window_event(&event.event) {
             Ok(events) => events,
             Err(_) => input.adapter.notify_device_lost(),
@@ -203,7 +204,7 @@ pub(in crate::bevy_shell) fn route(
                     ) {
                         input.physical_pointer = None;
                     }
-                    let editor = editing.then_some(composer);
+                    let editor = (editing && !(composer && moves)).then_some(composer);
                     if belongs_to_window(&ui.guard, &event, editor) {
                         continue;
                     }
@@ -213,6 +214,32 @@ pub(in crate::bevy_shell) fn route(
             }
         }
     }
+}
+
+/// Whether the key is one of the keypad that writes no number, because Num Lock is off. It walks
+/// like an arrow then, also while the chat field has the keyboard.
+fn moves_on_keypad(event: &winit::event::WindowEvent) -> bool {
+    let winit::event::WindowEvent::KeyboardInput { event, .. } = event else {
+        return false;
+    };
+    event.location == winit::keyboard::KeyLocation::Numpad && is_a_move(&event.logical_key)
+}
+
+fn is_a_move(key: &winit::keyboard::Key) -> bool {
+    use winit::keyboard::{Key, NamedKey};
+    matches!(
+        key,
+        Key::Named(
+            NamedKey::ArrowUp
+                | NamedKey::ArrowDown
+                | NamedKey::ArrowLeft
+                | NamedKey::ArrowRight
+                | NamedKey::Home
+                | NamedKey::End
+                | NamedKey::PageUp
+                | NamedKey::PageDown
+        )
+    )
 }
 
 // Keep scene pixels for fixed controls; PlayView::click_tile reverses world scrolling.
@@ -239,5 +266,25 @@ impl Default for NativeInput {
             generation: None,
             physical_pointer: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::keyboard::{Key, NamedKey};
+
+    #[test]
+    fn a_keypad_key_without_a_number_walks_while_the_player_writes() {
+        for key in [
+            NamedKey::ArrowUp,
+            NamedKey::ArrowLeft,
+            NamedKey::Home,
+            NamedKey::PageDown,
+        ] {
+            assert!(is_a_move(&Key::Named(key)), "{key:?}");
+        }
+        assert!(!is_a_move(&Key::Character("8".into())));
+        assert!(!is_a_move(&Key::Named(NamedKey::Enter)));
     }
 }
