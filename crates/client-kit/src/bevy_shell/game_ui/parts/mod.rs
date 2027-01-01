@@ -25,7 +25,7 @@ pub mod tabs;
 pub mod tile;
 
 pub use amount::{Amount, AmountSpec, amount};
-pub use bars::{Progress, arrow, mark, progress, progress_art, scrollbar};
+pub use bars::{POINTERS, Progress, arrow, drawing, mark, progress, progress_art, scrollbar};
 pub use combo::{Combo, combo};
 pub use fields::{SearchSpec, check_box, clear_button, search};
 pub use hover::HoverText;

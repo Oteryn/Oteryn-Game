@@ -606,6 +606,9 @@ fn button(
     if !enabled {
         entity.try_insert(InteractionDisabled);
     }
+    if label == "×" {
+        entity.try_insert(crate::bevy_shell::local_art::controls::CLEAR);
+    }
     let entity = entity.observe(activate).id();
     if let Some(saved) = &panel.saved_destinations
         && matches!(label, "Backpack fallback: on" | "Backpack fallback: off")

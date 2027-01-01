@@ -114,6 +114,7 @@ pub fn clear_button(
         .spawn((
             source::button(skins.buttons.clone(), 20.),
             Name::new("Clear the search"),
+            crate::bevy_shell::local_art::controls::CLEAR,
             Clear(field),
             ChildOf(parent),
         ))
@@ -123,11 +124,12 @@ pub fn clear_button(
         .observe(cleared)
         .id();
     commands.entity(entity).try_remove::<TabIndex>();
+    let cross = drawing(commands, entity, "part.clear.drawing");
     for step in 0..7 {
         for x in [step, 6 - step] {
             mark(
                 commands,
-                entity,
+                cross,
                 sheet::styled(
                     "part.clear.mark",
                     Node {

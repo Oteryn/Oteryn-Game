@@ -88,6 +88,16 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, body: Entity, report: Entit
             ))
             .observe(navigate)
             .id();
+        let step = match target {
+            Target::Previous => Some(0),
+            Target::Next => Some(1),
+            Target::Report | Target::Options => None,
+        };
+        if let Some(step) = step {
+            commands
+                .entity(button)
+                .try_insert(crate::bevy_shell::local_art::controls::MOVE[step]);
+        }
         let label = commands
             .spawn((
                 oteryn_client_ui_bevy::button_caption(labels::translate(key), skins.font.clone()),

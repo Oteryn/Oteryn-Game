@@ -192,6 +192,13 @@ pub(super) fn marks(
                     label.as_str()
                 }
                 Spot::Interest => {
+                    commands.entity(flag).try_insert(
+                        crate::bevy_shell::local_art::controls::Sign::new(
+                            "images/icon-map-pointofinterest.png",
+                            16,
+                            16,
+                        ),
+                    );
                     commands
                         .spawn((
                             source::text("◆", source::font(skins.font.clone(), false)),

@@ -1,6 +1,7 @@
 //! Store and collapse handle above a configurable five-column toolbar.
 //! The fixed right column keeps options, logout and the shortcut manager available.
 use super::{Control, HostOwner, TOOLBAR, open_toolbar};
+use crate::bevy_shell::local_art::controls::Sign;
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{
@@ -257,9 +258,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
             let badge = commands
                 .spawn((
                     UnusedPerk,
-                    Text::new("!"),
-                    oteryn_client_ui_bevy::font(skins.font.clone(), true),
-                    TextColor(Color::srgb(1., 0.8, 0.1)),
+                    Sign::new("images/icon-exclamationmark.png", 4, 9),
                     sheet::styled(
                         "Unused weapon perk",
                         Node {
@@ -267,6 +266,12 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
                             ..default()
                         },
                     ),
+                    bevy::picking::Pickable::IGNORE,
+                ))
+                .with_child((
+                    Text::new("!"),
+                    oteryn_client_ui_bevy::font(skins.font.clone(), true),
+                    TextColor(Color::srgb(1., 0.8, 0.1)),
                     bevy::picking::Pickable::IGNORE,
                 ))
                 .id();

@@ -198,3 +198,48 @@ fn a_sign_replaces_the_caption_and_follows_the_state_of_its_button() -> TestResu
     }
     Ok(())
 }
+
+/// The nodes below `root` that hold a drawing of our own and whether each is hidden.
+fn drawings(app: &App, root: Entity) -> Vec<bool> {
+    let world = app.world();
+    let mut found = Vec::new();
+    let mut open = vec![root];
+    while let Some(entity) = open.pop() {
+        if world.get::<BuiltIn>(entity).is_some() {
+            found.push(hidden(app, entity));
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            open.extend(children.iter());
+        }
+    }
+    found
+}
+
+#[test]
+fn the_drawn_arrow_and_cross_give_way_to_the_pictures() -> TestResult {
+    use oteryn_client_kit::bevy_shell::game_ui::parts;
+    let point = parts::POINTERS[1].picture;
+    for present in [true, false] {
+        let folder = tempfile::tempdir()?;
+        if present {
+            let ButtonArt([up, down]) = CLEAR;
+            for art in [point, up, down] {
+                write(folder.path(), art)?;
+            }
+        }
+        let (mut app, skins) = super::super::tests::window_app(folder.path());
+        let parent = app.world_mut().spawn(Node::default()).id();
+        let field = app.world_mut().spawn(Node::default()).id();
+        let mut commands = app.world_mut().commands();
+        parts::arrow(&mut commands, parent, true);
+        let clear = parts::clear_button(&mut commands, &skins, field, field);
+        app.world_mut().flush();
+        app.update();
+        app.update();
+        assert_eq!(drawings(&app, parent), [present]);
+        assert_eq!(drawings(&app, clear), [present]);
+        let drawn = super::super::tests::cells(&app, parent, point).len();
+        assert_eq!(drawn, usize::from(present));
+    }
+    Ok(())
+}

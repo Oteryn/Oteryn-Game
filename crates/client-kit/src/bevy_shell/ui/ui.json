@@ -55,6 +55,11 @@
 },
 
 "look": {
+  "trade.item.selected": {"margin": [0, 3, 0, 0], "height": 12, "width": 12},
+  "analyser.menu.drawing": {"height": 12, "top": 0, "left": 0, "width": 12, "position": "absolute"},
+  "part.clear.drawing": {"height": 18, "top": 0, "left": 0, "width": 18, "position": "absolute"},
+  "part.arrow.drawing": {"height": 7, "top": 0, "left": 0, "width": 7, "position": "absolute"},
+  "part.arrow.sign": {"height": 7, "top": 6, "width": 7, "position": "absolute", "right": 4},
   "Skills": {"height": 348, "padding": [0, 2, 0, 2]},
   "VIP": {"height": 172, "padding": [0, 2, 0, 2]},
   "Battle List": {"height": 166, "padding": [0, 2, 0, 2]},
@@ -426,7 +431,6 @@
   "highscores.page": {"width": 80, "shrink": 0},
   "highscores.paging": {"height": 20, "column_gap": 5, "justify": "center", "shrink": 0, "width": "100%", "align": "center"},
   "highscores.selector": {"height": 20, "shrink": 0},
-  "highscores.selector.arrow": {"height": 1, "position": "absolute"},
   "highscores.separator": {"height": 2, "margin": [0, 0, 7, 0], "border": [0, 0, 1, 0], "background": [32, 32, 32, 255], "border_color": [105, 105, 105, 255], "width": "100%", "shrink": 0},
   "highscores.submit": {"margin": [14, 0, 0, 0]},
   "highscores.table": {"margin": [2, 0, 2, 0], "border": [1, 1, 1, 1], "border_color": [0, 0, 0, 255], "flow": "column", "min_height": 0, "width": "100%", "basis": 0, "grow": 1},
@@ -607,8 +611,6 @@
   "outfit.catalogue": {"height": 433, "border": [1, 1, 1, 1], "background": [72, 72, 72, 255], "border_color": [34, 34, 34, 255]},
   "outfit.catalogue.rows": {"row_gap": 2, "overflow": "scroll_y", "flow": "column", "grow": 1, "min_width": 0},
   "outfit.checkbox": {"height": 22, "padding": [0, 3, 0, 3], "border": [1, 1, 1, 1], "column_gap": 5, "background": [77, 77, 77, 190], "align": "center", "shrink": 0},
-  "outfit.checkbox.mark": {"width": 12, "height": 12, "border": [1, 1, 1, 1], "background": [44, 44, 44, 255], "border_color": [112, 112, 112, 255], "justify": "center", "align": "center", "shrink": 0},
-  "outfit.checkbox.tick": {"width": 1, "height": 2, "background": [220, 220, 220, 255], "position": "absolute"},
   "outfit.controls": {"width": 118, "row_gap": 5, "flow": "column"},
   "outfit.footer": {"height": 20, "column_gap": 4, "align": "center", "shrink": 0},
   "outfit.heading": {"height": 17, "background": [0, 0, 0, 55], "justify": "center", "align": "center", "width": "100%", "shrink": 0},

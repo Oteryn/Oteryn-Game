@@ -106,38 +106,12 @@ pub(super) fn checkbox(
             .try_insert(bevy::ui::InteractionDisabled);
     }
     let check = commands
-        .spawn((
-            Pickable::IGNORE,
-            sheet::background("outfit.checkbox.mark"),
-            sheet::border_color("outfit.checkbox.mark"),
-            sheet::named("outfit.checkbox.mark"),
-        ))
+        .spawn(source::checkbox_indicator(if checked {
+            skin.checked.clone()
+        } else {
+            skin.unchecked.clone()
+        }))
         .id();
-    if checked {
-        for (x, y) in [
-            (1., 5.),
-            (2., 6.),
-            (3., 7.),
-            (4., 6.),
-            (5., 5.),
-            (6., 4.),
-            (7., 3.),
-            (8., 2.),
-        ] {
-            commands.entity(check).with_child((
-                Pickable::IGNORE,
-                sheet::background("outfit.checkbox.tick"),
-                sheet::styled(
-                    "outfit.checkbox.tick",
-                    Node {
-                        left: px(x),
-                        top: px(y),
-                        ..default()
-                    },
-                ),
-            ));
-        }
-    }
     let text = commands
         .spawn(source::text(
             caption(label),

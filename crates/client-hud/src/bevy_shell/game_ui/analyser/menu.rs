@@ -227,6 +227,17 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
     let icon = commands
         .spawn((Pickable::IGNORE, sheet::named("analyser.menu.icon")))
         .id();
+    if matches!(action, Action::Reset) {
+        commands
+            .entity(icon)
+            .try_insert(crate::bevy_shell::local_art::controls::Sign::new(
+                "images/icon-refresh.png",
+                13,
+                13,
+            ));
+    }
+    let drawing =
+        crate::bevy_shell::game_ui::parts::drawing(commands, icon, "analyser.menu.drawing");
     for (y, bits) in bitmap.into_iter().enumerate() {
         let mut x = 0;
         while x < 8 {
@@ -253,7 +264,7 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
                     ),
                 ))
                 .id();
-            commands.entity(icon).add_child(run);
+            commands.entity(drawing).add_child(run);
         }
     }
     commands.entity(row).insert_children(0, &[icon]);

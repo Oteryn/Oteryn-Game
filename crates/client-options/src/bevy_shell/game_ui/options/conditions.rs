@@ -21,8 +21,6 @@ pub struct Toggle {
 pub struct Shift {
     pub index: usize,
     pub down: bool,
-    /// The places to go: the states without a picture have no row, but a place in the order.
-    pub places: usize,
 }
 
 pub fn visible(p: &ReferencePreferences, key: &str, hud: bool) -> bool {
@@ -48,8 +46,8 @@ fn name(key: &str) -> &str {
     }
 }
 
-/// The picture of a condition or of another state.
-fn icon(key: &str, label: &str) -> Icon {
+/// The picture of the condition before its name, and what it does while the pointer rests there.
+fn picture(commands: &mut Commands, line: Entity, skins: &Skins, key: &str, label: &str) {
     let mut icon = Icon::new(key, label, 1);
     // The taints have one picture for each level.
     icon.cell = match key {
@@ -57,12 +55,6 @@ fn icon(key: &str, label: &str) -> Icon {
         "Rotten Blood" => Some(32),
         _ => icon.cell,
     };
-    icon
-}
-
-/// The picture of the condition before its name, and what it does while the pointer rests there.
-fn picture(commands: &mut Commands, line: Entity, skins: &Skins, key: &str, label: &str) {
-    let icon = icon(key, label);
     let short: String = label.chars().take(2).collect();
     let slot = art::spawn(
         commands,
@@ -167,18 +159,13 @@ pub fn build(
         ))
         .id();
     commands.entity(table).add_child(list);
-    let keys: Vec<_> = draft
-        .ordered_condition_keys()
-        .into_iter()
-        .enumerate()
-        .filter(|(_, key)| icon(key, key).has_picture())
-        .collect();
-    for (row, (index, key)) in keys.iter().enumerate() {
-        let index = *index;
-        let bar = line(commands, list, skins, None, row % 2 == 0);
-        picture(commands, bar, skins, key, name(key));
+    let keys = draft.ordered_condition_keys();
+    let count = keys.len();
+    for (index, key) in keys.into_iter().enumerate() {
+        let bar = line(commands, list, skins, None, index % 2 == 0);
+        picture(commands, bar, skins, &key, name(&key));
         for (hud, column) in [(true, "hud"), (false, "status")] {
-            let shown = visible(draft, key, hud);
+            let shown = visible(draft, &key, hud);
             let mut node = source::checkbox_row(false);
             node.justify_content = JustifyContent::Center;
             node.width = percent(100.);
@@ -216,21 +203,14 @@ pub fn build(
                 &format!("hud.conditions.order.{index}.{caption}"),
                 false,
             );
-            let neighbour = if down {
-                keys.get(row + 1)
-            } else {
-                row.checked_sub(1).and_then(|row| keys.get(row))
-            };
-            let places = neighbour.map_or(0, |(other, _)| other.abs_diff(index));
             commands
                 .entity(button)
-                .try_insert(Shift {
-                    index,
-                    down,
-                    places,
-                })
+                .try_insert((
+                    Shift { index, down },
+                    crate::bevy_shell::local_art::controls::MOVE[usize::from(down)],
+                ))
                 .observe(shift);
-            if neighbour.is_none() {
+            if (!down && index == 0) || (down && index + 1 == count) {
                 commands
                     .entity(button)
                     .try_insert(bevy::ui::InteractionDisabled);
@@ -289,23 +269,11 @@ pub fn shift(
     if !section::editable(&owner, &state, &guard, event.entity, Page::Hud) {
         return;
     }
-    let Ok(&Shift {
-        index,
-        down,
-        places,
-    }) = shifts.get(event.entity)
-    else {
+    let Ok(&Shift { index, down }) = shifts.get(event.entity) else {
         return;
     };
     owner.edit_preferences(|draft| {
-        for step in 0..places {
-            let from = if down {
-                index + step
-            } else {
-                index.saturating_sub(step)
-            };
-            draft.move_special_condition(from, down);
-        }
+        draft.move_special_condition(index, down);
     });
     state.revision = state.revision.wrapping_add(1);
 }

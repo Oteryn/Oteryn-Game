@@ -3,7 +3,7 @@ use super::{
     parts::{HoverText, TabsSpec, picture as picture_of, tabs},
     *,
 };
-use crate::bevy_shell::local_art::controls::ButtonArt;
+use crate::bevy_shell::local_art::controls::{ButtonArt, MAXIMISE, MINIMISE};
 use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
@@ -20,6 +20,8 @@ const COPY: ButtonArt = ButtonArt::new(
     20,
     20,
 );
+/// Opens and closes the summary of the gains.
+pub(super) const FOLD: [ButtonArt; 2] = [MAXIMISE, MINIMISE];
 /// OTClient's `mainPanel`.
 const MAIN: Vec2 = Vec2::new(968., 522.);
 /// The height of the row of tabs and the width of one of the three.

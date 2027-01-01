@@ -1,6 +1,10 @@
 //! Progress bar, scroll bar and the small arrow drawn from fixed UI pixels.
 use super::*;
-use crate::bevy_shell::local_art::{Art, skin::Dress};
+use crate::bevy_shell::local_art::{
+    Art,
+    controls::{BuiltIn, Sign},
+    skin::Dress,
+};
 use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
 
@@ -120,15 +124,42 @@ pub fn mark(commands: &mut Commands, parent: Entity, node: impl Bundle, color: C
     ));
 }
 
-/// A right or down arrow at the right edge of a 20 px high control, for fonts without triangles.
+/// The arrows that point right and down.
+pub const POINTERS: [Sign; 2] = [
+    Sign::new("images/icon-arrow7x7-down.png", 7, 7),
+    Sign::new("images/icon-arrow7x7-right.png", 7, 7),
+];
+
+/// A node for a drawing of our own that the picture of its parent replaces.
+pub fn drawing(commands: &mut Commands, parent: Entity, rule: &'static str) -> Entity {
+    commands
+        .spawn((
+            BuiltIn,
+            sheet::styled(rule, Node::default()),
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id()
+}
+
+/// A right or down arrow at the right edge of a 20 px high control.
 pub fn arrow(commands: &mut Commands, parent: Entity, right: bool) {
+    let sign = commands
+        .spawn((
+            POINTERS[usize::from(right)],
+            sheet::styled("part.arrow.sign", Node::default()),
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    let parent = drawing(commands, sign, "part.arrow.drawing");
     for i in 0..4 {
         let d = i as f32;
         let size = 7. - 2. * d;
         let (w, h, x, y) = if right {
-            (1., size, 7. - d, 6. + d)
+            (1., size, 3. - d, d)
         } else {
-            (size, 1., 4. + d, 8. + d)
+            (size, 1., d, 2. + d)
         };
         mark(
             commands,
