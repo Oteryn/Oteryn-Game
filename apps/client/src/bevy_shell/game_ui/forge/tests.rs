@@ -981,6 +981,8 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
     Ok(())
 }
 
+#[path = "batch40_funds.rs"]
+mod batch40_funds;
 #[path = "batch7_fusion.rs"]
 mod batch7_fusion;
 #[path = "conversion_cases.rs"]

@@ -12,6 +12,7 @@ mod batch18_gift_of_life;
 mod batch19_held_key;
 mod batch19_lock;
 mod batch20_slot_labels;
+mod batch40_multi_drag;
 mod docks_look;
 mod editor_windows;
 mod layout;
