@@ -411,7 +411,7 @@ fn an_item_moved_up_from_a_bag_on_a_browsed_tile_goes_onto_the_tile()
         view_id: 2,
         container_handle: up,
         parent_handle: None,
-        capacity: 30,
+        capacity: 20,
         entries: Vec::new(),
         browse,
     };

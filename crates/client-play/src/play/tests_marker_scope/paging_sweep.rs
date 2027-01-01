@@ -297,34 +297,29 @@ pub fn sweep_stash_paging_ignores_unrelated_feedback() -> Result<(), Error> {
             },
         };
         case.outbox.stash_result(&reply(CommandStatus::Accepted, 0));
-        let mut app = case.app("stash")?;
-        let next = control(&mut app, "Next")?;
         lock(&case.link.mailbox).stash.feedback = Some("Row prices updated".into());
-        press(&mut app, next, false);
-        let request = case.outbox.scope_command(&case.receiver);
-        let stash = request
-            .as_ref()
-            .ok()
-            .cloned()
-            .and_then(|marker| case.outbox.stash_fixture_request(marker));
-        if let Some(request) = &stash {
-            assert_eq!(request.intent.page, 1);
-            press(&mut app, next, false);
-            case.idle("in-flight stash paging");
-            case.outbox.stash_result(&reply(
-                if accepted {
-                    CommandStatus::Accepted
-                } else {
-                    CommandStatus::Rejected
-                },
-                1,
-            ));
-        }
-        case.before_init(&mut app, next, false)?;
-        assert!(
-            stash.is_some(),
-            "stash feedback swallowed Next: {request:?}"
-        );
+        // The window asks for the next page when the player scrolls near the end of the list.
+        let read_on = || {
+            let shown = lock(&case.link.mailbox).stash.clone();
+            case.link.stash_read_on(&shown);
+        };
+        read_on();
+        let request = case.outbox.scope_command(&case.receiver)?;
+        let request = case
+            .outbox
+            .stash_fixture_request(request)
+            .ok_or("stash page")?;
+        assert_eq!(request.intent.page, 1);
+        read_on();
+        case.idle("in-flight stash paging");
+        case.outbox.stash_result(&reply(
+            if accepted {
+                CommandStatus::Accepted
+            } else {
+                CommandStatus::Rejected
+            },
+            1,
+        ));
     }
     Ok(())
 }
