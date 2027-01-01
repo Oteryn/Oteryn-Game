@@ -128,28 +128,24 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
     };
     if draft.contact.is_some() {
         let iconrow = commands.spawn(sheet::named("vip.dialog.row")).id();
-        let icon = commands
-            .spawn((
-                DraftLabel(Label::Icon),
-                source::text("", source::font(skins.font.clone(), false)),
-                sheet::named("vip.dialog.icon"),
-            ))
-            .id();
-        commands.entity(iconrow).add_child(icon);
-        for (step, label, id) in [(-1, "‹", "vip.icon.previous"), (1, "›", "vip.icon.next")] {
+        for icon in 0..=model::MOST_ICON {
             let button = button(
                 commands,
                 skins,
-                control(Action::Icon(draft.serial, step)),
-                label,
-                24.,
-                id,
+                control(Action::Icon(draft.serial, icon)),
+                "",
+                20.,
+                &format!("vip.icon.choice.{icon}"),
             );
-            commands.entity(button).try_insert(if step < 0 {
-                crate::bevy_shell::local_art::controls::LEFT
-            } else {
-                crate::bevy_shell::local_art::controls::RIGHT
-            });
+            let picture = commands
+                .spawn((
+                    presentation::IconChoice(icon),
+                    ImageNode::default(),
+                    Pickable::IGNORE,
+                    sheet::styled_as("vip.icon", Node::default()),
+                ))
+                .id();
+            commands.entity(button).add_child(picture);
             commands.entity(iconrow).add_child(button);
         }
         if draft.icon.is_none() {

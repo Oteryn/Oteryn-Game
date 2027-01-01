@@ -83,7 +83,7 @@ pub enum Action {
     Remove(u64),
     Save(u64),
     Cancel(u64),
-    Icon(u64, i8),
+    Icon(u64, u8),
     Notify(u64),
     Group(u64, u8),
     Consent(consent::Action),
@@ -111,7 +111,6 @@ struct Toggle(Label);
 struct ToggleIndicator(Label);
 #[derive(Clone, Copy)]
 enum Label {
-    Icon,
     Notify,
     Group(u8),
     Feedback,
@@ -139,6 +138,7 @@ pub fn install(app: &mut App) {
             (
                 view::project,
                 presentation::project,
+                presentation::show_choices,
                 groups::project,
                 consent::project,
                 view::dialog,

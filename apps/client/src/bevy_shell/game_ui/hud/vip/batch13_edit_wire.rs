@@ -273,7 +273,7 @@ fn the_edit_dialog_sends_description_icon_notice_and_group() -> TestResult {
             })?;
             live.client
                 .option_type("the description", |app| named(app, "vip.text"), "Healer")?;
-            for control in ["vip.icon.next", "vip.icon.next", "vip.notify"] {
+            for control in ["vip.icon.choice.2", "vip.notify"] {
                 live.client.option_click(control)?;
             }
             live.client.option_press("the first group", |app| {

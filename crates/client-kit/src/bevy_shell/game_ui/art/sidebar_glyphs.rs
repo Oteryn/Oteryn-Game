@@ -84,7 +84,7 @@ fn mask(key: &str) -> Option<[u16; 12]> {
         "inventory-maximise" => [
             0x000, 0x000, 0x060, 0x060, 0x060, 0x3fc, 0x3fc, 0x060, 0x060, 0x060, 0x000, 0x000,
         ],
-        "inventory-blessings" => [
+        "inventory-blessings" | "inventory-blessings-gold" | "inventory-blessings-green" => [
             0x000, 0x060, 0x060, 0x060, 0x3fc, 0x3fc, 0x060, 0x060, 0x060, 0x060, 0x060, 0x000,
         ],
         "status-health" => [
@@ -202,8 +202,8 @@ pub(super) fn draw(key: &str, rows: [u16; 12]) -> Image {
         "report-party" => [204, 157, 90],
         "status-health" | "combat-pvp-redfist" => [212, 78, 64],
         "status-mana" => [91, 152, 232],
-        "inventory-purse" | "inventory-blessings" | "combat-pvp-yellowhand" => [224, 180, 77],
-        "combat-secure" => [121, 193, 111],
+        "inventory-purse" | "inventory-blessings-gold" | "combat-pvp-yellowhand" => [224, 180, 77],
+        "combat-secure" | "inventory-blessings-green" => [121, 193, 111],
         "combat-pvp-whitehand" | "combat-pvp-dove" => [228, 227, 221],
         _ if slot => [49, 49, 47],
         _ if filter => [187, 187, 185],

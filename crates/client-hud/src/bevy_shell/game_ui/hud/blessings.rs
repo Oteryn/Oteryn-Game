@@ -1,6 +1,8 @@
 //! The blessings window over the retained 0199 self-only query.
 use super::*;
 use crate::bevy_shell::ui::sheet;
+#[path = "blessings/button.rs"]
+mod button;
 #[path = "blessings/history.rs"]
 pub mod history;
 #[path = "blessings/penalty.rs"]
@@ -138,7 +140,9 @@ pub fn spawn(app: &mut App) {
         )
         .add_systems(
             Update,
-            (keyboard, hover, project).chain().after(super::project),
+            (keyboard, hover, project, button::project)
+                .chain()
+                .after(super::project),
         );
 }
 fn setup(mut commands: Commands, skins: Res<Skins>) {

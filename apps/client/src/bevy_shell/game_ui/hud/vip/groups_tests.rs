@@ -276,10 +276,18 @@ fn vip_contacts_use_the_groups_that_every_account_has() -> TestResult {
         value: true,
         is_final: true,
     });
-    // The server keeps only the icons up to the tenth.
-    for _ in 0..12 {
-        click(&mut app, |action| matches!(action, Action::Icon(_, 1)))?;
-    }
+    // The server keeps only the icons up to the tenth, and every one of them is a button.
+    assert!(control(&mut app, |action| matches!(action, Action::Icon(_, 11))).is_err());
+    click(&mut app, |action| matches!(action, Action::Icon(_, 10)))?;
+    app.update();
+    app.update();
+    let framed: Vec<_> = app
+        .world_mut()
+        .query_filtered::<&Name, (With<Outline>, With<Control>)>()
+        .iter(app.world())
+        .map(|name| name.as_str().to_owned())
+        .collect();
+    assert_eq!(framed, ["vip.icon.choice.10"]);
     click(&mut app, |action| matches!(action, Action::Save(_)))?;
     let edit = request(&mut commands)?;
     assert_eq!(edit.groups, [1, 3]);

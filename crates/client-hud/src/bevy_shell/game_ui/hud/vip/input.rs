@@ -160,14 +160,14 @@ pub(super) fn activate(
                 }
             }
         }
-        Action::Icon(serial, delta) => {
+        Action::Icon(serial, chosen) => {
             if let Some(draft) = state
                 .draft
                 .as_mut()
                 .filter(|draft| draft.serial == serial && current(&owner, draft))
                 && let Some(icon) = draft.icon.as_mut()
             {
-                *icon = icon.saturating_add_signed(delta).min(model::MOST_ICON);
+                *icon = chosen.min(model::MOST_ICON);
             }
         }
         Action::Notify(serial) => {

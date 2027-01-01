@@ -65,6 +65,40 @@ impl Preferences {
 }
 #[derive(Component)]
 pub struct Icon(pub u64);
+/// A picture to choose from in the "Edit VIP" window; its button is the parent.
+#[derive(Component)]
+pub struct IconChoice(pub u8);
+
+fn cell(icon: u8) -> Rect {
+    Rect::new(f32::from(icon) * 12., 0., f32::from(icon + 1) * 12., 12.)
+}
+
+/// Draws the pictures of the edit window and frames the chosen one.
+pub fn show_choices(
+    mut commands: Commands,
+    state: Res<State>,
+    preferences: Res<Preferences>,
+    mut pictures: Query<(&IconChoice, &ChildOf, &mut ImageNode)>,
+    framed: Query<Has<Outline>>,
+) {
+    let chosen = state.draft.as_ref().and_then(|draft| draft.icon);
+    for (choice, button, mut image) in &mut pictures {
+        let strip = preferences.strip(Some(choice.0));
+        if image.image != *strip || image.rect.is_none() {
+            image.image = strip.clone();
+            image.rect = Some(cell(choice.0));
+        }
+        let selected = chosen == Some(choice.0);
+        if framed.get(button.parent()).is_ok_and(|has| has != selected) {
+            let mut button = commands.entity(button.parent());
+            if selected {
+                button.try_insert(Outline::new(px(1.), px(0.), source::TEXT_COLOR));
+            } else {
+                button.try_remove::<Outline>();
+            }
+        }
+    }
+}
 
 // Original 5x7 pixel artwork: blank, heart, star, cross, shield, sword, flag,
 // skull, crown, house, key, coin, diamond, sun, moon, tree, cup, book, bolt, eye.
@@ -241,7 +275,7 @@ pub fn project(
             .get(&icon.0)
             .and_then(|c| c.icon)
             .filter(|id| *id <= super::model::MOST_ICON);
-        let rect = id.map(|id| Rect::new(f32::from(id) * 12., 0., f32::from(id + 1) * 12., 12.));
+        let rect = id.map(cell);
         let color = if id.is_some() {
             Color::WHITE
         } else {

@@ -70,6 +70,8 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("control-analysers", "A"),
     ("control-vip", "V"),
     ("inventory-blessings", "Bless"),
+    ("inventory-blessings-gold", "Bless"),
+    ("inventory-blessings-green", "Bless"),
     ("inventory-maximise", "+"),
     ("inventory-minimise", "−"),
     ("inventory-purse", "Purse"),

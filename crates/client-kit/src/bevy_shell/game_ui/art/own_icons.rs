@@ -84,6 +84,20 @@ pub const SMALL_BUTTONS: &[Pair] = &[
         ],
     ),
     (
+        "inventory-blessings-gold",
+        [
+            "images/blessings/button-blessings-gold-idle.png",
+            "images/blessings/button-blessings-gold-pressed.png",
+        ],
+    ),
+    (
+        "inventory-blessings-green",
+        [
+            "images/blessings/button-blessings-green-idle.png",
+            "images/blessings/button-blessings-green-pressed.png",
+        ],
+    ),
+    (
         "inventory-maximise",
         up_down!("skin/classic/max-button-small"),
     ),

@@ -34,7 +34,7 @@ fn a_slot_tooltip_beside_the_pointer_names_the_action_and_the_key() -> TestResul
         let item = client.tooltip_of("slot 1", |app| slot(app, 0).ok())?;
         assert!(
             item.starts_with(
-                "Action Button 1.01\n\n       Action:  Use Object 43 on Yourself\n    Amount:  1"
+                "Action Button 1.01\n\n       Action:  Use item on Yourself\n    Amount:  1"
             ),
             "{item}"
         );

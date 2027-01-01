@@ -436,12 +436,6 @@ pub(super) fn dialog(
     }
     for (label, mut text) in &mut labels {
         let value = match label.0 {
-            Label::Icon => format!(
-                "Icon: {}",
-                draft
-                    .icon
-                    .map_or_else(|| "Unavailable".into(), |value| value.to_string())
-            ),
             Label::Notify => "Notify on login".to_owned(),
             Label::Group(group) => draft
                 .catalog

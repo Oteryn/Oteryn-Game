@@ -129,7 +129,7 @@ fn vip_add_and_edit_use_actual_canonical_action_queue_without_local_echo() -> Te
     click(&mut app, |action| matches!(action, Action::Edit(73)))?;
     set_text(&mut app, "Hunting partner")?;
     click(&mut app, |action| matches!(action, Action::Notify(_)))?;
-    click(&mut app, |action| matches!(action, Action::Icon(_, 1)))?;
+    click(&mut app, |action| matches!(action, Action::Icon(_, 3)))?;
     click(&mut app, |action| matches!(action, Action::Group(_, 1)))?;
     click(&mut app, |action| matches!(action, Action::Save(_)))?;
     let edit = request(&mut commands)?;
