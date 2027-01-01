@@ -5,6 +5,7 @@ use crate::bevy_shell::{
     },
     game_ui::live_client_tests::Live,
 };
+use bevy::ui::InteractionDisabled;
 use oteryn_client_runtime::{
     CommandStatus,
     coin_market::{self as wire, Request},
@@ -116,7 +117,13 @@ fn take(live: &mut Live, row: u8, review: &str) -> TestResult<(u64, Request)> {
             ..Request::default()
         }
     );
-    reads(live, "Waiting for the server")?;
+    // The reviewed terms stay in place and the buttons wait for the answer.
+    live.client
+        .wait("the buttons to wait for the answer", |app| {
+            button_captioned(app, "Confirm reviewed terms")
+                .is_some_and(|button| app.world().get::<InteractionDisabled>(button).is_some())
+        })?;
+    reads(live, review)?;
     assert!(!says(live, "Server confirmed") && !says(live, "Balance after"));
     Ok((id, request))
 }
