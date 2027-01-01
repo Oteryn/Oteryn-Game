@@ -27,6 +27,8 @@ mod batch26_workshop;
 mod confirmed_saves;
 #[path = "tests/layout.rs"]
 mod layout;
+#[path = "tests/perk_words.rs"]
+mod perk_words;
 #[path = "tests/reshape.rs"]
 mod reshape;
 #[path = "tests/window_clicks.rs"]
@@ -670,18 +672,18 @@ fn atelier_reveals_at_once_and_destroys_a_gem_once_after_yes() -> TestResult {
 fn wheel_renders_confirmed_and_draft_perk_summary() -> TestResult {
     let mut p = model();
     let reply = p.diagram.reply.as_mut().ok_or("diagram")?;
-    reply.current = vec!["Maximum health +5".into()];
-    reply.draft = vec!["Maximum health +10".into()];
+    reply.current = vec!["Maximum health: +5".into()];
+    reply.draft = vec!["Maximum health: +10".into()];
     let mut changed = p.clone();
     changed.points[14] = 1;
     let (mut app, _, outbox) = fixture(p)?;
-    assert!(says(&mut app, "Maximum health +5"));
-    assert!(!says(&mut app, "Maximum health +10"));
+    assert!(says(&mut app, "Hit Points +5"));
+    assert!(!says(&mut app, "Hit Points +10"));
     // The drawn points count as soon as the server previewed them.
     publish(&outbox, changed);
     app.update();
-    assert!(says(&mut app, "Maximum health +10"));
-    assert!(!says(&mut app, "Maximum health +5"));
+    assert!(says(&mut app, "Hit Points +10"));
+    assert!(!says(&mut app, "Hit Points +5"));
     Ok(())
 }
 

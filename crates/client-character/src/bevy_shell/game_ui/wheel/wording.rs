@@ -1,5 +1,6 @@
 //! The words, numbers and drawn gems the three tabs share.
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as words;
 use bevy::{
     asset::RenderAssetUsages,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -108,33 +109,92 @@ pub fn effects(panel: &WheelPanel, (kind, id): Modifier, grade: u8) -> Vec<Strin
         .iter()
         .filter_map(|effect| {
             let value = *effect.values.get(usize::from(grade))?;
-            let sign = if value < 0 { '-' } else { '+' };
-            let mut number = format!("{sign}{}", value.unsigned_abs() / 1000);
-            let rest = value.unsigned_abs() % 1000;
-            if rest != 0 {
-                number.push_str(format!(".{rest:03}").trim_end_matches('0'));
-            }
-            let unit = match effect.unit {
-                0 => "%",
-                1 => "",
-                2 => " s",
-                _ => tr!(" points"),
-            };
-            let name = if effect
-                .name
-                .replace('_', "")
-                .eq_ignore_ascii_case("MasteryIncrease")
-            {
-                tr!("Revelation Mastery").to_owned()
-            } else {
-                effect.name.replace('_', " ")
-            };
-            let mut line = format!("{number}{unit} {name}");
-            if !effect.target.is_empty() {
-                line.push_str(&format!(" ({})", effect.target.replace('_', " ")));
-            }
-            Some(line)
+            Some(effect_line(
+                &effect.name,
+                &effect.target,
+                effect.unit,
+                value,
+            ))
         })
+        .collect()
+}
+
+/// One effect of a mod, such as "+1.5% Fire Resistance".
+fn effect_line(name: &str, target: &str, unit: u8, value: i64) -> String {
+    let (name, lowers) = effect_name(name);
+    // "-900 s Cooldown": the server sends by how much a cooldown gets shorter.
+    let sign = if (value < 0) == lowers { '+' } else { '-' };
+    let mut number = format!("{sign}{}", value.unsigned_abs() / 1000);
+    let rest = value.unsigned_abs() % 1000;
+    if rest != 0 {
+        number.push_str(format!(".{rest:03}").trim_end_matches('0'));
+    }
+    let unit = match unit {
+        0 => "%",
+        1 => "",
+        2 => " s",
+        _ => tr!(" points"),
+    };
+    let mut line = format!("{number}{unit} {name}");
+    if !target.is_empty() {
+        line.push_str(&format!(" ({})", target.replace('_', " ")));
+    }
+    line
+}
+/// The words for an effect, and whether its value is taken away.
+fn effect_name(name: &str) -> (String, bool) {
+    let key = name.replace('_', " ").to_ascii_lowercase();
+    let known = match key.as_str() {
+        "mastery increase" | "masteryincrease" | "revelation mastery points" => {
+            tr!("Revelation Mastery")
+        }
+        "life leech" => tr!("Life Leech"),
+        "mana leech" => tr!("Mana Leech"),
+        "critical extra damage" => tr!("Critical Extra Damage"),
+        "dodge" => tr!("Dodge"),
+        "momentum chance" => words("Momentum", "Rozpęd"),
+        "base damage bonus" => words("Base Damage", "Obrażenia bazowe"),
+        "base healing bonus" => words("Base Healing", "Leczenie bazowe"),
+        "cooldown reduction" => return (tr!("Cooldown").to_owned(), true),
+        _ => return (name.replace('_', " "), false),
+    };
+    (known.to_owned(), false)
+}
+
+/// What the mods of all gems in open vessels give together, one line for each kind of effect.
+pub fn gem_totals(panel: &WheelPanel) -> Vec<String> {
+    let Some(reply) = gems::current(panel) else {
+        return Vec::new();
+    };
+    let mut sums: Vec<(&str, &str, u8, i64)> = Vec::new();
+    let held = vessels(panel)
+        .into_iter()
+        .filter(|vessel| vessel.open)
+        .filter_map(|vessel| gem(panel, vessel.gem?))
+        .flat_map(modifiers);
+    for (kind, id) in held {
+        let grade = usize::from(active_grade(panel, (kind, id)));
+        let found = reply
+            .modifiers
+            .iter()
+            .find(|modifier| modifier.kind == kind && modifier.id == id);
+        for effect in found.into_iter().flat_map(|modifier| &modifier.effects) {
+            let value = effect.values.get(grade).copied().unwrap_or_default();
+            if value == 0 {
+                continue;
+            }
+            let (name, target) = (effect.name.as_str(), effect.target.as_str());
+            match sums
+                .iter_mut()
+                .find(|sum| (sum.0, sum.1, sum.2) == (name, target, effect.unit))
+            {
+                Some(sum) => sum.3 = sum.3.saturating_add(value),
+                None => sums.push((name, target, effect.unit, value)),
+            }
+        }
+    }
+    sums.into_iter()
+        .map(|(name, target, unit, value)| effect_line(name, target, unit, value))
         .collect()
 }
 

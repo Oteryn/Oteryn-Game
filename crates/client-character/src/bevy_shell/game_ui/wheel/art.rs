@@ -122,6 +122,20 @@ fn cell(strip: Art, index: usize) -> Option<LocalPicture> {
         cell: Some([x, 0, side, side]),
     })
 }
+/// The perk whose name has the letters of this key of the server.
+pub(super) fn perk_named(key: &str) -> Option<&'static str> {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|letter| letter.to_ascii_lowercase())
+            .collect()
+    };
+    let key = plain(key);
+    REVELATIONS
+        .into_iter()
+        .chain(CONVICTIONS)
+        .find(|name| plain(name) == key)
+}
 fn place(names: &[&str], name: &str) -> Option<usize> {
     names.iter().position(|known| *known == name)
 }

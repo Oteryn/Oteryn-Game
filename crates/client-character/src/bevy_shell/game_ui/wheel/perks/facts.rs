@@ -7,9 +7,13 @@ pub(super) enum Chosen {
     Slice {
         points: u16,
         capacity: u16,
+        /// What the points give now, and below the pointer what one of them gives.
         dedication: Vec<String>,
+        each: String,
         conviction: String,
-        details: Vec<String>,
+        about: &'static str,
+        /// What the perk gives and whether it does so now.
+        details: Vec<(bool, String)>,
     },
     Vessel {
         slot: u8,
@@ -20,6 +24,7 @@ pub(super) enum Chosen {
     },
     Perk {
         name: String,
+        about: &'static str,
         points: u32,
         maximum: u32,
         stages: Vec<(bool, String, Vec<String>)>,
@@ -32,11 +37,13 @@ pub(super) struct Steps {
     pub remove: bool,
     pub left: String,
     pub hint: String,
+    /// Why points cannot be taken back now.
+    pub kept: &'static str,
 }
 #[derive(PartialEq)]
 pub(super) struct Information {
     pub presets: bool,
-    /// The points, the gain of each point, the conviction perk and what it gives.
+    /// The points, what they give, the conviction perk and what it gives.
     pub slice: Option<Vec<String>>,
     pub gift: Vec<String>,
     pub waiting: bool,
@@ -54,7 +61,12 @@ pub(super) struct Book {
 pub(super) struct Gains {
     pub summary: bool,
     pub dedication: Vec<String>,
-    pub conviction: Vec<String>,
+    /// The name and value of each perk, and what it does.
+    pub conviction: Vec<(String, String)>,
+    /// What the vessels and the mods of their gems give together.
+    pub vessels: Vec<String>,
+    /// What the revelation perks add to damage and healing, in thousandths.
+    pub damage: u64,
     /// Name, points, the points of the next stage and the stage.
     pub revelations: Vec<(String, u32, u32, usize)>,
 }
@@ -103,16 +115,73 @@ fn lines(panel: &WheelPanel) -> &[String] {
     }
 }
 
-/// What a full slice gives; a vessel slice gives what the server's vessels say.
-fn conviction(panel: &WheelPanel, name: &str, full_slot: &[String]) -> Vec<String> {
-    if !model::is_vessel_node(name) {
-        return full_slot.to_vec();
+/// What the perk of a slice gives, and whether it does so now. A spell augment has two levels:
+/// each full slice of the same perk, wherever it is, counts for one.
+fn conviction(
+    panel: &WheelPanel,
+    reply: &oteryn_client_runtime::wheel_presentation::Reply,
+    index: usize,
+) -> Vec<(bool, String)> {
+    let Some(node) = reply.nodes.get(index) else {
+        return Vec::new();
+    };
+    let full = panel.points[index] >= node.capacity;
+    if model::is_vessel_node(&node.name) {
+        let bonus = panel
+            .vessel_board
+            .as_ref()
+            .map_or(1, |board| board.node_bonus);
+        return vec![(full, words::vessel_slice(bonus))];
     }
-    let bonus = panel
-        .vessel_board
-        .as_ref()
-        .map_or(1, |board| board.node_bonus);
-    vec![model::vessel_node_perk(bonus)]
+    if let Some(stages) = words::augment(&node.name) {
+        let reached = reply
+            .nodes
+            .iter()
+            .zip(panel.points)
+            .filter(|(other, points)| other.name == node.name && *points >= other.capacity)
+            .count();
+        return stages
+            .into_iter()
+            .enumerate()
+            .map(|(level, text)| {
+                let line = format!("{}: {text}", wording::GRADES[level]);
+                (level < reached, line)
+            })
+            .collect();
+    }
+    node.full_slot
+        .iter()
+        .filter_map(|line| words::full(line))
+        .map(|line| (full, line))
+        .collect()
+}
+
+/// What the points of a slice give together.
+fn dedication(points: u16, per_point: &[String]) -> Vec<String> {
+    per_point
+        .iter()
+        .map(|line| words::total(line, points))
+        .collect()
+}
+/// "Each point: +2 Hit Points"; empty while the server told nothing.
+fn each(per_point: &[String]) -> String {
+    if per_point.is_empty() {
+        return String::new();
+    }
+    let gains: Vec<_> = per_point.iter().map(|line| words::each(line)).collect();
+    lfmt!("Each point: {}", gains.join(", "))
+}
+
+/// What the full vessel slices and the mods of the gems in the vessels give.
+pub(super) fn vessels(panel: &WheelPanel) -> Vec<String> {
+    let damage = lines(panel)
+        .iter()
+        .find_map(|line| words::vessel_damage(line));
+    damage
+        .map(words::damage_and_healing)
+        .into_iter()
+        .chain(wording::gem_totals(panel))
+        .collect()
 }
 
 pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
@@ -131,13 +200,14 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
             let Some(node) = reply.nodes.get(index) else {
                 return Chosen::Nothing(String::new());
             };
-            let details = conviction(panel, &node.name, &node.full_slot);
             Chosen::Slice {
                 points: panel.points[index],
                 capacity: node.capacity,
-                dedication: node.per_point.clone(),
+                dedication: dedication(panel.points[index], &node.per_point),
+                each: each(&node.per_point),
                 conviction: node.name.clone(),
-                details,
+                about: words::about(&node.name),
+                details: conviction(panel, reply, index),
             }
         }
         Pick::Vessel(slot) => {
@@ -180,6 +250,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
             let reached = stage(panel, domain);
             Chosen::Perk {
                 name: perk.name.clone(),
+                about: words::about(&perk.name),
                 points,
                 maximum: perk
                     .stages
@@ -194,7 +265,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
                         (
                             index < reached,
                             lfmt!("Stage {} ({} points)", index + 1, stage.minimum_points),
-                            stage.effects.clone(),
+                            words::stage_effects(&stage.effects),
                         )
                     })
                     .collect(),
@@ -216,6 +287,7 @@ pub(super) fn steps(panel: &WheelPanel, state: &State) -> Steps {
             |reply| format!("{left} / {}", reply.available),
         ),
         hint: String::new(),
+        kept: "",
     };
     let Some(reply) = reply else {
         return next;
@@ -250,17 +322,29 @@ pub(super) fn steps(panel: &WheelPanel, state: &State) -> Steps {
             && reply.unlock_points >= node.minimum_points
             && diagram::open(reply, &panel.points)[index];
         next.remove = editable && points > 0 && reply.removal_permitted;
+        if points > 0 && !reply.removal_permitted {
+            next.kept = words::removal_refused();
+        }
     }
     next
 }
 
 pub(super) fn information(panel: &WheelPanel, state: &State) -> Information {
     let slice = state.hover.and_then(|index| {
-        let node = diagram::metadata(panel)?.nodes.get(index)?;
-        let mut lines = vec![format!("{} / {}", panel.points[index], node.capacity)];
-        lines.extend(node.per_point.iter().cloned());
+        let reply = diagram::metadata(panel)?;
+        let node = reply.nodes.get(index)?;
+        let points = panel.points[index];
+        let mut lines = vec![format!("{points} / {}", node.capacity)];
+        lines.extend(dedication(points, &node.per_point));
+        if points == 0 {
+            lines.extend(Some(each(&node.per_point)).filter(|line| !line.is_empty()));
+        }
         lines.push(node.name.clone());
-        lines.extend(conviction(panel, &node.name, &node.full_slot));
+        lines.extend(
+            conviction(panel, reply, index)
+                .into_iter()
+                .map(|(_, line)| line),
+        );
         Some(lines)
     });
     let mut gift = Vec::new();
@@ -300,30 +384,35 @@ pub(super) fn gains(panel: &WheelPanel, state: &State) -> Gains {
         summary: state.summary,
         dedication: Vec::new(),
         conviction: Vec::new(),
+        vessels: vessels(panel),
+        damage: 0,
         revelations: Vec::new(),
     };
+    let mut dedication = words::DEDICATION.map(words::Gain::nothing);
     for line in lines(panel) {
         // Gems have their own box, and the revelation perks their own list.
+        if let Some(damage) = words::revelation_damage(line) {
+            next.damage = next.damage.saturating_add(damage);
+        }
         if line.starts_with("Socketed gem ")
             || line.contains(": revelation stage ")
             || line.contains(" · ")
         {
             continue;
         }
-        let list = if [
-            "Maximum health",
-            "Maximum mana",
-            "Capacity",
-            "Mitigation multiplier",
-        ]
-        .iter()
-        .any(|name| line.starts_with(name))
-        {
-            &mut next.dedication
-        } else {
-            &mut next.conviction
-        };
-        list.push(line.clone());
+        match words::Gain::read(line).filter(words::Gain::dedicated) {
+            Some(gain) => {
+                for row in &mut dedication {
+                    if row.name == gain.name {
+                        *row = gain;
+                    }
+                }
+            }
+            None => next.conviction.extend(words::conviction(line)),
+        }
+    }
+    if diagram::metadata(panel).is_some() {
+        next.dedication = dedication.iter().map(words::Gain::entry).collect();
     }
     if let Some(reply) = diagram::metadata(panel) {
         next.revelations = reply
