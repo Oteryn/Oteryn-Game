@@ -116,6 +116,14 @@ impl Outbox {
                 }
             }
             132 => {
+                // The session answers in order, so an item asked beside the inspection is first.
+                if mailbox.imbue.equipment.aside.is_some() {
+                    crate::play::feature_0068_imbue::protocol::equipment_inspection_result(
+                        &mut mailbox,
+                        response,
+                    );
+                    return;
+                }
                 let panel = &mut mailbox.discovery.inspection;
                 if let Some(allow) = panel.permission_pending.take() {
                     use oteryn_session::CommandStatus;

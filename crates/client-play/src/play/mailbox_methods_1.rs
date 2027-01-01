@@ -17,7 +17,7 @@ impl Outbox {
         self.inventory_events(&events);
         self.container_events(&events);
         let mut mailbox = lock(&self.0);
-        super::feature_0060_player_trade::protocol::reduce(&mut mailbox.player_trade, &events);
+        mailbox.player_trade_events(&events);
         super::feature_local_spell_action_bar::protocol::vitals_events(&mut mailbox, &events);
         mailbox.death_protection_events(&events);
         mailbox.dialogue_events(&events);

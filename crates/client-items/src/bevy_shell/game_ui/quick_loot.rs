@@ -126,7 +126,20 @@ fn project(
         .as_ref()
         .map(|play| item_facts::names(&play.link))
         .unwrap_or_default();
-    widgets::render(&mut commands, &skins, widgets, key, &panel, &names, &typed);
+    let bags = owner
+        .play
+        .as_ref()
+        .map(widgets::Bags::carried)
+        .unwrap_or_default();
+    widgets::render(
+        &mut commands,
+        &skins,
+        widgets,
+        key,
+        &panel,
+        (&names, &bags),
+        &typed,
+    );
     state.snapshot = Some((key, panel));
 }
 fn perform(owner: &HostOwner, state: &State, control: &Control) {

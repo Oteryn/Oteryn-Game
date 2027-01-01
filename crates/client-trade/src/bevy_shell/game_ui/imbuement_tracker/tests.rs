@@ -378,6 +378,7 @@ fn docked_equipment_rows_match_confirmed_handles_and_filters() -> TestResult {
         item.handle,
         GearRecord {
             name: "Helmet".into(),
+            tier: 0,
             timers: vec![Timer {
                 slot: "Imbuement Slot 1".into(),
                 description: "Strike".into(),
@@ -388,6 +389,31 @@ fn docked_equipment_rows_match_confirmed_handles_and_filters() -> TestResult {
         },
     );
     assert_eq!(dock::rows(&panel, &[item]).len(), 1);
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        oteryn_client_ui_bevy::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    app.update();
+    let skins = app
+        .world_mut()
+        .remove_resource::<Skins>()
+        .ok_or("the skins")?;
+    for (tier, shown) in [(0, false), (3, true)] {
+        if let Some(record) = panel.equipment.records.get_mut(&item.handle) {
+            record.tier = tier;
+        }
+        let rows = dock::rows(&panel, &[item]);
+        let mut world = World::new();
+        let parent = world.spawn_empty().id();
+        dock::populate(&mut world.commands(), &skins, parent, &rows);
+        world.flush();
+        assert_eq!(texts(&mut world).contains("T3"), shown, "tier {tier}");
+    }
     assert!(dock::rows(&panel, &[]).is_empty());
     assert!(
         dock::rows(

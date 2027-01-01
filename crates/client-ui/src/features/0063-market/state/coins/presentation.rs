@@ -8,25 +8,15 @@ pub(super) fn refusal(code: &str) -> &'static str {
         "offer_limit" => {
             "You have reached your open offer limit. Cancel an open offer or wait for one to close."
         }
-        "invalid_amount" => {
-            "That coin amount is unavailable for this offer. Refresh the book and review the remaining amount."
-        }
-        "offer_busy_or_closed" => {
-            "This offer is busy or closed. Refresh the book before trying again."
-        }
-        "not_found" => {
-            "The offer or transaction could not be found. Refresh the list and try again."
-        }
-        "idempotency_conflict" => {
-            "This confirmation is already linked to different trade details. Check your recent operations before confirming again."
-        }
+        "invalid_amount" => "That coin amount is unavailable for this offer.",
+        "offer_busy_or_closed" => "This offer is busy or closed.",
+        "not_found" => "The offer or transaction could not be found.",
+        "idempotency_conflict" => "This confirmation is already linked to different trade details.",
         "account_inactive" => "An account involved in the trade is inactive.",
         "unknown_account" => "An account involved in the trade could not be found.",
         "transfer_blocked" => "Coin transfers are blocked for an account involved in the trade.",
         "unavailable" => "The Coin Market is currently unavailable. Try again later.",
-        "invalid" => {
-            "The Coin Market request was invalid. Check the amount, price and selected row."
-        }
+        "invalid" => "The Coin Market request was invalid. Check the amount and the price.",
         "rejected" => "The server refused the Coin Market request.",
         _ => "The server could not confirm the Coin Market request.",
     }
@@ -64,6 +54,15 @@ fn balance(transferable: &Value, non_transferable: &Value) -> u64 {
             .unwrap_or(0)
     };
     coins(transferable).saturating_add(coins(non_transferable))
+}
+/// A line of the history: when, what happened and how the coins changed.
+pub(super) fn entry(row: &Value) -> super::CoinEntry {
+    let when = row["occurred_at"].as_str().unwrap_or_default();
+    super::CoinEntry {
+        when: when.trim_end_matches('Z').replace('T', " "),
+        kind: kind(row["kind"].as_str().unwrap_or_default()).to_owned(),
+        coins: number(&row["available_delta"]),
+    }
 }
 pub(super) fn targets(value: &Value) -> Vec<String> {
     let mut rows = Vec::new();

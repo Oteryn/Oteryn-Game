@@ -108,7 +108,7 @@ impl Using {
 /// refusal with a reason tells that the client works and only this character may not do it.
 pub fn judged(said: &str) -> Verdict {
     // The client's own words, and those of a success whose effect never came.
-    const NO_REFUSAL: [&str; 15] = [
+    const NO_REFUSAL: [&str; 13] = [
         "",
         "no answer",
         "Waiting for server",
@@ -118,8 +118,6 @@ pub fn judged(said: &str) -> Verdict {
         "Moving item…",
         "Drag items between inventory, equipment, containers and map",
         "Item moved",
-        "Trade pending",
-        "Completed",
         "Spell cast",
         "Attacking",
         "Attack stopped",
@@ -267,13 +265,7 @@ mod tests {
         ] {
             assert_eq!(judged(said), Verdict::NotTested, "{said}");
         }
-        for said in [
-            "",
-            "no answer",
-            "Waiting for server",
-            "Use: completed",
-            "Trade pending",
-        ] {
+        for said in ["", "no answer", "Waiting for server", "Use: completed"] {
             assert_eq!(judged(said), Verdict::Broken, "{said}");
         }
     }

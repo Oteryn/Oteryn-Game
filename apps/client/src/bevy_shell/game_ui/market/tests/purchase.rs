@@ -679,6 +679,8 @@ fn accepted_and_refused_settlement_replies_release_pending_and_display_actual_fe
                 .query::<&Text>()
                 .iter(app.world())
                 .any(|text| text.0 == feedback)
+                == (code != 1),
+            "only a refusal is told"
         );
         assert!(commands.try_recv().is_err());
     }

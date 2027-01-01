@@ -65,7 +65,7 @@ pub fn open(
         &ComputedNode,
         &UiGlobalTransform,
     )>,
-    (skins, scale, tool): (Res<Skins>, Option<Res<UiScale>>, Option<Res<ToolUi>>),
+    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
     mut commands: Commands,
 ) {
     let Ok((launch, false, node, place)) = buttons.get(event.entity) else {
@@ -79,10 +79,13 @@ pub fn open(
         return;
     };
     // The check starts from the saved option and keeps the player's choice until that changes.
-    let recursive = owner.settings.preferences.gameplay.sort_recursive;
-    if ui.sort_seeded != Some((launch.generation, recursive)) {
-        ui.sort_seeded = Some((launch.generation, recursive));
-        play.link.seed_container_sort_recursive(recursive);
+    let option = owner.settings.preferences.gameplay.sort_recursive;
+    let choices = ui.choices();
+    if ui.sort_seeded != Some((launch.generation, option)) {
+        ui.sort_seeded = Some((launch.generation, option));
+        let chosen = choices.nested.filter(|(under, _)| *under == option);
+        play.link
+            .seed_container_sort_recursive(chosen.map_or(option, |(_, nested)| nested));
     }
     let mode = play.link.container_manual_sort_mode();
     let nested = play.link.container_sort_panel().fields[3] == "1";
@@ -108,7 +111,7 @@ pub fn open(
         };
         (!mode.active() && ready).then(|| entry(kind))
     };
-    let order = tool.and_then(|tool| tool.order(launch.generation, launch.handle));
+    let order = choices.order;
     let mut rows = Vec::new();
     for (key, [up, down]) in [
         (
@@ -256,25 +259,31 @@ fn choose(
                 return;
             }
             sort_container(play, entry.view, (key, descending), recursive);
-            if let Some(mut tool) = tool {
-                tool.keep_order(entry.generation, entry.handle, (key, descending));
-            }
+            ui.choose(&owner, |choices| choices.order = Some((key, descending)));
         }
         Kind::Nested if !mode.active() => {
             let on = play.link.container_sort_panel().fields[3] == "1";
             play.link.container_sort_edit(3, u8::from(!on).to_string());
+            let option = owner.settings.preferences.gameplay.sort_recursive;
+            ui.choose(&owner, |choices| choices.nested = Some((option, !on)));
         }
         // The same per-session mode as the ToggleManualSortMode hotkey (Shift+S).
         Kind::Manual if mode.selected => {
             play.link.toggle_container_manual_sort();
         }
         Kind::ContainersFirst if !mode.active() => {
-            let window = ui.window(&view);
-            window.containers_first = !window.containers_first;
+            let first = !ui.window(&view).containers_first;
+            for window in ui.windows.values_mut() {
+                window.containers_first = first;
+            }
+            ui.choose(&owner, |choices| choices.containers_first = first);
         }
         Kind::MoveNested => {
-            let window = ui.window(&view);
-            window.move_nested = !window.move_nested;
+            let nested = !ui.window(&view).move_nested;
+            for window in ui.windows.values_mut() {
+                window.move_nested = nested;
+            }
+            ui.choose(&owner, |choices| choices.move_nested = nested);
         }
         Kind::MoveContents | Kind::Nested | Kind::Manual | Kind::ContainersFirst => {}
     }

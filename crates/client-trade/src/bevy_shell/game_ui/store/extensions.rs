@@ -109,6 +109,60 @@ pub fn step_banner(
     banner.since = None;
 }
 
+/// The gift of a finished purchase; holds the place of its picture.
+#[derive(Component)]
+pub struct Gift(pub(super) Entity);
+/// The edge of one picture of the strip.
+pub(super) const GIFT: u32 = 108;
+
+/// `onParseStoreGetPurchaseStatus`: a click opens the gift.
+pub(super) fn click_gift(event: On<Activate>, mut state: ResMut<State>, guard: ModalGuard) {
+    if guard.allows(event.entity) && state.opening.is_none() {
+        state.opening = Some(Timer::from_seconds(2., TimerMode::Once));
+    }
+}
+/// A new picture of the opening gift each 120 ms; after two seconds the Store comes back.
+pub(super) fn open_gift(
+    time: Option<Res<Time<Real>>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    mut gifts: Query<(&Gift, &mut Node)>,
+    mut images: Query<(&ChildOf, &mut ImageNode)>,
+) {
+    let Some((gift, mut node)) = gifts.iter_mut().next() else {
+        if state.opening.is_some() {
+            state.opening = None;
+        }
+        return;
+    };
+    let mut step = 0;
+    if let Some(opening) = &mut state.opening {
+        opening.tick(time.map_or(Duration::ZERO, |time| time.delta()));
+        step = (opening.elapsed().as_millis() / 120).min(11) as u32;
+    }
+    for (parent, mut image) in &mut images {
+        if parent.parent() != gift.0 {
+            continue;
+        }
+        // Without its picture the gift is not there.
+        if node.display != Display::Flex {
+            node.display = Display::Flex;
+        }
+        let at = Vec2::new((step * GIFT) as f32, 0.);
+        let rect = Some(Rect::from_corners(at, at + Vec2::splat(GIFT as f32)));
+        if image.rect != rect {
+            image.rect = rect;
+        }
+    }
+    if state.opening.as_ref().is_some_and(Timer::is_finished)
+        && let Some(key) = state.key
+    {
+        let values = state.fields.clone();
+        let kind = Kind::Dismiss;
+        actions::perform(&owner, &mut state, Action { key, kind }, values);
+    }
+}
+
 #[derive(Component)]
 pub(super) struct NameFeedback;
 

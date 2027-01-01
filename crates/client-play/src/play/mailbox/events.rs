@@ -206,7 +206,7 @@ impl Mailbox {
         self.pvp_expert_events(&events);
         self.inventory_events(&events);
         self.container_events(&events);
-        crate::play::feature_0060_player_trade::protocol::reduce(&mut self.player_trade, &events);
+        self.player_trade_events(&events);
         crate::play::feature_local_spell_action_bar::protocol::vitals_events(self, &events);
         self.death_protection_events(&events);
         self.dialogue_events(&events);

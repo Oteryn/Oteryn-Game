@@ -1,8 +1,8 @@
 //! The windows that OTClient opens over the Store: the purchase question, the new name, the gift
 //! and the messages.
 use super::super::{
-    super::parts::{AmountSpec, amount, picture},
-    extensions::NameFeedback,
+    super::parts::{AmountSpec, amount, exact, picture},
+    extensions::{GIFT, Gift, NameFeedback, click_gift},
     notices::Notice,
     offers,
 };
@@ -259,6 +259,26 @@ fn transfer(
         true,
     );
 }
+/// `buttonAnimation`: the gift to click. It is not there while the folder has no picture of it.
+fn gift(commands: &mut Commands, skin: &Skins, body: Entity) {
+    let button = commands
+        .spawn((source::button(skin.buttons.clone(), 0.), ChildOf(body)))
+        .try_insert(sheet::styled(
+            "store.gift",
+            Node {
+                display: Display::None,
+                ..default()
+            },
+        ))
+        .observe(click_gift)
+        .id();
+    let strip = LocalPicture {
+        cell: Some([0, 0, GIFT, GIFT]),
+        ..LocalPicture::whole("images/purchase_animation.png", 13 * GIFT, GIFT)
+    };
+    let picture = exact(commands, skin, button, strip);
+    commands.entity(button).try_insert(Gift(picture));
+}
 fn change_coins(event: On<ValueChange<u32>>, mut state: ResMut<State>, guard: ModalGuard) {
     if guard.allows(event.source) {
         state.coins = event.value;
@@ -273,6 +293,9 @@ fn message(
     notice: Notice,
 ) {
     let ready = idle(panel);
+    let accepted = panel.purchase.as_ref().is_some_and(|result| {
+        result.code == oteryn_client_runtime::cui3::store::StorePurchaseCode::Accepted
+    });
     let (title, text) = match &notice {
         Notice::Processing => (
             tr!("Processing purchase."),
@@ -280,9 +303,6 @@ fn message(
         ),
         Notice::Unresolved(text) => (tr!("Store"), text.clone()),
         Notice::Purchase(text) => {
-            let accepted = panel.purchase.as_ref().is_some_and(|result| {
-                result.code == oteryn_client_runtime::cui3::store::StorePurchaseCode::Accepted
-            });
             let title = if accepted {
                 tr!("Transaction successful")
             } else {
@@ -294,6 +314,9 @@ fn message(
     };
     let (body, buttons) = window(commands, skin, root, title, 340.);
     label(commands, skin, body, &text);
+    if accepted && matches!(notice, Notice::Purchase(_)) {
+        gift(commands, skin, body);
+    }
     match notice {
         Notice::Unresolved(_) => {
             let retry = Kind::RetryPurchase;

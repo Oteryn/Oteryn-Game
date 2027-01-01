@@ -34,15 +34,15 @@ struct Action {
 }
 
 impl Window {
-    pub fn new(view: &ContainerView) -> Self {
+    pub fn new(view: &ContainerView, choices: menu_memory::Choices) -> Self {
         Self {
             handle: view.container_handle,
             filled: u8::try_from(view.entries.len().div_ceil(4))
                 .unwrap_or(u8::MAX)
                 .max(1),
-            containers_first: false,
+            containers_first: choices.containers_first,
             // `containers.lua` starts without `moveNestedContainers`: whole bags stay.
-            move_nested: false,
+            move_nested: choices.move_nested,
             item: None,
             name: None,
             name_requested: false,
@@ -105,10 +105,18 @@ pub(super) fn retain(ui: &mut InventoryUi, owner: &HostOwner, views: Option<&Con
         && !play.view.gameplay_input_blocked(&play.link);
     let manual_sort = play.link.container_manual_sort_active();
     for view in &views.views {
-        let window = ui
-            .windows
-            .entry(view.view_id)
-            .or_insert_with(|| Window::new(view));
+        let opened = !ui.windows.contains_key(&view.view_id);
+        let window = ui.window(view);
+        // `containers.lua` reads `openMaximized` when it opens the window: all rows then.
+        if opened
+            && owner
+                .settings
+                .preferences
+                .gameplay
+                .open_containers_maximised
+        {
+            window.filled = u8::MAX;
+        }
         if manual_sort {
             window.containers_first = false;
         }

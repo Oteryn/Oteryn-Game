@@ -66,6 +66,13 @@ pub fn picture(offer: &StoreOffer, artwork: &Artwork, count: u32) -> Picture {
         _ => Picture::Unknown,
     }
 }
+/// Whether the purchase needs a name from the player.
+pub fn configurable(offer: &StoreOffer) -> bool {
+    matches!(
+        offer.offer_key.as_str(),
+        CHARACTER_NAME_CHANGE_OFFER | HIRE_OFFER | "store:hireling:25438"
+    )
+}
 /// The name of a payment as OTClient's purchase question writes it.
 pub(super) fn money(currency: &str) -> &'static str {
     if currency == cosmetic_tokens::CURRENCY {

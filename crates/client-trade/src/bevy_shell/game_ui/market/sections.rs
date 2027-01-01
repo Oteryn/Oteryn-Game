@@ -71,7 +71,7 @@ fn items(state: &State, panel: &MarketPanel) -> u64 {
     stamp(&(
         state.want.as_ref().unwrap_or(&panel.details.filter),
         (panel.hand_filter, panel.details.presentation_selected),
-        &state.categories,
+        (&state.categories, state.all_weapons),
         (listed, state.nothing),
         (state.items_epoch, state.search_epoch),
         (&state.selected, open, open.map(|open| state.name(open))),
@@ -317,6 +317,7 @@ fn answers(panel: &MarketPanel, listed: bool) -> Vec<&'static str> {
         .into_iter()
         .flatten()
         .filter(|feedback| !listed || !says_waiting(feedback))
+        .filter(|feedback| !oteryn_client_ui::market::carried_out(feedback))
     {
         if !shown.contains(&feedback) {
             shown.push(feedback);

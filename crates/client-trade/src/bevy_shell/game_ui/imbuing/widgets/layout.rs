@@ -327,7 +327,7 @@ pub(super) fn footer(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
-    (panel, carried): (&ImbuePanel, Option<&carried::Carried>),
+    (panel, selection): (&ImbuePanel, &Selection),
     control: impl Fn(Kind) -> Control,
 ) -> Entity {
     let line = commands
@@ -340,18 +340,27 @@ pub(super) fn footer(
         .id();
     let bar = commands.spawn(sheet::named("imbuing.footer")).id();
     commands.entity(parent).add_children(&[line, bar]);
-    // The session sends no total: this is the gold that the client sees carried.
+    // Without the count of the server this is the gold that the client sees carried.
+    let carried = selection.carried.as_ref().map(carried::Carried::gold);
     let balance = commands
         .spawn((sheet::background("gold"), bevel(), sheet::named("gold")))
         .with_child(source::text(
-            carried.map_or_else(
-                || localized("Gold: —", "Złoto: —").to_owned(),
-                |carried| thousands(carried.gold()),
-            ),
+            selection
+                .gold
+                .or(carried)
+                .map_or_else(|| localized("Gold: —", "Złoto: —").to_owned(), thousands),
             source::font(skins.font.clone(), false),
         ))
         .id();
-    if carried.is_some() {
+    if selection.gold.is_some() {
+        commands.entity(balance).try_insert(HoverText(
+            localized(
+                "Gold in the backpack and in the bank",
+                "Złoto w plecaku i w banku",
+            )
+            .into(),
+        ));
+    } else if carried.is_some() {
         commands.entity(balance).try_insert(HoverText(
             localized(
                 "Gold in the main backpack and its open bags",

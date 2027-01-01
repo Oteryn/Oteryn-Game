@@ -3,6 +3,7 @@ use super::settle;
 use crate::play::{mailbox::Mailbox, session_loop::routes::MechanicRoute};
 use oteryn_client_runtime::cui3::store::cosmetic_tokens::BALANCE;
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
+use oteryn_client_ui::inspection::{Request, decode_request};
 use oteryn_client_ui::store::NameInputStatus;
 
 /// The page query of the Team Finder.
@@ -32,6 +33,14 @@ pub(super) fn settle_mechanic(
             settle(&mut panel.pending, &mut panel.feedback, text);
         }
         MechanicRoute::Inspection => {
+            let equipment = &mut mailbox.imbue.equipment;
+            if let Some(item) = equipment.aside
+                && decode_request(&command.payload).ok() == Some(Request::Item(item))
+            {
+                equipment.aside = None;
+                equipment.pending = None;
+                return;
+            }
             let panel = &mut mailbox.discovery.inspection;
             settle(&mut panel.pending, &mut panel.feedback, text);
             if let Some(allow) = panel.permission_pending.take()

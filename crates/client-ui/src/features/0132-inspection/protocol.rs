@@ -21,6 +21,13 @@ pub fn request(panel: &mut Panel, request: Request) -> Option<ServerMechanicComm
     panel.feedback = tr!("Waiting for the server").into();
     Some(command)
 }
+/// An item for the equipment tracker, while the panel goes on to show what it shows.
+pub fn request_aside(panel: &Panel, request: Request) -> Option<ServerMechanicCommand> {
+    if !panel.selected || panel.pending {
+        return None;
+    }
+    encode_command(request)
+}
 fn encode_command(request: Request) -> Option<ServerMechanicCommand> {
     let payload = encode_request(request).ok()?;
     Some(ServerMechanicCommand {

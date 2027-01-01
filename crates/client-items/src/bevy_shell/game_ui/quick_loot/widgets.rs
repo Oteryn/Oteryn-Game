@@ -1,9 +1,10 @@
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{gameplay_dialogs::popup::context_caption, ui::sheet};
 mod destinations;
 mod lists;
 mod pick;
 mod search;
+pub(super) use destinations::Bags;
 pub(super) use pick::watch as watch_pick;
 pub(super) use search::{Search, Typed, project as filter_items};
 
@@ -12,6 +13,10 @@ fn pl() -> bool {
     current() == Language::Pl
 }
 
+/// `quickloot.otui`
+const FALLBACK: &str = "Use main container as fallback";
+const INFORMATION: &str = "Select containers for your loot!\n\nRefine your Quick Looting by setting objects on your skipped loot or accepted loot list!";
+
 fn label_for(label: &str) -> &str {
     if !pl() {
         return label;
@@ -19,9 +24,9 @@ fn label_for(label: &str) -> &str {
     match label {
         "Manage Loot Containers" => "Zarządzaj pojemnikami na łup",
         "Manage Containers" => "Zarządzaj pojemnikami",
-        "QuickLoot filter" => "Filtr łupu",
-        "Skip listed items" => "Pomiń z listy",
-        "Only listed items" => "Tylko z listy",
+        "Quick Loot Filter:" => "Filtr łupu:",
+        "Skipped Loot" => "Pomijany łup",
+        "Accepted Loot" => "Zbierany łup",
         "Clear skipped" => "Wyczyść pomijane",
         "Clear accepted" => "Wyczyść zbierane",
         "Add to skipped" => "Dodaj do pomijanych",
@@ -48,28 +53,23 @@ fn label_for(label: &str) -> &str {
         "Use main" => "Główny",
         "Clear" => "Wyczyść",
         "Main + fallback" => "Główny i zapasowy",
-        "Toggle confirmed fallback" => "Zmień zapasowy pojemnik",
         "Use Gold Pouch" => "Użyj sakwy",
         "Gold Pouch + fallback" => "Sakwa z zapasowym",
         "Gold Pouch, no fallback" => "Sakwa bez zapasowego",
         "Choose container" => "Wybierz pojemnik",
         "Distribute items" => "Rozdziel przedmioty",
-        "Read saved destinations" => "Wczytaj przypisania",
-        "Backpack fallback: on" | "Backpack fallback: off" => "Główny plecak jako zapasowy",
-        "Confirmed: skip listed items" => "Pomijaj przedmioty z listy",
-        "Confirmed: only listed items" => "Zbieraj tylko przedmioty z listy",
-        "Saved filter mode not available" => "Brak danych o filtrze",
-        "Saved destination not available" => "Brak danych o pojemniku",
+        "Refresh" => "Odśwież",
+        FALLBACK => "Główny plecak jako zapasowy",
+        INFORMATION => {
+            "Wybierz pojemniki na swój łup!\n\nDopasuj szybkie zbieranie: dodaj przedmioty do listy pomijanego lub zbieranego łupu!"
+        }
         "No carried containers available" => "Nie masz dostępnych pojemników",
         "You can only select containers you carry in your inventory." => {
             "Możesz wybrać tylko pojemniki ze swojego ekwipunku."
         }
         "No carried items available" => "Nie masz dostępnych przedmiotów",
-        "Last confirmed result:" => "Ostatni wynik",
         "No items reported" => "Brak przedmiotów",
-        "Quick loot is unavailable in this session" => {
-            "Szybkie zbieranie jest niedostępne w tej sesji."
-        }
+        "Quick looting is not available." => "Szybkie zbieranie jest niedostępne.",
         _ => destinations::category_label(label),
     }
 }
@@ -154,7 +154,7 @@ pub(super) fn render(
     widgets: &mut Widgets,
     key: Key,
     panel: &Panel,
-    names: &item_facts::Names,
+    (names, bags): (&item_facts::Names, &Bags),
     typed: &Typed,
 ) {
     if let Some(content) = widgets.content.take() {
@@ -178,7 +178,7 @@ pub(super) fn render(
     }
     let destinations = scrolling(commands, left, "quick_loot.destinations", 0);
     if panel.destinations_selected {
-        destinations::render(commands, skins, destinations, footer, key, panel);
+        destinations::render(commands, skins, destinations, footer, key, panel, bags);
     } else {
         legacy_destinations(commands, skins, destinations, key, panel);
     }
@@ -193,7 +193,7 @@ pub(super) fn render(
         .id();
     search::spawn(commands, skins, right, typed);
     let items = scrolling(commands, right, "quick_loot.items", 2);
-    text(commands, skins, filters, "QuickLoot filter");
+    text(commands, skins, filters, "Quick Loot Filter:");
     button(
         commands,
         skins,
@@ -215,8 +215,8 @@ pub(super) fn render(
         panel,
     );
     for (mode, label, clear) in [
-        (Mode::Skip, "Skip listed items", "Clear skipped"),
-        (Mode::Accept, "Only listed items", "Clear accepted"),
+        (Mode::Skip, "Skipped Loot", "Clear skipped"),
+        (Mode::Accept, "Accepted Loot", "Clear accepted"),
     ] {
         button(
             commands,
@@ -260,29 +260,8 @@ pub(super) fn render(
         );
         lists::spawn(commands, skins, items, key, (mode, entries), names);
     }
-    text(
-        commands,
-        skins,
-        filters,
-        match panel.active_filter_mode {
-            Some(Mode::Skip) => "Confirmed: skip listed items",
-            Some(Mode::Accept) => "Confirmed: only listed items",
-            None => "Saved filter mode not available",
-        },
-    );
-    let known = panel.skipped.len() + panel.accepted.len();
-    text(
-        commands,
-        skins,
-        filters,
-        if pl() {
-            format!("Wpisy filtra: {known}")
-        } else {
-            format!("{known} filter entries confirmed this session")
-        },
-    );
+    text(commands, skins, filters, INFORMATION);
     if let Some(result) = &panel.result {
-        text(commands, skins, filters, "Last confirmed result:");
         text(
             commands,
             skins,
@@ -304,12 +283,7 @@ pub(super) fn render(
         .spawn((ChildOf(footer), sheet::named("quick_loot.status")))
         .id();
     if !panel.selected {
-        text(
-            commands,
-            skins,
-            status,
-            "Quick loot is unavailable in this session",
-        );
+        text(commands, skins, status, "Quick looting is not available.");
     }
     if !panel.feedback.is_empty() {
         text(commands, skins, status, &panel.feedback);
@@ -408,25 +382,9 @@ fn legacy_destinations(
                 Recipient::Container => "Container",
                 Recipient::GoldPouch => "Gold pouch",
             };
-            text(
-                commands,
-                skins,
-                row,
-                if pl() {
-                    format!(
-                        "{} · zapasowy: {}",
-                        label_for(recipient),
-                        if *fallback { "tak" } else { "nie" }
-                    )
-                } else {
-                    format!(
-                        "Confirmed: {recipient}; fallback {}",
-                        if *fallback { "on" } else { "off" }
-                    )
-                },
-            );
+            text(commands, skins, row, recipient);
         } else {
-            text(commands, skins, row, "Saved destination not available");
+            text(commands, skins, row, "—");
         }
         let buttons = row_node(commands, row);
         if matches!(
@@ -483,7 +441,7 @@ fn legacy_destinations(
                     id: *id,
                     fallback: !*fallback,
                 }),
-                "Toggle confirmed fallback",
+                FALLBACK,
                 190.,
                 panel,
             );
@@ -592,6 +550,15 @@ fn button(
         // The managed row also contains its container picker.
         commands.entity(parent).try_insert(PremiumLootControl);
     }
+    // The check that puts the main backpack in the place of a container that is full.
+    let fallback = match &kind {
+        Kind::Request(Action::Managed(DestinationEdit::ToggleFallback)) => panel
+            .saved_destinations
+            .as_ref()
+            .map(|saved| saved.fallback_to_main),
+        Kind::Request(Action::Destination { fallback, .. }) if label == FALLBACK => Some(!fallback),
+        _ => None,
+    };
     let selected_mode = matches!(&kind, Kind::Request(Action::Select(mode)) if Some(*mode) == panel.active_filter_mode);
     let mut entity = commands.spawn((
         source::button(skins.buttons.clone(), width),
@@ -610,13 +577,20 @@ fn button(
         entity.try_insert(crate::bevy_shell::local_art::controls::CLEAR);
     }
     let entity = entity.observe(activate).id();
-    if let Some(saved) = &panel.saved_destinations
-        && matches!(label, "Backpack fallback: on" | "Backpack fallback: off")
-    {
+    if let Some(fallback) = fallback {
+        commands
+            .entity(entity)
+            .try_insert(crate::bevy_shell::game_ui::parts::HoverText(
+                context_caption(
+                    "Tick this check box to loot into your main container if you cannot \nloot into the container for the particular loot category and \nunassigned loot.",
+                    "Zaznacz, aby łup trafiał do głównego plecaka, gdy nie zmieści się \nw pojemniku wybranym dla danej kategorii.",
+                )
+                .to_owned(),
+            ));
         commands.spawn((
             ChildOf(entity),
             Pickable::IGNORE,
-            ImageNode::new(if saved.fallback_to_main {
+            ImageNode::new(if fallback {
                 skins.checked.clone()
             } else {
                 skins.unchecked.clone()

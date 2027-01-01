@@ -101,18 +101,21 @@ fn imbuing_widgets_render_model_and_disable_apply_until_selected()
     );
     assert!(text.iter().any(|text| text == "Insufficient funds"));
     assert!(
-        text.iter()
-            .any(|text| text.contains("Apply total: 500 gold")
-                && text.contains("Success: 75% — failure: 25%"))
+        text.iter().any(|text| text
+            == "+15% critical extra damage, +5% critical hit chance. Success rate: 75%.")
     );
-    assert!(
-        text.iter()
-            .any(|text| text.contains("Protection: unavailable"))
-    );
-    assert!(
-        text.iter()
-            .any(|text| text.contains("Balance: not supplied"))
-    );
+    for technical in [
+        "Apply total",
+        "requirements, not",
+        "Protection:",
+        "Balance:",
+        "session",
+    ] {
+        assert!(
+            text.iter().all(|text| !text.contains(technical)),
+            "{technical}"
+        );
+    }
     let mut controls = world.query::<(&Control, Option<&bevy::ui::InteractionDisabled>)>();
     assert!(
         controls
@@ -737,7 +740,7 @@ fn imbuing_polish_labels_and_costs() {
         assert!(offer_rows(&p, Some(2))[0].1.contains("500 szt. złota"));
         let quote = costs::summary(&p, Some(0));
         assert!(quote.contains("Szansa powodzenia: 75%"));
-        assert!(quote.contains("ryzyko niepowodzenia: 25%"));
+        assert!(!quote.contains('\n'), "one line: {quote}");
         assert_eq!(
             widgets::message(tr("Select an item to imbue")),
             "Wybierz przedmiot do nasycenia."

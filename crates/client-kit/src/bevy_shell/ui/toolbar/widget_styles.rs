@@ -517,8 +517,8 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
             next.width = now.width.map_or(base.node.width, Val::from);
         }
     }
-    // The folded tracker intentionally has only a title bar.
-    let folded = name == "imbuement_tracker.window" && base.node.height == px(19.);
+    // The folded tracker intentionally has only a title bar, and a dragged one keeps its height.
+    let folded = name == "imbuement_tracker.window" && base.node.height != px(204.);
     if was.height != now.height && !dock && !folded {
         let value = now.height.and_then(Length::px);
         let pixels = now.height.is_none_or(|size| size.px().is_some());

@@ -11,6 +11,16 @@ pub mod state;
 mod tables;
 mod terms;
 pub mod widgets;
+/// What the window of the Tibia Coins shares with the market.
+pub(super) mod look {
+    pub(in crate::bevy_shell::game_ui) use super::{
+        offers::{fee, signed, widgets::COIN},
+        state::MOST_GOLD,
+        tables::{CELL, column, text},
+        terms::term,
+        widgets::{button_node, gap, label, line, separator, spaced},
+    };
+}
 use super::{
     super::{
         owner::{ActivePlay, HostOwner},

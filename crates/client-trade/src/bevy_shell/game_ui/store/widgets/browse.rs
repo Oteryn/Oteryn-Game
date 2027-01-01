@@ -668,7 +668,9 @@ fn amount(
         .spawn((sheet::named("store.details.amount"), ChildOf(parent)))
         .id();
     let count = offers::stack(&offer.title).0;
-    let caption = if several || count > 1 {
+    let caption = if offers::configurable(offer) {
+        tr!("Configurable").to_owned()
+    } else if several || count > 1 {
         lfmt!("Buy {count}x", count = count)
     } else {
         tr!("Buy").to_owned()

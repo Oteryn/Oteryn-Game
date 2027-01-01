@@ -270,6 +270,7 @@ pub fn caption(source: &'static str) -> &'static str {
         "Include Nested Containers When Sorting" => {
             "Uwzględnij pojemniki wewnętrzne przy sortowaniu"
         }
+        "Open Containers Maximised" => "Otwieraj pojemniki na pełną wysokość",
         "Warn Before Sorting Recursively" => "Ostrzegaj przed sortowaniem pojemników wewnętrznych",
         "Show Inspection Actions in Context Menu" => "Pokaż opcje oglądania w menu kontekstowym",
         "Stop Chasing When Walking Manually" => "Przerwij pościg przy ręcznym ruchu",

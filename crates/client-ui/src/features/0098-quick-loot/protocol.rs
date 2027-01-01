@@ -134,7 +134,7 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
         return None;
     };
     panel.pending = Some(action);
-    panel.feedback = tr!("Waiting for the server").into();
+    panel.feedback.clear();
     Some(command)
 }
 fn command_114(payload: Vec<u8>) -> ServerMechanicCommand {
@@ -173,7 +173,7 @@ pub fn refusal_notice(panel: &Panel, response: &ServerMechanicResponse) -> Optio
         Some(Refusal::Overweight) => tr!("This object is too heavy for you to carry."),
         Some(Refusal::Busy) => tr!("The server is busy. Try again."),
         Some(Refusal::PremiumRequired) => tr!("Premium required"),
-        _ => tr!("Loot request refused or invalid reply; try again"),
+        _ => tr!("Sorry, not possible."),
     })
 }
 /// Apply a server answer. Returns whether it confirmed a loot run,
@@ -206,7 +206,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         panel.record_edit(action);
         panel.saved_destinations = None;
         panel.destinations_refresh |= panel.destinations_selected;
-        panel.feedback = tr!("Confirmed by the server").into();
+        panel.feedback.clear();
         return false;
     }
     if accepted && let Ok(result) = decode_quick_loot_result(&response.payload) {
@@ -252,13 +252,13 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
             panel.record_edit(action);
         }
         panel.result = Some(result);
-        panel.feedback = tr!("Confirmed by the server").into();
+        panel.feedback.clear();
         return looted;
     }
     if !accepted {
         panel.result = None;
     }
-    panel.feedback = tr!("Loot request refused or invalid reply; try again").into();
+    panel.feedback = tr!("Sorry, not possible.").into();
     false
 }
 

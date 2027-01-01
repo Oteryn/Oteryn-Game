@@ -274,6 +274,14 @@ fn player_trade_unsolicited_incoming_and_terminal_updates_reach_panel_and_reset_
     })]);
     assert!(link.player_trade_panel().partner.is_none());
     assert!(panel_text(&link.player_trade_panel()).contains("Trade cancelled."));
+    // The window goes away and the message is on the screen once.
+    assert!(!link.player_trade_panel().open && !link.player_trade_panel().show_requested);
+    #[cfg(bevy_shell)]
+    {
+        let said = |text: &str| link.take_window_notices().iter().any(|n| n.text == text);
+        assert!(said("Trade cancelled."));
+        assert!(!said("Trade cancelled."));
+    }
     outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
     assert!(!link.player_trade_panel().selected);
 }

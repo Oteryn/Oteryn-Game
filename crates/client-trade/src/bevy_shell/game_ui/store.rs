@@ -159,6 +159,8 @@ pub struct State {
     pub bought: bool,
     gift_notice: bool,
     processing_hidden: bool,
+    /// The gift of a purchase the player has clicked, while it opens.
+    opening: Option<Timer>,
     /// The message the player has closed.
     read: Option<String>,
     pub dirty: bool,
@@ -227,7 +229,10 @@ pub fn install(app: &mut App) {
                 .chain()
                 .after(bevy::text::EditableTextSystems),
         )
-        .add_systems(Update, extensions::rotate_banners.after(project));
+        .add_systems(
+            Update,
+            (extensions::rotate_banners, extensions::open_gift).after(project),
+        );
 }
 fn setup(mut commands: Commands) {
     commands.spawn((

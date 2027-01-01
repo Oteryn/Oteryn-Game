@@ -173,6 +173,7 @@ pub(super) fn catalogue(
             .iter()
             .position(|category| category == name)
             .map(|index| index + 1),
+        None if state.all_weapons => Some(state.categories.len() + 1),
         None => filter.search.is_empty().then_some(0),
     };
     tables::list(
@@ -180,11 +181,19 @@ pub(super) fn catalogue(
         drafts,
         categories,
         (Table::Categories, 0),
-        state.categories.len() + 1,
+        state.category_rows(),
         category,
         &state.categories,
     );
-    filters(commands, skin, left, key, panel, filter, drafts);
+    filters(
+        commands,
+        skin,
+        (left, state.all_weapons),
+        key,
+        panel,
+        filter,
+        drafts,
+    );
     let items = label(commands, skin, left, "Items:");
     commands
         .entity(items)
@@ -295,7 +304,7 @@ pub(super) fn catalogue(
 fn filters(
     commands: &mut Commands,
     skin: &Skins,
-    left: Entity,
+    (left, all_weapons): (Entity, bool),
     key: Key,
     panel: &MarketPanel,
     filter: &Filter,
@@ -324,7 +333,7 @@ fn filters(
         );
     }
     let toggles = line(commands, left);
-    let weapons = actions::weapons(filter.category.as_deref());
+    let weapons = all_weapons || actions::weapons(filter.category.as_deref());
     for (kind, name, title, checked, usable) in [
         (
             Kind::MyLevel,
@@ -641,7 +650,7 @@ fn pair(
 }
 
 /// A button at least this wide; a longer translation widens it.
-pub(super) fn button_node(width: f32) -> Node {
+pub(in crate::bevy_shell::game_ui) fn button_node(width: f32) -> Node {
     Node {
         min_width: px(width),
         height: px(20.),
@@ -655,7 +664,7 @@ pub(super) fn button_node(width: f32) -> Node {
 }
 
 /// A column that shares the height its parent has left, with this much between its parts.
-pub(super) fn spaced(
+pub(in crate::bevy_shell::game_ui) fn spaced(
     commands: &mut Commands,
     name: &'static str,
     parent: Entity,
@@ -691,7 +700,11 @@ pub fn line(commands: &mut Commands, parent: Entity) -> Entity {
         .id()
 }
 /// The two-pixel line between the parts of a window; `margin` adds to the gap above and below.
-pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
+pub(in crate::bevy_shell::game_ui) fn separator(
+    commands: &mut Commands,
+    parent: Entity,
+    margin: f32,
+) {
     commands.spawn((
         sheet::styled(
             "market.separator",
@@ -707,7 +720,7 @@ pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
     ));
 }
 /// Pushes what follows in a line to its right end.
-pub(super) fn gap(commands: &mut Commands, parent: Entity) {
+pub(in crate::bevy_shell::game_ui) fn gap(commands: &mut Commands, parent: Entity) {
     commands.spawn((sheet::named("market.gap"), ChildOf(parent)));
 }
 pub fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {

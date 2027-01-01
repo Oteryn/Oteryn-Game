@@ -127,6 +127,7 @@ pub fn tool(
     let rule = match key {
         "widget-minimise" | "widget-maximise" => "widget.title.minimise",
         "widget-close" => "widget.title.close",
+        "bar-locked" | "bar-unlocked" => "widget.title.lock",
         _ => "widget.title.button",
     };
     let slot = art::styled(commands, &skins.font, key, text, rule);
