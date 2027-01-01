@@ -1,7 +1,7 @@
 //! One creature list set by the pointer over a real session; the other list keeps its creatures.
 use super::{Action, Kind, Tab, extras};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
         Live,
         batch23_answers::{Answered, join, text_where, toolbar},

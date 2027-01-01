@@ -1,7 +1,10 @@
 //! The Gem Atelier and the Fragment Workshop tell what each gem and mod gives at its grade, in
 //! the names of the items in the backpack.
 use super::*;
-use crate::bevy_shell::local_art::{Art, tests::write};
+use crate::bevy_shell::{
+    local_art::{Art, tests::write},
+    ui::Skins,
+};
 use bevy::ecs::system::RunSystemOnce;
 use oteryn_client_runtime::gem_presentation as gem_wire;
 

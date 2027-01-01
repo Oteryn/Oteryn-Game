@@ -253,7 +253,7 @@ fn the_quest_list_scrolls_and_hides_the_completed_ones() -> Result {
 }
 
 /// Whether the check box of `kind` shows its mark.
-fn ticked(app: &mut App, kind: Kind) -> Result<bool> {
+fn ticked(app: &mut App, kind: Kind) -> std::result::Result<bool, Box<dyn std::error::Error>> {
     let (image, off) = {
         let world = app.world_mut();
         let image = (world.query::<(&Tick, &ImageNode)>().iter(world))
