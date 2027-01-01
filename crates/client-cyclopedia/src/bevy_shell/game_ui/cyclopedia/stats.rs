@@ -25,6 +25,7 @@ use oteryn_client_runtime::{
         gallery::{Entry, Kind as EntryKind},
     },
     depot::ItemEntry,
+    premium_overview::State as PremiumState,
     skill_display::SkillDisplay,
 };
 use oteryn_client_ui::{
@@ -95,7 +96,8 @@ impl About {
             title: titles
                 .and_then(|titles| titles.selected)
                 .map(|title| title.name()),
-            premium: link.quick_loot_premium().1,
+            premium: (link.premium_overview_facts().1)
+                .map(|facts| facts.state == PremiumState::Active && facts.left_seconds > 0),
         }
     }
     /// The lines of the profile below the vocation.
