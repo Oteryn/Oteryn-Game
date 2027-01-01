@@ -122,7 +122,13 @@ pub(super) fn project(
             }
             continue;
         };
-        let brightness = match button.map(|(_, state)| state) {
+        // A button that only waits for the server keeps its look.
+        let button = button.map(
+            |(_, (hover, pressed, checked, disabled, palette, waiting))| {
+                (hover, pressed, checked, disabled && !waiting, palette)
+            },
+        );
+        let brightness = match button {
             Some((_, _, _, true, None)) => 172,
             Some((Some(hover), false, false, false, None)) if hover.get() => 255,
             Some((_, false, false, false, None)) => 230,
