@@ -182,13 +182,15 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
     let fill = commands
         .spawn((
             XpFill,
-            Name::new("Status bar XP fill"),
-            Node {
-                width: percent(0.),
-                height: percent(100.),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(200, 0, 0)),
+            sheet::styled(
+                "Status bar XP fill",
+                Node {
+                    width: percent(0.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
+            sheet::background("Status bar XP fill"),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
         ))
@@ -281,13 +283,15 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
                 Pickable::IGNORE,
                 children![(
                     SkillFill(family),
-                    Name::new("Status bar skill fill"),
-                    Node {
-                        width: percent(0.),
-                        height: percent(100.),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb_u8(0, 192, 0)),
+                    sheet::styled(
+                        "Status bar skill fill",
+                        Node {
+                            width: percent(0.),
+                            height: percent(100.),
+                            ..default()
+                        }
+                    ),
+                    sheet::background("Status bar skill fill"),
                     crate::bevy_shell::local_art::skin::Dress::Progress,
                     Pickable::IGNORE,
                 )],

@@ -1,6 +1,7 @@
 #[path = "contact_row.rs"]
 mod contact_row;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::{events::PointerClick, hover::Hovered, pointer::PointerButton};
 use oteryn_session::VipPresenceStatus;
 pub fn setup(
@@ -14,19 +15,15 @@ pub fn setup(
             List,
             crate::bevy_shell::ui::window_layout::ContentMenu,
             ScrollArea,
-            Node {
-                width: percent(100.),
-                min_height: px(124.),
-                max_height: px(200.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                padding: UiRect {
-                    bottom: px(7.),
-                    ..UiRect::all(px(2.))
+            sheet::styled(
+                "vip.list",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                ..default()
-            },
+            ),
         ))
         .observe(menu::click)
         .id();
@@ -264,15 +261,16 @@ pub fn project(
             {
                 continue;
             }
-            commands.entity(entity).try_insert(Node {
-                display,
-                position_type: PositionType::Absolute,
-                left,
-                top,
-                max_width: px(240.),
-                padding: UiRect::all(px(5.)),
-                ..default()
-            });
+            commands.entity(entity).try_insert(sheet::styled_as(
+                "vip.description",
+                Node {
+                    display,
+                    position_type: PositionType::Absolute,
+                    left,
+                    top,
+                    ..default()
+                },
+            ));
         }
     }
     for (label, mut text, mut color) in &mut names {

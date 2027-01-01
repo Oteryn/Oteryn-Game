@@ -1,5 +1,6 @@
 //! What the next death costs and what the promotion saves, in the server's numbers.
 use super::{super::*, Promotion, Rules, wrapped};
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::cyclopedia_character::blessings_dialog::Snapshot;
 
 /// The line of this rule.
@@ -30,25 +31,28 @@ pub(super) fn spawn_rules(commands: &mut Commands, skins: &Skins, parent: Entity
     let list = commands
         .spawn((
             Rules,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                // From one rule to the next 17 pixels.
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.rules",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     for (index, rule) in general().into_iter().enumerate() {
         let row = commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    column_gap: px(5.),
-                    ..default()
-                },
+                sheet::styled(
+                    "blessings.rules.row",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
                 ChildOf(list),
             ))
             .id();

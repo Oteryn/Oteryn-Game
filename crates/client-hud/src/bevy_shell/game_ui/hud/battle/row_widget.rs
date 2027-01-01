@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 // The retained row is composed under the current battle region and admitted generation.
 #[allow(clippy::too_many_arguments)]
@@ -23,14 +24,16 @@ pub fn spawn(
                 generation,
                 command: Command::Attack(row.entity),
             },
-            Node {
-                width: percent(100.),
-                height: px(ROW_HEIGHT),
-                margin: UiRect::bottom(px(5.)),
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "battle.row",
+                Node {
+                    width: percent(100.),
+                    height: px(ROW_HEIGHT),
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .observe(click)
         .observe(press)
@@ -46,14 +49,16 @@ pub fn spawn(
         .spawn((
             TargetFrame(row.entity),
             portrait::Shown::default(),
-            Node {
-                // The 1 px target outline surrounds the full 18 px outfit.
-                width: px(CREATURE_ICON + 2.),
-                height: px(CREATURE_ICON + 2.),
-                flex_shrink: 0.,
-                border: UiRect::all(px(1.)),
-                ..default()
-            },
+            sheet::styled(
+                "battle.row.frame",
+                Node {
+                    // The 1 px target outline surrounds the full 18 px outfit.
+                    width: px(CREATURE_ICON + 2.),
+                    height: px(CREATURE_ICON + 2.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BorderColor::all(frame),
             Pickable::IGNORE,
         ))
@@ -62,15 +67,16 @@ pub fn spawn(
     let caption_row = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(BAR_LEFT),
-                right: px(if player_status { 44. } else { 1. }),
-                top: px(0.),
-                height: px(15.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "battle.row.head",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(BAR_LEFT),
+                    right: px(if player_status { 44. } else { 1. }),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let shield = glyphs::spawn(commands, row.entity, glyphs::Kind::Shield);
@@ -116,17 +122,16 @@ pub fn spawn(
 fn health_track(commands: &mut Commands, row: &WorldSpatialEntity) -> Entity {
     let track = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(BAR_LEFT),
-                right: px(5.),
-                height: px(5.),
-                top: px(15.),
-                border: UiRect::all(px(1.)),
-                ..default()
-            },
-            BorderColor::all(Color::BLACK),
-            BackgroundColor(Color::srgb_u8(43, 43, 43)),
+            sheet::styled(
+                "battle.row.health",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(BAR_LEFT),
+                    ..default()
+                },
+            ),
+            sheet::border_color("battle.row.health"),
+            sheet::background("battle.row.health"),
             Pickable::IGNORE,
         ))
         .id();

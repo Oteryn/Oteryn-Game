@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::art::{LocalIcons, own_mark};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     asset::RenderAssetUsages,
     image::ImageSampler,
@@ -28,18 +29,19 @@ pub(super) const ICON_SLOTS: usize = 3;
 pub(super) fn icon_slot(commands: &mut Commands, actor: EntityRef, slot: usize) -> Entity {
     commands
         .spawn((
-            Name::new("Battle creature icon"),
             IconSlot(actor, slot),
             ImageNode::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                width: px(ICON_PX as f32),
-                height: px(ICON_PX as f32),
-                top: px(2.),
-                right: px(4. + 15. * slot as f32),
-                ..default()
-            },
+            sheet::styled(
+                "Battle creature icon",
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::None,
+                    width: px(ICON_PX as f32),
+                    height: px(ICON_PX as f32),
+                    right: px(4. + 15. * slot as f32),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id()
@@ -62,18 +64,16 @@ pub fn spawn(commands: &mut Commands, actor: EntityRef, kind: Kind) -> Entity {
             }),
             Mark(actor, kind),
             ImageNode::default(),
-            Node {
-                display: Display::None,
-                width: px(ICON_PX as f32),
-                height: px(ICON_PX as f32),
-                flex_shrink: 0.,
-                margin: UiRect {
-                    right: px(2.),
-                    top: px(1.),
+            sheet::styled_as(
+                "battle.mark",
+                Node {
+                    display: Display::None,
+                    width: px(ICON_PX as f32),
+                    height: px(ICON_PX as f32),
+                    flex_shrink: 0.,
                     ..default()
                 },
-                ..default()
-            },
+            ),
             Pickable::IGNORE,
         ))
         .id()

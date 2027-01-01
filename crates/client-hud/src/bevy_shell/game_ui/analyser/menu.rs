@@ -1,6 +1,7 @@
 //! Use the same scaled HUD popup and command paths as the expanded report.
 use super::*;
 use crate::bevy_shell::gameplay_dialogs::popup::{Item, Look, context_caption as caption};
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::analyser::Panel;
 
 #[derive(Component)]
@@ -226,12 +227,13 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
     let icon = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                width: px(12.),
-                height: px(12.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "analyser.menu.icon",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (y, bits) in bitmap.into_iter().enumerate() {

@@ -283,14 +283,15 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             .spawn((
                 SkillIcon(index),
                 ImageNode::default(),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-15.),
-                    top: px(-3.),
-                    width: px(9.),
-                    height: px(9.),
-                    ..default()
-                },
+                sheet::styled(
+                    "skills.icon",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(-15.),
+                        top: px(-3.),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();

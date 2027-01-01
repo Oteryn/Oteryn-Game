@@ -6,6 +6,7 @@ use crate::bevy_shell::game_ui::{
     parts::scrollbar,
     spell_dock_state::{Snapshot, family},
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::spell_catalog::spellbook_details::PAGE_SIZE;
 use std::time::{Duration, Instant};
 
@@ -362,14 +363,14 @@ fn check(
             Button,
             Action::Expanded(choice),
             TabIndex(0),
-            Node {
-                align_items: AlignItems::Center,
-                height: px(14.),
-                flex_shrink: 0.,
-                column_gap: px(2.),
-                padding: UiRect::right(px(5.)),
-                ..default()
-            },
+            sheet::styled(
+                "spells.full.check",
+                Node {
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if !enabled {
@@ -411,25 +412,18 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
         .id();
     let frame = c
         .spawn((
-            Name::new("spells.full"),
             BackgroundColor(Color::srgb_u8(66, 66, 66)),
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(s.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(550.),
-                height: px(400.),
-                max_width: percent(98.),
-                max_height: percent(96.),
-                padding: UiRect {
-                    top: px(36.),
-                    bottom: px(16.),
-                    left: px(16.),
-                    right: px(16.),
+            sheet::styled(
+                "spells.full",
+                Node {
+                    max_width: percent(98.),
+                    max_height: percent(96.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                row_gap: px(5.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     source::dialog_caption(c, frame, tr("Spell List"), s.font.clone());
@@ -438,14 +432,15 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
     let content = container(
         c,
         frame,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6.),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.content",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
         66,
     );
     c.entity(layer)
@@ -464,34 +459,39 @@ fn render(
     let body = container(
         c,
         frame,
-        Node {
-            flex_grow: 1.,
-            min_height: px(0.),
-            column_gap: px(8.),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.body",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         57,
     );
     let left = container(
         c,
         body,
-        Node {
-            width: px(210.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.left",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         38,
     );
     let list = container(
         c,
         left,
-        Node {
-            width: px(198.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            overflow: Overflow::scroll_y(),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.listing",
+            Node {
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ),
         36,
     );
     c.entity(list)
@@ -518,13 +518,14 @@ fn render(
     let right = container(
         c,
         body,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(3.),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.right",
+            Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
         57,
     );
     let detail_panel = container(
@@ -587,14 +588,14 @@ fn render(
             let row = container(
                 c,
                 details,
-                Node {
-                    width: percent(100.),
-                    min_height: px(18.),
-                    flex_shrink: 0.,
-                    padding: px(2.).all(),
-                    column_gap: px(3.),
-                    ..default()
-                },
+                sheet::styled(
+                    "spells.full.fact",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 66,
             );
             let k = label(
@@ -612,11 +613,13 @@ fn render(
             );
             c.entity(k).try_insert((
                 TextLayout::justify(Justify::Right),
-                Node {
-                    width: px(82.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "spells.full.fact.name",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ));
             let v = label(
                 c,
@@ -645,13 +648,13 @@ fn render(
     let filters = container(
         c,
         right,
-        Node {
-            height: px(119.),
-            flex_shrink: 0.,
-            padding: UiRect::left(px(10.)),
-            column_gap: px(3.),
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.filters",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         66,
     );
     let group = |c: &mut Commands, title: &str| {
@@ -735,13 +738,14 @@ fn render(
     let footer = container(
         c,
         frame,
-        Node {
-            height: px(23.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "spells.full.footer",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
         57,
     );
     label(c, s, footer, &format!("{}:", tr("Filters")));
@@ -792,14 +796,14 @@ fn render(
     );
     label(c, s, space, &snap.entries.len().to_string());
     let status = label(c, s, filters, &format!("{} {}", snap.status, f.search));
-    c.entity(status).try_insert(Node {
-        position_type: PositionType::Absolute,
-        bottom: px(0.),
-        left: px(10.),
-        right: px(0.),
-        overflow: Overflow::clip(),
-        ..default()
-    });
+    c.entity(status).try_insert(sheet::styled(
+        "spells.full.hint",
+        Node {
+            position_type: PositionType::Absolute,
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    ));
     if snap.retry {
         button(
             c,

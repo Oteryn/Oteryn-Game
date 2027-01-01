@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::{actor_live_state, player_status};
 
 #[derive(Component)]
@@ -24,13 +25,14 @@ pub fn spawn(
 ) {
     let labels = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(BAR_LEFT),
-                top: px(22.),
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "battle.status",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(BAR_LEFT),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();
@@ -53,22 +55,21 @@ pub fn spawn(
     if player_status && row.kind == oteryn_session::EntityKind::Player {
         let button = commands
             .spawn((
-                Name::new("Player status"),
                 StatusButton {
                     generation,
                     target: row.entity,
                 },
                 bevy::ui_widgets::Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(5.),
-                    height: px(13.),
-                    padding: UiRect::horizontal(px(3.)),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                BackgroundColor(Color::srgb_u8(57, 57, 57)),
+                sheet::styled(
+                    "Player status",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
+                sheet::background("Player status"),
             ))
             .observe(activate)
             .id();

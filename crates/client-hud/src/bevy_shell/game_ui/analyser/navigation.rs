@@ -1,5 +1,6 @@
 //! Expanded analyser navigation. All offsets are logical UI pixels.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 #[derive(Clone, Copy)]
 enum Target {
@@ -60,15 +61,15 @@ fn navigate(
 pub fn spawn(commands: &mut Commands, skins: &Skins, body: Entity, report: Entity) -> Entity {
     let nav = commands
         .spawn((
-            Name::new("Analyser navigation"),
-            Node {
-                display: Display::None,
-                flex_shrink: 0.,
-                column_gap: px(2.),
-                padding: UiRect::all(px(2.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(46, 46, 46)),
+            sheet::styled(
+                "Analyser navigation",
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background("Analyser navigation"),
         ))
         .id();
     for (target, key, width) in [

@@ -1,5 +1,6 @@
 //! Canonical custom group catalog; membership changes only through server readback.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 #[derive(Clone)]
 pub enum Draft {
     Add,
@@ -43,12 +44,14 @@ pub fn setup(commands: &mut Commands, list: Entity) {
     let catalog = commands
         .spawn((
             Catalog,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "vip.groups",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(list).add_child(catalog);
@@ -102,18 +105,17 @@ pub fn project(
                         generation,
                         group: group.clone(),
                     },
-                    Node {
-                        width: percent(100.),
-                        min_width: px(0.),
-                        height: px(20.),
-                        border: UiRect::all(px(1.)),
-                        padding: UiRect::horizontal(px(4.)),
-                        overflow: Overflow::clip(),
-                        flex_shrink: 0.,
-                        justify_content: JustifyContent::FlexStart,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "vip.group_row",
+                        Node {
+                            width: percent(100.),
+                            overflow: Overflow::clip(),
+                            flex_shrink: 0.,
+                            justify_content: JustifyContent::FlexStart,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                 ));
             commands.entity(parent).add_child(row);
         }

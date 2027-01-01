@@ -3,6 +3,7 @@
 // Structure reference: edubart/otclient@dab86e610991092fe8b2471f7de55a7c986b3cd2,
 // modules/game_battle/battle.lua (filtering and health-driven list updates).
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::party::{ListSort, party::PartyListEntity};
 use std::collections::BTreeMap;
 #[derive(Resource, Default)]
@@ -140,14 +141,11 @@ pub fn row(
     name: &str,
 ) -> Entity {
     use super::widgets::label;
-    commands.entity(parent).try_insert((
-        Name::new("party.combat-row"),
+    commands.entity(parent).try_insert(sheet::styled(
+        "party.combat-row",
         Node {
             width: percent(100.),
-            min_height: px(38.),
             flex_shrink: 0.,
-            padding: px(2.).all(),
-            column_gap: px(2.),
             overflow: Overflow::clip(),
             ..default()
         },
@@ -155,18 +153,18 @@ pub fn row(
     if let Some(image) = image {
         let portrait = commands
             .spawn((
-                Name::new("party.portrait"),
                 ImageNode {
                     image: image.clone(),
                     rect: Some(Rect::new(32., 32., 96., 96.)),
                     ..default()
                 },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "party.portrait",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();
@@ -174,13 +172,14 @@ pub fn row(
     }
     let details = commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                min_width: px(0.),
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "party.combat.values",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             // The row is the pick target; its rebuilt content never takes a press.
             Pickable::IGNORE,
         ))
@@ -205,12 +204,14 @@ pub fn row(
                 let bar = commands
                     .spawn((
                         Name::new(name),
-                        Node {
-                            width: percent(100.),
-                            height: px(4.),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb_u8(48, 48, 48)),
+                        sheet::styled_as(
+                            "party.bar",
+                            Node {
+                                width: percent(100.),
+                                ..default()
+                            },
+                        ),
+                        sheet::background("party.bar"),
                         Pickable::IGNORE,
                     ))
                     .id();

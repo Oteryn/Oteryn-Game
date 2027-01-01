@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::otui;
+use crate::bevy_shell::ui::sheet;
 
 #[derive(Default)]
 pub(super) struct Meter {
@@ -33,16 +34,17 @@ impl Meter {
             commands
                 .spawn((
                     ChildOf(parent),
-                    Node {
-                        height: px(height),
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        column_gap: px(1.),
-                        align_items: AlignItems::FlexEnd,
-                        padding: UiRect::all(px(1.)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb_u8(27, 27, 27)),
+                    sheet::styled(
+                        "analyser.meter",
+                        Node {
+                            height: px(height),
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            align_items: AlignItems::FlexEnd,
+                            ..default()
+                        },
+                    ),
+                    sheet::background("analyser.meter"),
                     Pickable::IGNORE,
                 ))
                 .id()
@@ -142,7 +144,6 @@ impl Meter {
         axis_font.font_size = bevy::text::FontSize::Px(9.);
         commands.spawn((
             ChildOf(graph),
-            Name::new("ChartTimeAxis"),
             source::text(
                 if super::labels::polish() {
                     "Minuty"
@@ -151,12 +152,13 @@ impl Meter {
                 },
                 axis_font,
             ),
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(1.),
-                left: px(43.),
-                ..default()
-            },
+            sheet::styled(
+                "ChartTimeAxis",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ZIndex(2),
         ));
         let pl = super::labels::polish();
@@ -204,17 +206,16 @@ impl Meter {
         let fill = commands
             .spawn((
                 ChildOf(gauge),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: px(5.),
-                    height: px(13.),
-                    top: px(-1.),
-                    margin: UiRect::left(px(-2.)),
-                    border: UiRect::all(px(1.)),
-                    ..default()
-                },
-                BorderColor::all(Color::srgb_u8(12, 12, 12)),
-                BackgroundColor(Color::srgb_u8(241, 234, 216)),
+                sheet::styled(
+                    "analyser.meter.mark",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: px(-1.),
+                        ..default()
+                    },
+                ),
+                sheet::border_color("analyser.meter.mark"),
+                sheet::background("analyser.meter.mark"),
                 Pickable::IGNORE,
             ))
             .id();

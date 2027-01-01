@@ -1,4 +1,5 @@
 //! A filter has a constant hit target and a separate, non-interactive icon.
+use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 
 pub fn spawn(
@@ -26,16 +27,19 @@ pub fn spawn(
     commands
         .spawn((
             Name::new(key.to_owned()),
-            BackgroundColor(Color::srgb_u8(73, 73, 72)),
-            Node {
-                width: px(edge),
-                height: px(edge),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::background("battle.filters.picture"),
+            sheet::styled_as(
+                "battle.filters.picture",
+                Node {
+                    width: px(edge),
+                    height: px(edge),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .add_child(icon)
         .id()

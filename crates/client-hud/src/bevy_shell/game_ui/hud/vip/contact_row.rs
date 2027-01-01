@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 pub(super) fn spawn(
     commands: &mut Commands,
     skins: &Skins,
@@ -22,17 +23,17 @@ pub(super) fn spawn(
             },
             Pickable::default(),
             Hovered::default(),
-            Name::new("vip.entry"),
             TabIndex(0),
             crate::bevy_shell::primary_button::KeyActivated,
-            Node {
-                width: percent(100.),
-                min_height: px(16.),
-                flex_shrink: 0.,
-                column_gap: px(4.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "vip.entry",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(input::activate)
         .observe(row_click)
@@ -68,11 +69,14 @@ pub(super) fn spawn(
                 entry.description.as_deref().unwrap_or(""),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                display: Display::None,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(32, 32, 32)),
+            sheet::styled_as(
+                "vip.description",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            sheet::background("vip.description"),
             GlobalZIndex(280),
         ));
     }
@@ -101,13 +105,13 @@ pub(super) fn spawn(
         .spawn((
             presentation::Icon(entry.entry),
             ImageNode::default(),
-            Name::new("vip.icon"),
-            Node {
-                width: px(12.),
-                height: px(12.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "vip.icon",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

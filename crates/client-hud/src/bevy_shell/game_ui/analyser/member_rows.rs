@@ -1,6 +1,7 @@
 //! Each member of the party hunt with the balance, the damage and the healing
 //! (`PartyHuntAnalyser:updateWindow`).
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::shared::grouped, hints::Hint};
 use oteryn_client_runtime::analyser::party::Member;
 use oteryn_client_ui_bevy as source;
@@ -137,13 +138,15 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, line: &Line) {
                 balance
             )),
             Pickable::default(),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                margin: UiRect::bottom(px(4.)),
-                ..default()
-            },
+            sheet::styled(
+                "analyser.member",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let name = if !line.known {
@@ -173,12 +176,14 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, line: &Line) {
             .spawn((
                 ChildOf(row),
                 Pickable::IGNORE,
-                Node {
-                    width: percent(100.),
-                    padding: UiRect::left(px(6.)),
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
+                sheet::styled(
+                    "analyser.member.value",
+                    Node {
+                        width: percent(100.),
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         text(commands, pair, &format!("{label}:"), PLAIN);

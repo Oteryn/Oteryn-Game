@@ -3,6 +3,7 @@
 use super::super::hud::Glyphs;
 use super::*;
 use crate::bevy_shell::local_art::{Art, skin::Dress};
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, window::PrimaryWindow};
 use std::time::Duration;
 
@@ -49,23 +50,26 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
     let summary = commands
         .spawn((
             Summary,
+            sheet::styled(
+                "unjustified.summary",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+        ))
+        .id();
+    let left = commands
+        .spawn(sheet::styled(
+            "unjustified.summary.left",
             Node {
-                width: percent(100.),
-                column_gap: px(8.),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexStart,
                 flex_shrink: 0.,
                 ..default()
             },
         ))
-        .id();
-    let left = commands
-        .spawn(Node {
-            width: px(62.),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::FlexStart,
-            row_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        })
         .id();
     let open = line(commands, skins, Line::Open, Tip::Open);
     let current = socket(commands, Skull::Current);
@@ -75,34 +79,40 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
     let days = line(commands, skins, Line::Days, Tip::Days);
     commands.entity(left).add_children(&[open, current, days]);
     let right = commands
-        .spawn(Node {
-            flex_grow: 1.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "unjustified.summary.right",
+            Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     for period in 0..3 {
         let row = commands
             .spawn((
                 Tip::Period(period),
                 Hovered::default(),
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    column_gap: px(3.),
-                    ..default()
-                },
+                sheet::styled(
+                    "unjustified.period",
+                    Node {
+                        width: percent(100.),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let track = commands
             .spawn((
-                Node {
-                    flex_grow: 1.,
-                    height: px(4.),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb_u8(14, 14, 14)),
+                sheet::styled(
+                    "unjustified.period.track",
+                    Node {
+                        flex_grow: 1.,
+                        ..default()
+                    },
+                ),
+                sheet::background("unjustified.period.track"),
                 Dress::Back(TRACK),
             ))
             .id();
@@ -143,15 +153,18 @@ fn line(commands: &mut Commands, skins: &Skins, line: Line, tip: Tip) -> Entity 
 fn socket(commands: &mut Commands, skull: Skull) -> Entity {
     let socket = commands
         .spawn((
-            Node {
-                width: px(SOCKET),
-                height: px(SOCKET),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(14, 14, 14)),
+            sheet::styled(
+                "unjustified.socket",
+                Node {
+                    width: px(SOCKET),
+                    height: px(SOCKET),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("unjustified.socket"),
             Dress::Back(DENT),
         ))
         .id();
@@ -159,12 +172,13 @@ fn socket(commands: &mut Commands, skull: Skull) -> Entity {
         .spawn((
             skull,
             ImageNode::default(),
-            Node {
-                display: Display::None,
-                width: px(11.),
-                height: px(11.),
-                ..default()
-            },
+            sheet::styled(
+                "unjustified.socket.skull",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

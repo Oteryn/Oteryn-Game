@@ -650,14 +650,16 @@ pub fn project(
     if docked {
         commands.entity(filters).with_child((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                bottom: px(0.),
-                height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(39, 39, 39)),
+            sheet::styled(
+                "battle.filters.line",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
+                    ..default()
+                },
+            ),
+            sheet::background("battle.filters.line"),
         ));
     }
     if let Ok(host) = pinned.single() {

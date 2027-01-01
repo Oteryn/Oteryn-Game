@@ -1,5 +1,6 @@
 //! Local list preferences and actions over authoritative contacts and presence.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::{
     bevy_shell::local_art::{Art, LocalArt},
     play::VipSort,
@@ -37,17 +38,17 @@ fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str
                 group,
                 name: name.to_owned(),
             },
-            Name::new("vip.group_heading"),
             source::text(name, font),
-            Node {
-                width: percent(100.),
-                margin: UiRect::top(px(3.)),
-                border: UiRect::bottom(px(1.)),
-                overflow: Overflow::clip_x(),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(120, 120, 120)),
+            sheet::styled(
+                "vip.group_heading",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::clip_x(),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::border_color("vip.group_heading"),
         ))
         .try_insert(TextColor(Color::srgb_u8(247, 247, 247)))
         .id()

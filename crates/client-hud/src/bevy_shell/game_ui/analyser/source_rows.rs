@@ -2,6 +2,7 @@
 //! source (`InputAnalyser.lua`).
 use super::*;
 use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::analyser::{DamageSource, damage_sources};
 use oteryn_client_ui_bevy as source;
 use std::collections::{BTreeMap, BTreeSet};
@@ -121,14 +122,15 @@ fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool
                 line.name,
                 tr!("Click for the damage types")
             )),
-            Node {
-                width: percent(100.),
-                min_height: px(16.),
-                column_gap: px(4.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
+            sheet::styled(
+                "analyser.source",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
         ))
         .observe(toggle)
         .id();
@@ -156,13 +158,15 @@ fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool
         .try_insert((
             ChildOf(root),
             Types(line.key),
-            TextColor(Color::srgb_u8(0xff, 0x98, 0x54)),
-            Node {
-                display: shown(opened),
-                margin: UiRect::left(px(8.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::text_color("analyser.source.types"),
+            sheet::styled(
+                "analyser.source.types",
+                Node {
+                    display: shown(opened),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     Nodes {

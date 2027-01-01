@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabGroup,
     ui::InteractionDisabled,
@@ -26,24 +27,18 @@ pub(super) fn build(
     // TibiaStyle.sidebarWidth176; Party is an ordinary battle-list sidebar, not a modal.
     let root = commands
         .spawn((
-            Name::new("party.sidebar"),
             TabGroup::new(4),
             // The window picture has a bevel of four pixels. With less, the rest of it is part of
             // the tiled middle and comes back as lines across the content.
             source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(176.),
-                flex_shrink: 0.,
-                padding: UiRect {
-                    top: px(20.),
-                    bottom: px(4.),
-                    left: px(4.),
-                    right: px(4.),
+            sheet::styled(
+                "party.sidebar",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(dock).add_child(root);
@@ -142,15 +137,15 @@ pub(super) fn build(
                 commands.spawn_empty()
             };
             row.try_insert((
-                Name::new("party.member"),
-                Node {
-                    width: percent(100.),
-                    min_height: px(20.),
-                    flex_shrink: 0.,
-                    padding: px(2.).all(),
-                    overflow: Overflow::clip_x(),
-                    ..default()
-                },
+                sheet::styled(
+                    "party.member",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        overflow: Overflow::clip_x(),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if selected {
                     Color::srgb_u8(88, 88, 88)
                 } else {
@@ -382,11 +377,13 @@ pub(super) fn build(
 }
 pub fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
-        .spawn(Node {
-            width: percent(100.),
-            column_gap: px(4.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "party.row",
+            Node {
+                width: percent(100.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -396,15 +393,16 @@ fn list(commands: &mut Commands, parent: Entity, role: u32, rows: f32) -> Entity
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("party", role),
-            Node {
-                width: percent(100.),
-                max_height: px(rows),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                row_gap: px(1.),
-                ..default()
-            },
+            sheet::styled(
+                "party.rows",
+                Node {
+                    width: percent(100.),
+                    max_height: px(rows),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);
@@ -464,16 +462,17 @@ pub fn button(
         .spawn(source::button_caption(label, skin.font.clone()))
         .id();
     if matches!(control.kind, Kind::Invitation(_)) {
-        commands.entity(entity).try_insert(Node {
-            width: px(width),
-            max_width: percent(100.),
-            min_height: px(20.),
-            padding: px(2.).all(),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        });
+        commands.entity(entity).try_insert(sheet::styled_as(
+            "party.invitation",
+            Node {
+                width: px(width),
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ));
         commands.entity(caption).try_insert((
             TextLayout::default(),
             Node {

@@ -2,6 +2,7 @@
 //! `modules/game_skills/skills.lua`, `setSkillValueWithTooltips`.
 use super::super::*;
 use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
 use crate::play::CombatLine;
 use std::time::Duration;
 
@@ -19,17 +20,17 @@ fn setup(mut commands: Commands, regions: Res<crate::bevy_shell::game_ui::GameRe
             .spawn((
                 Group(index),
                 Name::new(*name),
-                Node {
-                    display: Display::None,
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    margin: UiRect::top(px(3.)),
-                    padding: UiRect::axes(px(5.), px(2.)),
-                    border: UiRect::top(px(1.)),
-                    ..default()
-                },
-                BorderColor::all(Color::BLACK),
+                sheet::styled_as(
+                    "skills.group",
+                    Node {
+                        display: Display::None,
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
+                sheet::border_color("skills.group"),
             ))
             .id();
         commands.entity(regions.skills).add_child(group);

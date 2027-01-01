@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (Entity, Entity) {
     let root = commands
         .spawn((
@@ -133,11 +134,13 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
     };
     if draft.contact.is_some() {
         let iconrow = commands
-            .spawn(Node {
-                width: percent(100.),
-                column_gap: px(4.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "vip.dialog.row",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ))
             .id();
         let icon = commands
             .spawn((
@@ -200,12 +203,14 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
     commands.entity(panel).add_child(feedback);
     if add {
         commands.spawn((
-            Node {
-                width: percent(100.),
-                height: px(1.),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(36, 36, 36)),
+            sheet::styled(
+                "vip.dialog.line",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
+            sheet::background("vip.dialog.line"),
             ChildOf(panel),
         ));
     }
