@@ -353,6 +353,10 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 )
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;
+                // The condition over the map takes its time to shrink away.
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    50,
+                )));
                 until(&mut app, "cleared follow and shield", |world| {
                     !has_text(world, "Following") && !has_text(world, "312") && !shield_bar(world)
                 })
