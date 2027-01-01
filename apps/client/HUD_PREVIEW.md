@@ -74,19 +74,25 @@ The fields of a rule in `look`:
 
 | Field | Meaning |
 | --- | --- |
-| `left`, `top`, `right`, `bottom` | the place of a part with an absolute position, in pixels |
-| `width`, `height`, `min_*`, `max_*` | the size in pixels |
+| `left`, `top`, `right`, `bottom` | the place of a part with an absolute position |
+| `width`, `height`, `min_*`, `max_*` | the size |
 | `padding`, `margin`, `border` | the sides in the order top, right, bottom, left; a margin may be negative |
 | `row_gap`, `column_gap` | the room between the parts inside |
 | `font_size`, `text_rgb`, `background`, `border_color` | the text and the colours; the last two have four numbers, with the opacity |
 | `position` | `absolute` (at `left`, `top`, `right`, `bottom`, out of the flow) or `relative` |
 | `flow` | how the parts inside stand: `row`, `column`, `row_reverse` or `column_reverse` |
-| `justify` | their place along the flow: `start`, `center`, `end`, `stretch`, `space_between`, `space_around` or `space_evenly` |
+| `justify` | their place along the flow: `start`, `center`, `end`, `stretch`, `space_between`, `space_around` or `space_evenly`; `flex_start` and `flex_end` follow the direction of `flow` |
 | `align`, `align_self` | the place across the flow, of the parts inside or of this part: `start`, `center`, `end`, `baseline` or `stretch` |
 | `wrap` | `true` puts parts that do not fit on a new line |
+| `align_content` | the place of the lines of a part that wraps, with the words of `justify` |
 | `grow` | the share of the free room that the part takes, 0 to 16 |
+| `shrink` | the share of the missing room that the part gives up; 0 keeps its size |
+| `basis` | the size before `grow` and `shrink` |
+| `overflow` | what happens to parts that stand out: `visible`, `clip` or `scroll`, and `clip_x`, `clip_y`, `scroll_x`, `scroll_y` for one direction |
 | `order` | the place among the parts beside it, a whole number; a part without it counts as 0, and equal ones keep their order |
 | `hidden` | `true` hides the part until the rule is gone |
+
+A size, a place, a gap or a side is a number of pixels (`12`), a share of the part around it (`"50%"`) or `"auto"`.
 
 To move a button, set its place inside its parent, or its place among its neighbours. In `look`:
 

@@ -243,10 +243,9 @@ fn nodes_with_their_own_names_follow_their_shared_rule() -> TestResult {
     Ok(())
 }
 
-/// The names that the window code passes as a literal to a function of this module.
-fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet<String>> {
-    let call = format!("sheet::{function}(");
-    let mut names = std::collections::BTreeSet::new();
+/// Every source file of the window crates, without their tests.
+fn window_code() -> std::io::Result<Vec<String>> {
+    let mut code = Vec::new();
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut folders: Vec<_> = std::fs::read_dir(crates)?
         .flatten()
@@ -259,18 +258,50 @@ fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet
             .flatten()
             .map(|entry| entry.path())
         {
+            if path.to_string_lossy().contains("tests") {
+                continue;
+            }
             if path.is_dir() {
                 folders.push(path);
             } else if path.extension().is_some_and(|kind| kind == "rs") {
-                let code = std::fs::read_to_string(path)?;
-                names.extend(code.split(&call).skip(1).filter_map(|rest| {
-                    let name = rest.trim_start().strip_prefix('"')?;
-                    Some(name.split_once('"')?.0.to_owned())
-                }));
+                code.push(std::fs::read_to_string(path)?);
             }
         }
     }
+    Ok(code)
+}
+
+/// The names that the window code passes as a literal to a function of this module.
+fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet<String>> {
+    let call = format!("sheet::{function}(");
+    let mut names = std::collections::BTreeSet::new();
+    for code in window_code()? {
+        names.extend(code.split(&call).skip(1).filter_map(|rest| {
+            let name = rest.trim_start().strip_prefix('"')?;
+            Some(name.split_once('"')?.0.to_owned())
+        }));
+    }
     Ok(names)
+}
+
+/// The look of the windows belongs into `ui.json`. What is still written in the code may only
+/// become less: when a line moves into the file, lower its number here.
+#[test]
+fn no_new_look_is_written_in_the_code() -> std::io::Result<()> {
+    let code = window_code()?;
+    for (what, most) in [
+        ("BackgroundColor(Color::srgb", 22),
+        ("BorderColor::all(Color::srgb", 10),
+        ("TextColor(Color::srgb", 28),
+        ("width: px(", 213),
+        ("height: px(", 231),
+        ("padding: UiRect::", 25),
+        ("margin: UiRect::", 34),
+    ] {
+        let found: usize = code.iter().map(|code| code.matches(what).count()).sum();
+        assert!(found <= most, "{what} {found} times: put it into ui.json");
+    }
+    Ok(())
 }
 
 #[test]
