@@ -55,15 +55,13 @@ impl Build<'_, '_, '_> {
             },
         )
     }
-    fn raised(&mut self, parent: Entity, node: Node) -> Entity {
+    /// A raised panel; `node` brings its border of 1 px.
+    fn raised(&mut self, parent: Entity, node: impl Bundle) -> Entity {
         let light = Color::srgb_u8(116, 117, 117);
         let dark = Color::srgb_u8(20, 20, 20);
         self.commands
             .spawn((
-                Node {
-                    border: px(1.).all(),
-                    ..node
-                },
+                node,
                 BorderColor {
                     top: light,
                     left: light,
@@ -74,7 +72,7 @@ impl Build<'_, '_, '_> {
             ))
             .id()
     }
-    pub fn text(&mut self, parent: Entity, value: &str, ink: u8, node: Node) -> Entity {
+    pub fn text(&mut self, parent: Entity, value: &str, ink: u8, node: impl Bundle) -> Entity {
         self.commands
             .spawn((
                 source::text(value, source::font(self.skins.font.clone(), false)),
@@ -195,6 +193,7 @@ pub(super) fn build(
     let bar = build.raised(
         shown.body,
         Node {
+            border: px(1.).all(),
             width: percent(100.),
             height: px(52.),
             flex_shrink: 0.,
@@ -242,6 +241,7 @@ pub(super) fn build(
     let left = build.raised(
         columns,
         Node {
+            border: px(1.).all(),
             width: px(250.),
             height: percent(100.),
             flex_shrink: 0.,
@@ -294,6 +294,7 @@ pub(super) fn build(
     let right = build.raised(
         columns,
         Node {
+            border: px(1.).all(),
             flex_grow: 1.,
             flex_basis: px(0.),
             min_width: px(0.),
