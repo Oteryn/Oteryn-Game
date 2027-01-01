@@ -496,5 +496,10 @@
  "{}: invalid or conflicting binding; choose another key",
  "Offline — {}",
  "Screenshot saved: {}",
- "Saved {} screenshot(s)"
+ "Saved {} screenshot(s)",
+ "You deal +{}% extra damage against your prey creature.",
+ "You take {}% less damage from your prey creature.",
+ "Killing your prey creature rewards +{}% extra XP.",
+ "Your creature has a +{}% chance to drop additional loot.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}"
 ]

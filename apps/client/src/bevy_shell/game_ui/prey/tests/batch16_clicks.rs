@@ -308,6 +308,12 @@ fn the_box_explains_what_the_pointer_is_on() -> TestResult {
             live.client
                 .reach("any creature", |app| named(app, "prey.wildcard.choose.2"))?;
             live.shows("Lets you choose from all creatures.")?;
+            live.client
+                .reach("the bonus", |app| named(app, "prey.bonus.1"))?;
+            live.shows("You deal +19% extra damage against your prey creature.")?;
+            live.client
+                .reach("the locked slot", |app| named(app, "prey.nobonus"))?;
+            live.shows("This prey is not available for your character yet.")?;
             live.measures("prey.details", 666., 101.)?;
             live.texts_fit("prey.details")?;
         }

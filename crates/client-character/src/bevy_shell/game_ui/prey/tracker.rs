@@ -181,18 +181,18 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
                     ..default()
                 },
             ),
+            parts::HoverText(describe::tracked(slot)),
         ))
         .observe(open_prey)
         .id();
     let text = if slot.state == 2 {
         portraits::attach_sized(commands, line, &slot.selected, 26.);
         format!(
-            "{}\n{} +{}%\n{:02}:{:02}",
+            "{}\n{} +{}%\n{}",
             race_name(&slot.selected),
             bonus_name(slot.bonus),
             slot.percent,
-            slot.hunting_seconds / 3600,
-            (slot.hunting_seconds / 60) % 60
+            hunted::time_left(slot.hunting_seconds)
         )
     } else {
         let nobody = LocalPicture::whole("images/prey-noprey-small.png", 18, 18);
@@ -201,10 +201,28 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
     };
     let bonus = if slot.state == 2 { slot.bonus } else { 0 };
     picture(commands, skins, line, &bonus_picture(bonus), 15.);
-    let value = label(commands, skins, line, &text);
+    let column = commands
+        .spawn((
+            sheet::named("prey.tracker.texts"),
+            Pickable::IGNORE,
+            ChildOf(line),
+        ))
+        .id();
+    let value = label(commands, skins, column, &text);
     commands.entity(value).try_insert((
         Name::new(format!("prey.tracker.value.{}", slot.slot)),
         sheet::styled_as("prey.tracker.value", Node::default()),
+    ));
+    let left = if slot.state == 2 {
+        u64::from(slot.hunting_seconds)
+    } else {
+        0
+    };
+    let gold = Color::srgb_u8(212, 164, 58);
+    let bar = parts::progress(commands, skins, column, (left, hunted::HUNT), "", gold);
+    commands.entity(bar).try_insert((
+        Name::new(format!("prey.tracker.time.{}", slot.slot)),
+        sheet::styled_as("prey.tracker.bar", Node::default()),
     ));
     parts::icon(commands, skins, line, renewal(slot.option, cards), 6.);
 }

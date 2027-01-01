@@ -2379,5 +2379,19 @@
  "The speakers or headphones that play the game. System default follows the device that your computer uses for other programs.": "Głośniki albo słuchawki, na których gra klient. Ustawienie domyślne systemu używa tego samego urządzenia co inne programy.",
  "The order of the skills in the Skills window, from top to bottom. The arrows move a skill up or down by one place.": "Kolejność umiejętności w oknie umiejętności, od góry do dołu. Strzałki przesuwają umiejętność o jedno miejsce.",
  "The place on your disk where the client saves its pictures. Type a full path and click Use folder; an empty field brings back the default place.": "Miejsce na dysku, gdzie klient zapisuje zdjęcia. Wpisz pełną ścieżkę i kliknij „Use folder”; puste pole przywraca miejsce domyślne.",
- "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "Zestaw przechowuje komplet klawiszy. Utwórz osobny dla każdej postaci albo stylu gry i zmieniaj wszystkie klawisze jednym kliknięciem."
+ "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "Zestaw przechowuje komplet klawiszy. Utwórz osobny dla każdej postaci albo stylu gry i zmieniaj wszystkie klawisze jednym kliknięciem.",
+ "Damage Boost": "Premia do obrażeń",
+ "Damage Reduction": "Redukcja obrażeń",
+ "XP Bonus": "Premia do doświadczenia",
+ "Improved Loot": "Lepszy łup",
+ "You deal +{}% extra damage against your prey creature.": "Zadajesz o {}% więcej obrażeń swojej ofierze.",
+ "You take {}% less damage from your prey creature.": "Otrzymujesz o {}% mniej obrażeń od swojej ofiary.",
+ "Killing your prey creature rewards +{}% extra XP.": "Zabicie ofiary daje o {}% więcej doświadczenia.",
+ "Your creature has a +{}% chance to drop additional loot.": "Ofiara ma o {}% większą szansę na dodatkowy łup.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}": "Stworzenie: {}\nCzas: {}\nWartość: {}/10\nRodzaj: {}\n{}",
+ "Inactive Prey.": "Nieaktywna ofiara.",
+ "Click in this window to open the prey dialog.": "Kliknij w tym oknie, aby otworzyć okno ofiar.",
+ "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot.": "Ta ofiara nie jest jeszcze dostępna dla twojej postaci.\nDuże niebieskie przyciski pokazują, jak odblokować to miejsce.",
+ "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account.": "Kup w sklepie stałe miejsce ofiary. Po zakupie możesz tu aktywować ofiarę bez względu na to, czy masz konto darmowe, czy Premium.",
+ "You can activate this prey whenever your account has Premium Status.": "Tę ofiarę możesz aktywować, gdy masz konto Premium."
 }

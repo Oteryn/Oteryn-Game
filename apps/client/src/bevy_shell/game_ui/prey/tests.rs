@@ -1,5 +1,6 @@
 use super::*;
 
+mod as_in_tibia;
 mod batch16_clicks;
 mod batch23_tracker;
 mod calm;

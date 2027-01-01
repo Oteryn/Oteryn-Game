@@ -2379,5 +2379,19 @@
  "The speakers or headphones that play the game. System default follows the device that your computer uses for other programs.": "Högtalarna eller hörlurarna som spelar spelet. Systemets standard följer enheten som datorn använder för andra program.",
  "The order of the skills in the Skills window, from top to bottom. The arrows move a skill up or down by one place.": "Färdigheternas ordning i färdighetsfönstret, uppifrån och ner. Pilarna flyttar en färdighet ett steg.",
  "The place on your disk where the client saves its pictures. Type a full path and click Use folder; an empty field brings back the default place.": "Platsen på disken där klienten sparar sina bilder. Skriv en fullständig sökväg och klicka på \"Use folder\"; ett tomt fält återställer standardplatsen.",
- "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "En uppsättning innehåller alla tangenter. Gör en för varje figur eller spelsätt och byt alla tangenter med ett klick."
+ "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "En uppsättning innehåller alla tangenter. Gör en för varje figur eller spelsätt och byt alla tangenter med ett klick.",
+ "Damage Boost": "Skadebonus",
+ "Damage Reduction": "Skadereducering",
+ "XP Bonus": "XP-bonus",
+ "Improved Loot": "Bättre byte",
+ "You deal +{}% extra damage against your prey creature.": "Du gör {}% mer skada på ditt byte.",
+ "You take {}% less damage from your prey creature.": "Du tar {}% mindre skada av ditt byte.",
+ "Killing your prey creature rewards +{}% extra XP.": "Att döda ditt byte ger {}% mer XP.",
+ "Your creature has a +{}% chance to drop additional loot.": "Din varelse har +{}% chans att släppa extra byte.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}": "Varelse: {}\nTid: {}\nVärde: {}/10\nTyp: {}\n{}",
+ "Inactive Prey.": "Inaktivt byte.",
+ "Click in this window to open the prey dialog.": "Klicka i fönstret för att öppna bytesdialogen.",
+ "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot.": "Detta byte är inte tillgängligt för din karaktär än.\nDe stora blå knapparna visar hur du låser upp platsen.",
+ "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account.": "Köp den permanenta bytesplatsen i butiken. Efter köpet kan du aktivera ett byte här oavsett om kontot är gratis eller Premium.",
+ "You can activate this prey whenever your account has Premium Status.": "Du kan aktivera detta byte när ditt konto har Premium-status."
 }

@@ -2379,5 +2379,19 @@
  "The speakers or headphones that play the game. System default follows the device that your computer uses for other programs.": "The speakers or headphones that play the game. System default follows the device that your computer uses for other programs.",
  "The order of the skills in the Skills window, from top to bottom. The arrows move a skill up or down by one place.": "The order of the skills in the Skills window, from top to bottom. The arrows move a skill up or down by one place.",
  "The place on your disk where the client saves its pictures. Type a full path and click Use folder; an empty field brings back the default place.": "The place on your disk where the client saves its pictures. Type a full path and click Use folder; an empty field brings back the default place.",
- "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click."
+ "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.",
+ "Damage Boost": "Damage Boost",
+ "Damage Reduction": "Damage Reduction",
+ "XP Bonus": "XP Bonus",
+ "Improved Loot": "Improved Loot",
+ "You deal +{}% extra damage against your prey creature.": "You deal +{}% extra damage against your prey creature.",
+ "You take {}% less damage from your prey creature.": "You take {}% less damage from your prey creature.",
+ "Killing your prey creature rewards +{}% extra XP.": "Killing your prey creature rewards +{}% extra XP.",
+ "Your creature has a +{}% chance to drop additional loot.": "Your creature has a +{}% chance to drop additional loot.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}": "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}",
+ "Inactive Prey.": "Inactive Prey.",
+ "Click in this window to open the prey dialog.": "Click in this window to open the prey dialog.",
+ "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot.": "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot.",
+ "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account.": "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account.",
+ "You can activate this prey whenever your account has Premium Status.": "You can activate this prey whenever your account has Premium Status."
 }

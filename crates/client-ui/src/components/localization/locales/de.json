@@ -2379,5 +2379,19 @@
  "The speakers or headphones that play the game. System default follows the device that your computer uses for other programs.": "Die Lautsprecher oder Kopfhörer, über die das Spiel zu hören ist. Systemstandard folgt dem Gerät, das dein Computer für andere Programme nutzt.",
  "The order of the skills in the Skills window, from top to bottom. The arrows move a skill up or down by one place.": "Die Reihenfolge der Fertigkeiten im Fertigkeitenfenster, von oben nach unten. Die Pfeile verschieben eine Fertigkeit um einen Platz.",
  "The place on your disk where the client saves its pictures. Type a full path and click Use folder; an empty field brings back the default place.": "Der Ort auf deiner Festplatte, an dem der Client seine Bilder speichert. Gib einen vollen Pfad ein und klicke auf „Use folder“; ein leeres Feld stellt den Standardort wieder her.",
- "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "Eine Vorlage enthält einen ganzen Satz Tasten. Lege eine für jede Figur oder Spielweise an und wechsle alle Tasten mit einem Klick."
+ "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "Eine Vorlage enthält einen ganzen Satz Tasten. Lege eine für jede Figur oder Spielweise an und wechsle alle Tasten mit einem Klick.",
+ "Damage Boost": "Schadensbonus",
+ "Damage Reduction": "Schadensreduktion",
+ "XP Bonus": "XP-Bonus",
+ "Improved Loot": "Bessere Beute",
+ "You deal +{}% extra damage against your prey creature.": "Du fügst deiner Beutekreatur {}% mehr Schaden zu.",
+ "You take {}% less damage from your prey creature.": "Du erleidest {}% weniger Schaden durch deine Beutekreatur.",
+ "Killing your prey creature rewards +{}% extra XP.": "Das Töten deiner Beutekreatur bringt {}% mehr XP.",
+ "Your creature has a +{}% chance to drop additional loot.": "Deine Kreatur hat eine um {}% höhere Chance auf zusätzliche Beute.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}": "Kreatur: {}\nDauer: {}\nWert: {}/10\nArt: {}\n{}",
+ "Inactive Prey.": "Inaktive Beute.",
+ "Click in this window to open the prey dialog.": "Klicke in dieses Fenster, um den Beutedialog zu öffnen.",
+ "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot.": "Diese Beute ist für deinen Charakter noch nicht verfügbar.\nDie großen blauen Schaltflächen zeigen, wie du diesen Platz freischaltest.",
+ "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account.": "Kaufe im Store den dauerhaften Beuteplatz. Nach dem Kauf kannst du hier eine Beute aktivieren, egal ob dein Konto kostenlos oder Premium ist.",
+ "You can activate this prey whenever your account has Premium Status.": "Du kannst diese Beute aktivieren, solange dein Konto Premium-Status hat."
 }

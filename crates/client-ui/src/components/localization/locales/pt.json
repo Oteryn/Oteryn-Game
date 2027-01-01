@@ -2379,5 +2379,19 @@
  "The speakers or headphones that play the game. System default follows the device that your computer uses for other programs.": "Os alto-falantes ou fones que tocam o jogo. O padrão do sistema usa o mesmo dispositivo dos outros programas.",
  "The order of the skills in the Skills window, from top to bottom. The arrows move a skill up or down by one place.": "A ordem das habilidades na janela delas, de cima para baixo. As setas movem uma habilidade uma posição.",
  "The place on your disk where the client saves its pictures. Type a full path and click Use folder; an empty field brings back the default place.": "O lugar do disco onde o cliente salva as imagens. Digite um caminho completo e clique em \"Use folder\"; um campo vazio traz de volta o lugar padrão.",
- "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "Uma predefinição guarda um conjunto completo de teclas. Crie uma para cada personagem ou jeito de jogar e troque todas com um clique."
+ "A preset holds a whole set of keys. Make one for each character or way of playing and change all keys with one click.": "Uma predefinição guarda um conjunto completo de teclas. Crie uma para cada personagem ou jeito de jogar e troque todas com um clique.",
+ "Damage Boost": "Aumento de dano",
+ "Damage Reduction": "Redução de dano",
+ "XP Bonus": "Bônus de XP",
+ "Improved Loot": "Loot melhorado",
+ "You deal +{}% extra damage against your prey creature.": "Você causa {}% mais dano à sua criatura de presa.",
+ "You take {}% less damage from your prey creature.": "Você recebe {}% menos dano da sua criatura de presa.",
+ "Killing your prey creature rewards +{}% extra XP.": "Matar sua criatura de presa rende {}% mais XP.",
+ "Your creature has a +{}% chance to drop additional loot.": "Sua criatura tem +{}% de chance de deixar loot adicional.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}": "Criatura: {}\nDuração: {}\nValor: {}/10\nTipo: {}\n{}",
+ "Inactive Prey.": "Presa inativa.",
+ "Click in this window to open the prey dialog.": "Clique nesta janela para abrir o diálogo de presas.",
+ "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot.": "Esta presa ainda não está disponível para o seu personagem.\nOs botões azuis grandes mostram como desbloquear este espaço.",
+ "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account.": "Vá à loja para comprar o espaço de presa permanente. Após a compra você pode ativar uma presa aqui com conta gratuita ou Premium.",
+ "You can activate this prey whenever your account has Premium Status.": "Você pode ativar esta presa sempre que sua conta tiver status Premium."
 }
