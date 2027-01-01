@@ -18,9 +18,11 @@ use bevy::{ecs::query::QueryItem, prelude::*, text::FontSize};
 use oteryn_client_ui_bevy::{Frame, FrameFill};
 use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
 mod arrange;
+mod length;
 #[cfg(test)]
 mod tests;
-use arrange::{Align, Flow, Hidden, Justify, Order, Position, arrange};
+use arrange::{Align, Flow, Hidden, Justify, Order, Overflowing, Position, arrange};
+pub use length::Length;
 
 pub(super) const MAX_RULES: usize = 4096;
 const MAX_BYTES: usize = 1 << 20;
@@ -32,35 +34,35 @@ const MAX_BYTES: usize = 1 << 20;
 #[cfg_attr(feature = "live-ui", derive(serde::Serialize))]
 pub struct Style {
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    pub(super) left: Option<u16>,
+    pub(super) left: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    pub(super) top: Option<u16>,
+    pub(super) top: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    right: Option<u16>,
+    right: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    bottom: Option<u16>,
+    bottom: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    pub(super) width: Option<u16>,
+    pub(super) width: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    pub(super) height: Option<u16>,
+    pub(super) height: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    min_width: Option<u16>,
+    min_width: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    max_width: Option<u16>,
+    max_width: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    min_height: Option<u16>,
+    min_height: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    max_height: Option<u16>,
+    max_height: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    padding: Option<[u16; 4]>,
+    padding: Option<[Length; 4]>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    margin: Option<[i16; 4]>,
+    margin: Option<[Length; 4]>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    border: Option<[u16; 4]>,
+    border: Option<[Length; 4]>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    row_gap: Option<u16>,
+    row_gap: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
-    column_gap: Option<u16>,
+    column_gap: Option<Length>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
     font_size: Option<u16>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
@@ -90,6 +92,18 @@ pub struct Style {
     /// The share of the free room in the parent.
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
     grow: Option<f32>,
+    /// How much of a lack of room in the parent this node takes; 0 keeps its size.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    shrink: Option<f32>,
+    /// The size along the flow of the parent before `grow` and `shrink`.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    basis: Option<Length>,
+    /// The place of the lines of children that wrap.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    align_content: Option<Justify>,
+    /// What happens to children that are larger than the node.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    overflow: Option<Overflowing>,
     /// The place among the siblings; one without it counts as 0.
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
     order: Option<i16>,
@@ -98,34 +112,41 @@ pub type Sheet = BTreeMap<String, Style>;
 
 impl Style {
     fn valid(&self) -> bool {
-        let at_most = |values: &[Option<u16>], limit: u16| {
-            values.iter().flatten().all(|value| *value <= limit)
+        let all = |values: &[Option<Length>], low: f32, high: f32| {
+            values.iter().flatten().all(|value| value.within(low, high))
         };
-        let sides = |sides: Option<[u16; 4]>| sides.into_iter().flatten().all(|v| v <= 256);
-        at_most(&[self.left, self.top, self.right, self.bottom], 4096)
-            && at_most(
-                &[
-                    self.min_width,
-                    self.max_width,
-                    self.min_height,
-                    self.max_height,
-                ],
-                4096,
-            )
+        let sides = |sides: Option<[Length; 4]>, low: f32, high: f32| {
+            sides.iter().flatten().all(|value| value.within(low, high))
+        };
+        all(
+            &[self.left, self.top, self.right, self.bottom],
+            -4096.,
+            4096.,
+        ) && all(
+            &[
+                self.min_width,
+                self.max_width,
+                self.min_height,
+                self.max_height,
+                self.basis,
+            ],
+            0.,
+            4096.,
+        ) && all(&[self.width, self.height], 0., 4096.)
+            // An empty window or button is a mistake in the file; a share of 0 is not.
             && [self.width, self.height]
                 .into_iter()
                 .flatten()
-                .all(|v| (1..=4096).contains(&v))
-            && at_most(&[self.row_gap, self.column_gap], 256)
-            && sides(self.padding)
-            && sides(self.border)
-            && self
-                .margin
+                .all(|size| size.px() != Some(0.))
+            && all(&[self.row_gap, self.column_gap], 0., 256.)
+            && sides(self.padding, 0., 256.)
+            && sides(self.border, 0., 256.)
+            && sides(self.margin, -1024., 1024.)
+            && self.font_size.is_none_or(|v| (4..=96).contains(&v))
+            && [self.grow, self.shrink]
                 .into_iter()
                 .flatten()
-                .all(|v| (-1024..=1024).contains(&v))
-            && self.font_size.is_none_or(|v| (4..=96).contains(&v))
-            && self.grow.is_none_or(|v| (0.0..=16.).contains(&v))
+                .all(|v| (0.0..=16.).contains(&v))
     }
 
     /// Takes the fields that are absent here from `base`.
@@ -164,6 +185,10 @@ impl Style {
             hidden,
             position,
             grow,
+            shrink,
+            basis,
+            align_content,
+            overflow,
             order
         );
     }
@@ -190,12 +215,12 @@ pub fn parse(raw: &str) -> Option<Sheet> {
 static DEFAULTS: LazyLock<Sheet> =
     LazyLock::new(|| parse(Section::Look.compiled()).unwrap_or_default());
 
-fn sides<T: Into<f32>>([top, right, bottom, left]: [T; 4]) -> UiRect {
+fn sides([top, right, bottom, left]: [Length; 4]) -> UiRect {
     UiRect {
-        top: px(top.into()),
-        right: px(right.into()),
-        bottom: px(bottom.into()),
-        left: px(left.into()),
+        top: top.0,
+        right: right.0,
+        bottom: bottom.0,
+        left: left.0,
     }
 }
 fn rgba([r, g, b, a]: [u8; 4]) -> Color {
@@ -210,6 +235,10 @@ fn rgb([r, g, b]: [u8; 3]) -> Color {
 #[derive(Component, Clone, Copy)]
 pub struct Styled;
 
+/// A node whose whole look and arrangement is the rule of its name.
+pub fn named(name: impl Into<Cow<'static, str>>) -> (Name, Node, Styled) {
+    styled(name, Node::default())
+}
 /// The name of a node and `node` with the sizes and spacing of that name's rule.
 pub fn styled(name: impl Into<Cow<'static, str>>, node: Node) -> (Name, Node, Styled) {
     let name = Name::new(name);
@@ -230,10 +259,10 @@ pub fn layout(name: &str, mut node: Node) -> Node {
         let base = node.clone();
         arrange(&mut node, &base, &Style::default(), rule);
         if let Some(width) = rule.width {
-            node.width = px(f32::from(width));
+            node.width = width.0;
         }
         if let Some(height) = rule.height {
-            node.height = px(f32::from(height));
+            node.height = height.0;
         }
     }
     node
@@ -242,8 +271,8 @@ pub fn layout(name: &str, mut node: Node) -> Node {
 pub fn scaled(name: &str) -> window_layout::Scaled {
     let rule = DEFAULTS.get(name);
     window_layout::Scaled {
-        width: rule.and_then(|rule| rule.width).map(f32::from),
-        height: rule.and_then(|rule| rule.height).map(f32::from),
+        width: rule.and_then(|rule| rule.width?.px()),
+        height: rule.and_then(|rule| rule.height?.px()),
         min_height: None,
     }
 }
@@ -282,7 +311,7 @@ pub struct Current(pub Sheet);
 pub(in crate::bevy_shell) struct DockHeight;
 impl Current {
     pub fn height(&self, name: &str) -> Option<f32> {
-        self.0.get(name)?.height.map(f32::from)
+        self.0.get(name)?.height?.px()
     }
     #[cfg(any(test, feature = "test-support"))]
     pub fn from_json(raw: &str) -> Option<Self> {
@@ -294,7 +323,7 @@ impl Current {
             return None;
         }
         let s = self.0.get(&format!("window.{id}"))?;
-        Some(Vec2::new(s.width? as f32, s.height? as f32))
+        Some(Vec2::new(s.width?.px()?, s.height?.px()?))
     }
 }
 /// Always install the same validated snapshot, without startup file access.
@@ -416,6 +445,7 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
     if saved.is_none() && rule.is_none() {
         return;
     }
+    let zoomed_size = window.is_some() || module.is_some();
     let mut base = saved.cloned().unwrap_or_else(|| Base {
         node: node.clone(),
         window: window.as_deref().copied(),
@@ -437,8 +467,8 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
             .filter(|_| styled)
             .map(|rule| Style {
                 // A zoomed node keeps its size in another component.
-                width: rule.width.filter(|_| window.is_none() && module.is_none()),
-                height: rule.height.filter(|_| window.is_none() && module.is_none()),
+                width: rule.width.filter(|size| !zoomed_size || size.px().is_none()),
+                height: rule.height.filter(|size| !zoomed_size || size.px().is_none()),
                 // A frame shows the background in its centre piece, which only the sheet sets.
                 background: rule.background.filter(|_| !frame),
                 font_size: None,
@@ -466,35 +496,41 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
     }
     // The zoom of a window or module owns the size of a scaled node; it follows its 100% size.
     if was.width != now.width {
-        let value = now.width.map(f32::from);
+        let value = now.width.and_then(Length::px);
+        let pixels = now.width.is_none_or(|size| size.px().is_some());
         if let (Some(scaled), Some(Some(original))) = (
             window.as_deref_mut(),
             base.window.map(|scaled| scaled.width),
-        ) {
+        ) && pixels
+        {
             scaled.width = Some(value.unwrap_or(original));
         } else if let (Some(scaled), Some(original)) = (module.as_deref_mut(), base.module)
             && original.size.x > 0.
+            && pixels
         {
             scaled.size.x = value.unwrap_or(original.size.x);
         } else {
-            next.width = value.map_or(base.node.width, px);
+            next.width = now.width.map_or(base.node.width, Val::from);
         }
     }
     // The folded tracker intentionally has only a title bar.
     let folded = name == "imbuement_tracker.window" && base.node.height == px(19.);
     if was.height != now.height && !dock && !folded {
-        let value = now.height.map(f32::from);
+        let value = now.height.and_then(Length::px);
+        let pixels = now.height.is_none_or(|size| size.px().is_some());
         if let (Some(scaled), Some(Some(original))) = (
             window.as_deref_mut(),
             base.window.map(|scaled| scaled.height),
-        ) {
+        ) && pixels
+        {
             scaled.height = Some(value.unwrap_or(original));
         } else if let (Some(scaled), Some(original)) = (module.as_deref_mut(), base.module)
             && original.size.y > 0.
+            && pixels
         {
             scaled.size.y = value.unwrap_or(original.size.y);
         } else {
-            next.height = value.map_or(base.node.height, px);
+            next.height = now.height.map_or(base.node.height, Val::from);
         }
     }
     node.set_if_neq(next);

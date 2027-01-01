@@ -1,4 +1,4 @@
-use super::super::widget_styles::{Current, MAX_RULES, Sheet, over_defaults, parse};
+use super::super::widget_styles::{Current, Length, MAX_RULES, Sheet, over_defaults, parse};
 use super::{Editor, Skins, save, source};
 use crate::bevy_shell::ui::{
     live_file::Source,
@@ -341,8 +341,9 @@ fn drag(
         return;
     };
     let size = computed.size() * computed.inverse_scale_factor();
-    let shift = |old: Option<u16>, base: f32, d: f32, min: f32| {
-        (old.map_or(base, f32::from) + d).round().clamp(min, 4096.) as u16
+    let shift = |old: Option<Length>, base: f32, d: f32, min: f32| {
+        let old = old.and_then(Length::px).unwrap_or(base);
+        Length(px((old + d).round().clamp(min, 4096.)))
     };
     let coord = |val| if let Val::Px(x) = val { x } else { 0. };
     let s = current.0.entry(name).or_default();
@@ -368,11 +369,11 @@ mod tests {
             ..default()
         };
         let key = begin(&mut edit, &current).unwrap();
-        current.0.entry(key).or_default().width = Some(100);
+        current.0.entry(key).or_default().width = Some(Length(px(100.)));
         edit.preview = Some(current.0.clone());
-        current.0.get_mut("Skills").unwrap().width = Some(200);
+        current.0.get_mut("Skills").unwrap().width = Some(Length(px(200.)));
         revert(&mut edit, &mut current);
-        assert_eq!(current.0["Skills"].width, Some(200));
+        assert_eq!(current.0["Skills"].width, Some(Length(px(200.))));
     }
 
     #[test]
@@ -407,7 +408,7 @@ mod tests {
         let original =
             over_defaults(parse(r#"{"a":{"width":1},"b":{"top":2}}"#).ok_or("no sheet")?);
         let mut sheet = original.clone();
-        sheet.entry("a".into()).or_default().left = Some(7);
+        sheet.entry("a".into()).or_default().left = Some(Length(px(7.)));
         sheet.entry("c".into()).or_default().text_rgb = Some([1, 2, 3]);
         persist(&target, &original, &sheet)?;
         let wanted = raw

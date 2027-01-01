@@ -1,6 +1,6 @@
 //! What a rule can change in the arrangement of a node: the flow of its children, its place among
 //! its siblings and whether it is shown at all.
-use super::{Style, sides};
+use super::{Length, Style, sides};
 use bevy::prelude::*;
 #[cfg(test)]
 mod tests;
@@ -21,6 +21,9 @@ pub(super) enum Justify {
     Start,
     Center,
     End,
+    /// As `start` and `end`, but turned round with a reversed flow.
+    FlexStart,
+    FlexEnd,
     Stretch,
     SpaceBetween,
     SpaceAround,
@@ -33,8 +36,22 @@ pub(super) enum Align {
     Start,
     Center,
     End,
+    FlexStart,
+    FlexEnd,
     Baseline,
     Stretch,
+}
+#[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "live-ui", derive(serde::Serialize))]
+pub(super) enum Overflowing {
+    Visible,
+    Clip,
+    ClipX,
+    ClipY,
+    Scroll,
+    ScrollX,
+    ScrollY,
 }
 #[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +77,23 @@ impl From<Justify> for JustifyContent {
             Justify::Start => Self::Start,
             Justify::Center => Self::Center,
             Justify::End => Self::End,
+            Justify::FlexStart => Self::FlexStart,
+            Justify::FlexEnd => Self::FlexEnd,
+            Justify::Stretch => Self::Stretch,
+            Justify::SpaceBetween => Self::SpaceBetween,
+            Justify::SpaceAround => Self::SpaceAround,
+            Justify::SpaceEvenly => Self::SpaceEvenly,
+        }
+    }
+}
+impl From<Justify> for AlignContent {
+    fn from(justify: Justify) -> Self {
+        match justify {
+            Justify::Start => Self::Start,
+            Justify::Center => Self::Center,
+            Justify::End => Self::End,
+            Justify::FlexStart => Self::FlexStart,
+            Justify::FlexEnd => Self::FlexEnd,
             Justify::Stretch => Self::Stretch,
             Justify::SpaceBetween => Self::SpaceBetween,
             Justify::SpaceAround => Self::SpaceAround,
@@ -73,6 +107,8 @@ impl From<Align> for AlignItems {
             Align::Start => Self::Start,
             Align::Center => Self::Center,
             Align::End => Self::End,
+            Align::FlexStart => Self::FlexStart,
+            Align::FlexEnd => Self::FlexEnd,
             Align::Baseline => Self::Baseline,
             Align::Stretch => Self::Stretch,
         }
@@ -84,8 +120,23 @@ impl From<Align> for AlignSelf {
             Align::Start => Self::Start,
             Align::Center => Self::Center,
             Align::End => Self::End,
+            Align::FlexStart => Self::FlexStart,
+            Align::FlexEnd => Self::FlexEnd,
             Align::Baseline => Self::Baseline,
             Align::Stretch => Self::Stretch,
+        }
+    }
+}
+impl From<Overflowing> for Overflow {
+    fn from(overflow: Overflowing) -> Self {
+        match overflow {
+            Overflowing::Visible => Self::visible(),
+            Overflowing::Clip => Self::clip(),
+            Overflowing::ClipX => Self::clip_x(),
+            Overflowing::ClipY => Self::clip_y(),
+            Overflowing::Scroll => Self::scroll(),
+            Overflowing::ScrollX => Self::scroll_x(),
+            Overflowing::ScrollY => Self::scroll_y(),
         }
     }
 }
@@ -101,7 +152,7 @@ impl From<Position> for PositionType {
 /// Writes the fields in which the rules `was` and `now` differ, apart from width and height and
 /// from the ones that need more than the node: `hidden` and `order`.
 pub(super) fn arrange(node: &mut Node, base: &Node, was: &Style, now: &Style) {
-    let size = |rule: Option<u16>, base: Val| rule.map_or(base, |v| px(f32::from(v)));
+    let size = |rule: Option<Length>, base: Val| rule.map_or(base, Val::from);
     macro_rules! sizes {
         ($($field:ident),*) => {$(
             if was.$field != now.$field {
@@ -121,7 +172,9 @@ pub(super) fn arrange(node: &mut Node, base: &Node, was: &Style, now: &Style) {
         flow => flex_direction,
         justify => justify_content,
         align => align_items,
-        align_self => align_self
+        align_self => align_self,
+        align_content => align_content,
+        overflow => overflow
     );
     let absolute = node.position_type == PositionType::Absolute;
     if was.position != now.position {
@@ -152,6 +205,12 @@ pub(super) fn arrange(node: &mut Node, base: &Node, was: &Style, now: &Style) {
     }
     if was.grow != now.grow {
         node.flex_grow = now.grow.unwrap_or(base.flex_grow);
+    }
+    if was.shrink != now.shrink {
+        node.flex_shrink = now.shrink.unwrap_or(base.flex_shrink);
+    }
+    if was.basis != now.basis {
+        node.flex_basis = size(now.basis, base.flex_basis);
     }
     if was.wrap != now.wrap {
         node.flex_wrap = match now.wrap {
