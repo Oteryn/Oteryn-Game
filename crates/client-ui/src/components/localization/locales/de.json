@@ -2049,5 +2049,9 @@
  "A move-out notice is already pending.": "Ein Auszug ist bereits angemeldet.",
  "There is no move-out notice to cancel.": "Es gibt keinen angemeldeten Auszug zum Stornieren.",
  "A house sale is pending.": "Ein Hausverkauf steht aus.",
- "You do not have permission to do this.": "Du hast dafür keine Berechtigung."
+ "You do not have permission to do this.": "Du hast dafür keine Berechtigung.",
+ "Screenshot saved: {}": "Screenshot gespeichert: {}",
+ "Saved {} screenshot(s)": "Gespeicherte Screenshots: {}",
+ "Capturing screenshot…": "Screenshot wird erstellt…",
+ "Screenshot failed: write queue is full": "Screenshot fehlgeschlagen: Die Schreibwarteschlange ist voll"
 }

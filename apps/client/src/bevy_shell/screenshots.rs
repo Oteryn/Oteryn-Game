@@ -50,10 +50,11 @@ impl Writes {
                 Completion::Manual(generation, result) if generation == owner.generation() => {
                     match result {
                         Ok(path) => {
-                            owner.status = format!("Screenshot saved: {}", path.display());
+                            owner.status = lfmt!("Screenshot saved: {}", path.display());
                         }
                         Err(error) => {
-                            owner.report_failure(format!("Screenshot failed: {error}"));
+                            owner
+                                .report_failure(lfmt!("Screenshot failed: {error}", error = error));
                         }
                     }
                 }
@@ -93,7 +94,7 @@ pub(super) fn request(
         ..
     } = request;
     let crop = game_only.then_some(viewport);
-    owner.status = "Capturing screenshot…".into();
+    owner.status = tr!("Capturing screenshot…").into();
     let entity = readback.unwrap_or_else(|| commands.spawn(Screenshot::primary_window()).id());
     commands.entity(entity).observe(
         move |event: On<ScreenshotCaptured>,
@@ -107,7 +108,7 @@ pub(super) fn request(
             if !writes.push(Box::new(move || {
                 Completion::Manual(generation, save(image, &directory, crop))
             })) {
-                owner.report_failure("Screenshot failed: write queue is full".into());
+                owner.report_failure(tr!("Screenshot failed: write queue is full").into());
             }
         },
     );

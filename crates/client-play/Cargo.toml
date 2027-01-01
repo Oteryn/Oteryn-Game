@@ -44,6 +44,7 @@ oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts"
 oteryn-renderer = { version = "=0.1.0", path = "../renderer" }
 oteryn-session = { version = "=0.1.0", path = "../session" }
 oteryn-session-tcp = { version = "=0.1.0", path = "../session-tcp" }
+png.workspace = true
 rodio = { version = "=0.21.1", optional = true, default-features = false, features = ["playback", "vorbis", "wav"] }
 rustls.workspace = true
 serde = { workspace = true, features = ["derive"] }

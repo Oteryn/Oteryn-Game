@@ -2049,5 +2049,9 @@
  "A move-out notice is already pending.": "Já há um aviso de mudança pendente.",
  "There is no move-out notice to cancel.": "Não há aviso de mudança para cancelar.",
  "A house sale is pending.": "Há uma venda de casa pendente.",
- "You do not have permission to do this.": "Você não tem permissão para fazer isso."
+ "You do not have permission to do this.": "Você não tem permissão para fazer isso.",
+ "Screenshot saved: {}": "Captura salva: {}",
+ "Saved {} screenshot(s)": "Capturas salvas: {}",
+ "Capturing screenshot…": "Capturando a tela…",
+ "Screenshot failed: write queue is full": "Falha na captura: a fila de gravação está cheia"
 }

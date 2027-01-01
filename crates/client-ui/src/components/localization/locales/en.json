@@ -2049,5 +2049,9 @@
  "A move-out notice is already pending.": "A move-out notice is already pending.",
  "There is no move-out notice to cancel.": "There is no move-out notice to cancel.",
  "A house sale is pending.": "A house sale is pending.",
- "You do not have permission to do this.": "You do not have permission to do this."
+ "You do not have permission to do this.": "You do not have permission to do this.",
+ "Screenshot saved: {}": "Screenshot saved: {}",
+ "Saved {} screenshot(s)": "Saved {} screenshot(s)",
+ "Capturing screenshot…": "Capturing screenshot…",
+ "Screenshot failed: write queue is full": "Screenshot failed: write queue is full"
 }

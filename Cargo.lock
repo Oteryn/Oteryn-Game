@@ -5652,6 +5652,7 @@ dependencies = [
  "oteryn-renderer",
  "oteryn-session",
  "oteryn-session-tcp",
+ "png",
  "proptest",
  "rcgen",
  "rodio 0.21.1",

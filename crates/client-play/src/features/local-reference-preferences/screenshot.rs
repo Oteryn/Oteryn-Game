@@ -64,7 +64,7 @@ impl Pixels {
         let stamp = file_stamp(seconds);
         let (path, file) = retry_capture_name(|| {
             let path = folder.join(format!(
-                "{label}_{stamp}-{}-{}.bmp",
+                "{label}_{stamp}-{}-{}.png",
                 std::process::id(),
                 SEQUENCE.fetch_add(1, Ordering::Relaxed)
             ));
@@ -73,7 +73,7 @@ impl Pixels {
         })?;
         let mut file = BufWriter::new(file);
         let result = self
-            .write_bmp(&mut file)
+            .write_png(&mut file)
             .and_then(|()| file.flush())
             .and_then(|()| file.get_ref().sync_all());
         if let Err(error) = result {
@@ -83,28 +83,21 @@ impl Pixels {
         Ok(path)
     }
 
-    fn write_bmp(&self, file: &mut impl Write) -> io::Result<()> {
-        let stride = (self.width * 3).div_ceil(4) * 4;
-        let size = stride * self.height;
-        file.write_all(b"BM")?;
-        file.write_all(&(54 + size).to_le_bytes())?;
-        file.write_all(&[0; 4])?;
-        file.write_all(&54_u32.to_le_bytes())?;
-        file.write_all(&40_u32.to_le_bytes())?;
-        file.write_all(&self.width.to_le_bytes())?;
-        file.write_all(&self.height.to_le_bytes())?;
-        file.write_all(&1_u16.to_le_bytes())?;
-        file.write_all(&24_u16.to_le_bytes())?;
-        file.write_all(&0_u32.to_le_bytes())?;
-        file.write_all(&size.to_le_bytes())?;
-        file.write_all(&[0; 16])?;
-        for row in self.rgba.chunks_exact(self.width as usize * 4).rev() {
-            for pixel in row.as_chunks::<4>().0 {
-                file.write_all(&[pixel[2], pixel[1], pixel[0]])?;
-            }
-            file.write_all(&[0; 3][..(stride - self.width * 3) as usize])?;
-        }
-        Ok(())
+    /// The colours without alpha, as `doScreenshot` of OTClient writes a PNG.
+    fn write_png(&self, file: &mut impl Write) -> io::Result<()> {
+        let rgb: Vec<u8> = self
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[red, green, blue, _]| [red, green, blue])
+            .collect();
+        let mut encoder = png::Encoder::new(file, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(io::Error::other)?;
+        writer.write_image_data(&rgb).map_err(io::Error::other)?;
+        writer.finish().map_err(io::Error::other)
     }
 }
 
@@ -375,4 +368,4 @@ mod fixture;
 #[cfg(all(any(test, feature = "test-support"), bevy_shell, unix))]
 pub use fixture::one_test_passed;
 #[cfg(any(test, feature = "test-support"))]
-pub use fixture::{TestDir, assert_one_test_passed, with_relative_capture_path};
+pub use fixture::{TestDir, assert_one_test_passed, saved_pixels, with_relative_capture_path};

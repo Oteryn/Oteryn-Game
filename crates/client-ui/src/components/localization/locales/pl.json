@@ -2049,5 +2049,9 @@
  "A move-out notice is already pending.": "Wyprowadzka jest już zgłoszona.",
  "There is no move-out notice to cancel.": "Nie ma zgłoszonej wyprowadzki do anulowania.",
  "A house sale is pending.": "Trwa sprzedaż domu.",
- "You do not have permission to do this.": "Nie masz do tego uprawnień."
+ "You do not have permission to do this.": "Nie masz do tego uprawnień.",
+ "Screenshot saved: {}": "Zapisano zrzut ekranu: {}",
+ "Saved {} screenshot(s)": "Zapisane zrzuty ekranu: {}",
+ "Capturing screenshot…": "Robienie zrzutu ekranu…",
+ "Screenshot failed: write queue is full": "Zrzut ekranu nie powiódł się: kolejka zapisu jest pełna"
 }

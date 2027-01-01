@@ -4,6 +4,20 @@ use std::{
     process::{Command, Output},
 };
 
+/// Width, height and the red, green and blue bytes of a saved screenshot.
+pub fn saved_pixels(file: &[u8]) -> io::Result<(u32, u32, Vec<u8>)> {
+    let mut reader = png::Decoder::new(io::Cursor::new(file))
+        .read_info()
+        .map_err(io::Error::other)?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| io::Error::other("screenshot size"))?;
+    let mut rgb = vec![0; size];
+    let frame = reader.next_frame(&mut rgb).map_err(io::Error::other)?;
+    rgb.truncate(frame.buffer_size());
+    Ok((frame.width, frame.height, rgb))
+}
+
 pub struct TestDir(tempfile::TempDir);
 
 impl TestDir {

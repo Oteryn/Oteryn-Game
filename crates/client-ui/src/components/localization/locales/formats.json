@@ -473,5 +473,7 @@
  "{} refused",
  "Captured {}; Add / Save to assign",
  "{}: invalid or conflicting binding; choose another key",
- "Offline — {}"
+ "Offline — {}",
+ "Screenshot saved: {}",
+ "Saved {} screenshot(s)"
 ]

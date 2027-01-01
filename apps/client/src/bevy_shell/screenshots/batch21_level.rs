@@ -109,10 +109,10 @@ fn a_new_level_writes_one_screenshot_when_its_option_is_on() -> TestResult {
         let [file] = files.as_slice() else {
             return Err(format!("{} files", files.len()).into());
         };
-        assert_eq!(file.get(..2), Some(&b"BM"[..]));
-        // The size and the first pixel, in blue, green and red, of the rendered frame.
-        assert_eq!(file.get(18..26), Some(&[4, 0, 0, 0, 3, 0, 0, 0][..]));
-        assert_eq!(file.get(54..57), Some(&[60, 40, 20][..]));
+        // The size and the first pixel of the rendered frame.
+        let (width, height, rgb) = crate::play::screenshot::saved_pixels(file)?;
+        assert_eq!((width, height), (4, 3));
+        assert_eq!(rgb.get(..3), Some(&[20, 40, 60][..]));
         Ok(())
     })
 }

@@ -2049,5 +2049,9 @@
  "A move-out notice is already pending.": "En utflyttning är redan anmäld.",
  "There is no move-out notice to cancel.": "Det finns ingen anmäld utflyttning att avbryta.",
  "A house sale is pending.": "En husförsäljning pågår.",
- "You do not have permission to do this.": "Du har inte behörighet att göra detta."
+ "You do not have permission to do this.": "Du har inte behörighet att göra detta.",
+ "Screenshot saved: {}": "Skärmbild sparad: {}",
+ "Saved {} screenshot(s)": "Sparade skärmbilder: {}",
+ "Capturing screenshot…": "Tar skärmbild…",
+ "Screenshot failed: write queue is full": "Skärmbilden misslyckades: skrivkön är full"
 }
