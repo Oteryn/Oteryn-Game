@@ -57,7 +57,7 @@ pub(super) fn members(body: &mut Body) {
     body.log(body.panel, 3, 50.);
     let row = body.row(body.panel);
     body.buttons(row, &[12, 13]);
-    body.line(body.panel, 4);
+    body.status(body.panel, 4);
     body.footer(&[0, 5]);
 }
 
@@ -193,7 +193,7 @@ pub(super) fn bank(body: &mut Body) {
     let row = body.row(body.panel);
     body.labelled(row, 2, 200.);
     body.button(row, 7);
-    body.line(body.panel, 2);
+    body.status(body.panel, 2);
     body.footer(&[]);
 }
 
@@ -275,7 +275,7 @@ pub(super) fn wars(body: &mut Body) {
     }
     let row = body.row(body.panel);
     body.buttons(row, &[0, 1, 2, 3]);
-    body.line(body.panel, 1);
+    body.status(body.panel, 1);
     body.footer(&[]);
 }
 
@@ -322,10 +322,10 @@ pub(super) fn leadership(body: &mut Body) {
     body.width(WIDTH);
     body.label(body.panel, "Vice leaders");
     body.list(body.panel, 0, &[180., 0.], 150.);
-    body.line(body.panel, 0);
+    body.status(body.panel, 0);
     let row = body.row(body.panel);
     body.buttons(row, &[0, 1]);
-    body.line(body.panel, 1);
+    body.status(body.panel, 1);
     body.footer(&[2]);
 }
 
@@ -356,8 +356,14 @@ pub(super) fn leadership_content(link: &PlayLink) -> Content {
     } else {
         tr!("Refresh the guild to load the successor roster").into()
     };
-    let answer = status(panel.selected, panel.pending, &panel.feedback);
-    let wait = if refreshing {
+    // A question adds no row below the last answer.
+    let asking = panel.pending && !panel.summary.is_empty();
+    let answer = if asking {
+        String::new()
+    } else {
+        status(panel.selected, panel.pending, &panel.feedback)
+    };
+    let wait = if refreshing && panel.summary.is_empty() && answer.is_empty() {
         tr!("Refreshing the guild roster")
     } else {
         ""

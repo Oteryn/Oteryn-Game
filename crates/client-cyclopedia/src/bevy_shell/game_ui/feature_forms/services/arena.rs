@@ -25,7 +25,7 @@ pub(super) fn body(body: &mut Body) {
     body.list(drome, REWARDS, &[0.], 94.);
     let row = body.row(drome);
     body.buttons(row, &[16]);
-    body.line(body.panel, 2);
+    body.status(body.panel, 2);
     body.footer(&[]);
 }
 

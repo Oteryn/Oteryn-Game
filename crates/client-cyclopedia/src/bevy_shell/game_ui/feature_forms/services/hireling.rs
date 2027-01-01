@@ -51,7 +51,7 @@ pub(super) fn management(body: &mut Body) {
     body.log(body.panel, 1, 96.);
     let row = body.row(body.panel);
     body.buttons(row, &[4, 11]);
-    body.line(body.panel, 2);
+    body.status(body.panel, 2);
     body.footer(&[12, 3]);
 }
 

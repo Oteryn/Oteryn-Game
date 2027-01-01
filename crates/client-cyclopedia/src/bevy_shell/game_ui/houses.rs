@@ -481,7 +481,7 @@ impl HouseWindow {
         self.notice.clear();
         let panel = link.house_panel();
         if panel.model.pending.is_some() {
-            self.notice = captions::caption("Waiting for the server").into();
+            // The answer on its way speaks for itself; a line here would move the buttons twice.
             return;
         }
         if self.chosen.is_none() || panel.model.house_at(&panel.fields[2]) != self.chosen.as_deref()

@@ -219,6 +219,10 @@ fn project(
         let body = commands
             .spawn((
                 bevy::ui_widgets::ScrollArea,
+                super::super::dialog::RememberScroll(
+                    "quest_tracker",
+                    u32::try_from(index).unwrap_or(u32::MAX),
+                ),
                 sheet::background("quest_tracker.body"),
                 sheet::styled(
                     "quest_tracker.body",

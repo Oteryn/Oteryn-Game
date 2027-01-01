@@ -212,7 +212,15 @@ pub fn panel(
             source::text("", source::font(skin.font.clone(), false)),
             Feedback,
         ))
-        .try_insert(TextLayout::default())
+        .try_insert((
+            TextLayout::default(),
+            // The row of the answer is there before the answer.
+            Node {
+                min_height: px(14.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(feedback);
     let footer = commands

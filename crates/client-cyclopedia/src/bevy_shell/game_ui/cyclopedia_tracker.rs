@@ -190,10 +190,12 @@ fn view(
             "Feature unavailable in this session",
             "Funkcja niedostępna",
         ))
-    } else if panel.tracker_busy(boss) {
+    } else if panel.tracker_busy(boss) && rows.is_empty() {
         Some(loc("Waiting for the server", "Oczekiwanie na serwer"))
     } else {
+        // The list stays as tall while the server is asked.
         panel.widget_feedback[usize::from(boss)]
+            .filter(|text| rows.is_empty() || !super::shared::says_waiting(text))
     };
     let mut status: Vec<String> = notice.into_iter().map(str::to_owned).collect();
     if !boss && rows.len() >= MAX_BESTIARY_TRACKED {

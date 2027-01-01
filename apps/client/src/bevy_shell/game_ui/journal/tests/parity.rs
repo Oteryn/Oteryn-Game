@@ -768,3 +768,45 @@ fn a_closed_tracker_keeps_its_automatic_settings_for_the_next_login() -> Result 
     }
     Ok(())
 }
+
+#[test]
+fn new_rows_do_not_throw_the_quest_tracker_back_to_its_top() -> Result {
+    use crate::bevy_shell::game_ui::dialog::{RememberScroll, install_scroll_memory};
+    let (host, _commands, outbox) = host()?;
+    outbox.bevy_journal_quest_state(quest_state());
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    link.open_quest_tracker();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install_scroll_memory(&mut app);
+    tracker::install(&mut app);
+    app.update();
+    let body = |app: &mut App| {
+        let world = app.world_mut();
+        (world.query_filtered::<Entity, With<RememberScroll>>())
+            .iter(world)
+            .next()
+    };
+    let first = body(&mut app).ok_or("tracker body")?;
+    let place = ScrollPosition(Vec2::new(0., 24.));
+    app.world_mut().entity_mut(first).insert(place.clone());
+    let mut changed = quest_state();
+    if let Some(QuestLogView::Line(line)) = changed.log.view.clone() {
+        changed.log.tracked.push(line);
+    }
+    outbox.bevy_journal_quest_state(changed);
+    app.update();
+    let second = body(&mut app).ok_or("tracker body")?;
+    assert_ne!(first, second, "the rows were drawn again");
+    assert_eq!(
+        app.world()
+            .get::<ScrollPosition>(second)
+            .map(|scroll| scroll.0),
+        Some(place.0)
+    );
+    Ok(())
+}
