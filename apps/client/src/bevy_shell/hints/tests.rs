@@ -16,6 +16,8 @@ mod batch20_cursor;
 mod batch31_lens;
 #[path = "tests/local_cursors.rs"]
 mod local_cursors;
+#[path = "tests/outline.rs"]
+mod outline_shader;
 #[path = "tests/use_with.rs"]
 mod use_with;
 

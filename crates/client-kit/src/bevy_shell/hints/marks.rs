@@ -1,6 +1,9 @@
 //! What `MapView::drawFloor` puts under the pointer: the lit thing and the crosshair of the tile.
 //! Both lie over the map and under every panel.
-use super::HintState;
+use super::{
+    HintState,
+    outline::{Lit, Outlined},
+};
 use crate::{
     bevy_shell::owner::HostOwner,
     map::Draw,
@@ -124,6 +127,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     };
     commands.spawn((
         TargetHighlight,
+        Outlined::default(),
         Middle::default(),
         ImageNode::default(),
         hidden(),
@@ -183,6 +187,18 @@ type Crosshairs<'w, 's> = Query<
     Without<TargetHighlight>,
 >;
 
+type Highlights<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Node,
+        &'static mut Middle,
+        &'static mut ImageNode,
+        &'static mut Outlined,
+    ),
+    With<TargetHighlight>,
+>;
+
 pub fn present(
     owner: NonSend<HostOwner>,
     state: Res<HintState>,
@@ -190,7 +206,7 @@ pub fn present(
     windows: Query<&Window, With<PrimaryWindow>>,
     (mut images, mut shape): (ResMut<Assets<Image>>, Local<Shape>),
     mut crosshairs: Crosshairs,
-    mut highlights: Query<(&mut Node, &mut Middle, &mut ImageNode), With<TargetHighlight>>,
+    mut highlights: Highlights,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -208,12 +224,13 @@ pub fn present(
             .map(|mark| (mark.corner, Vec2::splat(mark.side)));
         place(&mut node, &mut middle, rect, factor);
     }
-    let Ok((mut node, mut middle, mut image)) = highlights.single_mut() else {
+    let Ok((mut node, mut middle, mut image, mut outlined)) = highlights.single_mut() else {
         return;
     };
     let lit = state.highlight.as_ref().zip(owner.play.as_ref());
     let Some((highlight, play)) = lit else {
         place(&mut node, &mut middle, None, factor);
+        outlined.set_if_neq(Outlined(None));
         return;
     };
     let scene = play.view.scene();
@@ -236,6 +253,11 @@ pub fn present(
     let corner = highlight.corner + IVec2::from(shape.corner).as_vec2() * highlight.zoom;
     let rect = (size.x > 0.).then_some((corner, size));
     place(&mut node, &mut middle, rect, factor);
+    outlined.set_if_neq(Outlined(rect.map(|(corner, size)| Lit {
+        shape: image.image.clone(),
+        place: Rect::from_corners(corner, corner + size),
+        zoom: highlight.zoom,
+    })));
     let color = Color::srgba(1., 1., 0., glow(time.elapsed().as_millis()));
     if image.color != color {
         image.color = color;
