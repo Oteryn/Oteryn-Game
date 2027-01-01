@@ -168,7 +168,10 @@ fn worn(
     };
     for (slot, column, row) in BODY {
         if !items.iter().any(|item| item.slot == slot) {
-            commands.spawn((cell(Some((column, row))), ChildOf(body)));
+            let empty = commands
+                .spawn((cell(Some((column, row))), ChildOf(body)))
+                .id();
+            marks::empty_slot(commands, skin, empty, slot);
         }
     }
     for (index, item) in items.iter().enumerate() {
@@ -192,8 +195,12 @@ fn worn(
         if !enabled {
             shown.try_insert(bevy::ui::InteractionDisabled);
         }
+        if !item.name.is_empty() {
+            shown.try_insert(HoverText(item.name.clone()));
+        }
         let shown = shown.observe(activate).id();
         picture(commands, skin, shown, item);
+        marks::tier(commands, skin, shown, item);
     }
 }
 
@@ -369,7 +376,9 @@ pub(super) fn render(
                     ))
                     .id();
                 picture(commands, skin, icon, item);
+                marks::tier(commands, skin, icon, item);
             }
+            marks::imbued(commands, skin, header, item);
             let words = commands
                 .spawn((
                     Node {

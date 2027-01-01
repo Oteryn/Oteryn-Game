@@ -15,6 +15,7 @@ mod bars;
 pub mod combo;
 mod fields;
 pub mod hover;
+pub mod imbuements;
 pub mod list;
 pub mod local;
 pub mod question;
