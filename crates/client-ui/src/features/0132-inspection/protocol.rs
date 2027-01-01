@@ -14,6 +14,7 @@ pub fn request(panel: &mut Panel, request: Request) -> Option<ServerMechanicComm
     }
     panel.last_request = Some(request);
     panel.reply = None;
+    panel.player_description = None;
     panel.pending = true;
     panel.feedback = tr!("Waiting for the server").into();
     Some(command)
@@ -137,8 +138,12 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
     if matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && let Ok(mut reply) = decode_reply(&response.payload)
+    ) && let Ok((mut reply, description)) = decode_player_reply(&response.payload)
     {
+        if description.is_some() && !matches!(panel.last_request, Some(Request::Player(_))) {
+            panel.feedback = "Unexpected player description".into();
+            return;
+        }
         if reply.catalogue.is_some()
             && !matches!(
                 panel.last_request,
@@ -242,6 +247,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
             _ => tr!("Unknown inspection status"),
         }
         .into();
+        panel.player_description = description;
         panel.reply = Some(reply);
         return;
     }

@@ -5,6 +5,8 @@ use super::*;
 use bevy::ui_widgets::Button;
 use oteryn_client_ui_bevy as source;
 
+pub(super) const LOCKED_BORDER: Color = Color::srgb(1.0, 0.0, 0.0);
+
 #[derive(PartialEq)]
 struct Snapshot {
     generation: u64,
@@ -147,7 +149,10 @@ pub(super) fn project(
     // Selection changes decoration, not the pointer identities used for double clicks.
     for (slot, mut border) in &mut cells {
         *border = BorderColor::all(
-            if snapshot.selection.is_some_and(|selected| {
+            if matches!(slot.location,Location::Container{handle,..} if snapshot.containers.insertion_locked(handle))
+            {
+                LOCKED_BORDER
+            } else if snapshot.selection.is_some_and(|selected| {
                 selected.item.is_some()
                     && selected.item.map(|item| item.handle) == slot.item.map(|item| item.handle)
             }) {
@@ -293,6 +298,7 @@ pub(super) fn project(
                 &inventory.entries,
                 inventory.entries.len(),
                 Some(destination),
+                false,
                 snapshot.selection,
             );
         }

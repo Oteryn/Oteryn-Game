@@ -102,6 +102,14 @@ fn fields(input: &[u8], mut f: impl FnMut(u64, &[u8], &mut usize) -> Result<()>)
     Ok(())
 }
 pub fn encode_request(request: Request) -> Result<Vec<u8>> {
+    encode_request_for(request, false)
+}
+
+pub fn encode_panel_request(request: Request) -> Result<Vec<u8>> {
+    encode_request_for(request, true)
+}
+
+fn encode_request_for(request: Request, description: bool) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     match request {
         Request::Item(handle) => push_message_field(
@@ -117,7 +125,7 @@ pub fn encode_request(request: Request) -> Result<Vec<u8>> {
         ),
         Request::Player(entity) if entity.generation != 0 => push_message_field(
             &mut out,
-            2,
+            if description { 9 } else { 2 },
             &encode_item_look_intent_for(
                 ItemLookIntent {
                     target: ItemLookTarget::Creature(entity),
@@ -170,16 +178,22 @@ pub fn encode_request(request: Request) -> Result<Vec<u8>> {
     Ok(out)
 }
 pub fn decode_request(input: &[u8]) -> Result<Request> {
+    decode_request_options(input).map(|(request, _)| request)
+}
+
+pub fn decode_request_options(input: &[u8]) -> Result<(Request, bool)> {
+    let mut description = false;
     bounded(input, MAX_REQUEST_BYTES)?;
     let mut result = None;
     fields(input, |key, input, cursor| {
         let request = match key {
-            10 | 18 => {
+            10 | 18 | 74 => {
                 let intent = decode_item_look_intent_for(read_bytes(input, cursor)?, EXTENDED)
                     .map_err(|_| WireError::Malformed)?;
                 match (key, intent.target) {
                     (10, ItemLookTarget::Item(handle)) => Request::Item(handle),
-                    (18, ItemLookTarget::Creature(entity)) if entity.generation != 0 => {
+                    (18 | 74, ItemLookTarget::Creature(entity)) if entity.generation != 0 => {
+                        description = key == 74;
                         Request::Player(entity)
                     }
                     _ => return bad(),
@@ -250,7 +264,7 @@ pub fn decode_request(input: &[u8]) -> Result<Request> {
         };
         set_once(&mut result, request)
     })?;
-    result.ok_or(WireError::Malformed)
+    Ok((result.ok_or(WireError::Malformed)?, description))
 }
 pub fn encode_reply(reply: &Reply) -> Result<Vec<u8>> {
     if !(1..=8).contains(&reply.status) || (reply.status != 1 && !reply.items.is_empty()) {
@@ -333,6 +347,32 @@ pub fn encode_reply(reply: &Reply) -> Result<Vec<u8>> {
     Ok(out)
 }
 pub fn decode_reply(input: &[u8]) -> Result<Reply> {
+    let (reply, description) = decode_player_reply(input)?;
+    if description.is_some() {
+        return bad();
+    }
+    Ok(reply)
+}
+
+pub fn encode_player_reply(reply: &Reply, description: Option<&str>) -> Result<Vec<u8>> {
+    let mut out = encode_reply(reply)?;
+    if let Some(value) = description {
+        if reply.status != 1
+            || reply.catalogue.is_some()
+            || !reply.requests.is_empty()
+            || reply.items.iter().any(|item| item.slot == 0)
+        {
+            return bad();
+        }
+        text(value.as_bytes())?;
+        push_message_field(&mut out, 5, value.as_bytes());
+        bounded(&out, MAX_RESULT_BYTES)?;
+    }
+    Ok(out)
+}
+
+pub fn decode_player_reply(input: &[u8]) -> Result<(Reply, Option<String>)> {
+    let mut description = None;
     bounded(input, MAX_RESULT_BYTES)?;
     let mut status = None;
     let mut items = Vec::new();
@@ -389,6 +429,7 @@ pub fn decode_reply(input: &[u8]) -> Result<Reply> {
                     attributes,
                 });
             }
+            42 => set_once(&mut description, text(read_bytes(input, cursor)?)?)?,
             34 => set_once(
                 &mut catalogue,
                 catalogue::decode_page(read_bytes(input, cursor)?)?,
@@ -417,12 +458,43 @@ pub fn decode_reply(input: &[u8]) -> Result<Reply> {
         requests,
         catalogue,
     };
-    encode_reply(&reply)?;
-    Ok(reply)
+    encode_player_reply(&reply, description.as_deref())?;
+    Ok((reply, description))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn player_description_is_opt_in_bounded_and_success_only() -> Result<()> {
+        let request = Request::Player(EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        });
+        let old = encode_request(request)?;
+        let new = encode_panel_request(request)?;
+        assert_eq!((old[0], new[0]), (18, 74));
+        assert_eq!(decode_request_options(&old)?, (request, false));
+        assert_eq!(decode_request_options(&new)?, (request, true));
+        let reply = Reply::refused(1);
+        let text = "You see Test.";
+        let bytes = encode_player_reply(&reply, Some(text))?;
+        assert_eq!(
+            decode_player_reply(&bytes)?,
+            (reply.clone(), Some(text.into()))
+        );
+        assert_eq!(
+            decode_player_reply(&encode_reply(&reply)?)?,
+            (reply.clone(), None)
+        );
+        assert!(decode_reply(&bytes).is_err());
+        assert!(encode_player_reply(&Reply::refused(6), Some(text)).is_err());
+        assert!(encode_player_reply(&reply, Some(&"x".repeat(MAX_TEXT_BYTES + 1))).is_err());
+        let mut duplicate = bytes;
+        push_message_field(&mut duplicate, 5, text.as_bytes());
+        assert!(decode_player_reply(&duplicate).is_err());
+        Ok(())
+    }
+
     #[test]
     fn inspection_wire_independent_golden() -> Result<()> {
         // Hand-written schema bytes provide an oracle independent of the paired codec.

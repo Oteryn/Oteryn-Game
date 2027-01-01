@@ -239,6 +239,14 @@ pub fn shop_offer_text(offer: &task_board::full::ShopOffer, points: u64) -> Stri
             u64::from(offer.price).saturating_sub(points)
         )
     };
+    if let Some(n) = offer.promotions_bought() {
+        return format!(
+            "Shop {} — {}\n  Bought {n} of 50\n  {} task points — {status}",
+            offer.index + 1,
+            super::shop_names::name(offer),
+            offer.price,
+        );
+    }
     format!(
         "Shop {} — {}\n  Reward {} / {} (addon {})\n  {} task points — {status}",
         offer.index + 1,
@@ -366,6 +374,33 @@ mod tests {
         saved.bounty.offers.clear();
         assert!(panel_text(&saved, None).contains("Elite: On"));
     }
+    #[test]
+    fn promotion_count_and_descriptions_are_bound_to_actual_rewards() {
+        let mut offer = task_board::full::ShopOffer {
+            index: 23,
+            kind: 4,
+            price: 400,
+            primary: 2,
+            secondary: 0,
+            addon: 0,
+            bought: false,
+        };
+        assert!(shop_offer_text(&offer, 0).contains("Bought 2 of 50"));
+        offer.primary = 0;
+        assert_eq!(offer.promotions_bought(), None);
+        offer.primary = 50;
+        offer.price = 0;
+        offer.bought = true;
+        assert!(shop_offer_text(&offer, 0).contains("Bought 50 of 50"));
+        offer.kind = 2;
+        offer.index = 0;
+        assert!(super::super::shop_description(&offer).is_none());
+        offer.primary = 1907;
+        assert!(
+            super::super::shop_description(&offer).is_some_and(|s| s.contains("Feral Trapper"))
+        );
+    }
+
     #[test]
     fn shop_cards_name_rewards_and_show_affordability_and_ownership() {
         let mut offer = task_board::full::ShopOffer {

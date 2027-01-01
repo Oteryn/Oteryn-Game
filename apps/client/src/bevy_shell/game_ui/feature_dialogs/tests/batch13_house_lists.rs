@@ -106,6 +106,7 @@ fn the_guest_list_is_saved_with_one_member_per_line() -> TestResult {
             assert_eq!(
                 save(&mut client, "Save guests")?,
                 HouseAction::Acl {
+                    names: Vec::new(),
                     subowners: false,
                     revision: REVISION,
                     members: MEMBER_IDS.to_vec(),
@@ -127,6 +128,7 @@ fn the_door_list_is_saved_for_the_door_that_was_named() -> TestResult {
             assert_eq!(
                 save(&mut client, "Save door members")?,
                 HouseAction::Door {
+                    names: Vec::new(),
                     x: 101,
                     y: 110,
                     floor: 7,

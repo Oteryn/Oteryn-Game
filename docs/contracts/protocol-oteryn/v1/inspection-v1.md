@@ -20,6 +20,7 @@ Strict protobuf subset: exactly one of the following fields, no duplicate or unk
 | 4 | uint32 | Nonzero active-generation item definition index (catalogue details) |
 | 5 | bytes | Permission action submessage: field 1 uint32 action, field 2 bytes extended LOOK player target |
 | 6 | bytes | Bounded public catalogue query (O077 extension below) |
+| 9 | bytes | Same exact player LOOK target as field 2, requesting public description text |
 
 Maximum 128 bytes. A handle must still resolve in the session table and in current owner
 facts after the durable metadata read. Ground uses current native map visibility, not
@@ -47,6 +48,14 @@ Field 1 uint32 is the status: 1 success, 2 unavailable/stale, 3 not visible, 4 o
 5 rate limited, 6 permission denied, 7 request queued, 8 permission acknowledgement.
 Field 2 is a repeated inspected-item submessage. Field 3 is repeated bytes carrying extended
 LOOK player targets, only in status 8 replies to a pending-request poll (at most 32).
+For a field 9 request only, a successful player inspection can include one
+field 5 containing the public LOOK text as 1 to 1,024 UTF-8 bytes without NUL.
+The server checks permission before reading and rechecks the viewer,
+target generation, session, and grant after reading. If public LOOK is
+unavailable, equipment can still be returned without the description.
+Field 2 requests retain the original response format. The client clears
+the displayed description on each new request.
+
 Refusals and permission replies carry no items. An empty equipment success is valid. At most ten items and 65,536 encoded bytes.
 
 An inspected item has singular uint32 fields 1 slot (0 single item, 1–9 existing native equipment slots, 10 main backpack),

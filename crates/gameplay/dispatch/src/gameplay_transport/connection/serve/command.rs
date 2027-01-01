@@ -2193,6 +2193,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => matches!(
             wire::container_tree::decode_container_view_intent(payload),
             Ok(wire::container_tree::ContainerViewIntent::Open { .. }
+                | wire::container_tree::ContainerViewIntent::OpenDestination { .. }
                 | wire::container_tree::ContainerViewIntent::Up { .. })
         ),
         wire::depot::COMMAND_TYPE_DEPOT_INTENT => {

@@ -25,11 +25,11 @@ message TaskBoardReplyV1 {
   repeated uint64 talisman_next_costs = 9 [packed = false]; // 0 at maximum level
 }
 
-// Full request actions 4..20 except retired 12; all fields present in canonical order.
+// Full actions 4..20 except retired 12, plus creature browser 22. All fields in canonical order.
 message TaskBoardFullRequestV1 {
   uint32 action = 1;
   uint32 selection = 2;
-  string race = 3; // empty except preferred/unwanted assignment; <=128 bytes
+  string race = 3; // preferred/unwanted key or action 22 search text, otherwise empty. <=128 bytes
 }
 message TaskBoardKillV1 {
   string race = 1; // empty only for any-creature
@@ -91,7 +91,7 @@ message TaskBoardShopOfferV1 {
   uint32 index = 1;
   uint32 kind = 2;
   uint32 price = 3;
-  uint32 primary = 4;
+  uint32 primary = 4; // kind 4 reports purchased promotion points, 0..50
   uint32 secondary = 5;
   uint32 addon = 6;
   bool bought = 7;

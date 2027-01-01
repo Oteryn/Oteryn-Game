@@ -995,10 +995,51 @@ pub async fn inspect(
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
+    inspect_once_with_options(owner, admitted, id, request, views, None).await
+}
+
+pub async fn inspect_described_player(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    admitted: AdmittedSession,
+    id: u64,
+    target: EntityRef,
+) -> Option<(Reply, Option<String>)> {
+    let mut description = None;
+    let reply = inspect_once_with_options(
+        owner,
+        admitted,
+        id,
+        Request::Player(target),
+        None,
+        Some(&mut description),
+    )
+    .await?;
+    Some((reply, description))
+}
+
+async fn inspect_once_with_options(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: Request,
+    views: Option<&SessionItemView>,
+    mut description: Option<&mut Option<String>>,
+) -> Option<Reply> {
     inspect_with_retry(
         request,
         || AdmissionRetryBudget::for_command(owner.root),
-        async |retry| inspect_once(owner, admitted, id, request, views, retry).await,
+        async |retry| {
+            inspect_once(
+                owner,
+                admitted,
+                id,
+                request,
+                views,
+                retry,
+                description.as_deref_mut(),
+            )
+            .await
+        },
     )
     .await
 }
@@ -1010,6 +1051,7 @@ async fn inspect_once(
     request: Request,
     views: Option<&SessionItemView>,
     retry: &mut InspectionRetry,
+    description: Option<&mut Option<String>>,
 ) -> Option<Reply> {
     let actor = admitted.runtime_actor?;
     {
@@ -1219,6 +1261,18 @@ async fn inspect_once(
                 );
             }
             items.sort_by_key(|item| item.slot);
+            // Reuse public LOOK. Never publish until the original equipment,
+            // viewer, target generation, session and consent are all rechecked.
+            let public_text = if description.is_some() {
+                match crate::gameplay_transport::item_look::look_creature(owner, actor, target)
+                    .await
+                {
+                    oteryn_protocol_oteryn::item_look::ItemLookResult::Text(text) => Some(text),
+                    oteryn_protocol_oteryn::item_look::ItemLookResult::Refused(_) => None,
+                }
+            } else {
+                None
+            };
             if item_observation(
                 owner
                     .root
@@ -1247,6 +1301,9 @@ async fn inspect_once(
                 )
             {
                 return Some(Reply::refused(6));
+            }
+            if let Some(output) = description {
+                *output = public_text;
             }
             Some(Reply {
                 status: 1,

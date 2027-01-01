@@ -35,6 +35,7 @@ pub struct Panel {
     pub pending: bool,
     pub last_request: Option<Request>,
     pub reply: Option<Reply>,
+    pub player_description: Option<String>,
     pub feedback: String,
 }
 

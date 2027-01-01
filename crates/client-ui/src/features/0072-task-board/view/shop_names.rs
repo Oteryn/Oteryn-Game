@@ -27,7 +27,7 @@ const LABELS: &[Label] = &[
     (22, 3, 32795, 32796, 0, "Bone Bed"),
     (23, 4, 0, 0, 0, "Bonus Promotion"),
 ];
-pub(super) fn name(offer: &ShopOffer) -> String {
+fn label(offer: &ShopOffer) -> Option<&'static str> {
     LABELS
         .iter()
         .find(|(id, kind, primary, secondary, addon, _)| {
@@ -35,24 +35,53 @@ pub(super) fn name(offer: &ShopOffer) -> String {
                 == (
                     offer.index,
                     offer.kind,
-                    offer.primary,
+                    if offer.promotions_bought().is_some() {
+                        0
+                    } else {
+                        offer.primary
+                    },
                     offer.secondary,
                     offer.addon,
                 )
         })
-        .map(|(_, _, _, _, _, name)| (*name).to_owned())
-        .unwrap_or_else(|| {
-            format!(
-                "{} #{}",
-                match offer.kind {
-                    0 => tr!("Item"),
-                    1 => tr!("Mount"),
-                    2 => tr!("Outfit"),
-                    3 => tr!("Item pair"),
-                    4 => tr!("Promotion"),
-                    _ => tr!("Reward"),
-                },
-                offer.primary
-            )
-        })
+        .map(|(_, _, _, _, _, name)| *name)
+}
+
+/// Key by the entire shipped reward identity, never just the list position.
+/// Crystal 201189f8, data/scripts/lib/task_board_shop.lua, offers 0..22.
+pub fn shop_description(offer: &ShopOffer) -> Option<String> {
+    label(offer)?;
+    let description = match offer.index {
+        0 => "Unlock the Feral Trapper outfit from Walter Jaeger.",
+        1 | 2 => "Add hunting gear to the Feral Trapper outfit. Requires the base outfit.",
+        3 => "Unlock the Falconer hunting outfit.",
+        4 => "Add a helmet to the Falconer outfit. Requires the base outfit.",
+        5 => "Add the second Falconer accessory. Requires the base outfit.",
+        6..=8 => "Unlock this coastal predator as a permanent mount.",
+        9 => "Unlock the Antelope as a permanent mount.",
+        10 | 11 => "A decorative pet for your home.",
+        12..=19 => "A hunting trophy from Walter Jaeger for display in your home.",
+        20 | 21 => "A decorative doll commemorating your hunts.",
+        22 => "Both pieces of a bed made from bones.",
+        23 => "Each purchase adds one promotion point to the Wheel of Destiny.",
+        _ => return None,
+    };
+    Some(description.into())
+}
+
+pub(super) fn name(offer: &ShopOffer) -> String {
+    label(offer).map(str::to_owned).unwrap_or_else(|| {
+        format!(
+            "{} #{}",
+            match offer.kind {
+                0 => tr!("Item"),
+                1 => tr!("Mount"),
+                2 => tr!("Outfit"),
+                3 => tr!("Item pair"),
+                4 => tr!("Promotion"),
+                _ => tr!("Reward"),
+            },
+            offer.primary
+        )
+    })
 }

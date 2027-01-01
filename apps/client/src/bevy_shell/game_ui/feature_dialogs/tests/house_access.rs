@@ -257,7 +257,7 @@ fn house_window_action_with_map(
         !app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Enter one member UUID per line."),
+            .any(|text| text.0 == "Enter one character name or UUID per line."),
         "Ctrl+Shift+H opened the house window"
     );
     app.world_mut()
@@ -271,7 +271,7 @@ fn house_window_action_with_map(
         } else {
             "Edit House List — oteryn:house.test"
         },
-        "Enter one member UUID per line.",
+        "Enter one character name or UUID per line.",
     ] {
         assert!(
             app.world_mut()
@@ -732,6 +732,7 @@ fn house_window_action_with_map(
             assert_eq!(restored.index, 0);
         } else {
             let payload = house::encode_house_acl_snapshot(&house::HouseAclSnapshot {
+                member_names: Vec::new(),
                 revision: 8,
                 members: vec![],
                 guild_selectors: None,

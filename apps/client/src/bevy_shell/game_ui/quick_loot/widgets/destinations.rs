@@ -221,6 +221,18 @@ pub(super) fn render(
                 flex_shrink: 0.,
                 ..default()
             });
+            if recipient == Some(Recipient::Container) {
+                button(
+                    commands,
+                    skins,
+                    row,
+                    key,
+                    Kind::OpenBag(kind, category),
+                    "Open",
+                    36.,
+                    panel,
+                );
+            }
             if recipient == Some(Recipient::MainContainer) {
                 button(
                     commands,

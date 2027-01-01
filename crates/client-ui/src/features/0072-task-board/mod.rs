@@ -9,6 +9,7 @@ mod protocol;
 pub use input::{creature_choices, creature_name, open_key};
 #[path = "view/shop_names.rs"]
 mod shop_names;
+pub use shop_names::shop_description;
 #[path = "protocol/talisman.rs"]
 pub mod talisman;
 #[path = "view/tree.rs"]
@@ -20,7 +21,7 @@ mod weekly_controls;
 pub use oteryn_client_runtime::task_board::{
     CommandStatus, TaskBoardCommand, TaskBoardResponse, task_board,
 };
-pub use protocol::{FullIntent, apply_full_result, full_request};
+pub use protocol::{FullIntent, apply_creature_page, apply_full_result, full_request};
 #[path = "state/status.rs"]
 mod status;
 pub use status::{DailyBountyClaim, TaskBoardStatus};
@@ -40,6 +41,7 @@ pub enum Intent {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskBoardPanel {
+    pub creatures: Option<task_board::full::catalogue::Page>,
     pub fights: fights::FightPanel,
     pub selected: bool,
     pub open: bool,

@@ -113,6 +113,11 @@ pub(super) fn render(
                 Some(Request::Player(entity)) => Some(entity),
                 _ => None,
             });
+    if player.is_some()
+        && let Some(description) = &model.player_description
+    {
+        text(commands, skin, scroll, description);
+    }
     if let Some(player) = player.filter(|_| outfit) {
         portrait::spawn(commands, skin, scroll, player);
     } else if let Some(reply) = model.reply.as_ref().filter(|reply| reply.status == 1) {

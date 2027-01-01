@@ -141,7 +141,20 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         kind: u32,
         payload: &[u8],
     ) -> TaskBoardReply {
-        let Some((action, legacy)) = decode_action(payload) else {
+        // The canonical first field is the action. Avoid decoding normal commands twice.
+        let catalogue_request = if payload.starts_with(&[8, wire::full::catalogue::ACTION]) {
+            wire::full::decode_request(payload).ok()
+        } else {
+            None
+        };
+        let (action, legacy) = if catalogue_request.is_some() {
+            if kind != wire::COMMAND_TYPE_TASK_BOARD {
+                return TaskBoardReply::Rejected;
+            }
+            (TaskBoardAction::Query, false)
+        } else if let Some(decoded) = decode_action(payload) {
+            decoded
+        } else {
             return TaskBoardReply::Rejected;
         };
         let results_query = kind == wire::full::COMMAND_WEEKLY_RESULTS;
@@ -224,10 +237,23 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             {
                 return TaskBoardReply::Rejected;
             }
-            markers_selected
+            let pinned = (markers_selected || catalogue_request.is_some())
                 && crate::gameplay_transport::host::pinned_index(&runtime, self.active_generation)
-                    .is_some()
+                    .is_some();
+            if catalogue_request.is_some() && !pinned {
+                return TaskBoardReply::Rejected;
+            }
+            markers_selected && pinned
         };
+        // Same immutable list as set_list. No receipt, XP lane or SQL required.
+        if let Some(request) = catalogue_request {
+            return projection::creature_page(
+                catalogue.creatures.iter().map(|row| row.race.as_str()),
+                request.selection,
+                request.race,
+            )
+            .map_or(TaskBoardReply::Rejected, TaskBoardReply::Payload);
+        }
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
         // lane only after checking that no intervening death remains unresolved.

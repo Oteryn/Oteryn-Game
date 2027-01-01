@@ -295,6 +295,9 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                     model::shop_offer_text(offer, r.points),
                     (!offer.bought).then_some(Kind::Buy(offer.index)),
                 );
+                if let Some(description) = model::shop_description(offer) {
+                    entry(&mut rows, description, None);
+                }
             }
         }
     }

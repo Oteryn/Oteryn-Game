@@ -261,3 +261,23 @@ field carries the donor identifier (uint16) in its original wire format.
 Delivery slot numbers and custody lookup are unchanged. New receipts freeze
 the canonical references with their delivery availability. Older receipts
 resolve their stored donor identifiers against the active Item catalogue.
+
+### Creature browser and promotion progress
+
+Command 89 action 22 reads the pinned Task Board creature catalogue.
+Selection is the zero-based page number. Field 3 is a UTF-8 search string
+of up to 128 bytes without control characters. Empty search lists the whole
+catalogue accepted by the preferred and unwanted list owner. Display names
+use spaces in place of underscores. Matching ignores ASCII case. This query
+does not change player state or require a durable mutation receipt.
+
+The response starts with ASCII `TC1`, then two big-endian u16 values for
+page and total matches. Search text and each sorted race key follow, each
+prefixed with its byte length as u8. Pages have 12 entries except the last.
+Page zero with zero matches is valid. Other empty pages are rejected.
+
+For shop kind 4, the primary field holds the number of purchased promotion
+points, from 0 to 50. Other kinds keep their item or appearance IDs.
+When a legacy server reports zero with a price above the initial 100 points,
+the client omits the unknown count. Cosmetic grants have no fixed dyes.
+The shop displays the selected appearance palette from the same session.

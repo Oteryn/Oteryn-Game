@@ -140,10 +140,12 @@ fn load(live: &mut Live, revision: u64, selector: &str) -> TestResult {
         house: HOUSE.into(),
         selector: HouseAclSelector::Guest,
     };
-    let query =
+    let mut query =
         encode_house_acl_read_query(WORLD, TOWN, &read).map_err(|error| format!("{error:?}"))?;
+    query.extend([32, 1]);
     assert_eq!(payload, query);
     let snapshot = encode_house_acl_snapshot(&HouseAclSnapshot {
+        member_names: Vec::new(),
         revision,
         members: Vec::new(),
         guild_selectors: Some(vec![selector.into()]),

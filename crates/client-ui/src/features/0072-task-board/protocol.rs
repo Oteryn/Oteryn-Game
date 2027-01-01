@@ -5,6 +5,7 @@ use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCom
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FullIntent {
     Refresh,
+    Creatures(u16, String),
     Elite(bool),
     StartWeekly(u8),
     Deliver(u8),
@@ -40,6 +41,7 @@ pub fn full_request(panel: &mut TaskBoardPanel, intent: FullIntent) -> Option<Fe
     }
     let (action, selection, race) = match intent {
         FullIntent::Elite(enabled) => (19, u16::from(enabled), String::new()),
+        FullIntent::Creatures(page, search) => (task_board::full::catalogue::ACTION, page, search),
         FullIntent::Refresh => (4, 0, String::new()),
         FullIntent::StartWeekly(v) => (5, u16::from(v), String::new()),
         FullIntent::Deliver(v) => (6, u16::from(v), String::new()),
@@ -92,6 +94,33 @@ pub(super) fn command(
         kind: task_board::COMMAND_TYPE_TASK_BOARD,
         payload,
     })
+}
+
+pub fn apply_creature_page(
+    panel: &mut TaskBoardPanel,
+    request: &task_board::full::Request,
+    result: &GatedCommandResult,
+) {
+    panel.pending = false;
+    if !matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        panel.status = TaskBoardStatus::Refused {
+            command_id: Some(result.command_id),
+            code: None,
+        };
+        return;
+    }
+    if let Ok(page) = task_board::full::catalogue::Page::decode(&result.payload)
+        && page.page == request.selection
+        && page.search == request.race
+    {
+        panel.creatures = Some(page);
+        panel.status = TaskBoardStatus::Idle;
+    } else {
+        panel.status = TaskBoardStatus::InvalidReply(result.command_id);
+    }
 }
 
 pub fn apply_full_result(panel: &mut TaskBoardPanel, result: &GatedCommandResult) -> bool {
