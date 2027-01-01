@@ -64,7 +64,7 @@ impl PlayLink {
             panel.feedback = None;
         } else {
             panel.container_stow = ContainerStow::Idle;
-            panel.feedback = Some("The session has ended".into());
+            panel.feedback = Some(tr!("The session has ended").into());
         }
     }
 
@@ -167,7 +167,7 @@ impl Outbox {
             (true, None, Some(Reply::Committed(quantity)), _) => {
                 panel.container_stowed = Some(quantity);
             }
-            _ => panel.feedback = Some("Sorry, not possible.".into()),
+            _ => panel.feedback = Some(tr!("Sorry, not possible.").into()),
         }
     }
 

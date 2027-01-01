@@ -70,15 +70,12 @@ pub fn build(
     source::dialog_caption(commands, root, tr("Stash"), skins.font.clone());
     let mut status_parent = root;
     let question = match panel.container_stow {
-        ContainerStow::Quoted { quantity, .. } if polish() => {
-            Some(format!("Odłożyć przedmioty z pojemnika ({quantity})?"))
-        }
         ContainerStow::Quoted { quantity, .. } => {
-            Some(format!("Stow {quantity} objects from this container?"))
+            Some(lfmt!("Stow {} objects from this container?", quantity))
         }
         _ => state
             .contents
-            .map(|_| "Stow everything in this container?".to_owned()),
+            .map(|_| tr!("Stow everything in this container?").to_owned()),
     };
     if let Some(question) = question {
         label(commands, skins, root, question);
@@ -291,6 +288,7 @@ pub fn build(
             .spawn((
                 ChildOf(frame),
                 ScrollArea,
+                super::read_on::List,
                 crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 0),
                 Node {
                     flex_grow: 1.,
@@ -425,15 +423,7 @@ pub fn build(
             "Manage Containers",
             enabled && state.loot_available,
         );
-        label(
-            commands,
-            skins,
-            footer,
-            format!("{} {}", tr("Page"), panel.page.saturating_add(1)),
-        );
         for (kind, caption, enabled) in [
-            (Kind::Previous, "Previous", enabled && panel.page > 0),
-            (Kind::Next, "Next", enabled && panel.has_more),
             (Kind::Refresh, "Refresh", enabled),
             (Kind::Market, "Open Market", state.market_available),
             (Kind::Close, "Close", true),
@@ -449,7 +439,7 @@ pub fn build(
             "Stash is unavailable in this session",
         );
     }
-    if panel.pending {
+    if panel.pending && panel.asks != oteryn_client_ui::stash::Asks::More {
         label(commands, skins, status_parent, "Waiting for the server…");
     }
     if let Some(feedback) = &panel.feedback {
@@ -619,7 +609,7 @@ pub fn button(
         Kind::Pick(combo, _) => combo.width() - 4.,
         Kind::PreviewContainer => 175.,
         Kind::ManageContainers => 128.,
-        Kind::Close | Kind::Previous | Kind::Next | Kind::Refresh => 43.,
+        Kind::Close | Kind::Refresh => 43.,
         Kind::Market => 86.,
         Kind::Stow(_) => 180.,
         _ => 130.,
@@ -650,12 +640,7 @@ pub fn button(
     }
     if matches!(
         kind,
-        Kind::ManageContainers
-            | Kind::Close
-            | Kind::Previous
-            | Kind::Next
-            | Kind::Refresh
-            | Kind::Market
+        Kind::ManageContainers | Kind::Close | Kind::Refresh | Kind::Market
     ) {
         // A longer translation widens its button.
         commands
@@ -717,23 +702,17 @@ pub(super) fn tr(text: &str) -> &str {
         "Stow" => "Odłóż",
         "Carried items" => "Przedmioty w ekwipunku",
         "Stow contents" => "Odłóż zawartość",
-        "Stow everything in this container?" => "Odłożyć całą zawartość tego pojemnika?",
         "Stow quantity" => "Podaj ilość",
         "Stow stack" => "Odłóż stos",
         "Stow all matching" => "Odłóż wszystkie tego typu",
         "Preview whole container" => "Podgląd pojemnika",
         "No matching items" => "Brak pasujących przedmiotów",
-        "Page" => "Strona",
         "Manage Containers" => "Zarządzaj pojemnikami",
-        "Previous" => "Wstecz",
-        "Next" => "Dalej",
         "Refresh" => "Odśwież",
         "Open Market" => "Otwórz rynek",
         "Close" => "Zamknij",
         "Stash is unavailable in this session" => "Magazyn jest niedostępny w tej sesji.",
         "Waiting for the server…" => "Oczekiwanie na serwer…",
-        "You can’t use stash right now." => "Nie możesz teraz korzystać z magazynu.",
-        "You can't use stash right now." => "Nie możesz teraz korzystać z magazynu.",
         "Show All" => "Pokaż wszystko",
         "Show Ammunition" => "Pokaż amunicję",
         "Show Amulets" => "Pokaż amulety",

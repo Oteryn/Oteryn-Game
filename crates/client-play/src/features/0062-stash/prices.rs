@@ -55,7 +55,7 @@ impl PlayLink {
                 serial,
             })
             .is_err()
-            .then(|| "The session has ended".to_owned());
+            .then(|| tr!("The session has ended").to_owned());
         mailbox.stash_price = Some((handle, feedback));
         true
     }
@@ -81,7 +81,7 @@ impl Outbox {
             if mailbox.stash_price_serial != serial || mailbox.stash_price != Some((handle, None)) {
                 return Ok(());
             }
-            preflight::browse(&mailbox.stash).ok_or(SessionError::SessionUnusable)?
+            preflight::browse(&mailbox.stash, handle).ok_or(SessionError::SessionUnusable)?
         };
         let result = prices(session, &browse, handle, || {
             let mailbox = lock(&self.0);

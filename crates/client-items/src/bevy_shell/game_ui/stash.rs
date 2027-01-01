@@ -6,6 +6,7 @@ pub mod supply_filter;
 pub mod widgets;
 
 pub mod prices;
+pub mod read_on;
 
 use super::{
     super::{owner::HostOwner, pending_text, ui::Skins},
@@ -37,8 +38,6 @@ pub enum Kind {
     Menu(Combo),
     Pick(Combo, usize),
     ManageContainers,
-    Previous,
-    Next,
     Refresh,
     Row(usize),
     /// A choice of the menu of the row with this handle.
@@ -96,7 +95,10 @@ pub fn install(app: &mut App) {
     amount::install(app);
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project, prices::hover).chain())
+        .add_systems(
+            Update,
+            (keyboard, project, read_on::read_on, prices::hover).chain(),
+        )
         .add_systems(
             PostUpdate,
             ((filters::search, filters::finish).chain(), finish_confirm)
@@ -124,23 +126,6 @@ fn valid(owner: &HostOwner, state: &State) -> bool {
         })
 }
 fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
-    if matches!(kind, Kind::Previous | Kind::Next) {
-        if state.amount.is_none()
-            && !owner.input_locked()
-            && owner.generation() == state.generation
-            && let (Some(play), Some(displayed)) = (&owner.play, &state.panel)
-            && !play.view.gameplay_input_blocked(&play.link)
-            && !matches!(displayed.container_stow, ContainerStow::Quoted { .. })
-        {
-            let intent = if kind == Kind::Next {
-                Intent::Next
-            } else {
-                Intent::Previous
-            };
-            play.link.stash_page(displayed, intent);
-        }
-        return;
-    }
     // Close may stand on a list that an answer replaced while the button was held.
     if !valid(owner, state)
         && !(kind == Kind::Close

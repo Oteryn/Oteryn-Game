@@ -6,9 +6,10 @@ mod state;
 mod view;
 pub use input::open_key;
 pub use protocol::{
-    Intent, apply_result, carried_intent, prepare_request, refuse_unstackable, request, search_text,
+    Intent, apply_result, carried_intent, prepare_request, refuse_unstackable, request,
+    search_text, stowed,
 };
-pub use state::{ContainerStow, Sort, StashPanel};
+pub use state::{Asks, ContainerStow, Sort, StashPanel};
 pub use view::{panel_text, row_label, visible_rows, visible_withdraw};
 #[cfg(test)]
 #[path = "tests/e2e_e07.rs"]

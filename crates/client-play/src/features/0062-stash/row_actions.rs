@@ -44,7 +44,7 @@ impl PlayLink {
             panel.row_action = Some(intent);
             panel.row_abandoned = false;
         } else {
-            panel.feedback = Some("The session has ended".into());
+            panel.feedback = Some(tr!("The session has ended").into());
         }
     }
 
@@ -53,7 +53,7 @@ impl PlayLink {
         if let Some(definition) = definition
             && !self.market_open_stash_book(definition.get())
         {
-            lock(&self.mailbox).stash.feedback = Some("Could not open the Market item".into());
+            lock(&self.mailbox).stash.feedback = Some(tr!("Could not open the Market item").into());
         }
     }
 
@@ -65,7 +65,7 @@ impl PlayLink {
                 self.stash_close();
             } else {
                 lock(&self.mailbox).stash.feedback =
-                    Some("Could not open the Cyclopedia item".into());
+                    Some(tr!("Could not open the Cyclopedia item").into());
             }
         }
     }
@@ -87,7 +87,7 @@ impl Outbox {
                 return Ok(false);
             }
             let browse =
-                preflight::browse(panel).ok_or(oteryn_session::SessionError::SessionUnusable)?;
+                preflight::browse(panel, intent.row).ok_or(oteryn_session::SessionError::SessionUnusable)?;
             (browse, panel.reverse)
         };
         let page = browse.intent.page;
@@ -103,15 +103,17 @@ impl Outbox {
             panel.row_action = None;
             if panel.open {
                 if opened {
-                    response.reply.page = panel.page;
+                    response.reply.page = panel.page_of(intent.row);
                     if reverse {
                         response.reply.rows.reverse();
                         response.reply.has_more = page > 0;
                     }
+                    panel.asks = oteryn_client_ui::stash::Asks::Change;
                     oteryn_client_ui::stash::apply_result(panel, &response);
+                    panel.end_request();
                 }
                 panel.feedback =
-                    Some("Stash row unavailable. Refresh the stash and try again.".into());
+                    Some(tr!("Stash row unavailable. Refresh the stash and try again.").into());
             }
             return Ok(false);
         }
@@ -175,13 +177,13 @@ impl Outbox {
                     CommandStatus::Accepted | CommandStatus::DuplicateReplay,
                     Ok(_),
                     stash::StashRowAction::LootAdd,
-                ) => "Item added to the quick-loot filter",
+                ) => tr!("Item added to the quick-loot filter"),
                 (
                     CommandStatus::Accepted | CommandStatus::DuplicateReplay,
                     Ok(_),
                     stash::StashRowAction::LootRemove,
-                ) => "Item removed from the quick-loot filter",
-                _ => "Stash row action refused. Refresh the stash and try again.",
+                ) => tr!("Item removed from the quick-loot filter"),
+                _ => tr!("Stash row action refused. Refresh the stash and try again."),
             }
             .into(),
         );

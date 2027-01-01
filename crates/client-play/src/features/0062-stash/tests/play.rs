@@ -267,6 +267,7 @@ impl Stepper for Peer {
             if self.fail_probe && self.emptied_last && intent.action == stash::StashAction::Browse {
                 return Err(SessionError::SessionUnusable);
             }
+            self.grow |= matches!(intent.action, stash::StashAction::Stow(_));
             let last = if self.grow {
                 4
             } else if self.emptied_last {
@@ -281,7 +282,6 @@ impl Stepper for Peer {
                 reply.rows[0].handle = [intent.page as u8 + 1; 16];
             }
             if matches!(intent.action, stash::StashAction::Stow(_)) {
-                self.grow = true;
                 reply.outcome = stash::StashOutcome::Committed;
                 reply.transaction = Some([8; 16]);
             }
@@ -946,11 +946,11 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
                 ready(&link).await?;
                 let page = link.stash_panel();
                 assert_eq!(page.page, 1);
-                assert_eq!(page.rows[0].handle, [3; 16]);
-                link.stash_request(Intent::Withdraw { row: 0, amount: 1 });
+                assert_eq!(page.rows.len(), 2, "the next page continues the list");
+                assert_eq!(page.rows[1].handle, [3; 16]);
+                link.stash_request(Intent::Withdraw { row: 1, amount: 1 });
                 ready(&link).await?;
-                link.stash_request(Intent::Previous);
-                ready(&link).await?;
+                assert_eq!(link.stash_panel().rows, page.rows);
                 link.stash_request(Intent::Withdraw { row: 0, amount: 12 });
                 ready(&link).await?;
                 let refreshed = link.stash_panel();

@@ -101,8 +101,7 @@ impl Mailbox {
         if response.reply.outcome == oteryn_session::stash::StashOutcome::Opened
             && let Some(quantity) = stowed
         {
-            let noun = if quantity == 1 { "object" } else { "objects" };
-            self.stash.feedback = Some(format!("Stowed {quantity} {noun}."));
+            self.stash.feedback = Some(oteryn_client_ui::stash::stowed(quantity));
         }
     }
 }
