@@ -90,20 +90,6 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         world.trigger(Activate { entity: toggle });
         app.update();
     }
-    // The next question of the open window leaves what it shows alone.
-    let drawn = |app: &mut App| {
-        app.world_mut()
-            .query_filtered::<Entity, With<Details>>()
-            .single(app.world())
-    };
-    let before = drawn(&mut app)?;
-    if let Some(play) = &app.world().non_send::<HostOwner>().play {
-        play.link
-            .party_skull_request(oteryn_client_ui::party_skull::Intent::PvpStatus);
-        assert!(play.link.party_skull_panel().pending);
-    }
-    app.update();
-    assert_eq!(drawn(&mut app)?, before);
     let labels: Vec<_> = app
         .world_mut()
         .query::<&Text>()
@@ -154,7 +140,19 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         ));
         app.update();
     };
+    let drawn = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<Entity, With<Details>>()
+            .single(app.world())
+    };
+    let before = drawn(&mut app)?;
     tick(&mut app, 3);
+    tick(&mut app, 0);
+    assert_eq!(
+        drawn(&mut app)?,
+        before,
+        "the next question leaves what the window shows alone"
+    );
     let crate::combat_input::PlayCommand::Feature(refresh_command) = receiver.try_recv()? else {
         return Err("refresh command".into());
     };
