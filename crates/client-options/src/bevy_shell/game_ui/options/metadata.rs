@@ -228,10 +228,12 @@ macro_rules! number {
 mod controls;
 mod diagnostics;
 mod graphics;
+mod help;
 mod hud;
 pub mod interface;
 mod miscellaneous;
 mod sound;
+pub use help::help;
 pub fn rows(page: Page) -> &'static [Row] {
     match page {
         Page::Basic => &BASIC,

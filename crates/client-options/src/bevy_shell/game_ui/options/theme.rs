@@ -81,7 +81,13 @@ pub fn choices(
     skins: &crate::bevy_shell::ui::Skins,
     current: InterfaceTheme,
 ) {
-    super::section::label(commands, parent, skins, tr!("Interface Theme"));
+    super::widgets::help::heading(
+        commands,
+        parent,
+        skins,
+        tr!("Interface Theme"),
+        "interface.theme",
+    );
     let group = commands
         .spawn((
             crate::bevy_shell::ui::sheet::named("options.theme"),

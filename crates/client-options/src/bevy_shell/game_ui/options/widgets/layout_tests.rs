@@ -247,100 +247,73 @@ fn real_font_checkbox_labels_still_wrap_when_the_available_row_is_genuinely_narr
     Ok(())
 }
 
-#[test]
-fn graphics_control_help_opens_and_closes_without_editing_preferences() -> TestResult {
-    let mut app = app()?;
-    let before = app
-        .world()
-        .non_send::<HostOwner>()
-        .preferences_draft()
-        .ok_or("draft")?
-        .clone();
-    for id in [
-        "graphics.fullscreen",
-        "graphics.vsync",
-        "graphics.integer_scaling",
-        "graphics.world_zoom",
-        "graphics.ambient",
-        "graphics.indoor",
-        "graphics.separator",
-    ] {
-        if id == "graphics.ambient" {
-            // The light has its rows on the Effects page.
-            let effects = row(&mut app, "options.page.Effects")?;
-            app.world_mut()
-                .trigger(bevy::ui_widgets::Activate { entity: effects });
-            app.update();
-        }
-        let button = row(&mut app, &format!("{id}.help"))?;
-        assert!(
-            app.world().get::<TabIndex>(button).is_some(),
-            "help must be keyboard reachable"
-        );
-        let detail = row(&mut app, &format!("{id}.help.text"))?;
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::None
-        );
-        app.world_mut()
-            .trigger(bevy::ui_widgets::Activate { entity: button });
-        app.update();
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::Flex
-        );
-        let text = app.world().get::<Text>(detail).ok_or("help text")?;
-        assert!(
-            text.0.len() > 60,
-            "help must explain the control, not repeat its label"
-        );
-        let layout = app
-            .world()
-            .get::<TextLayoutInfo>(detail)
-            .ok_or("help layout")?;
-        let size = app
-            .world()
-            .get::<ComputedNode>(detail)
-            .ok_or("help geometry")?
-            .size();
-        assert!(!layout.glyphs.is_empty());
-        assert!(
-            visible_glyph_right(layout) <= size.x + 1.,
-            "help must wrap inside the page"
-        );
-        app.world_mut()
-            .trigger(bevy::ui_widgets::Activate { entity: button });
-        app.update();
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::None
-        );
-    }
-    assert_eq!(
-        app.world().non_send::<HostOwner>().preferences_draft(),
-        Some(&before)
+/// The sign of the row has the explanation as its tooltip, and nothing opens in the page.
+fn explained(app: &mut App, id: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+    use crate::bevy_shell::hints::{Hint, HintAlways};
+    let sign = row(app, &format!("{id}.help"))?;
+    let world = app.world();
+    let hint = world.get::<Hint>(sign).ok_or("tooltip")?;
+    assert_eq!(hint.0, localized(metadata::help(id)), "{id}");
+    assert!(world.get::<HintAlways>(sign).is_some(), "{id}");
+    assert!(
+        world.get::<bevy::picking::hover::Hovered>(sign).is_some(),
+        "{id}"
     );
+    assert!(world.get::<TabIndex>(sign).is_none(), "{id} does nothing");
+    assert!(row(app, &format!("{id}.help.text")).is_err(), "{id}");
+    Ok(sign)
+}
+
+#[test]
+fn the_sign_of_every_row_explains_it_in_a_tooltip() -> TestResult {
+    let mut app = app()?;
+    for page in [
+        Page::Controls,
+        Page::Interface,
+        Page::Hud,
+        Page::Console,
+        Page::GameWindow,
+        Page::Graphics,
+        Page::Effects,
+        Page::Sound,
+        Page::BattleSounds,
+        Page::UiSounds,
+        Page::Misc,
+        Page::Gameplay,
+        Page::Screenshots,
+        Page::Diagnostics,
+    ] {
+        app.world_mut().resource_mut::<OptionsState>().page = page;
+        app.update();
+        for field in metadata::rows(page) {
+            explained(&mut app, field.id)?;
+        }
+    }
+    // The boxes of one strip of action bars share the sign at its end.
+    app.world_mut().resource_mut::<OptionsState>().page = Page::ActionBars;
+    app.update();
+    for side in ["bottom", "left", "right"] {
+        explained(&mut app, &format!("action_bars.{side}_3"))?;
+        assert!(row(&mut app, &format!("action_bars.{side}_1.help")).is_err());
+    }
     Ok(())
 }
 
 #[test]
-fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestResult {
+fn a_sign_leaves_with_its_page_and_stands_in_the_basic_options_too() -> TestResult {
     let mut app = app()?;
-    let help = row(&mut app, "graphics.fullscreen.help")?;
-    app.world_mut()
-        .resource_mut::<InputFocus>()
-        .set(help, bevy::input_focus::FocusCause::Navigated);
-    app.world_mut()
-        .trigger(bevy::ui_widgets::Activate { entity: help });
+    let sign = explained(&mut app, "graphics.fullscreen")?;
+    let size = app.world().get::<ComputedNode>(sign).ok_or("sign")?.size();
+    assert_eq!(size, Vec2::splat(12.));
     let sound = row(&mut app, "options.page.Sound")?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: sound });
     app.update();
     assert!(
-        app.world().get_entity(help).is_err(),
-        "old page help must be removed"
+        app.world().get_entity(sign).is_err(),
+        "the sign of the old page must be removed"
     );
-    assert!(app.world().resource::<InputFocus>().get().is_none());
+    explained(&mut app, "sound.device")?;
     let advanced = row(&mut app, "options.advanced")?;
     app.world_mut().trigger(bevy::ui_widgets::ValueChange {
         source: advanced,
@@ -348,38 +321,15 @@ fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestR
         is_final: true,
     });
     app.update();
-    // The compact page shares fullscreen and the two scales.
-    for id in ["interface.scale.help", "graphics.world_zoom.help"] {
-        row(&mut app, id)?;
+    for id in [
+        "hud.player_bars",
+        "hud.health_circle",
+        "interface.scale",
+        "graphics.world_zoom",
+        "graphics.fullscreen",
+    ] {
+        explained(&mut app, id)?;
     }
-    let help = row(&mut app, "graphics.fullscreen.help")?;
-    let detail = row(&mut app, "graphics.fullscreen.help.text")?;
-    assert_eq!(
-        app.world().get::<Node>(detail).ok_or("help node")?.display,
-        Display::None
-    );
-    app.world_mut()
-        .trigger(bevy::ui_widgets::Activate { entity: help });
-    app.update();
-    assert_eq!(
-        app.world().get::<Node>(detail).ok_or("help node")?.display,
-        Display::Flex
-    );
-    let cancel = row(&mut app, "options.cancel")?;
-    app.world_mut()
-        .trigger(bevy::ui_widgets::Activate { entity: cancel });
-    app.update();
-    let help = row(&mut app, "graphics.fullscreen.help")?;
-    let detail = row(&mut app, "graphics.fullscreen.help.text")?;
-    let display = app.world().get::<Node>(detail).ok_or("help node")?.display;
-    app.world_mut()
-        .trigger(bevy::ui_widgets::Activate { entity: help });
-    app.update();
-    assert_eq!(
-        app.world().get::<Node>(detail).ok_or("help node")?.display,
-        display,
-        "closed options must reject stale help activation"
-    );
     Ok(())
 }
 

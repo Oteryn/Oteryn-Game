@@ -38,6 +38,8 @@ pub fn build(
         sheet::named("options.preset.caption"),
         ChildOf(bar),
     ));
+    let sign = widgets::help::sign(commands, "hotkeys.set", Val::ZERO);
+    commands.entity(bar).add_child(sign);
     for name in sets.presets.keys() {
         let button = section::action(
             commands,

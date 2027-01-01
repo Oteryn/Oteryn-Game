@@ -12,11 +12,12 @@ pub fn build(
     skins: &Skins,
     draft: &crate::play::ReferencePreferences,
 ) {
-    section::label(
+    widgets::help::heading(
         commands,
         parent,
         skins,
         tr!("Client Language (used after the client restarts)"),
+        "interface.language",
     );
     let bar = section::bar(commands, parent);
     for language in Language::ALL {

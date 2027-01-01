@@ -233,6 +233,27 @@ fn accepted_delay_entity_generation_focus_and_disable_reset_hover_without_sleepi
 }
 
 /// The crosshair of the map marks the tile; the cursor keeps its arrow.
+#[test]
+fn a_sign_keeps_its_tooltip_while_tooltips_are_off() -> TestResult {
+    use bevy::picking::hover::Hovered;
+    let mut app = fixture(0)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .tooltips_enabled = false;
+    let part = app
+        .world_mut()
+        .spawn((Node::default(), Hovered(true), Hint("Explained".into())))
+        .id();
+    app.update();
+    assert!(!shown(&mut app), "a plain part follows the preference");
+    app.world_mut().entity_mut(part).insert(HintAlways);
+    app.update();
+    assert_eq!(shown_text(&mut app).as_deref(), Some("Explained"));
+    Ok(())
+}
+
 fn tile_crosshair(app: &mut App) -> Result<bool, Box<dyn std::error::Error>> {
     let node = app
         .world_mut()

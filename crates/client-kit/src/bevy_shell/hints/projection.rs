@@ -39,6 +39,7 @@ pub(super) struct Sources<'w, 's> {
             Option<&'static Hint>,
         ),
     >,
+    always: Query<'w, 's, (), With<HintAlways>>,
     grips: Query<
         'w,
         's,
@@ -92,7 +93,8 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
             }
             if let Some(hint) = hint
                 && !hint.0.is_empty()
-                && sources.owner.settings.preferences.tooltips_enabled
+                && (sources.owner.settings.preferences.tooltips_enabled
+                    || sources.always.contains(entity))
                 && let Some(pointer) = window.physical_cursor_position()
             {
                 state.pointer = Some(pointer);

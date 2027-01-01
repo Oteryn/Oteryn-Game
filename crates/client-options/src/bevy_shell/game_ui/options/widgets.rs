@@ -3,7 +3,7 @@ use crate::bevy_shell::ui::sheet;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::ui_widgets::ScrollArea;
 mod blocks;
-mod help;
+pub(super) mod help;
 mod hud;
 mod layout;
 #[cfg(test)]
@@ -437,7 +437,7 @@ fn spawn_row(
             .entity(entity)
             .try_insert(bevy::ui::InteractionDisabled);
     }
-    help::wrap(commands, skins, *row, entity)
+    help::wrap(commands, row.id, entity)
 }
 
 #[derive(Component)]
