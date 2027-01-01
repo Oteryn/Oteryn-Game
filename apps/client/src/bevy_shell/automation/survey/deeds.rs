@@ -178,7 +178,7 @@ fn move_item(
 }
 
 /// Everything the character carries, each with the Tibia number of the item.
-fn carried(play: &ActivePlay) -> Vec<(u16, ItemEntry)> {
+pub(super) fn carried(play: &ActivePlay) -> Vec<(u16, ItemEntry)> {
     play.link
         .carried_shortcut_items()
         .into_iter()

@@ -40,7 +40,7 @@ impl Screen<'_, '_> {
     }
 
     /// Battle list rows come and go with the actors around, so they do not count.
-    fn battle_row(&self, entity: Entity) -> bool {
+    pub(super) fn battle_row(&self, entity: Entity) -> bool {
         self.parents.iter_ancestors(entity).any(|parent| {
             self.widgets
                 .get(parent)
@@ -99,8 +99,8 @@ impl Screen<'_, '_> {
 
 #[derive(Default)]
 pub(super) struct Shown {
-    windows: Vec<&'static str>,
-    dialogs: usize,
+    pub(super) windows: Vec<&'static str>,
+    pub(super) dialogs: usize,
     nodes: usize,
     texts: EntityHashSet,
 }

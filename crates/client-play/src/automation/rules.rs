@@ -1,7 +1,7 @@
 //! What the `survey` step may use, press and open, and what it leaves alone with the reason. All
 //! the lists are in this file. This module requires no renderer.
 use super::survey::distance;
-use crate::play::feature_local_spell_action_bar::view::BarAction;
+use crate::play::feature_local_spell_action_bar::view::{BarAction, ItemUseMode};
 use oteryn_client_runtime::spell_catalog::SpellCatalogEntry;
 use oteryn_session::ActorPosition;
 
@@ -33,6 +33,21 @@ pub fn one_of_each(mut things: Vec<Thing>, own: ActorPosition) -> Vec<Thing> {
     }
     kinds.truncate(MAP_KINDS);
     kinds
+}
+
+/// The tiles around `at`, the nearest to `own` first.
+pub fn beside(at: ActorPosition, own: ActorPosition) -> Vec<ActorPosition> {
+    let mut tiles = (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+        .filter(|&step| step != (0, 0))
+        .map(|(dx, dy)| ActorPosition {
+            x: at.x.saturating_add(dx),
+            y: at.y.saturating_add(dy),
+            floor: at.floor,
+        })
+        .collect::<Vec<_>>();
+    tiles.sort_by_key(|&tile| distance(tile, own));
+    tiles
 }
 
 /// Words of a name, and why a thing with that name is only looked at.
@@ -134,8 +149,9 @@ pub struct Around<'a> {
     /// How many of an item definition the character carries.
     pub carried: &'a dyn Fn(u32) -> u64,
     pub spells: &'a [SpellCatalogEntry],
-    /// A monster is the target of the attack.
-    pub fighting: bool,
+    /// An attack spell can hit nobody but a monster: one is the target, no other player is in
+    /// view, or the character stands in a protection zone.
+    pub may_attack: bool,
 }
 
 /// Why this button of the action bar is not pressed, or `None` when it is.
@@ -150,15 +166,18 @@ pub fn leave_button(action: &BarAction, around: &Around<'_>) -> Option<&'static 
         BarAction::Multi { actions } => actions
             .iter()
             .find_map(|action| leave_button(action, around)),
-        BarAction::Spell { words, .. } => leave_spell(words, around.fighting),
-        BarAction::Use { definition, .. } => {
+        BarAction::Spell { words, .. } => leave_spell(words, around.may_attack),
+        BarAction::Use {
+            definition, mode, ..
+        } => {
             let definition = definition.get();
             if around
                 .spells
                 .iter()
                 .any(|spell| spell.rune_item.is_some_and(|rune| rune == definition))
             {
-                (!around.fighting).then_some("a rune needs a monster as the target")
+                (!around.may_attack || *mode == ItemUseMode::SelfActor)
+                    .then_some("the rune could hit a player")
             } else {
                 // None is fine too: the press must say that there is nothing to use.
                 ((around.carried)(definition) == 1).then_some("it is the last one")
@@ -167,9 +186,8 @@ pub fn leave_button(action: &BarAction, around: &Around<'_>) -> Option<&'static 
     }
 }
 
-/// Why the spell with these words is not cast. What a press of an attack spell without a monster
-/// would hit is not known, and the client does not know whether it stands in a protection zone.
-pub fn leave_spell(words: &str, fighting: bool) -> Option<&'static str> {
+/// Why the spell with these words is not cast.
+pub fn leave_spell(words: &str, may_attack: bool) -> Option<&'static str> {
     const OTHERS: [(&str, &str); 9] = [
         ("adori", "it makes a rune"),
         ("adevo", "it makes a rune"),
@@ -194,7 +212,7 @@ pub fn leave_spell(words: &str, fighting: bool) -> Option<&'static str> {
     if OWN.iter().any(|start| words.starts_with(start)) {
         return None;
     }
-    (!fighting).then_some("an attack spell needs a monster as the target")
+    (!may_attack).then_some("an attack spell could hit a player")
 }
 
 /// Parts of the captions of buttons that are never pressed, in English and Polish.
@@ -260,6 +278,18 @@ const NO_PRESS: &[(&[&str], &str)] = &[
             "select prey",
             "upgrade",
             "convert",
+            "redeem",
+            "exchange",
+            "swap",
+            "renew",
+            "activate",
+            "equip",
+            "trade",
+            "drop",
+            "attack",
+            "challenge",
+            "summon",
+            "track",
             "learn",
             "start",
             "stop",
@@ -356,7 +386,7 @@ pub fn read_only_window(id: &str) -> Option<&'static str> {
 #[cfg(any(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use crate::play::feature_local_spell_action_bar::view::{ItemUseMode, SpellAim};
+    use crate::play::feature_local_spell_action_bar::view::SpellAim;
 
     fn at(x: i32) -> ActorPosition {
         ActorPosition { x, y: 0, floor: 7 }
@@ -382,6 +412,8 @@ mod tests {
         );
         let many = (0..60).map(|kind| thing(1, kind, true)).collect();
         assert_eq!(one_of_each(many, at(0)).len(), MAP_KINDS);
+        let tiles = beside(at(5), at(0));
+        assert_eq!((tiles.len(), distance(tiles[0], at(0))), (8, 4));
     }
 
     #[test]
@@ -423,11 +455,11 @@ mod tests {
     #[test]
     fn a_button_is_pressed_only_when_it_helps_the_character_itself()
     -> Result<(), std::num::TryFromIntError> {
-        let pressed = |action: &BarAction, count: u64, fighting| {
+        let pressed = |action: &BarAction, count: u64, may_attack| {
             let around = Around {
                 carried: &|_| count,
                 spells: &[],
-                fighting,
+                may_attack,
             };
             leave_button(action, &around).is_none()
         };
