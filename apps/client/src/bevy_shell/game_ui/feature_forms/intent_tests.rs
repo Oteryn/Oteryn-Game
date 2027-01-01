@@ -234,12 +234,11 @@ fn exiva_refresh_stays_enabled_after_a_refused_read() -> TestResult {
 /// Add, Remove and each permission button send the payload the native window sent.
 #[test]
 fn exiva_buttons_map_to_their_requests() -> TestResult {
-    use oteryn_protocol_oteryn::exiva::PlayerList;
     let (mut app, mut commands, outbox) = capable()?;
     open_key(&mut app, crate::play::PlayLink::exiva_input, 8, ctrl())?;
     drain(&mut commands);
     let list = accepted(
-        PlayerList {
+        oteryn_protocol_oteryn::exiva::PlayerList {
             modes: 2,
             players: vec![([3; 16], "Al".into())],
         }
@@ -278,7 +277,6 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
         assert!(commands.try_recv().is_err(), "row {row:?} was removed");
         assert!(summary(&mut app).contains("Enter a player row from the list"));
     }
-    // Apply also sends the typed names.
     set(&mut app, 0, "");
     for bit in 0..5 {
         set(&mut app, 2, &(2 ^ (1 << bit)).to_string());
