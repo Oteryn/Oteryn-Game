@@ -2,6 +2,8 @@
 //!
 //! These journals are not a purchase or coin ledger. Platform owns both.
 mod blessing_delivery;
+mod browse_unlocks;
+pub use browse_unlocks::StoreBrowseUnlocks;
 mod character_services;
 mod charm_expansion;
 mod codec;

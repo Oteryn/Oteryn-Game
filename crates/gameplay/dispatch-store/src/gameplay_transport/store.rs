@@ -439,16 +439,10 @@ pub async fn execute(
                 Ok(page) => page,
                 Err(reason) => return reject(reason),
             };
-            if payload.starts_with(b"SBQ2") {
-                for product in &mut page.products {
-                    let Some(catalogue) = catalogue_for_key(&product.offer.offer_key) else {
-                        return reject(RefusalDetail::CatalogueUnavailable);
-                    };
-                    let Some(offer) = catalogue.rules.offer(&product.offer.offer_key) else {
-                        return reject(RefusalDetail::CatalogueUnavailable);
-                    };
-                    product.details = Some(browse::details(catalogue, offer, page.total));
-                }
+            if payload.starts_with(b"SBQ2")
+                && let Err(reason) = browse::annotate(owner, admitted, &mut page).await
+            {
+                return reject(reason);
             }
             let encoded = page.encode();
             if encoded.is_ok()

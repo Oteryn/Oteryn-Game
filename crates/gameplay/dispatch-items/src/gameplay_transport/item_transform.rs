@@ -1,4 +1,4 @@
-//! PARITY-ITEM-TRANSFORMS-1: only explicit Rotate may turn fixed map furniture.
+//! Explicit Rotate and ordinary USE have separate fixed-furniture transitions.
 //! Durable instances and house interiors remain with their existing custody owners.
 
 use crate::content::native_gameplay::NativeGameplayState;
@@ -103,6 +103,50 @@ pub fn plan_rotation(
         oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition(
             index, reference,
         )?;
+    if !explicit {
+        use crate::durability::item_rotate::switches;
+        if let Some(target_id) = switches::successor(u32::from(before.appearance_id)) {
+            if facts.house_tile(resolved.pos)
+                || before.bound
+                || before.pickupable
+                || before.count != 1
+                || before.sub_type != 0
+                || map.facts.doors().contains(resolved.placement_key)
+                || map
+                    .facts
+                    .quest_callback_source_bound(resolved.placement_key)
+            {
+                return None;
+            }
+            if !oteryn_gameplay_dispatch_core::gameplay_transport::map_door::reachable(
+                actor,
+                resolved.pos,
+            ) {
+                return Some(Err(UseDisposition::TooFar));
+            }
+            let key = format!("oteryn:item.tibia.i{target_id}");
+            let target = crate::map::boot::native_item_definition(Some(native), &key)?;
+            if definition.production_key != format!("oteryn:item.tibia.i{}", before.appearance_id)
+                || target.door
+                || target.pickupable
+                || !switches::compatible(native, u32::from(before.appearance_id), target_id)
+                || crate::map::floor::palette_mask(oteryn_world_bundle::bundle::Family::Item, &key)
+                    != 0
+            {
+                return Some(Err(UseDisposition::NothingToUse));
+            }
+            let after = view::EntryFacts {
+                definition: MapDefinition::Item(target.reference),
+                appearance_id: u16::try_from(target_id).ok()?,
+                ..before
+            };
+            return Some(Ok(BaseRotation {
+                key: resolved.placement_key,
+                before,
+                after,
+            }));
+        }
+    }
     let policy = native
         .item_policy(&definition.production_key, &definition.revision_ref)?
         .record();

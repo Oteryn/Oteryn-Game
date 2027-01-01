@@ -73,6 +73,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if matches!(source, Some(ItemKey::MapBase { .. }))
+            && let Some(result) = self
+                .use_map_consumable(actor, command, &intent, source)
+                .await?
+        {
+            return Ok(Some(result));
+        }
         self.items()
             .use_event_item_impl(actor, command, intent, source, visible_target)
             .await
@@ -104,6 +111,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some((effects, position)) =
             states.settle_novelty_effect(&runtime, actor, request, &receipt)?
         {
+            if effects.ground.is_some() {
+                self.states.loop_ground.invalidate();
+            }
+            if let Some(oteryn_gameplay_items::novelty_items::PersonalChange::Food(seconds)) =
+                effects
+                    .personal
+                    .as_ref()
+                    .and_then(|personal| personal.change)
+            {
+                use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
+                let cue = cues::of_use(
+                    &oteryn_gameplay_dispatch_core::gameplay_transport::item_use::Effect::Food {
+                        seconds,
+                        speech: None, // publish_item_speech below owns the words.
+                    },
+                );
+                cues::publish(
+                    &self.states.chat,
+                    &runtime,
+                    &mut states,
+                    actor,
+                    request.command.game_session_id(),
+                    cue,
+                );
+            }
             states.publish_novelty_visuals(&runtime, actor, position, &effects);
             self.light_firework(&effects);
             self.states.chat.publish_item_speech(

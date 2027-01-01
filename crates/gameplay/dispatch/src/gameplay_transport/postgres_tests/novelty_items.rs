@@ -41,6 +41,8 @@ enum Case {
     DefinitionLanternBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
+    GroundCarrot,
+    MapCarrot,
     GroundLanternOff,
     GroundLanternOn,
     DefinitionLanternOff,
@@ -75,6 +77,7 @@ impl Case {
             }
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
+            Self::GroundCarrot | Self::MapCarrot => "oteryn:item.tibia.i3595",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
             Self::Trumpet | Self::LiveTrumpet | Self::RuntimeRoleTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
             Self::Rocket | Self::GroundRocket | Self::PendingLifecycle => "oteryn:item.tibia.i6576",
@@ -106,6 +109,7 @@ impl Case {
         matches!(
             self,
             Self::GroundDice
+                | Self::GroundCarrot
                 | Self::GroundLanternOff
                 | Self::GroundLanternOn
                 | Self::GroundRocket
@@ -375,6 +379,16 @@ fn novelty_ground_rocket_consumes_without_health_loss() -> TestResult {
 fn novelty_ground_special_firework_is_taken_from_its_tile_once() -> TestResult {
     run_case(Case::GroundSpecialFirework)
 }
+#[test]
+fn map_carrot_use_and_replay_postgres() -> TestResult {
+    run_case(Case::MapCarrot)
+}
+
+#[test]
+fn ground_carrot_feeds_spends_one_piece_and_sounds_once_postgres() -> TestResult {
+    run_case(Case::GroundCarrot)
+}
+
 #[test]
 fn novelty_ground_trumpet_keeps_ground_order_and_original_deadline() -> TestResult {
     run_case(Case::GroundTrumpet)

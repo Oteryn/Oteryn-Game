@@ -4,6 +4,21 @@ use std::sync::LazyLock;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct FoodActions {
+    pub units: std::collections::HashMap<String, u16>,
+    pub empty_speech: String,
+    pub speech: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static FOODS: std::sync::LazyLock<FoodActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../content/items/food-actions.json"))
+        .expect("invalid embedded items/food-actions.json")
+});
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Source {
     #[serde(rename = "source")]
     _source: serde::de::IgnoredAny,
