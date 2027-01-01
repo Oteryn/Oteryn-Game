@@ -131,15 +131,17 @@ impl ExchangeProjection for StepAttempt {
             );
         }
         mailbox.movement_feedback = None;
-        mailbox.action_feedback = Some(detail.map(|value| value.reference_message()).or_else(
-            || match outcome.disposition {
-                StepDisposition::Moved => None,
-                StepDisposition::TooEarly if replaced => None,
-                StepDisposition::Blocked => Some(tr!("The way is blocked.")),
-                StepDisposition::Rejected => Some(tr!("Movement refused.")),
-                StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),
-            },
-        ));
+        mailbox.action_feedback = Some(
+            detail
+                .map(|value| oteryn_client_ui::localization::tr(value.reference_message()))
+                .or_else(|| match outcome.disposition {
+                    StepDisposition::Moved => None,
+                    StepDisposition::TooEarly if replaced => None,
+                    StepDisposition::Blocked => Some(tr!("The way is blocked.")),
+                    StepDisposition::Rejected => Some(tr!("Movement refused.")),
+                    StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),
+                }),
+        );
         mailbox.apply_step_outcome(outcome);
         mailbox.connection.marks_poll.demand_refresh();
         ExchangeReduction::Applied

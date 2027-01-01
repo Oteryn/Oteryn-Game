@@ -466,5 +466,12 @@
  "Proficiency progress: {} / {}\n{} XP to the next level",
  "Last updated {} h ago",
  "Select {}",
- "Confirm {}"
+ "Confirm {}",
+ "Tutorial — Step {} of {}",
+ "Tutorial hint {}: follow the tutorial path.",
+ "{} unavailable",
+ "{} refused",
+ "Captured {}; Add / Save to assign",
+ "{}: invalid or conflicting binding; choose another key",
+ "Offline — {}"
 ]

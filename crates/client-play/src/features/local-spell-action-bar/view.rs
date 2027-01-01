@@ -28,6 +28,7 @@ mod item_cooldowns;
 mod slot_state;
 use crate::play::PlayView;
 use crate::spell::SPELL_SLOTS;
+use oteryn_client_ui::localization;
 pub(crate) use assignments::BarActionsState;
 pub use assignments::CursorPlace;
 pub(in crate::play) use assignments::ItemCooldownRead;
@@ -125,7 +126,7 @@ impl PlayView {
                 )),
             self.combat_status(),
             self.target_walk_feedback().unwrap_or(""),
-            self.world_context_feedback.as_deref().unwrap_or("")
+            localization::feedback(self.world_context_feedback.as_deref().unwrap_or(""))
         )
     }
 
@@ -141,7 +142,7 @@ impl PlayView {
         .filter(|text| !text.is_empty())
         {
             status.push_str("   ");
-            status.push_str(feedback);
+            status.push_str(&localization::feedback(feedback));
         }
         status
     }
@@ -154,7 +155,7 @@ impl PlayView {
             .as_deref()
             .or(self.action_line)
             .or(self.combat_line)
-            .unwrap_or("");
+            .map_or_else(String::new, localization::feedback);
         let mut status = match self.cursor_spell.filter(|_| self.logout_line.is_none()) {
             Some(spell) => lfmt!("Spell {spell}: Click a tile; Escape cancels", spell = spell),
             None => lfmt!(

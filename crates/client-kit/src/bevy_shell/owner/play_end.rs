@@ -29,8 +29,10 @@ impl HostOwner {
                 )
             });
         let mut message = match end {
-            PlayEnd::LoggedOut if confirm => "Offline training confirmed. Logged out.".into(),
-            PlayEnd::LoggedOut => "Logged out. Choose a character after signing in again.".into(),
+            PlayEnd::LoggedOut if confirm => tr!("Offline training confirmed. Logged out.").into(),
+            PlayEnd::LoggedOut => {
+                tr!("Logged out. Choose a character after signing in again.").into()
+            }
             PlayEnd::LogoutUnconfirmed => {
                 tr!("The connection closed before logout was confirmed.").into()
             }
@@ -168,7 +170,7 @@ impl HostOwner {
         if waiting {
             self.phase = Phase::Offline;
             self.login.form.finish(Err(reconnect_refused()));
-            let mut message = format!("Offline — {}", self.login.form.message());
+            let mut message = lfmt!("Offline — {}", self.login.form.message());
             append_play_advice(&mut message, &std::mem::take(&mut self.arrival_advice));
             self.status = message;
             self.login.form.feedback(self.status.clone());
