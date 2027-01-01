@@ -37,8 +37,8 @@ pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::journal::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::journal::{
-    Action, Detail, Field, Key, Kind, Overlay, State, Status, Tab, Tracker, VOCATION_QUEUED,
-    Validation, WAITING_FOR_VOCATION, activate, install, keyboard, project, setup,
+    Action, Count, Detail, Field, Key, Kind, Overlay, QuestTitle, State, Status, Tab, Tick,
+    VOCATION_QUEUED, Validation, WAITING_FOR_VOCATION, activate, install, keyboard, project, setup,
 };
 #[allow(unused_imports)]
 #[cfg(test)]

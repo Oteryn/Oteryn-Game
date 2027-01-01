@@ -63,6 +63,8 @@ pub enum Kind {
     Sort,
     SortBy(QuestSort),
     Track,
+    /// Opens the sidebar tracker, or closes it.
+    QuestTracker,
     Quest(u32),
     Mission(u32, u32),
     Spell(u32),
@@ -82,7 +84,8 @@ pub type JournalText = (
     &'static mut Text,
     Has<Detail>,
     Has<Status>,
-    Has<Tracker>,
+    Has<QuestTitle>,
+    Option<&'static Count>,
     Has<Validation>,
 );
 
@@ -111,8 +114,21 @@ impl ValidationError {
     }
 }
 
+/// The name of the chosen quest over its missions.
 #[derive(Component)]
-pub struct Tracker;
+pub struct QuestTitle;
+/// A number of quests below the list.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Count {
+    Completed,
+    Hidden,
+}
+/// What an empty search field says.
+#[derive(Component)]
+pub struct SearchHint;
+/// The mark of a check box.
+#[derive(Component)]
+pub struct Tick(pub Kind);
 #[derive(Component)]
 struct FilterCaption(Kind);
 type QuestFilters = (bool, oteryn_client_ui::localization::Language);
@@ -136,6 +152,9 @@ pub struct State {
     pub validation_error: Option<ValidationError>,
     pub archive: archive::Archive,
     pub hide_completed: bool,
+    /// What the check boxes of hidden quests and of the tracker say.
+    pub show_hidden: bool,
+    pub tracked: bool,
     pub pending: Option<submission::Pending>,
 }
 pub fn install(app: &mut App) {
@@ -299,6 +318,8 @@ pub fn project(
         };
         &spells
     };
+    state.show_hidden = quests.show_hidden;
+    state.tracked = projection.tracked;
     state.displayed_mission = quests.mission;
     state.displayed_quest = quests.journal_line().map(|line| line.quest_index);
     if state.rows != projection.rows {
@@ -359,11 +380,19 @@ pub fn project(
     } else {
         ""
     };
-    for (mut text, detail, status, tracker, validation) in &mut text {
-        let value = if detail {
+    for (mut text, detail, status, title, count, validation) in &mut text {
+        let number;
+        let value = if let Some(count) = count {
+            number = match count {
+                Count::Completed => projection.completed,
+                Count::Hidden => projection.hidden,
+            }
+            .to_string();
+            Some(number.as_str())
+        } else if detail {
             Some(projection.detail.as_str())
-        } else if tracker {
-            Some(projection.tracker.as_str())
+        } else if title {
+            Some(projection.title.as_str())
         } else if status {
             Some(status_text)
         } else if validation {
@@ -544,27 +573,43 @@ pub fn keyboard(
 fn refresh_labels(
     owner: NonSend<HostOwner>,
     state: Res<State>,
+    skins: Res<Skins>,
     mut labels: Query<(&FilterCaption, &mut Text)>,
+    mut ticks: Query<(&Tick, &mut ImageNode)>,
+    fields: Query<(&Field, &EditableText)>,
+    mut hints: Query<&mut Node, With<SearchHint>>,
 ) {
     if labels.is_empty() {
         return;
+    }
+    for (tick, mut image) in &mut ticks {
+        let on = match tick.0 {
+            Kind::Completed => !state.hide_completed,
+            Kind::ShowHidden => state.show_hidden,
+            Kind::Track => state.tracked,
+            _ => continue,
+        };
+        let wanted = if on { &skins.checked } else { &skins.unchecked };
+        if image.image != *wanted {
+            image.image = wanted.clone();
+        }
+    }
+    let empty = (fields.iter()).all(|(_, field)| field.value().to_string().is_empty());
+    let display = if empty { Display::Flex } else { Display::None };
+    for mut hint in &mut hints {
+        if hint.display != display {
+            hint.display = display;
+        }
     }
     let Some(play) = &owner.play else {
         return;
     };
     let sort = play.link.quest_sort_selection();
     for (label, mut text) in &mut labels {
-        let value: String = match label.0 {
-            Kind::Completed => if state.hide_completed {
-                "Show completed: off"
-            } else {
-                "Show completed: on"
-            }
-            .into(),
-            Kind::Sort => labels::caption(QUEST_SORT_LABELS[sort]).into(),
-            _ => continue,
-        };
-        let caption = labels::caption(&value);
+        if !matches!(label.0, Kind::Sort) {
+            continue;
+        }
+        let caption = labels::caption(QUEST_SORT_LABELS[sort]);
         if text.0 != caption {
             text.0 = caption.to_owned();
         }

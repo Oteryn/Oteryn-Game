@@ -235,6 +235,7 @@ fn the_quest_list_scrolls_and_hides_the_completed_ones() -> Result {
     install(&mut app);
     app.update();
     assert_eq!(shown(&mut app).len(), 40);
+    assert!(ticked(&mut app, Kind::Completed)?);
     let button = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -247,11 +248,97 @@ fn the_quest_list_scrolls_and_hides_the_completed_ones() -> Result {
     let open = shown(&mut app);
     assert_eq!(open.len(), 34);
     assert!(open.iter().all(|id| *id < 1000));
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Show completed: off")
-    );
+    assert!(!ticked(&mut app, Kind::Completed)?);
+    Ok(())
+}
+
+/// Whether the check box of `kind` shows its mark.
+fn ticked(app: &mut App, kind: Kind) -> Result<bool> {
+    let (image, off) = {
+        let world = app.world_mut();
+        let image = (world.query::<(&Tick, &ImageNode)>().iter(world))
+            .find_map(|(tick, image)| (tick.0 == kind).then(|| image.image.clone()))
+            .ok_or("check box")?;
+        (image, world.resource::<Skins>().unchecked.clone())
+    };
+    Ok(image != off)
+}
+
+fn texts(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    world
+        .query::<&Text>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect()
+}
+
+fn press(app: &mut App, kind: Kind) -> Result {
+    let world = app.world_mut();
+    let entity = (world.query::<(Entity, &Action)>().iter(world))
+        .find_map(|(entity, action)| (action.kind == kind).then_some(entity))
+        .ok_or("quest log control")?;
+    world.trigger(Activate { entity });
+    app.update();
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn the_quest_log_counts_its_quests_and_marks_the_chosen_one() -> Result {
+    let (owner, _commands, outbox) = host()?;
+    let mut quests = quest_state();
+    quests.list.push(QuestListEntry {
+        quest_index: 2,
+        completed: true,
+    });
+    outbox.bevy_journal_quest_state(quests);
+    owner.play.as_ref().ok_or("play")?.link.quest_set_open(true);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    app.update();
+    let count = |app: &mut App, wanted: Count| {
+        let world = app.world_mut();
+        (world.query::<(&Count, &Text)>().iter(world))
+            .find_map(|(count, text)| (*count == wanted).then(|| text.0.clone()))
+    };
+    assert_eq!(count(&mut app, Count::Completed).as_deref(), Some("1"));
+    assert_eq!(count(&mut app, Count::Hidden).as_deref(), Some("0"));
+    let title = {
+        let world = app.world_mut();
+        (world
+            .query_filtered::<&Text, With<QuestTitle>>()
+            .iter(world))
+        .map(|text| text.0.clone())
+        .collect::<Vec<_>>()
+    };
+    let chosen = {
+        let link = &app.world().non_send::<HostOwner>();
+        let panel = link.play.as_ref().ok_or("play")?.link.quest_panel();
+        panel.title(73)
+    };
+    assert_eq!(title, [chosen]);
+    assert!(texts(&mut app).iter().any(|text| text == "Type to search"));
+    // The eye and the pin stand on the chosen quest alone.
+    for kind in [Kind::Pin, Kind::HideQuest] {
+        let world = app.world_mut();
+        let buttons = (world.query::<&Action>().iter(world))
+            .filter(|action| action.kind == kind)
+            .count();
+        assert_eq!(buttons, 1);
+    }
+    assert!(!ticked(&mut app, Kind::ShowHidden)?);
+    press(&mut app, Kind::HideQuest)?;
+    assert_eq!(count(&mut app, Count::Hidden).as_deref(), Some("1"));
+    press(&mut app, Kind::ShowHidden)?;
+    assert!(ticked(&mut app, Kind::ShowHidden)?);
     Ok(())
 }

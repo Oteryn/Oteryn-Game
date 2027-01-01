@@ -814,7 +814,7 @@ pub fn sweep_journal_quest_pages_advance_one_visible_page() -> Result<(), Error>
     let mut app = case.app("journal")?;
     assert_eq!(quest_rows(&mut app), (1..=100).collect::<Vec<_>>());
     assert!(control(&mut app, "Next").is_err(), "a page control");
-    let filter = control(&mut app, "Show completed: on")?;
+    let filter = control(&mut app, "Show completed")?;
     app.update();
     case.idle("local quest list");
     case.before_init(&mut app, filter, false)?;

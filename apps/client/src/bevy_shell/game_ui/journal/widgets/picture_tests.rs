@@ -16,6 +16,8 @@ fn a_completed_quest_shows_the_players_check_mark() -> TestResult {
             label: "Quest".to_owned(),
             completed,
             selected: false,
+            pinned: false,
+            hidden: false,
         });
         let key = Key {
             generation: 1,
