@@ -40,6 +40,22 @@ pub(in crate::play) struct StashExchange {
 }
 
 impl StashExchange {
+    pub(in crate::play) fn visible_source(
+        mailbox: &Mailbox,
+        handle: oteryn_session::ItemHandle,
+    ) -> Option<oteryn_session::ItemEntry> {
+        let panel = &mailbox.containers;
+        panel
+            .views
+            .as_ref()?
+            .views
+            .iter()
+            .filter(|view| !panel.page_needs_refresh(view.view_id))
+            .flat_map(|view| panel.visible_rows(view))
+            .find(|item| item.handle == handle)
+            .copied()
+    }
+
     pub(in crate::play) fn begin(
         mailbox: &Mailbox,
         command: StashCommand,
@@ -60,6 +76,7 @@ impl StashExchange {
                 .iter()
                 .find(|item| item.handle == handle)
                 .copied()
+                .or_else(|| Self::visible_source(mailbox, handle))
         });
         let stage = if intent.action == StashAction::Browse {
             Stage::Main
@@ -253,9 +270,11 @@ impl StashExchange {
                 .rows
                 .iter()
                 .any(|entry| entry.handle == row && !entry.migration_required),
-            _ => self
-                .source
-                .is_some_and(|item| mailbox.stash.carried.contains(&item)),
+            _ => self.source.is_some_and(|item| {
+                mailbox.stash.carried.contains(&item)
+                    || (matches!(self.intent.action, StashAction::Stow(_))
+                        && Self::visible_source(mailbox, item.handle) == Some(item))
+            }),
         };
         if !opened || !current {
             if opened {

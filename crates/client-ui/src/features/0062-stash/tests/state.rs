@@ -112,6 +112,40 @@ fn visible_carried_selection_stows_the_server_handle_and_blocks_repeated_input()
     assert!(panel_text(&panel).contains("cannot be stowed"));
     panel.carried.clear();
     assert!(request(&mut panel, Intent::Stow(item.handle)).is_none());
+    panel.actions_selected = true;
+    let visible = prepare_request_with_visible(&mut panel, Intent::Stow(item.handle), Some(item))
+        .ok_or("visible stack")?;
+    assert_eq!(
+        stash::decode_stash_query(&visible.payload)
+            .map_err(|_| "visible payload")?
+            .0
+            .action,
+        stash::StashAction::Stow(item.handle)
+    );
+    assert!(
+        prepare_request_with_visible(
+            &mut panel,
+            Intent::Stow(std::num::NonZeroU64::MAX),
+            Some(item)
+        )
+        .is_none()
+    );
+    assert!(
+        prepare_request_with_visible(&mut panel, Intent::StowMatching(item.handle), Some(item))
+            .is_none()
+    );
+    assert!(
+        prepare_request_with_visible(
+            &mut panel,
+            Intent::StowQuantity {
+                handle: item.handle,
+                amount: 1
+            },
+            Some(item)
+        )
+        .is_none()
+    );
+    assert!(panel.carried.is_empty());
     panel.selected = false;
     panel.carried.push(item);
     assert!(request(&mut panel, Intent::Stow(item.handle)).is_none());

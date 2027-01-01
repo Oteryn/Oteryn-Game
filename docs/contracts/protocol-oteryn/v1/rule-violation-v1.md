@@ -7,11 +7,14 @@ unchanged. No unsolicited messages or state domain are introduced.
 ## Named report request
 
 Command 6333 starts with one advisory choice byte (0 none, 1 account ban,
-2 namelock), followed by the strict legacy request with kind 2. Duplicate,
+2 namelock, 3 final warning, 4 notation, 5 IP ban), followed by the strict
+legacy request with kind 2. Duplicate,
 unknown, malformed or oversized data is refused. The existing named character,
-reason, report type and comment rules apply. Target and comment cannot contain
+report type and comment rules apply. In addition to reasons 0 through 20,
+only this named request accepts reason 21 for suspected sanction evasion.
+Target and comment cannot contain
 NUL. The suggestion is bound to the immutable report receipt and stored with
-the queued report in migration 3054.
+the queued report under migrations 3054 and 5359. No address is collected.
 A suggestion grants no authority and applies no sanction. GM ban and namelock
 choices reference Crystal 201189f8's `data/scripts/talkactions/gm/ban.lua` and
 `namelock.lua`. Server-side staff and Platform sanction authorities still

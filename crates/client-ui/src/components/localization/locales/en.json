@@ -1,4 +1,13 @@
 {
+ "Final warning": "Final warning",
+ "IP ban": "IP ban",
+ "Suggestion only. Staff decide.": "Suggestion only. Staff decide.",
+ "Sanction evasion": "Sanction evasion",
+ "Describe the suspected evasion without sharing private data.": "Describe the suspected evasion without sharing private data.",
+ "Purchased house items": "Purchased house items",
+ "Share wheel": "Share wheel",
+ "Hide wheel": "Hide wheel",
+ "To see a shared wheel, inspect the player after they grant access and select Share wheel.": "To see a shared wheel, inspect the player after they grant access and select Share wheel.",
  "All charms reset for free.": "All charms reset for free.",
  "Connection lost. Trying to reconnect in {}s.": "Connection lost. Trying to reconnect in {}s.",
  "Connection lost. Reconnecting…": "Connection lost. Reconnecting…",

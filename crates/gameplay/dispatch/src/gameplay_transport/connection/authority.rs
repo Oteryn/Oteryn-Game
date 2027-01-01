@@ -1636,6 +1636,17 @@ pub trait FreshAdmissionAuthority {
         async { Ok(None) }
     }
 
+    /// A partial corpse pickup never falls back to the whole-stack transfer.
+    fn split_corpse_entry(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _corpse: ItemKey,
+        _entry: ItemKey,
+    ) -> impl Future<Output = Result<Result<(), LoopMoveRefusal>, CorpsePickupError>> {
+        async { Ok(Err(LoopMoveRefusal::NotSupported)) }
+    }
+
     /// ITEM-MOVE-1: the corpse-entry TRANSFER of `entry` out of the open `corpse` into the
     /// Character's inventory (D134), keyed by this command 9's CommandRef. The connection has
     /// checked reach and that the entry is shown in the corpse; the TRANSFER decides the rest.

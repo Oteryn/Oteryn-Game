@@ -101,7 +101,11 @@ impl ItemExtras {
             manage: backpack && loot_panel.selected,
             trade: play.link.player_trade_panel().selected,
             loot,
-            stow: carried && stackable,
+            stow: stackable
+                && (carried
+                    || (stash.selected
+                        && !stash.pending
+                        && matches!(slot.location, Location::Container { .. }))),
             stow_matching: carried && stackable && stash.actions_selected,
             // Only the preview path asks for confirmation before it stows.
             stow_contents: carried

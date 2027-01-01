@@ -1,4 +1,13 @@
 {
+ "Final warning": "Ostrzeżenie końcowe",
+ "IP ban": "Blokada IP",
+ "Suggestion only. Staff decide.": "Tylko sugestia. Decyduje obsługa.",
+ "Sanction evasion": "Omijanie sankcji",
+ "Describe the suspected evasion without sharing private data.": "Opisz podejrzenie omijania sankcji bez podawania danych prywatnych.",
+ "Purchased house items": "Kupione przedmioty do domu",
+ "Share wheel": "Udostępnij koło",
+ "Hide wheel": "Ukryj koło",
+ "To see a shared wheel, inspect the player after they grant access and select Share wheel.": "Aby zobaczyć koło, sprawdź postać gracza, gdy przyzna Ci dostęp i wybierze „Udostępnij koło”.",
  "All charms reset for free.": "Wszystkie charmy zresetowano bezpłatnie.",
  "Connection lost. Trying to reconnect in {}s.": "Utracono połączenie. Ponowna próba połączenia za {} s.",
  "Connection lost. Reconnecting…": "Utracono połączenie. Ponowne łączenie…",

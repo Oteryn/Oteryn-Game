@@ -7,6 +7,8 @@ pub struct Panel {
     pub permission_requests: Option<Vec<oteryn_client_runtime::combat::EntityRef>>,
     /// Outbound grants acknowledged during this session.
     pub confirmed_grants: std::collections::BTreeSet<oteryn_client_runtime::combat::EntityRef>,
+    /// Separate, individually acknowledged grants to inspect allocated wheel points.
+    pub wheel_grants: std::collections::BTreeSet<oteryn_client_runtime::combat::EntityRef>,
     pub permission_retry_at: Option<(bool, std::time::Instant)>,
     pub equipment_details: std::collections::BTreeMap<u32, Option<InspectedItem>>,
     pub equipment_pending: Option<u32>,

@@ -18,6 +18,9 @@ pub enum SanctionSuggestion {
     None = 0,
     AccountBan = 1,
     Namelock = 2,
+    FinalWarning = 3,
+    Notation = 4,
+    IpBan = 5,
 }
 
 pub fn encode_named_rule_violation(
@@ -45,6 +48,9 @@ pub fn decode_named_rule_violation(
         0 => SanctionSuggestion::None,
         1 => SanctionSuggestion::AccountBan,
         2 => SanctionSuggestion::Namelock,
+        3 => SanctionSuggestion::FinalWarning,
+        4 => SanctionSuggestion::Notation,
+        5 => SanctionSuggestion::IpBan,
         _ => return Err(Error::Malformed),
     };
     let request = decode_player_report_request(report)?;
@@ -88,6 +94,8 @@ pub const BUG_CATEGORY_MAP: u8 = 0;
 pub const MAX_BUG_CATEGORY: u8 = 3;
 /// Canary REPORT_REASON_NAMEINAPPROPRIATE..REPORT_REASON_SERVICEAGREEMENT.
 pub const MAX_REPORT_REASON: u8 = 20;
+/// Named reports only. Oteryn adds a report of suspected sanction evasion.
+pub const MAX_NAMED_REPORT_REASON: u8 = 21;
 /// Canary REPORT_TYPE_NAME, REPORT_TYPE_STATEMENT, REPORT_TYPE_BOT.
 pub const MAX_REPORT_ACTION: u8 = 2;
 
@@ -154,6 +162,20 @@ pub fn valid_character_name(name: &str) -> bool {
 
 /// The semantic shape a kind admits. Codec bounds hold before this is reached.
 pub fn validate_player_report(r: &PlayerReportRequest) -> Result<(), PlayerReportCode> {
+    validate_with_reason_limit(r, MAX_REPORT_REASON)
+}
+
+pub fn validate_named_rule_violation(r: &PlayerReportRequest) -> Result<(), PlayerReportCode> {
+    if r.kind != KIND_RULE_VIOLATION {
+        return Err(PlayerReportCode::Invalid);
+    }
+    validate_with_reason_limit(r, MAX_NAMED_REPORT_REASON)
+}
+
+fn validate_with_reason_limit(
+    r: &PlayerReportRequest,
+    max_reason: u8,
+) -> Result<(), PlayerReportCode> {
     let no_map = r.map_x == 0 && r.map_y == 0 && r.map_floor == 0;
     let valid = match r.kind {
         KIND_BUG => {
@@ -166,7 +188,7 @@ pub fn validate_player_report(r: &PlayerReportRequest) -> Result<(), PlayerRepor
         KIND_RULE_VIOLATION => {
             r.category == 0
                 && no_map
-                && r.reason <= MAX_REPORT_REASON
+                && r.reason <= max_reason
                 && r.action <= MAX_REPORT_ACTION
                 && valid_character_name(&r.target)
         }

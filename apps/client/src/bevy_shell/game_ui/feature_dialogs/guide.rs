@@ -196,6 +196,7 @@ pub(super) enum Browse {
     Category(usize),
     Article(usize),
     SupportLink,
+    News,
 }
 
 fn browse(
@@ -226,6 +227,13 @@ fn browse(
             if let Some(play) = &owner.play {
                 play.link.guide_request(1 << (*index + 4));
             }
+        }
+        Ok(Browse::News)
+            if state
+                .article
+                .is_some_and(|index| ARTICLES[index].1 == "Event calendar") =>
+        {
+            owner.login.bulletin.show_news();
         }
         Ok(Browse::SupportLink)
             if state
@@ -275,6 +283,9 @@ pub(super) fn project_index(
             Some(Browse::Article(id)) => {
                 ARTICLES[*id].0 == state.category && state.available(*id + 4)
             }
+            Some(Browse::News) => state
+                .article
+                .is_some_and(|index| ARTICLES[index].1 == "Event calendar"),
             Some(Browse::SupportLink) => state
                 .article
                 .is_some_and(|index| ARTICLES[index].1 == "Support tickets"),
@@ -346,7 +357,10 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
                 .enumerate()
                 .map(|(index, (_, title, _))| (*title, Browse::Article(index))),
         )
-        .chain([("Open support tickets", Browse::SupportLink)]);
+        .chain([
+            ("News", Browse::News),
+            ("Open support tickets", Browse::SupportLink),
+        ]);
     for (title, control) in controls {
         let button = commands
             .spawn((source::button(skins.buttons.clone(), 180.), control))
@@ -499,6 +513,23 @@ mod tests {
             }
             Ok(())
         })
+    }
+
+    #[test]
+    fn guide_opens_operator_news_during_play() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = guide_app()?;
+        for caption in ["Useful Info", "Event calendar", "News"] {
+            let entity = app
+                .world_mut()
+                .query::<(&Text, &ChildOf)>()
+                .iter(app.world())
+                .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+                .ok_or("guide control missing")?;
+            app.world_mut().trigger(Activate { entity });
+            app.update();
+        }
+        assert!(app.world().non_send::<HostOwner>().login.bulletin.visible);
+        Ok(())
     }
 
     #[test]

@@ -35,6 +35,7 @@ impl Stepper for Feed {
             permanent_prey_slots: 0,
             prey_wildcards: 0,
             hirelings: 0,
+            purchased_furniture: None,
         })
         .encode()
         .map_err(|_| SessionError::SessionUnusable)?;

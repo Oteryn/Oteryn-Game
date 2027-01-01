@@ -309,6 +309,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::chat::CAPABILITY_MONSTER_YELL_V1,
     oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_SALE_STOCK_V1,
     oteryn_protocol_oteryn::cyclopedia_character::guide::CAPABILITY_GUIDE_PROGRESS_V1,
+    oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

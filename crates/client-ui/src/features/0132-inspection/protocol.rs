@@ -221,17 +221,24 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
             ) {
                 panel.permission_requests = Some(reply.requests.clone());
             } else if let Some(Request::Permission {
-                action: action @ (2 | 3),
+                action: action @ (2 | 3 | 7 | 8),
                 target: Some(target),
             }) = panel.last_request
             {
-                if let Some(requests) = &mut panel.permission_requests {
+                if matches!(action, 2 | 3)
+                    && let Some(requests) = &mut panel.permission_requests
+                {
                     requests.retain(|requester| *requester != target);
                 }
-                if action == 2 {
-                    panel.confirmed_grants.insert(target);
+                if action == 7 && panel.confirmed_grants.contains(&target) {
+                    panel.wheel_grants.insert(target);
                 } else {
-                    panel.confirmed_grants.remove(&target);
+                    panel.wheel_grants.remove(&target);
+                    if action == 2 {
+                        panel.confirmed_grants.insert(target);
+                    } else if action == 3 {
+                        panel.confirmed_grants.remove(&target);
+                    }
                 }
             }
         }

@@ -312,7 +312,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                     oteryn_gameplay_dispatch_core::gameplay_transport::character_info::unix_now_ms(
                     );
                 let budget = AdmissionRetryBudget::for_command(self.root);
-                let (view, mut extension) = loop {
+                let (mut view, mut extension) = loop {
                     let attempt = {
                         #[cfg(any(test, feature = "test-support"))]
                         let probe = if request.tab == wire::CharacterTab::GeneralStats {
@@ -382,6 +382,14 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                     .contains(wire::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1)
                 {
                     extension.deaths = None;
+                }
+                if let wire::TabView::StoreSummary(summary) = &mut view
+                    && !admitted
+                        .continuity
+                        .selected_capabilities
+                        .contains(wire::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1)
+                {
+                    summary.purchased_furniture = None;
                 }
                 if let wire::TabView::Combat(stats) = &view
                     && request.tab == wire::CharacterTab::Defence

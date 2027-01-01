@@ -30,8 +30,9 @@ trade owner admits leaves only, so an index other than zero is unavailable. Coun
 items require both sides to have offered; no arbitrary player inventory read is exposed.
 Player targets must be shown with their exact generation and still visible at the read.
 Permission actions are 1 request inspection, 2 grant, 3 revoke, 4 enable allow-all,
-5 disable allow-all and 6 poll pending requests. Only 1–3 require a player target;
-4–6 reject a target. The target receives pending exact player references by polling,
+5 disable allow-all, 6 poll pending requests, 7 share allocated wheel points with an
+individual grantee and 8 withdraw that wheel share. Actions 1 through 3, 7 and 8 require
+a player target. Actions 4 through 6 reject a target. The target receives pending exact player references by polling,
 filtered to its current session visibility. Requests expire after 60 seconds.
 Another player's equipment requires an individual grant or that target's allow-all setting.
 Both grant endpoints bind to exact actor generations and logical GameSessions. Session release
@@ -55,6 +56,18 @@ target generation, session, and grant after reading. If public LOOK is
 unavailable, equipment can still be returned without the description.
 Field 2 requests retain the original response format. The client clears
 the displayed description on each new request.
+
+Only an explicit action 7 permits a field 9 response to include read-only Wheel of
+Destiny points in field 5. The viewer must already have an individual equipment
+grant. Allow-all alone never shares a wheel. Granting equipment again or revoking
+access clears the wheel share. Action 8 withdraws only wheel access and works even
+when the viewer has left sight. Session release also clears the share.
+The server rechecks the exact pair of sessions and visible entity generations after
+reading. It displays current nonzero slots numbered from one, or zero points for
+an empty allocation. If no current allocation is available or the combined text
+exceeds the field limit, it omits the wheel. Presets, gem data, account information
+and internal identifiers are never included. The separate UUID lookup 6378 still
+rejects every request.
 
 Refusals and permission replies carry no items. An empty equipment success is valid. At most ten items and 65,536 encoded bytes.
 

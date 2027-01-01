@@ -22,6 +22,16 @@ pub fn request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
 }
 
 pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
+    prepare_request_with_visible(panel, intent, None)
+}
+
+/// Only a whole single stack may come from an open field or container view.
+/// The server verifies its current ground placement, reach and ownership.
+pub fn prepare_request_with_visible(
+    panel: &mut StashPanel,
+    intent: Intent,
+    visible: Option<oteryn_client_runtime::depot::ItemEntry>,
+) -> Option<StashCommand> {
     if !panel.selected || panel.pending {
         return None;
     }
@@ -47,7 +57,16 @@ pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCo
         return None;
     }
     if let Some(handle) = action.stow_handle() {
-        let Some(item) = panel.carried.iter().find(|item| item.handle == handle) else {
+        let Some(item) = panel
+            .carried
+            .iter()
+            .find(|item| item.handle == handle)
+            .or_else(|| {
+                visible.as_ref().filter(|item| {
+                    matches!(action, stash::StashAction::Stow(_)) && item.handle == handle
+                })
+            })
+        else {
             panel.feedback = Some(tr!("The item changed; select a carried item again").into());
             return None;
         };

@@ -24,6 +24,7 @@ use sqlx::{Postgres, Row, Transaction};
 pub(crate) mod audit;
 mod browse;
 pub mod container;
+mod ground;
 mod row_actions;
 mod stow;
 mod withdrawal;
@@ -79,7 +80,10 @@ fn definition(row: &sqlx::postgres::PgRow) -> Result<TypedDefinitionRef, Durabil
     })
 }
 
-fn stash_stack(definition: &TypedDefinitionRef, facts: &ItemDefinitionFacts) -> Option<(u32, bool)> {
+fn stash_stack(
+    definition: &TypedDefinitionRef,
+    facts: &ItemDefinitionFacts,
+) -> Option<(u32, bool)> {
     if facts.definition != *definition || facts.container_capacity.is_some() {
         return None;
     }
@@ -160,10 +164,14 @@ pub(super) async fn read_conversion_receipt(
     }
     let outcome = outcome_from_code(previous.try_get("outcome")?)?;
     if internal_intent.is_none()
-        && wire.is_some_and(|(kind, _)| kind == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH)
+        && wire.is_some_and(|(kind, _)| {
+            kind == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+        })
     {
         let intent: Vec<u8> = previous.try_get("intent")?;
-        let action = decode_stash_intent(&intent).map_err(|_| DurabilityError::InvalidStoredState)?.action;
+        let action = decode_stash_intent(&intent)
+            .map_err(|_| DurabilityError::InvalidStoredState)?
+            .action;
         let StashAction::Withdraw { amount, .. } = action else {
             return Err(DurabilityError::InvalidStoredState);
         };
@@ -199,7 +207,11 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
         if key.command.game_session_id() != fence.game_session_id
-            || !matches!(key.command_type, COMMAND_TYPE_STASH_INTENT | oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH)
+            || !matches!(
+                key.command_type,
+                COMMAND_TYPE_STASH_INTENT
+                    | oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+            )
             || key.payload.len() > oteryn_protocol_oteryn::world_object::MAX_USE_INTENT_BYTES
         {
             return Ok(None);
@@ -213,9 +225,14 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     lock_stash_command(&mut tx, command).await?;
-                    let receipt =
-                        read_conversion_receipt(&mut tx, fence, command, Some((command_type, &payload)), None)
-                            .await?;
+                    let receipt = read_conversion_receipt(
+                        &mut tx,
+                        fence,
+                        command,
+                        Some((command_type, &payload)),
+                        None,
+                    )
+                    .await?;
                     finish_receipt_read(tx, deadline).await?;
                     Ok(receipt)
                 })
@@ -236,21 +253,34 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let wire = wire.to_vec();
-        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            lock_stash_command(&mut tx, command).await?;
-            let receipt = match read_conversion_receipt(
-                &mut tx, fence, command, Some((COMMAND_TYPE_STASH_INTENT, &wire)), None,
-            ).await? {
-                Some(CommandReceipt::Stash(receipt)) => Some(receipt),
-                Some(_) => return Err(DurabilityError::InvalidStoredState),
-                None => None,
-            };
-            super::db::commit_semantic_read(tx, deadline).await?;
-            Ok(receipt)
-        })).await
+        let record = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    lock_stash_command(&mut tx, command).await?;
+                    let receipt = match read_conversion_receipt(
+                        &mut tx,
+                        fence,
+                        command,
+                        Some((COMMAND_TYPE_STASH_INTENT, &wire)),
+                        None,
+                    )
+                    .await?
+                    {
+                        Some(CommandReceipt::Stash(receipt)) => Some(receipt),
+                        Some(_) => return Err(DurabilityError::InvalidStoredState),
+                        None => None,
+                    };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(receipt)
+                })
+            })
+            .await
     }
 
     /// One bounded page, including incompatible revisions so stored value never disappears.
@@ -294,7 +324,7 @@ impl DurabilityRoot {
         content: &C,
     ) -> Result<StashReceipt, DurabilityError> {
         self.stash_conversion_at(
-            permit, recovery, node, fence, request, native, content, None,
+            permit, recovery, node, fence, request, native, content, None, None,
         )
         .await
     }
@@ -322,6 +352,34 @@ impl DurabilityRoot {
             native,
             content,
             Some((origin_channel, hireling_id)),
+            None,
+        )
+        .await
+    }
+
+    /// A locker interaction may also name a visible stack in the pinned map.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn stash_conversion_with_ground<C: ItemLoopContent>(
+        &self,
+        permit: &super::spell_owner_commit::SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: StashRequest,
+        native: &NativeGameplayState,
+        content: &C,
+        ground: super::item_loop_move::LoopGround,
+    ) -> Result<StashReceipt, DurabilityError> {
+        self.stash_conversion_at(
+            permit,
+            recovery,
+            node,
+            fence,
+            request,
+            native,
+            content,
+            None,
+            Some(ground),
         )
         .await
     }
@@ -337,6 +395,7 @@ impl DurabilityRoot {
         native: &NativeGameplayState,
         content: &C,
         hireling: Option<(crate::foundation::ChannelId, [u8; 16])>,
+        ground: Option<super::item_loop_move::LoopGround>,
     ) -> Result<StashReceipt, DurabilityError> {
         let intent =
             encode_stash_intent(request.intent).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -350,62 +409,136 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        let pass = self.issue_semantic_pass_in_turn().await.map_err(|error| match error {
-            DurabilityError::RootTaskFailed => DurabilityError::Unavailable,
-            error => error,
-        })?;
-        pass.run_before_pool_return(&mut context,move |holder,deadline,context|Box::pin(async move {
-            let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&record).await?;
-            lock_stash_command(&mut tx, request.command).await?;
-            if let Some(previous) = read_conversion_receipt(
-                &mut tx, fence, request.command, request.wire.as_ref().map(|(kind, bytes)| (*kind, bytes.as_slice())), Some(&intent),
-            ).await? {
-                finish_receipt_read(tx, deadline).await?;
-                return match previous {
-                    CommandReceipt::Stash(receipt) => Ok(receipt),
-                    _ => Err(DurabilityError::InvalidStoredState),
-                };
-            }
-            if let Some((origin,_))=hireling {context.2.check_channel(fence.runtime_scope.world_id(),origin)?;}
-            else {context.2.check_scope(fence.runtime_scope)?;}
-            let channel=if let Some((origin,id))=hireling {
-                super::db::lock_admission_relations(&mut tx).await?;
-                if !super::house_hireling::fence::assert_house_inventory_fence(&mut tx,&node,&fence,*origin.as_bytes()).await?
-                    || !super::house_hireling::food::service_in_transaction(&mut tx,&fence,id,Some(1003)).await? {
-                    return Err(DurabilityError::InvalidStoredState);
+        let pass = self
+            .issue_semantic_pass_in_turn()
+            .await
+            .map_err(|error| match error {
+                DurabilityError::RootTaskFailed => DurabilityError::Unavailable,
+                error => error,
+            })?;
+        pass.run_before_pool_return(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &record).await?;
+                lock_stash_command(&mut tx, request.command).await?;
+                if let Some(previous) = read_conversion_receipt(
+                    &mut tx,
+                    fence,
+                    request.command,
+                    request
+                        .wire
+                        .as_ref()
+                        .map(|(kind, bytes)| (*kind, bytes.as_slice())),
+                    Some(&intent),
+                )
+                .await?
+                {
+                    finish_receipt_read(tx, deadline).await?;
+                    return match previous {
+                        CommandReceipt::Stash(receipt) => Ok(receipt),
+                        _ => Err(DurabilityError::InvalidStoredState),
+                    };
                 }
-                origin
-            } else {
-                assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(request.command),context.1.loop_content_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
-                scope_of(&fence).map_err(|_|DurabilityError::InvalidStoredState)?.1
-            };
-            let house_key=if hireling.is_some() {Some(super::house_hireling::audit::read_key(&mut tx,&fence).await?)}else{None};
-            if context.1.loop_content_digest()!=context.0.source_digest() {return Err(DurabilityError::Unavailable);}
-            let writer = StashWriter { fence, channel, request: &request, intent: &intent, house_key: house_key.as_deref() };
-            let receipt = if request.intent.action.needs_stash_actions() && request.access_refusal.is_none() {
-                match stow::select(&mut tx, fence, &request, context.0, context.1).await? {
-                    Ok(batches) => apply_batch(&mut tx, &writer, batches).await?,
-                    Err(outcome) => writer.write(&mut tx, Err(outcome), 0, 0).await?,
-                }
-            } else {
-                let planned = plan(&mut tx, fence, &request, context.0, context.1, None).await?;
-                writer.write(&mut tx, planned, 0, 0).await?
-            };
-            if receipt.outcome == StashOutcome::Committed {
-                let action = if matches!(request.intent.action, StashAction::Withdraw { .. }) {
-                    CommittedAction::StashWithdrawal
+                if let Some((origin, _)) = hireling {
+                    context
+                        .2
+                        .check_channel(fence.runtime_scope.world_id(), origin)?;
                 } else {
-                    CommittedAction::StashDeposit
+                    context.2.check_scope(fence.runtime_scope)?;
+                }
+                let channel = if let Some((origin, id)) = hireling {
+                    super::db::lock_admission_relations(&mut tx).await?;
+                    if !super::house_hireling::fence::assert_house_inventory_fence(
+                        &mut tx,
+                        &node,
+                        &fence,
+                        *origin.as_bytes(),
+                    )
+                    .await?
+                        || !super::house_hireling::food::service_in_transaction(
+                            &mut tx,
+                            &fence,
+                            id,
+                            Some(1003),
+                        )
+                        .await?
+                    {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    origin
+                } else {
+                    assert_current_equipment_in_transaction(
+                        &mut tx,
+                        &record,
+                        &node,
+                        &fence,
+                        Some(request.command),
+                        context.1.loop_content_digest(),
+                    )
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                    scope_of(&fence)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?
+                        .1
                 };
-                super::quest_state::committed_actions::advance(
-                    &mut tx, fence.character_id, request.command, action,
-                ).await?;
-            }
-            super::db::house_command_commit_issued(request.command);
-            super::db::commit_semantic_transaction(tx,deadline).await?;
-            Ok(receipt)
-        })).await.finish_receipted_write().await
+                let house_key = if hireling.is_some() {
+                    Some(super::house_hireling::audit::read_key(&mut tx, &fence).await?)
+                } else {
+                    None
+                };
+                if context.1.loop_content_digest() != context.0.source_digest() {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let writer = StashWriter {
+                    fence,
+                    channel,
+                    request: &request,
+                    intent: &intent,
+                    house_key: house_key.as_deref(),
+                };
+                let receipt = if request.intent.action.needs_stash_actions()
+                    && request.access_refusal.is_none()
+                {
+                    match stow::select(&mut tx, fence, &request, context.0, context.1).await? {
+                        Ok(batches) => apply_batch(&mut tx, &writer, batches).await?,
+                        Err(outcome) => writer.write(&mut tx, Err(outcome), 0, 0).await?,
+                    }
+                } else {
+                    let from_ground = match ground.as_ref() {
+                        Some(at) => {
+                            ground::ground_plan(&mut tx, fence, &request, context.0, context.1, at)
+                                .await?
+                        }
+                        None => None,
+                    };
+                    let planned = match from_ground {
+                        Some(planned) => planned,
+                        None => plan(&mut tx, fence, &request, context.0, context.1, None).await?,
+                    };
+                    writer.write(&mut tx, planned, 0, 0).await?
+                };
+                if receipt.outcome == StashOutcome::Committed {
+                    let action = if matches!(request.intent.action, StashAction::Withdraw { .. }) {
+                        CommittedAction::StashWithdrawal
+                    } else {
+                        CommittedAction::StashDeposit
+                    };
+                    super::quest_state::committed_actions::advance(
+                        &mut tx,
+                        fence.character_id,
+                        request.command,
+                        action,
+                    )
+                    .await?;
+                }
+                super::db::house_command_commit_issued(request.command);
+                super::db::commit_semantic_transaction(tx, deadline).await?;
+                Ok(receipt)
+            })
+        })
+        .await
+        .finish_receipted_write()
+        .await
     }
 }
 
@@ -451,11 +584,31 @@ impl StashWriter<'_> {
     ) -> Result<StashReceipt, DurabilityError> {
         let fence = self.fence;
         let (transaction,event,occurred):(String,String,i64)=sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;
-        let outcome = match &planned { Ok(_) => StashOutcome::Committed, Err(outcome) => *outcome };
-        let action = if self.request.intent.action.stow_handle().is_some() {2_i16} else {3};
-        let stowed_quantity = if action == 2 {planned.as_ref().map(|p|p.amount).unwrap_or(0)} else {0};
+        let outcome = match &planned {
+            Ok(_) => StashOutcome::Committed,
+            Err(outcome) => *outcome,
+        };
+        let action = if self.request.intent.action.stow_handle().is_some() {
+            2_i16
+        } else {
+            3
+        };
+        let stowed_quantity = if action == 2 {
+            planned.as_ref().map(|p| p.amount).unwrap_or(0)
+        } else {
+            0
+        };
         let envelope = match &planned {
-            Ok(plan) => Some(audit::encode(fence,self.channel,self.request,plan,&transaction,&event,occurred,self.house_key)?),
+            Ok(plan) => Some(audit::encode(
+                fence,
+                self.channel,
+                self.request,
+                plan,
+                &transaction,
+                &event,
+                occurred,
+                self.house_key,
+            )?),
             Err(_) => None,
         };
         let world = fence.runtime_scope.world_id();
@@ -463,12 +616,16 @@ impl StashWriter<'_> {
             .bind(&transaction).bind(fence.game_session_id.as_bytes().as_slice()).bind(self.request.command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(self.intent).bind(action).bind(outcome as i16).bind(envelope.as_ref().map(|_|event.as_str())).bind(occurred).bind(envelope.as_deref())
             .bind(self.house_key).bind(self.house_key.map(|_|fence.scope_ownership_generation.get().to_string())).bind(batch_ordinal).bind(container_ordinal).bind(encode_receipt_fence(fence)).bind(self.request.wire.as_ref().map(|(_, bytes)| bytes.as_slice())).bind(self.request.wire.as_ref().map(|(kind, _)| i64::from(*kind))).execute(&mut **tx).await?;
         if let Ok(plan) = planned {
-            apply(tx,fence,&plan,action,&transaction).await?;
+            apply(tx, fence, &plan, action, &transaction).await?;
             let envelope = envelope.ok_or(DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_character_stash_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,world_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,9,1,'ECONOMY_LEDGER_RETENTION_V1',encode($3,'hex')::uuid,$4,$4+2592000000,$5,sha256($5),1)")
                 .bind(&event).bind(&transaction).bind(world.as_bytes().as_slice()).bind(occurred).bind(envelope).execute(&mut **tx).await?;
         }
-        Ok(StashReceipt {transaction:uuid_text(&transaction)?,outcome,stowed_quantity})
+        Ok(StashReceipt {
+            transaction: uuid_text(&transaction)?,
+            outcome,
+            stowed_quantity,
+        })
     }
 }
 
@@ -477,22 +634,38 @@ async fn apply_batch(
     writer: &StashWriter<'_>,
     batches: Vec<Vec<stow::StowInput>>,
 ) -> Result<StashReceipt, DurabilityError> {
-    sqlx::query("SAVEPOINT stash_batch").execute(&mut **tx).await?;
+    sqlx::query("SAVEPOINT stash_batch")
+        .execute(&mut **tx)
+        .await?;
     let mut primary: Option<StashReceipt> = None;
     for (ordinal, inputs) in batches.into_iter().enumerate() {
         let planned = stow::plan(tx, writer.fence, inputs).await?;
         if let Err(refusal) = planned {
-            sqlx::query("ROLLBACK TO SAVEPOINT stash_batch").execute(&mut **tx).await?;
+            sqlx::query("ROLLBACK TO SAVEPOINT stash_batch")
+                .execute(&mut **tx)
+                .await?;
             return writer.write(tx, Err(refusal), 0, 0).await;
         }
-        let receipt = writer.write(tx, planned, i16::try_from(ordinal)
-            .map_err(|_| DurabilityError::InvalidStoredState)?, 0).await?;
+        let receipt = writer
+            .write(
+                tx,
+                planned,
+                i16::try_from(ordinal).map_err(|_| DurabilityError::InvalidStoredState)?,
+                0,
+            )
+            .await?;
         // Verify this balance predecessor before a subsequent chunk can advance it.
         // Everything remains in the same transaction and rolls back on any refusal.
-        sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut **tx).await?;
-        sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
+        sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+            .execute(&mut **tx)
+            .await?;
         if let Some(primary) = &mut primary {
-            primary.stowed_quantity = primary.stowed_quantity.checked_add(receipt.stowed_quantity)
+            primary.stowed_quantity = primary
+                .stowed_quantity
+                .checked_add(receipt.stowed_quantity)
                 .filter(|quantity| *quantity <= MAX_STASH_STOW_UNITS)
                 .ok_or(DurabilityError::InvalidStoredState)?;
         } else {
@@ -561,7 +734,9 @@ async fn plan<C: ItemLoopContent>(
             } else {
                 standalone=sqlx::query("SELECT i.definition_family,i.definition_production_key AS definition_key,i.definition_revision_ref AS definition_revision,i.quantity,to_jsonb(i) AS before_item,e.placement_ordinal::text AS ordinal,i.item_instance_id::text AS item, NOT EXISTS(SELECT 1 FROM game_item_bindings WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_tiers WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules WHERE item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules WHERE item_instance_id=i.item_instance_id) AS plain FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND e.parent_item_instance_id=encode($3,'hex')::uuid AND i.world_id=encode($4,'hex')::uuid AND e.world_id=i.world_id AND i.lifecycle=1")
                 .bind(source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-                let Some(row) = standalone.as_ref() else { refuse!(Stale) };
+                let Some(row) = standalone.as_ref() else {
+                    refuse!(Stale)
+                };
                 row
             };
             if !source.try_get::<bool, _>("plain")?
@@ -583,7 +758,9 @@ async fn plan<C: ItemLoopContent>(
             let Some(row) = row else { refuse!(Stale) };
             (definition(&row)?, amount, None)
         }
-        StashAction::Browse | StashAction::StowQuantity { .. } | StashAction::StowMatching(_)
+        StashAction::Browse
+        | StashAction::StowQuantity { .. }
+        | StashAction::StowMatching(_)
         | StashAction::StowContents(_) => refuse!(Rejected),
     };
     if !stowable(native, &definition) {
@@ -730,10 +907,13 @@ async fn apply(
     sqlx::query("INSERT INTO game_character_stash_entries(entry_id,transaction_id,character_id,world_id,definition_key,definition_revision,amount,quantity_before,quantity_after,previous_entry_id) VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8,$9,$10::uuid)")
         .bind(entry).bind(transaction).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(&plan.definition.production_key).bind(&plan.definition.revision_ref).bind(i64::from(plan.amount)).bind(plan.before).bind(after).bind(plan.previous.as_deref()).execute(&mut **tx).await?;
     for (position, line) in plan.lines.iter().enumerate() {
-        let parent = line.get("parent").map(|parent| serde_json::from_value::<Vec<u8>>(parent.clone()))
-            .transpose().map_err(|_| DurabilityError::InvalidStoredState)?;
+        let parent = line
+            .get("parent")
+            .map(|parent| serde_json::from_value::<Vec<u8>>(parent.clone()))
+            .transpose()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
 
-        sqlx::query("INSERT INTO game_character_stash_item_lines(transaction_id,ordinal,item_instance_id,definition_key,definition_revision,quantity,direction,parent_item_instance_id,placement_ordinal,before_item) VALUES($1::uuid,$2,($3->>'item')::uuid,$4,$5,($3->>'count')::bigint,$6,encode($7,'hex')::uuid,($3->>'ordinal')::numeric,$8)")
+        sqlx::query("INSERT INTO game_character_stash_item_lines(transaction_id,ordinal,item_instance_id,definition_key,definition_revision,quantity,direction,parent_item_instance_id,placement_ordinal,before_item,ground_before,ground_actor) VALUES($1::uuid,$2,($3->>'item')::uuid,$4,$5,($3->>'count')::bigint,$6,encode($7,'hex')::uuid,($3->>'ordinal')::numeric,$8,$3->'ground',decode($3->>'actor','hex'))")
             .bind(transaction).bind(i16::try_from(position+1).map_err(|_|DurabilityError::InvalidStoredState)?).bind(line).bind(&plan.definition.production_key).bind(&plan.definition.revision_ref).bind(if action==2 {1_i16}else{2}).bind(parent.as_deref().unwrap_or(&plan.parent)).bind(line.get("before")).execute(&mut **tx).await?;
     }
     if plan.previous.is_none() {
@@ -750,14 +930,17 @@ async fn apply(
                 WHERE item_instance_id=($1->>'item')::uuid RETURNING lifecycle=2")
                 .bind(line).bind(transaction).fetch_one(&mut **tx).await?;
             if retired {
-                let removed = if line["nested"] == true {
+                let removed = if line.get("ground").is_some() && line["nested"] == false {
+                    sqlx::query("DELETE FROM game_item_ground_locations WHERE item_instance_id=($1->>'item')::uuid AND to_jsonb(game_item_ground_locations)=$1->'ground'")
+                     .bind(line).execute(&mut **tx).await?
+                } else if line["nested"] == true {
                     sqlx::query("DELETE FROM game_item_nested_entries WHERE item_instance_id=($1->>'item')::uuid")
                         .bind(line).execute(&mut **tx).await?
                 } else {
                     sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=($1->>'item')::uuid")
                         .bind(line).execute(&mut **tx).await?
                 };
-                if removed.rows_affected()!=1 {
+                if removed.rows_affected() != 1 {
                     return Err(DurabilityError::InvalidStoredState);
                 }
             }
@@ -786,7 +969,10 @@ mod tests {
     fn stash_stow_uses_the_per_balance_unit_limit() {
         let limit = i64::from(MAX_STASH_UNITS);
         assert_eq!(check_stow_capacity(limit - 100, 100), Ok(()));
-        assert_eq!(check_stow_capacity(limit - 99, 100), Err(StashOutcome::AmountLimit));
+        assert_eq!(
+            check_stow_capacity(limit - 99, 100),
+            Err(StashOutcome::AmountLimit)
+        );
     }
 
     #[test]

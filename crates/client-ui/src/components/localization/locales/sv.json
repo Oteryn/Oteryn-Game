@@ -1,4 +1,13 @@
 {
+ "Final warning": "Sista varning",
+ "IP ban": "IP-spärr",
+ "Suggestion only. Staff decide.": "Endast ett förslag. Personalen bestämmer.",
+ "Sanction evasion": "Kringgående av påföljd",
+ "Describe the suspected evasion without sharing private data.": "Beskriv det misstänkta kringgåendet utan att dela privata uppgifter.",
+ "Purchased house items": "Köpta föremål till huset",
+ "Share wheel": "Dela hjul",
+ "Hide wheel": "Dölj hjul",
+ "To see a shared wheel, inspect the player after they grant access and select Share wheel.": "För att se hjulet, inspektera spelaren efter att spelaren gett dig åtkomst och valt Dela hjul.",
  "All charms reset for free.": "Alla charms har återställts gratis.",
  "Connection lost. Trying to reconnect in {}s.": "Anslutningen bröts. Nytt anslutningsförsök om {} s.",
  "Connection lost. Reconnecting…": "Anslutningen bröts. Återansluter…",

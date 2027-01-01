@@ -41,6 +41,7 @@ pub enum Request {
         after: u32,
     },
     /// 1 ask, 2 grant, 3 revoke, 4 allow all, 5 disable allow all, 6 poll requests.
+    /// 7 share wheel with an individual grantee, 8 withdraw that share.
     Permission {
         action: u8,
         target: Option<EntityRef>,
@@ -150,7 +151,7 @@ fn encode_request_for(request: Request, description: bool) -> Result<Vec<u8>> {
             push_message_field(&mut out, 8, &catalogue::encode_query(query))
         }
         Request::Permission { action, target } => {
-            if !(1..=6).contains(&action) || target.is_some() != (action <= 3) {
+            if !(1..=8).contains(&action) || target.is_some() != matches!(action, 1..=3 | 7 | 8) {
                 return bad();
             }
             let mut bytes = Vec::new();
@@ -252,7 +253,8 @@ pub fn decode_request_options(input: &[u8]) -> Result<(Request, bool)> {
                     Ok(())
                 })?;
                 let action = action.ok_or(WireError::Malformed)?;
-                if !(1..=6).contains(&action) || target.is_some() != (action <= 3) {
+                if !(1..=8).contains(&action) || target.is_some() != matches!(action, 1..=3 | 7 | 8)
+                {
                     return bad();
                 }
                 Request::Permission {
@@ -464,6 +466,28 @@ pub fn decode_player_reply(input: &[u8]) -> Result<(Reply, Option<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wheel_grant_is_targeted_and_separate() -> Result<()> {
+        for action in [7, 8] {
+            let request = Request::Permission {
+                action,
+                target: Some(EntityRef {
+                    identity: [7; 16],
+                    generation: 1,
+                }),
+            };
+            assert_eq!(decode_request(&encode_request(request)?)?, request);
+            assert!(
+                encode_request(Request::Permission {
+                    action,
+                    target: None
+                })
+                .is_err()
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn player_description_is_opt_in_bounded_and_success_only() -> Result<()> {
         let request = Request::Player(EntityRef {

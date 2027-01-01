@@ -115,6 +115,18 @@ fn scenario(case: u32) -> TestResult {
             let mut payload = vec![1];
             payload.extend(report::encode_player_report_request(&malformed).map_err(debug)?);
             commands.push((case, payload));
+            let advisory = report::PlayerReportRequest {
+                reason: report::MAX_NAMED_REPORT_REASON,
+                action: 1,
+                comment: "Possible sanction evasion".into(),
+                ..malformed
+            };
+            let mut payload =
+                report::encode_named_rule_violation(&advisory, report::SanctionSuggestion::IpBan)
+                    .map_err(debug)?;
+            commands.push((case, payload.clone()));
+            payload[0] = 6;
+            commands.push((case, payload));
         }
         if case == 6334 {
             commands.push((case, vec![2]));
@@ -135,6 +147,19 @@ fn scenario(case: u32) -> TestResult {
                 let target_hex = format!("{:032x}", u128::from_be_bytes(*target.as_bytes()));
                 assert_eq!(stored, (target_hex, 2));
                 assert_eq!(results.get(1), Some(&(CommandStatus::Rejected, Vec::new())));
+                assert_eq!(results[2].0, CommandStatus::Accepted);
+                let suggested = report::decode_player_report_reply(&results[2].1).map_err(debug)?;
+                assert_eq!(suggested.code, report::PlayerReportCode::Accepted);
+                let advisory: (i16,i16) = sqlx::query_as(
+                    "SELECT reason, sanction_suggestion FROM game_player_reports WHERE report_no=$1"
+                ).bind(i64::try_from(suggested.report)?).fetch_one(&harness.pool).await?;
+                assert_eq!(advisory, (21, 5));
+                assert_eq!(results.get(3), Some(&(CommandStatus::Rejected, Vec::new())));
+                let bans: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_platform_ip_ban_streams")
+                        .fetch_one(&harness.pool)
+                        .await?;
+                assert_eq!(bans, 0);
             }
             6334 => assert_eq!(
                 results,

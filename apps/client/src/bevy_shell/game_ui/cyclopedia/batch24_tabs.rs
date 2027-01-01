@@ -182,6 +182,7 @@ fn answer(tab: Tab) -> TestResult<Vec<u8>> {
                 permanent_prey_slots: 1,
                 prey_wildcards: 3,
                 hirelings: 0,
+                purchased_furniture: None,
             })
             .encode(),
         ),

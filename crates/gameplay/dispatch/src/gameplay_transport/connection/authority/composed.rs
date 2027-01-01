@@ -3626,6 +3626,30 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// MAP-ITEM-REF-1 Part B: command 9's corpse-entry TRANSFER into the main backpack.
+    async fn split_corpse_entry(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        corpse: item_view::ItemKey,
+        entry: item_view::ItemKey,
+    ) -> Result<Result<(), item_move::LoopMoveRefusal>, item_move::CorpsePickupError> {
+        let probe = quest_collections::collect_probe(self, &command);
+        let result=crate::durability::quest_state::collect_outcome::with_collect_probe(
+            probe,oteryn_gameplay_dispatch_items::gameplay_transport::item_ref_admission::split_corpse_entry(
+                &self.items(),actor,command,corpse,entry)
+        ).await;
+        if matches!(result, Ok(Ok(())))
+            && !quest_collections::after_move(self, actor, command).await
+        {
+            return Err(item_move::CorpsePickupError::Transfer(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown,
+                ),
+            ));
+        }
+        result
+    }
+
     async fn take_corpse_entry(
         &self,
         actor: ExactActorRef,

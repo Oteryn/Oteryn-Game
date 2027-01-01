@@ -15,6 +15,14 @@ pub(super) fn render(
     value: &str,
     enabled: bool,
 ) {
+    widgets::label(
+        commands,
+        skins,
+        parent,
+        oteryn_client_ui::tr!(
+            "To see a shared wheel, inspect the player after they grant access and select Share wheel."
+        ),
+    );
     // Spatial actor references are opaque and cannot identify a Character for 6378.
     widgets::label(
         commands,
