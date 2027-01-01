@@ -28,47 +28,6 @@ impl FailedPastes {
     }
 }
 
-/// The pastes that Bevy applies in this frame, with the field as it was before.
-#[derive(Resource, Default)]
-struct Pastes(Vec<Pasted>);
-struct Pasted {
-    field: Entity,
-    text: String,
-    before: String,
-    selected: Option<String>,
-    /// Nothing else changes the text in this frame.
-    alone: bool,
-}
-impl Pasted {
-    fn new(field: Entity, text: String, editor: &EditableText) -> Self {
-        let edited = editor.pending_edits.iter().any(|edit| {
-            edit.is_destructive()
-                && *edit != TextEdit::clear_ime_compose()
-                && *edit != TextEdit::Paste
-        });
-        Self {
-            field,
-            text,
-            before: editor.value().to_string(),
-            selected: editor.editor().selected_text().map(str::to_owned),
-            alone: !edited,
-        }
-    }
-
-    /// Whether the field dropped the paste. The filter of a field can not be asked, so its text
-    /// tells: a paste that was taken stands in it.
-    fn refused(&self, after: &str) -> bool {
-        if self.text.is_empty() {
-            return false;
-        }
-        if self.alone {
-            // The same text pasted over itself changes nothing either.
-            return after == self.before && self.selected.as_ref() != Some(&self.text);
-        }
-        !after.contains(&self.text)
-    }
-}
-
 /// Tells the player why nothing was sent.
 pub fn paste_failed(link: &PlayLink) {
     link.local_persistence_notice(
@@ -81,77 +40,122 @@ pub fn paste_failed(link: &PlayLink) {
 }
 
 pub fn install(app: &mut App) {
-    app.init_resource::<FailedPastes>()
-        .init_resource::<Pastes>()
-        .add_systems(
-            PostUpdate,
-            (
-                watch.before(EditableTextSystems),
-                refused.in_set(EditableTextSystems).after(apply_text_edits),
-            ),
-        );
+    app.init_resource::<FailedPastes>().add_systems(
+        PostUpdate,
+        (forget, apply_pastes.run_if(pasting))
+            .chain()
+            .in_set(EditableTextSystems)
+            .before(apply_text_edits),
+    );
 }
 
-/// Reads the paste ahead of Bevy and leaves the field as it was.
-fn watch(
-    mut failed: ResMut<FailedPastes>,
-    mut pastes: ResMut<Pastes>,
-    mut fields: Query<(Entity, &mut EditableText)>,
-    mut clipboard: Option<ResMut<Clipboard>>,
-) {
+fn forget(mut failed: ResMut<FailedPastes>) {
     failed.0.clear();
-    pastes.0.clear();
-    for (field, mut text) in &mut fields {
-        if text.pending_paste.is_some() {
-            let Some(mut read) = text.pending_paste.take() else {
-                continue;
-            };
-            match read.poll_result() {
-                Some(result) => {
-                    match &result {
-                        Ok(pasted) => pastes.0.push(Pasted::new(field, pasted.clone(), &text)),
-                        Err(_) => failed.0.push(field),
-                    }
-                    text.pending_paste = Some(ClipboardRead::Ready(result));
-                }
-                None => {
-                    text.pending_paste = Some(read);
-                    continue;
-                }
-            }
-        }
-        // A copy or cut before the paste fills the clipboard first.
-        let paste = text
-            .pending_edits
-            .iter()
-            .find(|edit| matches!(edit, TextEdit::Copy | TextEdit::Cut | TextEdit::Paste));
-        if matches!(paste, Some(TextEdit::Paste))
-            && let Some(clipboard) = &mut clipboard
-        {
-            match clipboard.fetch_text().poll_result() {
-                Some(Ok(pasted)) => pastes.0.push(Pasted::new(field, pasted, &text)),
-                Some(Err(_)) => failed.0.push(field),
-                None => {}
-            }
+}
+
+fn pastes(text: &EditableText) -> bool {
+    text.pending_paste.is_some() || text.pending_edits.contains(&TextEdit::Paste)
+}
+
+fn pasting(fields: Query<&EditableText>) -> bool {
+    fields.iter().any(pastes)
+}
+
+/// Applies the edits of each field that pastes, one paste at a time: the filter of a field can not
+/// be asked, so only the text right before and right after a paste tells whether it was taken.
+fn apply_pastes(world: &mut World) {
+    let mut fields = world.query::<(Entity, &mut EditableText)>();
+    // Taken from every field first, so that no step for one field applies the paste of another.
+    let queued: Vec<_> = fields
+        .iter_mut(world)
+        .filter(|(_, text)| pastes(text))
+        .map(|(field, mut text)| {
+            let edits = std::mem::take(&mut text.pending_edits);
+            (field, text.pending_paste.take(), edits)
+        })
+        .collect();
+    for (field, carried, edits) in queued {
+        if refuses(world, field, carried, edits) {
+            world.resource_mut::<FailedPastes>().0.push(field);
         }
     }
 }
 
-/// Finds the pastes that the fields did not take, before anything reads the edited text.
-fn refused(
-    mut failed: ResMut<FailedPastes>,
-    mut pastes: ResMut<Pastes>,
-    fields: Query<&EditableText>,
-) {
-    for pasted in pastes.0.drain(..) {
-        if let Ok(text) = fields.get(pasted.field)
-            && text.pending_paste.is_none()
-            && !text.pending_edits.contains(&TextEdit::Paste)
-            && pasted.refused(&text.value().to_string())
-        {
-            failed.0.push(pasted.field);
+/// Applies the edits up to the last paste and leaves the rest to Bevy. Returns whether a paste
+/// was refused.
+fn refuses(
+    world: &mut World,
+    field: Entity,
+    carried: Option<ClipboardRead>,
+    edits: Vec<TextEdit>,
+) -> bool {
+    let mut refused = false;
+    let mut read = carried;
+    let mut edits = edits.into_iter();
+    loop {
+        if let Some(read) = read.take() {
+            match paste(world, field, read) {
+                Some(taken) => refused |= !taken,
+                // The edits behind it wait with it.
+                None => break,
+            }
+        }
+        match edits.next() {
+            None => break,
+            Some(TextEdit::Paste) => {
+                // A copy or cut before the paste fills the clipboard first.
+                if apply_queued(world, field)
+                    && let Some(mut clipboard) = world.get_resource_mut::<Clipboard>()
+                {
+                    read = Some(clipboard.fetch_text());
+                } else {
+                    queue(world, field, TextEdit::Paste);
+                    break;
+                }
+            }
+            Some(edit) => queue(world, field, edit),
         }
     }
+    for edit in edits {
+        queue(world, field, edit);
+    }
+    refused
+}
+
+fn queue(world: &mut World, field: Entity, edit: TextEdit) {
+    if let Some(mut text) = world.get_mut::<EditableText>(field) {
+        text.queue_edit(edit);
+    }
+}
+
+/// Whether the field has applied all that is queued for it.
+fn apply_queued(world: &mut World, field: Entity) -> bool {
+    world
+        .get::<EditableText>(field)
+        .is_none_or(|text| text.pending_edits.is_empty())
+        || world.run_system_cached(apply_text_edits).is_ok()
+}
+
+/// Pastes into a field without queued edits. Returns whether the field took the text, or `None`
+/// while the clipboard has not answered.
+fn paste(world: &mut World, field: Entity, mut read: ClipboardRead) -> Option<bool> {
+    let result = read.poll_result();
+    let mut text = world.get_mut::<EditableText>(field)?;
+    let pasted = match &result {
+        None => {
+            text.pending_paste = Some(read);
+            return None;
+        }
+        Some(Err(_)) => return Some(false),
+        Some(Ok(pasted)) => pasted.clone(),
+    };
+    let before = text.value().to_string();
+    // The same text pasted over itself changes nothing either.
+    let same = text.editor().selected_text() == Some(pasted.as_str());
+    text.pending_paste = result.map(ClipboardRead::Ready);
+    world.run_system_cached(apply_text_edits).ok()?;
+    let text = world.get::<EditableText>(field)?;
+    Some(pasted.is_empty() || same || text.value().to_string() != before)
 }
 
 #[cfg(test)]

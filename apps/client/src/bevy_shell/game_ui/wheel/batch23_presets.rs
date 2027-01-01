@@ -13,10 +13,15 @@ use crate::{
     },
     native_login::settings_path,
 };
-use bevy::{input::keyboard::Key, ui::InteractionDisabled};
+use bevy::{
+    input::keyboard::Key,
+    text::{EditableText, TextEdit},
+    ui::InteractionDisabled,
+};
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use parts::Cell;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// The slot without a predecessor, "Perk 15".
 const ROOT: usize = 14;
@@ -242,6 +247,61 @@ fn type_on(client: &mut Client) -> TestResult {
     })
 }
 
+/// Letters that come in the frame of Enter belong to the accepted name, and letters that come in
+/// the frame in which the dialog would close keep it open.
+fn type_late(client: &mut Client) -> TestResult {
+    let insert = |client: &mut Client, text: &str| -> TestResult {
+        let field = named(&mut client.app, "Preset name").ok_or("the name")?;
+        client
+            .app
+            .world_mut()
+            .get_mut::<EditableText>(field)
+            .ok_or("the field")?
+            .queue_edit(TextEdit::Insert(text.into()));
+        Ok(())
+    };
+    let accept = |app: &mut App| {
+        button_of(app, Kind::Preset(presets::Action::Accept))
+            .filter(|button| app.world().get::<InteractionDisabled>(*button).is_none())
+    };
+    list_button(client, &presets::Action::New)?;
+    type_name(client, "third")?;
+    client.wait("the name that can be accepted", |app| accept(app).is_some())?;
+    insert(client, "2")?;
+    client.key(KeyCode::Enter, Key::Enter, ButtonState::Pressed)?;
+    client.key(KeyCode::Enter, Key::Enter, ButtonState::Released)?;
+    reads(client, "Current Preset: third2")?;
+    client.wait("the closed dialog", |app| {
+        named(app, "Preset name").is_none()
+    })?;
+
+    list_button(client, &presets::Action::New)?;
+    type_name(client, "fourth")?;
+    client.wait("the name that can be accepted", |app| accept(app).is_some())?;
+    let button = accept(&mut client.app).ok_or("Ok")?;
+    client.app.world_mut().trigger(Activate { entity: button });
+    let end = Instant::now() + Duration::from_secs(60);
+    while client.link()?.wheel_presets_saving() {
+        if Instant::now() > end {
+            return Err("the preset was not written".into());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    insert(client, "2")?;
+    client.wait("the open dialog with the longer name", |app| {
+        named(app, "Preset name")
+            .and_then(|field| app.world().get::<EditableText>(field))
+            .is_some_and(|field| field.value() == "fourth2")
+            && accept(app).is_some()
+    })?;
+    reads(client, "Current Preset: fourth")?;
+    client.click("Ok", accept)?;
+    reads(client, "Current Preset: fourth2")?;
+    client.wait("the closed dialog", |app| {
+        named(app, "Preset name").is_none()
+    })
+}
+
 /// The failure with what the Wheel and the preset file held at that moment.
 fn told(who: &str, error: &dyn std::error::Error, client: &Client, presets: &Path) -> String {
     let wheel = client.link().map(|link| {
@@ -314,6 +374,7 @@ fn a_named_build_is_applied_by_the_next_client() -> TestResult {
 
             let mut client = opened(size).map_err(|error| format!("the last client: {error}"))?;
             type_on(&mut client)
+                .and_then(|()| type_late(&mut client))
                 .map_err(|error| told("the last client", &*error, &client, &presets))?;
         }
         Ok(())

@@ -308,7 +308,7 @@ pub(super) fn values(
                 .set_text(&own.map(|value| value.to_string()).unwrap_or_default());
         }
     }
-    let market = state.by_market(link, chosen.id);
+    let market = link.catalogue_by_market(chosen.id);
     let prices = Prices::read(link, chosen.id, market);
     widgets.text(view.market, &comma(prices.market.unwrap_or(0)));
     let worth = prices.result().unwrap_or(0);

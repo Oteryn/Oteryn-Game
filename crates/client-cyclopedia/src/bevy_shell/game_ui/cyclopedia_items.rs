@@ -28,7 +28,6 @@ use oteryn_client_ui::{
     quick_loot::{Action as LootAction, QuickLootFilterMode as Mode},
 };
 use oteryn_client_ui_bevy as source;
-use std::collections::BTreeSet;
 use widgets::{View, build};
 
 /// OTClient stops an own value at nine digits.
@@ -105,8 +104,6 @@ pub struct State {
     repaint: bool,
     filters: Filters,
     pub chosen: Option<Chosen>,
-    /// Items valued by the market average instead of what a merchant pays.
-    pub market: BTreeSet<u32>,
     notice: String,
 }
 
@@ -171,18 +168,15 @@ fn window(
     if !open {
         return;
     }
-    let market = if state.generation == generation {
-        std::mem::take(&mut state.market)
-    } else {
-        BTreeSet::new()
-    };
+    // A request from before the window closed may still be refused.
+    let left = state.left.take().filter(|_| state.generation == generation);
     let view = build(&mut commands, &skins, generation);
     focus.set(view.categories, FocusCause::Navigated);
     *state = State {
         view: Some(view),
         generation,
         chosen: asked,
-        market,
+        left,
         ..default()
     };
 }
@@ -410,12 +404,9 @@ fn checked(
             if !event.value {
                 return;
             }
-            if *check == Check::Market {
-                state.market.insert(id);
-            } else {
-                state.market.remove(&id);
-            }
-            let prices = Prices::read(&play.link, id, *check == Check::Market);
+            let market = *check == Check::Market;
+            play.link.catalogue_choose_market(id, market);
+            let prices = Prices::read(&play.link, id, market);
             if prices.own.is_none() {
                 play.link
                     .catalogue_choose_price(id, prices.source, prices.result());
@@ -439,18 +430,6 @@ fn checked(
                     definition: id,
                 }
             });
-        }
-    }
-}
-
-impl State {
-    /// The source chosen for the item, also before the last login; behind an own value the one
-    /// chosen on this page.
-    fn by_market(&self, link: &crate::play::PlayLink, id: u32) -> bool {
-        match link.catalogue_price(id).3 {
-            Some(PriceSource::Market) => true,
-            Some(PriceSource::Merchant) => false,
-            _ => self.market.contains(&id),
         }
     }
 }
@@ -496,7 +475,7 @@ fn valued(
     event: On<ValueChange<String>>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
+    state: Res<State>,
     mut fields: Query<&mut EditableText>,
 ) {
     let (Some(play), Some(id)) = (&owner.play, state.chosen.as_ref().map(|chosen| chosen.id))
@@ -506,8 +485,7 @@ fn valued(
     if !guard.allows(event.source) || owner.phase != Phase::Playing {
         return;
     }
-    let by_market = state.by_market(&play.link, id);
-    let prices = Prices::read(&play.link, id, by_market);
+    let prices = Prices::read(&play.link, id, play.link.catalogue_by_market(id));
     let digits: String = event.value.chars().filter(char::is_ascii_digit).collect();
     if digits.is_empty() {
         if prices.own.is_some() {
@@ -527,10 +505,6 @@ fn valued(
         field.editor_mut().set_text(&value.to_string());
     }
     if prices.own != Some(value) {
-        // The own value replaces the source, which counts again once the field is empty.
-        if by_market && !state.market.contains(&id) {
-            state.market.insert(id);
-        }
         play.link
             .catalogue_choose_price(id, PriceSource::Own, Some(value));
     }

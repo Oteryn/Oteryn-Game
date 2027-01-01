@@ -23,6 +23,9 @@ struct Remembered {
     /// The chosen source of each loot price, and its last price.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     loot_prices: BTreeMap<u32, (String, Option<u64>)>,
+    /// The items whose source behind an own value is the market.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    loot_market: BTreeSet<u32>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     supply_prices: BTreeMap<u32, u64>,
 }
@@ -66,6 +69,7 @@ impl PlayLink {
                     (*item, (format!("{source:?}"), price))
                 })
                 .collect(),
+            loot_market: panel.loot_market.clone(),
             supply_prices: panel.supply_prices.clone(),
         };
         serde_json::to_value(settings).ok()
@@ -114,6 +118,7 @@ impl PlayLink {
                 prices.insert(item, price);
             }
         }
+        panel.loot_market.extend(saved.loot_market);
         panel.supply_prices.extend(saved.supply_prices);
     }
 }

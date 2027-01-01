@@ -69,7 +69,16 @@ pub fn set_item_price(panel: &mut super::Panel, item: &str, price: &str) -> bool
     }
     prices.insert(item, price);
     if panel.tool != super::Tool::Supply {
-        panel.loot_sources.insert(item, super::PriceSource::Own);
+        // The own value covers the source, which counts again once the value is gone.
+        match panel.loot_sources.insert(item, super::PriceSource::Own) {
+            Some(super::PriceSource::Market) => {
+                panel.loot_market.insert(item);
+            }
+            Some(super::PriceSource::Merchant) => {
+                panel.loot_market.remove(&item);
+            }
+            _ => {}
+        }
     }
     if !panel.capabilities.party_interval {
         panel.party.clear();

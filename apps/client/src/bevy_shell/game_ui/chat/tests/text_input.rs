@@ -607,3 +607,91 @@ fn a_paste_that_is_too_long_does_not_send_the_old_draft() -> TestResult {
     }
     Ok(())
 }
+
+/// Ctrl+V twice in one slow frame: the field has room for the first paste only. The clipboard of
+/// a machine without a screen refuses both.
+#[test]
+fn a_second_paste_that_is_refused_in_one_frame_sends_nothing() -> TestResult {
+    use bevy::text::TextEdit;
+    let (mut app, editor, mut commands) = app()?;
+    {
+        let mut text = app
+            .world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?;
+        text.editor_mut().set_text(&"x".repeat(100));
+        text.max_characters = Some(255);
+        for edit in [
+            TextEdit::SelectAll,
+            TextEdit::Copy,
+            TextEdit::TextEnd(false),
+            TextEdit::Paste,
+            TextEdit::Paste,
+        ] {
+            text.queue_edit(edit);
+        }
+    }
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        sent(&mut commands).is_none(),
+        "a text without the paste was sent"
+    );
+    let owner = app.world().non_send::<HostOwner>();
+    let feedback = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .feedback;
+    assert!(feedback.is_some_and(|text| text.contains("Could not paste")));
+    Ok(())
+}
+
+/// Typing in the frame of a paste does not hide whether the field took it: a refused text that
+/// the line already has, and a taken one that loses its last letter again.
+#[test]
+fn a_paste_with_other_edits_in_its_frame_is_judged_by_itself() -> TestResult {
+    use bevy::text::TextEdit;
+    let long = "x".repeat(128);
+    for (draft, pasted, edit, expected) in [
+        (
+            long.as_str(),
+            long.as_str(),
+            TextEdit::Insert("y".into()),
+            None,
+        ),
+        ("hell", "o you", TextEdit::Backspace, Some("hello yo")),
+    ] {
+        let (mut app, editor, mut commands) = app()?;
+        {
+            let mut text = app
+                .world_mut()
+                .get_mut::<EditableText>(editor)
+                .ok_or("editor")?;
+            text.editor_mut().set_text(draft);
+            text.max_characters = Some(255);
+            text.queue_edit(TextEdit::TextEnd(false));
+        }
+        app.update();
+        let mut text = app
+            .world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?;
+        text.pending_paste = Some(bevy::clipboard::ClipboardRead::Ready(Ok(pasted.into())));
+        text.queue_edit(edit);
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        for _ in 0..3 {
+            app.update();
+        }
+        let said = sent(&mut commands).and_then(|intent| match intent {
+            ChatIntent::Say { text, .. } => Some(text),
+            _ => None,
+        });
+        assert_eq!(said.as_deref(), expected);
+    }
+    Ok(())
+}

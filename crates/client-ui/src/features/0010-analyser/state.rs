@@ -80,6 +80,8 @@ pub struct Panel {
     pub supply_quote_refusals: u8,
     pub npc_prices_pending: Vec<u32>,
     pub loot_sources: std::collections::BTreeMap<u32, super::PriceSource>,
+    /// Items whose source behind an own value is the market.
+    pub loot_market: std::collections::BTreeSet<u32>,
     pub loot_prices: std::sync::Arc<std::collections::BTreeMap<u32, u64>>,
     pub price_input: [String; 2],
     pub omitted_items: u64,
@@ -117,6 +119,7 @@ impl Panel {
             loot_tracked: tracked,
             loot_only_tracked: self.loot_only_tracked,
             loot_sources: std::mem::take(&mut self.loot_sources),
+            loot_market: std::mem::take(&mut self.loot_market),
             loot_prices: std::mem::take(&mut self.loot_prices),
             supply_prices: std::mem::take(&mut self.supply_prices),
             ..Self::default()

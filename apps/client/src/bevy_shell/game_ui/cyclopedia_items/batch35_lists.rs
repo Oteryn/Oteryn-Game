@@ -71,6 +71,12 @@ fn list_goes_on(client: &mut Client) -> TestResult {
             .map(|field| field.value().to_string());
         row(app, "Blade 1").is_some() && field.as_deref() == Some("bl")
     })?;
+    to_the_end(client)?;
+    assert_eq!(request(client, "next page")?, browse(10, 0, "bl")?);
+    Ok(())
+}
+
+fn to_the_end(client: &mut Client) -> TestResult {
     for _ in 0..60 {
         if row(&mut client.app, "Blade 10").is_some() {
             break;
@@ -78,7 +84,6 @@ fn list_goes_on(client: &mut Client) -> TestResult {
         let list = |app: &mut App| named(app, "cyclopedia.items.list");
         client.wheel_over("the item list", list, -1.)?;
     }
-    assert_eq!(request(client, "next page")?, browse(10, 0, "bl")?);
     Ok(())
 }
 
@@ -113,6 +118,46 @@ fn a_list_goes_on_after_the_player_returns_to_it_before_a_refusal() -> TestResul
             list_goes_on(&mut client)?;
         }
         Ok(())
+    })
+}
+
+/// The window closes while a second search is on its way and is open again when its refusal
+/// comes.
+#[test]
+fn a_list_goes_on_after_the_window_closed_before_a_refusal() -> TestResult {
+    scenario(|| {
+        let mut client = tab(SIZES[0])?;
+        blades_listed(&mut client)?;
+        search_for(&mut client, "plate")?;
+        assert_eq!(request(&mut client, "search")?, browse(0, 0, "plate")?);
+        client.link()?.item_catalogue_set_open(false);
+        client.wait("the closed window", |app| named(app, SEARCH).is_none())?;
+        client.link()?.item_catalogue_open();
+        client.wait("the window", |app| named(app, SEARCH).is_some())?;
+        respond(&client, CommandStatus::Rejected, Vec::new())?;
+        search_for(&mut client, "bl")?;
+        client.wait("the list", |app| row(app, "Blade 1").is_some())?;
+        to_the_end(&mut client)?;
+        // The first blade is chosen again, so its details may come before the next page.
+        for _ in 0..3 {
+            let asked = request(&mut client, "next page")?;
+            if asked == browse(10, 0, "bl")? {
+                return Ok(());
+            }
+            assert!(
+                matches!(
+                    asked,
+                    Request::Catalogue(1)
+                        | Request::CatalogueQuery(catalogue::Query::Drops {
+                            reference: 1,
+                            after: 0
+                        })
+                ),
+                "{asked:?}"
+            );
+            reply(&client, vec![item(1, "Blade 1", &[("Attack", "35")])])?;
+        }
+        Err("no next page".into())
     })
 }
 

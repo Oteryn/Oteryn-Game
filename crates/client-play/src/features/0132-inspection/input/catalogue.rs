@@ -50,6 +50,27 @@ impl PlayLink {
         let mailbox = lock(&self.mailbox);
         mailbox.catalogue_price(item)
     }
+    /// Whether the market values the item, or would without its own value.
+    #[cfg(bevy_shell)]
+    pub fn catalogue_by_market(&self, item: u32) -> bool {
+        use oteryn_client_ui::analyser::PriceSource;
+        let analyser = &lock(&self.mailbox).analyser;
+        match analyser.loot_sources.get(&item) {
+            Some(PriceSource::Market) => true,
+            Some(PriceSource::Merchant) => false,
+            _ => analyser.loot_market.contains(&item),
+        }
+    }
+    /// Chooses what values the item once it has no own value.
+    #[cfg(bevy_shell)]
+    pub fn catalogue_choose_market(&self, item: u32, market: bool) {
+        let chosen = &mut lock(&self.mailbox).analyser.loot_market;
+        if market {
+            chosen.insert(item);
+        } else {
+            chosen.remove(&item);
+        }
+    }
     /// Values an item in the loot analyser. A source without a price leaves the item without
     /// one until the source reports it.
     #[cfg(bevy_shell)]

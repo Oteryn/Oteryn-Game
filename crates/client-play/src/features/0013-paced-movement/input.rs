@@ -13,6 +13,17 @@ const SAME_WALK: Duration = Duration::from_millis(600);
 /// How many raised items a tile needs before a step from it can climb over what blocks the way.
 const CLIMB_ITEMS: u8 = 3;
 
+/// The blocked tiles from which the server takes the player elsewhere: the cliff and the cave of
+/// the Waterfall, and the two dives of Within the Tides. They look like a wall here, and the
+/// server forecasts no step onto them, so the client has to ask.
+const SCRIPTED_STEPS: [(i16, i32, i32); 5] = [
+    (5, 32966, 32626),
+    (7, 32968, 32629),
+    (8, 32967, 32630),
+    (7, 33743, 32778),
+    (7, 33884, 32741),
+];
+
 impl PlayView {
     fn own_forecast(&self) -> Option<&oteryn_session::WorldSpatialEntity> {
         self.appearances
@@ -146,7 +157,7 @@ impl PlayView {
     /// Whether the client itself sees that no step goes `direction`: a creature stands there, or
     /// the server forecasts none and an object does. The forecast is as old as the player's last
     /// step, so a creature that came since closes a way it still shows. Raised items under the
-    /// player may let it climb.
+    /// player may let it climb, and a few blocked tiles lead elsewhere.
     pub(in crate::play) fn step_blocked(&self, direction: StepDir) -> bool {
         let Some(own) = self.own_forecast() else {
             return false;
@@ -158,6 +169,7 @@ impl PlayView {
             return false;
         }
         let to = direction.from(self.own);
+        let tile = (self.floor, to.x, to.y);
         let world = self.local.world();
         let raised = world
             .raised_items
@@ -165,7 +177,8 @@ impl PlayView {
         raised.is_none_or(|raised| *raised < CLIMB_ITEMS)
             && (self.creature_on(to)
                 || oteryn_client_ui::actor_motion::forecast(own, direction).is_none()
-                    && world.blocked_tiles.contains(&(self.floor, to.x, to.y)))
+                    && world.blocked_tiles.contains(&tile)
+                    && !SCRIPTED_STEPS.contains(&tile))
     }
 
     /// A monster or an NPC of the own floor on `tile`. Players may share a tile.
@@ -271,4 +284,61 @@ impl PlayView {
         }
         Ok(())
     }
+}
+
+/// Every blocked tile that the server answers with a teleport is asked for, and no other one
+/// (`blocked_step_destination` of `oteryn-gameplay-dispatch-quests`).
+#[cfg(test)]
+#[test]
+fn the_scripted_steps_are_those_of_the_content() -> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::Value;
+    fn positions(value: &Value, keys: &[&str], found: &mut std::collections::BTreeSet<[i64; 3]>) {
+        match value {
+            Value::Object(fields) => {
+                if let Some(key) = fields.get("key").and_then(Value::as_str)
+                    && keys.contains(&key)
+                    && let Some(at) = value.pointer("/selector/position")
+                    && let [Some(x), Some(y), Some(floor)] =
+                        ["x", "y", "floor"].map(|axis| at.get(axis).and_then(Value::as_i64))
+                {
+                    found.insert([-floor, x, y]);
+                }
+                for field in fields.values() {
+                    positions(field, keys, found);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    positions(item, keys, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let quests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/quests");
+    let read = |file: &str| -> Result<Value, Box<dyn std::error::Error>> {
+        Ok(serde_json::from_slice(&std::fs::read(quests.join(file))?)?)
+    };
+    let routes = read("callback-routes.json")?;
+    let names = read("native-mechanics/callback-identities.json")?;
+    let keys: Vec<&str> = routes["waterfalls"]
+        .as_array()
+        .ok_or("waterfalls")?
+        .iter()
+        .chain([&names["reef_dive"], &names["pearl_dive"]])
+        .filter_map(Value::as_str)
+        .collect();
+    let mut found = std::collections::BTreeSet::new();
+    for file in [
+        "shared-access-callbacks.json",
+        "authored-bindings/within_the_tides_journey.json",
+    ] {
+        positions(&read(file)?, &keys, &mut found);
+    }
+    let asked: std::collections::BTreeSet<[i64; 3]> = SCRIPTED_STEPS
+        .map(|(floor, x, y)| [i64::from(floor), i64::from(x), i64::from(y)])
+        .into();
+    assert_eq!(found, asked);
+    assert_eq!(found.len(), keys.len());
+    Ok(())
 }

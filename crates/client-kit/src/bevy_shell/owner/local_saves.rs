@@ -25,14 +25,17 @@ impl HostOwner {
 
     pub(super) fn flush_local_saves(&mut self) {
         self.retire_play();
-        self.remembered.retry();
         let deadline = Instant::now() + SAVE_FLUSH_TIMEOUT;
         loop {
             self.poll_retired_minimaps();
             if let Some(error) = self.settings.poll_background_save().error {
                 eprintln!("{error}");
             }
-            if self.retired_minimaps.is_empty() && !self.settings.local_preference_writes_pending()
+            // Any other failed write does not hold the end of the game.
+            let busy = self.remembered.retry_busy();
+            if !busy
+                && self.retired_minimaps.is_empty()
+                && !self.settings.local_preference_writes_pending()
             {
                 return;
             }
