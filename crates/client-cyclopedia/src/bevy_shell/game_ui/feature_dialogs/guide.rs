@@ -456,6 +456,9 @@ mod tests {
                 .non_send_mut::<HostOwner>()
                 .configure_test_web_link(config)
         );
+        // In play the page is that of the Platform the player signed in to.
+        app.world_mut().non_send_mut::<HostOwner>().phase =
+            crate::bevy_shell::owner::Phase::Playing;
         app.world_mut().trigger(Activate { entity: link });
         let destination = received.recv_timeout(std::time::Duration::from_secs(3))?;
         assert!(

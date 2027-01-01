@@ -585,7 +585,7 @@ fn the_tracker_asks_for_no_creature_key() -> TestResult {
     reply(&mut app, &outbox, &tracker(false, &[]))?;
     assert_eq!(
         window_texts(&mut app, false),
-        ["Bestiary Tracker", "...", "×"]
+        ["Bestiary Tracker", "...", "»", "×"]
     );
     click(&mut app, false, &Action::Menu)?;
     let fields = app

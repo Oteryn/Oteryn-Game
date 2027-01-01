@@ -626,7 +626,10 @@ fn each_offer_slot_looks_at_its_own_side_and_displays_server_description() -> Te
 fn trade_contents_decode_render_and_indexed_inspection_use_the_retained_snapshot() -> TestResult {
     let (mut app, mut commands, outbox) = app()?;
     super::super::item_details::install(&mut app);
+    // The partner has offered nothing yet, so the offered item is looked at by its number too.
     let mut state = panel().state.ok_or("state")?;
+    state.phase = 1;
+    state.counter = None;
     let root = state.own.ok_or("own")?;
     state.contents[0] = vec![
         player_trade::ContentsItem {

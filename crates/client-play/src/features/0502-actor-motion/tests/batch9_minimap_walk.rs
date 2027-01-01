@@ -10,9 +10,9 @@ mod batch21_minimap_marks;
 const GROUNDS: [u16; 5] = [106, 231, 351, 369, 356];
 /// A wall, whose map colour covers that of the ground.
 const WALL: u16 = 1_081;
-/// The minimap at its first zoom: 31 x 25 tiles of 4 pixels with the player in the middle.
-const CELLS: [i32; 2] = [31, 25];
-const MIDDLE: [i32; 2] = [15, 12];
+/// The minimap at its first zoom: 31 x 29 tiles of 4 pixels with the player in the middle.
+const CELLS: [i32; 2] = [31, 29];
+const MIDDLE: [i32; 2] = [15, 14];
 const CELL_PX: f32 = 4.;
 const BLACK: [u8; 3] = [0; 3];
 

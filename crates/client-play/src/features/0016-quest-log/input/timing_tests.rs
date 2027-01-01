@@ -1,7 +1,7 @@
 use super::*;
 use crate::play::{Outbox, play_channel};
 use oteryn_client_runtime::quest_log::{
-    QuestLine, QuestLog, QuestLogView, QuestMission, QuestState,
+    QuestLine, QuestListEntry, QuestLog, QuestLogView, QuestMission, QuestState,
 };
 use oteryn_session::{CommandStatus, GatedCommandResult};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -22,6 +22,17 @@ fn opened() -> (PlayLink, UnboundedReceiver<PlayCommand>, Outbox) {
     });
     link.quest_set_open(true);
     (link, commands, outbox)
+}
+
+/// The journal lists the quests 1 to 3.
+fn listed(link: &PlayLink) {
+    lock(&link.mailbox).quest.state.list = (1..=3)
+        .map(|quest_index| QuestListEntry {
+            quest_index,
+            name: format!("Quest {quest_index}"),
+            completed: false,
+        })
+        .collect();
 }
 
 fn acknowledge(outbox: &Outbox) {
@@ -140,6 +151,7 @@ fn a_second_click_takes_back_the_tracking_that_still_waits() {
 #[test]
 fn a_third_quick_journal_request_waits_instead_of_being_refused() {
     let (link, mut commands, outbox) = opened();
+    listed(&link);
     for quest_index in [1, 2] {
         assert!(link.quest_request(&QuestLogQuery::Quest { quest_index }));
         assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
@@ -184,6 +196,7 @@ fn removing_all_quests_takes_the_mission_on_its_way_with_it() {
 fn a_waiting_journal_list_does_not_close_the_quest_chosen_after_it()
 -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut commands, outbox) = opened();
+    listed(&link);
     assert!(link.quest_request(&QuestLogQuery::Quest { quest_index: 1 }));
     assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
     PlayLink::read_quest_list(

@@ -88,10 +88,7 @@ mod tests {
             stood < stood_before / 10,
             "the player still stood {stood} ms"
         );
-        assert!(
-            took < before + u32::try_from(STEP).unwrap_or(STEP),
-            "{took} ms, not {before}"
-        );
+        assert!(took < before + STEP, "{took} ms, not {before}");
     }
 
     #[test]
