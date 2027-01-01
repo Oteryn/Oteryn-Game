@@ -160,6 +160,7 @@ pub fn project(
     if previous.0.as_ref().map(|snapshot| snapshot.generation) != Some(generation) {
         ui.windows.clear();
     }
+    super::menu_memory::follow(&mut ui, &owner, play);
     play.link.container_refresh_pages();
     open_backpack(&mut ui, play, generation);
     let containers = play.link.container_panel();

@@ -14,6 +14,7 @@ pub mod drag_picture;
 mod drop_target;
 pub mod expiry;
 pub mod extras;
+pub mod menu_memory;
 mod presentation;
 pub mod slot_click;
 pub mod sort_menu;
@@ -192,6 +193,8 @@ pub struct InventoryUi {
     pub sort_seeded: Option<(u64, bool)>,
     /// The play session whose main backpack was opened as its own window.
     pub backpack_opened: Option<u64>,
+    /// The choices of the container menu in this play session.
+    pub choices: Option<menu_memory::Session>,
 }
 impl InventoryUi {
     /// The presentation state of an open container window.
@@ -199,9 +202,10 @@ impl InventoryUi {
         &mut self,
         view: &oteryn_session::container_tree::ContainerView,
     ) -> &mut presentation::Window {
+        let choices = self.choices();
         self.windows
             .entry(view.view_id)
-            .or_insert_with(|| presentation::Window::new(view))
+            .or_insert_with(|| presentation::Window::new(view, choices))
     }
 }
 #[derive(Component, Clone, Copy)]
