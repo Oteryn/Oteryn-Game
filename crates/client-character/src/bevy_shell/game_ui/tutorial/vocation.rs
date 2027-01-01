@@ -238,7 +238,7 @@ fn project(
         commands.entity(retry).add_child(caption);
         commands.entity(root).add_child(retry);
     }
-    if panel.pending {
+    if panel.pending && choices(&panel).is_empty() {
         let waiting = commands
             .spawn(source::text(
                 tr!("Waiting for the server"),
@@ -673,6 +673,13 @@ mod tests {
         };
         app.update();
         assert_eq!(preset(&app), "Default", "the server has not answered");
+        let waiting = tr!("Waiting for the server");
+        assert!(
+            !(app.world_mut().query::<&Text>())
+                .iter(app.world())
+                .any(|text| text.0 == waiting),
+            "the window grew below the five choices"
+        );
         let taken = oteryn_session::tutorial_vocation::Observation {
             offered: false,
             chosen: 4,

@@ -521,7 +521,12 @@ pub fn button(
     kind: Kind,
     text: &str,
 ) -> Entity {
-    let disabled = !affordable(panel, &kind);
+    let waits = panel.pending.is_some()
+        && !matches!(
+            kind,
+            Kind::ToggleTracker | Kind::Store | Kind::Close | Kind::Cancel
+        );
+    let disabled = waits || !affordable(panel, &kind);
     let footer = matches!(
         kind,
         Kind::ToggleTracker | Kind::Store | Kind::Refresh | Kind::Close
