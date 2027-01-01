@@ -71,17 +71,25 @@ fn podiums(panel: &oteryn_client_ui::house_podium::Panel, picked: &str) -> (Vec<
 }
 
 /// The bosses and creatures the client knows by key: a boss may stand on a podium from its
-/// second stage on, and of the Bestiary only the creature opened last is named by its key.
+/// second stage on, a creature once its Bestiary entry is complete. The Bestiary names the key of
+/// a creature only when its page is opened.
 fn creatures(link: &PlayLink, picked: &str) -> Vec<Row> {
     let bosses = link.boss_encounter_panel().catalogue;
-    let opened = link.charm_progression_panel().catalogue.detail_card;
-    let opened = opened.and_then(|card| Some((card.tracker_key?, card.name)));
+    let bestiary = link.charm_progression_panel();
+    let progress = bestiary.reply.iter().flat_map(|reply| &reply.bestiary);
+    let completed = progress
+        .filter(|entry| entry.is_complete())
+        .filter_map(|entry| {
+            let race = u16::try_from(entry.race.get()).ok()?;
+            let key = bestiary.catalogue.tracker_keys.get(&race)?;
+            Some((key.clone(), bestiary.catalogue.name(race)?.to_owned()))
+        });
     let mut known: Vec<(String, String)> = bosses
         .into_iter()
         .flat_map(|page| page.entries)
         .filter(|boss| boss.kills >= boss.thresholds[1])
         .map(|boss| (boss.key, boss.name))
-        .chain(opened)
+        .chain(completed)
         .collect();
     known.sort_by(|a, b| a.1.cmp(&b.1));
     known

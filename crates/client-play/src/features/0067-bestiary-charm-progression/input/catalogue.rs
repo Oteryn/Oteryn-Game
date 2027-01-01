@@ -170,6 +170,61 @@ pub(in crate::play) fn apply_index(
     true
 }
 
+/// Asks for the identity of a creature whose loot was asked for. It runs beside the player's own
+/// requests and never blocks them.
+fn load_key(panel: &mut Panel, commands: &UnboundedSender<PlayCommand>, race: u16) {
+    let catalogue = &mut panel.catalogue;
+    if catalogue.tracker_keys.contains_key(&race) || catalogue.keys_pending.contains(&race) {
+        return;
+    }
+    let request = wire::Request {
+        after: 0,
+        race,
+        category: 0,
+    };
+    if let Ok(payload) = wire::encode_tracker_detail_request(request)
+        && commands
+            .send(PlayCommand::Feature(FeatureCommand {
+                capability: 67,
+                kind: COMMAND_TYPE_CHARM_PROGRESSION,
+                payload,
+            }))
+            .is_ok()
+    {
+        catalogue.keys_pending.insert(race);
+    }
+}
+
+/// Ends the request for a creature's identity that this command made; false for every other
+/// command. Without an answer the creature asks again when it is opened the next time.
+pub(in crate::play) fn key_ended(
+    panel: &mut Panel,
+    command: &FeatureCommand,
+    result: Option<&GatedCommandResult>,
+) -> bool {
+    if command.kind != COMMAND_TYPE_CHARM_PROGRESSION
+        || !wire::requests_tracker_detail(&command.payload)
+    {
+        return false;
+    }
+    let Ok(request) = wire::decode_request(&command.payload) else {
+        return false;
+    };
+    let catalogue = &mut panel.catalogue;
+    if !catalogue.keys_pending.remove(&request.race) {
+        return false;
+    }
+    let page = result
+        .filter(|result| crate::play::feature_0115_mail::protocol::accepted(result))
+        .and_then(|result| wire::decode_page(&result.payload).ok());
+    for card in page.into_iter().flat_map(|page| page.cards) {
+        if let Some(key) = card.tracker_key.filter(|_| card.race == request.race) {
+            catalogue.tracker_keys.insert(card.race, key);
+        }
+    }
+    true
+}
+
 /// Ends a page of the creature list that got no answer. An unanswered page counts as a try, so
 /// the open window cannot ask for it for ever. False for every other request.
 pub(in crate::play) fn index_dropped(
@@ -279,6 +334,9 @@ fn submit(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, race: 
     {
         panel.catalogue.animus_pending = Some(request);
     }
+    if after == 0 && drops_requested && tracker_selected {
+        load_key(panel, commands, race);
+    }
 }
 
 pub(in crate::play) fn apply(
@@ -348,6 +406,9 @@ pub(in crate::play) fn apply(
         text_rows(&card.detail)
     };
     panel.catalogue.names.insert(card.race, card.name.clone());
+    if let Some(key) = &card.tracker_key {
+        (panel.catalogue.tracker_keys).insert(card.race, key.clone());
+    }
     panel.catalogue.next_loot = page.next.filter(|_| stage >= 1);
     if request.after > 0 {
         // A later part repeats the values of the first one and adds only loot.

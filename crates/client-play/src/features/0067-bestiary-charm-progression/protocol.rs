@@ -84,6 +84,7 @@ pub(in crate::play) fn apply(
         return;
     }
     if super::input::catalogue::apply_index(panel, command, result)
+        || super::input::catalogue::key_ended(panel, command, Some(result))
         || super::input::selector::apply(panel, command, result)
     {
         return;
