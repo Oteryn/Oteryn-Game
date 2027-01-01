@@ -91,12 +91,13 @@ impl ModalGuard<'_, '_> {
     pub fn locks_input(&self) -> bool {
         self.active().is_some_and(|active| self.locks_with(&active))
     }
-    /// Whether an ordinary window takes the whole input for now: a hotkey page asks for a key.
+    /// Whether a window on the screen asks for the key of an action.
     pub fn waits_for_key(&self) -> bool {
-        self.dom
-            .modals
-            .iter()
-            .any(|(entity, _, locks)| locks && self.dom.visible(entity))
+        let locking = self.dom.modals.iter().filter(|(.., locks)| *locks);
+        locking
+            .map(|(entity, ..)| entity)
+            .chain(&self.captures)
+            .any(|entity| self.dom.visible(entity))
     }
     /// Whether any window or dialog is open: an unfocused Escape and Enter belong to it.
     pub fn window_open(&self) -> bool {

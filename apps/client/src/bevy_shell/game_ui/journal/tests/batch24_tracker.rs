@@ -211,7 +211,11 @@ fn a_tracked_mission_shows_its_progress_in_place_of_the_old_text() -> TestResult
             })?;
             client.click("the quest tracker button", tracker_button)?;
             answer_list(&mut client)?;
+            // The journal leaves the spells, which share its window.
+            client.link()?.spellbook_set_open(true);
+            client.app.update();
             client.click_scrolled("Open quest journal", journal_button)?;
+            assert!(!client.link()?.spellbook_window_open());
             answer_list(&mut client)?;
 
             let mut pairs: Vec<_> = TRACKED.map(|quest| (quest, 1)).collect();

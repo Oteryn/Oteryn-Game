@@ -518,10 +518,13 @@ fn activate(
                 play.link.quest_close_tracker();
             }
         }
+        // The journal shows the quests and the spells in one window.
         Control::Journal => {
+            play.link.spellbook_set_open(false);
             play.link.open_quest_log(true);
         }
         Control::Mission(q, m) => {
+            play.link.spellbook_set_open(false);
             play.link.quest_open_tracked_mission(q, m);
         }
     }

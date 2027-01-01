@@ -28,13 +28,12 @@ pub(super) fn activate(
     mut manager: ResMut<toolbar::Manager>,
 ) {
     // Ordinary windows stay open together: the toolbar opens another over them.
-    let beside = windows.only_windows()
-        && !modal.waits_for_key()
-        && controls.get(event.entity).is_ok_and(|control| {
-            !matches!(control, Control::Options)
-                && TOOLBAR.iter().any(|entry| entry.1.id() == control.id())
-        });
-    if !beside && !modal.allows(event.entity) {
+    let opens = controls.get(event.entity).is_ok_and(|control| {
+        !matches!(control, Control::Options)
+            && TOOLBAR.iter().any(|entry| entry.1.id() == control.id())
+    });
+    let beside = opens && windows.only_windows();
+    if opens && modal.waits_for_key() || !beside && !modal.allows(event.entity) {
         return;
     }
     if let Ok(control) = controls.get(event.entity) {

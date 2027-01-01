@@ -491,9 +491,8 @@ fn activate(
     let beside = matches!(
         button,
         ControlButton::Grid(_) | ControlButton::Extra(_) | ControlButton::Store
-    ) && windows.only_windows()
-        && !modal.waits_for_key();
-    if !beside && !modal.allows(event.entity) {
+    ) && windows.only_windows();
+    if modal.waits_for_key() || !beside && !modal.allows(event.entity) {
         return;
     }
     if super::closing::close(&mut owner, &mut manager, &windows, *button) {
