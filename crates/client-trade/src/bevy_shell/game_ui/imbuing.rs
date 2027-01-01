@@ -19,6 +19,7 @@ use super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
+    dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
 };
 use crate::play::feature_0068_imbue::input::ImbueViewAction;
@@ -138,10 +139,14 @@ pub struct State {
     pub generation: u64,
     pub serial: u64,
     pub panel: Option<ImbuePanel>,
+    /// What the window shows of `panel`.
+    pub drawn: Option<ImbuePanel>,
     pub notice: Option<&'static str>,
     pub items: Vec<ItemEntry>,
     pub selection: Selection,
     pub root: Option<Entity>,
+    /// The window in the overlay; it stays while its content is drawn again.
+    pub frame: Option<Entity>,
     pub dirty: bool,
     /// The last operation succeeded; the window says so until the next action.
     pub succeeded: bool,
@@ -149,7 +154,12 @@ pub struct State {
 pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(
         Update,
-        (escape.after(crate::bevy_shell::input::RouteInput), project).chain(),
+        (
+            escape.after(crate::bevy_shell::input::RouteInput),
+            project,
+            wait,
+        )
+            .chain(),
     );
 }
 fn escape(
@@ -271,6 +281,30 @@ pub fn offer_rows(panel: &ImbuePanel, base_type: Option<u8>) -> Vec<(usize, Stri
         })
         .collect()
 }
+/// The panel as the window shows it. A question on its way changes nothing under slots that are
+/// already there; `wait` stops the buttons.
+fn displayed(panel: &ImbuePanel) -> ImbuePanel {
+    let mut shown = panel.clone();
+    shown.details_attempted = false;
+    shown.tracker_open = false;
+    shown.equipment = default();
+    shown.tracker_minutes.clear();
+    shown.tracker_hidden = default();
+    if shown.window.is_some() {
+        shown.pending = false;
+        shown.feedback = shown
+            .feedback
+            .filter(|feedback| !super::shared::says_waiting(feedback));
+    }
+    shown
+}
+/// The buttons that ask the server wait for its last answer.
+fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Control>) {
+    let pending = state.panel.as_ref().is_some_and(|panel| panel.pending);
+    hold(&mut commands, &controls, |control| {
+        pending && !matches!(control.kind, Kind::Close | Kind::Tracker | Kind::Cancel)
+    });
+}
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -320,14 +354,17 @@ fn project(
                 .succeeded
                 .then(|| localized("Imbuement operation succeeded.", "Operacja się powiodła."))
         });
+    let drawn = panel.as_ref().map(displayed);
     if state.generation == owner.generation()
         && state.polish == polish()
-        && state.panel == panel
+        && state.drawn == drawn
         && state.notice == notice
         && state.items == items
         && state.selection.carried == carried
         && !state.dirty
     {
+        // The controls act on what the server said last.
+        state.panel = panel;
         return;
     }
     if state.generation != owner.generation()
@@ -351,27 +388,40 @@ fn project(
     {
         state.selection.confirmation = None;
     }
-    if let Some(root) = state.root.take() {
+    if (panel.is_none() || state.generation != owner.generation() || state.polish != polish())
+        && let Some(root) = state.root.take()
+    {
         commands.entity(root).despawn();
+        state.frame = None;
     }
     state.generation = owner.generation();
     state.serial = state.serial.saturating_add(1);
     state.panel = panel;
+    state.drawn = drawn;
     state.notice = notice;
     state.items = items;
     state.selection.carried = carried;
     state.polish = polish();
     state.dirty = false;
-    if let Some(panel) = &state.panel {
-        state.root = Some(widgets::build(
+    if state.drawn.is_some() {
+        if let Some(frame) = state.frame {
+            clear_frame(&mut commands, frame);
+        } else {
+            let (root, frame) = widgets::shell(&mut commands, &skins);
+            state.root = Some(root);
+            state.frame = Some(frame);
+        }
+    }
+    if let (Some(panel), Some(frame)) = (&state.drawn, state.frame) {
+        widgets::build(
             &mut commands,
             &skins,
-            state.generation,
-            state.serial,
+            frame,
+            (state.generation, state.serial),
             (panel, state.notice),
             &state.items,
             &state.selection,
-        ));
+        );
     }
 }
 fn activate(

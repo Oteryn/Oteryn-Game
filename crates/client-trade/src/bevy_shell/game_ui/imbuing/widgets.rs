@@ -8,15 +8,8 @@ use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
 use oteryn_client_ui_bevy as source;
-pub fn build(
-    commands: &mut Commands,
-    skins: &Skins,
-    generation: u64,
-    serial: u64,
-    (panel, notice): (&ImbuePanel, Option<&str>),
-    items: &[ItemEntry],
-    selection: &Selection,
-) -> Entity {
+/// The overlay and the window with its caption, which stay while the content is drawn again.
+pub fn shell(commands: &mut Commands, skins: &Skins) -> (Entity, Entity) {
     let root = commands
         .spawn((
             super::super::GameModal,
@@ -39,11 +32,6 @@ pub fn build(
             ),
         ))
         .id();
-    let height = if panel.window.is_some() && selection.picker.is_none() {
-        super::super::otui::IMBUING[1]
-    } else {
-        layout::EMPTY
-    };
     let window = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
@@ -66,6 +54,23 @@ pub fn build(
         localized("Imbuement Shrine", "Ołtarz nasycania"),
         skins.font.clone(),
     );
+    (root, window)
+}
+
+pub fn build(
+    commands: &mut Commands,
+    skins: &Skins,
+    window: Entity,
+    (generation, serial): (u64, u64),
+    (panel, notice): (&ImbuePanel, Option<&str>),
+    items: &[ItemEntry],
+    selection: &Selection,
+) {
+    let height = if panel.window.is_some() && selection.picker.is_none() {
+        super::super::otui::IMBUING[1]
+    } else {
+        layout::EMPTY
+    };
     let selected_item = items.iter().find(|item| Some(item.handle) == panel.item);
     let selected_blank_scroll =
         selected_item.is_some_and(|item| item.appearance_id == LABELS.blank_scroll_appearance);
@@ -111,7 +116,7 @@ pub fn build(
                 "Nasycanie jest niedostępne w tej sesji.",
             ),
         );
-        return root;
+        return;
     }
     let top = layout::group(
         commands,
@@ -579,7 +584,6 @@ pub fn build(
     if let Some(feedback) = panel.details_feedback {
         text(commands, skins, status, message(feedback));
     }
-    root
 }
 // A wire definition reference is generation-local. Use the Tibia appearance
 // binding, including the filled appearance when the inventory update arrives
