@@ -43,7 +43,7 @@ pub struct Action {
     pub key: Key,
     pub kind: Kind,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Quests,
     Spells,
