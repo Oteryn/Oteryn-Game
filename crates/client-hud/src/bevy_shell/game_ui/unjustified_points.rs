@@ -7,6 +7,7 @@ use super::modal::ModalGuard;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::party_skull::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
+pub mod frame;
 pub mod summary;
 #[derive(Resource, Default)]
 pub struct State {
@@ -28,10 +29,20 @@ pub struct Toggle(pub u64);
 #[derive(Component)]
 struct TimerLabel;
 pub fn install(app: &mut App) {
-    app.init_resource::<State>().add_systems(
-        Update,
-        (observe, project, summary::draw, summary::hint).chain(),
-    );
+    app.init_resource::<State>()
+        .init_resource::<frame::Shape>()
+        .add_systems(
+            Update,
+            (
+                frame::remember,
+                observe,
+                project,
+                frame::shape,
+                summary::draw,
+                summary::hint,
+            )
+                .chain(),
+        );
 }
 // Read-only polling is bounded and never overlaps the owning query.
 fn observe(owner: NonSend<HostOwner>, time: Res<Time<Real>>, mut state: ResMut<State>) {
@@ -199,30 +210,19 @@ fn project(
             caption,
             "images/skin/classic/icon-unjustified-points-widget.png",
         );
+        frame::title(&mut commands, &skins, root, caption, owner.generation());
         let actions = commands
-            .spawn(Node {
-                width: percent(100.),
-                column_gap: px(3.),
-                flex_shrink: 0.,
-                ..default()
-            })
+            .spawn((
+                frame::Below,
+                Node {
+                    width: percent(100.),
+                    column_gap: px(3.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(root).add_child(actions);
-        let close = commands
-            .spawn((
-                source::button(skins.buttons.clone(), 56.),
-                Control(owner.generation()),
-            ))
-            .observe(activate)
-            .id();
-        let caption = commands
-            .spawn(source::button_caption(
-                crate::bevy_shell::ui::toolbar::shortcut_label("Close"),
-                skins.font.clone(),
-            ))
-            .id();
-        commands.entity(close).add_child(caption);
-        commands.entity(actions).add_child(close);
         let toggle = commands
             .spawn((
                 source::button(skins.buttons.clone(), 60.),
@@ -239,6 +239,7 @@ fn project(
         commands.entity(toggle).add_child(caption);
         commands.entity(actions).add_child(toggle);
         let summary = summary::spawn(&mut commands, &skins);
+        commands.entity(summary).try_insert(frame::Below);
         commands.entity(root).add_child(summary);
         state.root = Some(root);
         root
@@ -247,13 +248,16 @@ fn project(
         commands.entity(content).despawn();
     }
     let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn((
+            frame::Below,
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(root).add_child(content);
     state.content = Some(content);

@@ -129,6 +129,10 @@ pub const WINDOWS: &[(&str, Geometry)] = &[
     ("store_inbox", geometry(620., None, [430., 300.])),
     ("task_board", geometry(1000., Some(632.), [460., 300.])),
     ("team_finder", geometry(753., Some(543.), [500., 300.])),
+    (
+        "unjustified_points",
+        geometry(otui::UNJUSTIFIEDPOINTS[0], None, [192., 21.]),
+    ),
     ("wheel", panel(otui::WHEEL, [550., 300.])),
 ];
 

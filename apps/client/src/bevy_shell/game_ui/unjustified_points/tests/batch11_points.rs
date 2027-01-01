@@ -9,7 +9,7 @@ use crate::{
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 
-fn toolbar_button(app: &mut App) -> Option<Entity> {
+pub(super) fn toolbar_button(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &ControlButton)>()
