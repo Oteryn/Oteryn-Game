@@ -295,9 +295,10 @@ mod tests {
         assert!(before.is_some());
         close_layout(&mut layouts, 1);
         assert_eq!(place(&layouts, one), before);
+        let last = window_id(EXTRA as u8);
         assert_eq!(
-            layouts.0.get(two),
-            WindowLayouts::default().0.get(two),
+            layouts.0.get(last),
+            WindowLayouts::default().0.get(last),
             "the freed window starts anew"
         );
     }
