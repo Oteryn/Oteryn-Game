@@ -24,6 +24,7 @@ fn sprite(action: &Action, mode: Mode, down: bool) -> Option<(&'static str, Rect
         Action::Channels => ("console_buttons", 16., 0.),
         Action::Close => ("console_buttons", 16., 48.),
         Action::Link(widgets::ChatLink::IgnoreList) => ("console_buttons", 16., 32.),
+        Action::Link(widgets::ChatLink::Exiva) => ("console_buttons", 16., 95.),
         Action::Link(widgets::ChatLink::ServerMessages) => ("console_messages", 16., 0.),
         _ => return None,
     };
@@ -134,6 +135,7 @@ fn active_and_pressed_console_regions_match_the_sheet() {
         (Action::Close, 48.),
         (Action::Channels, 0.),
         (Action::Link(widgets::ChatLink::IgnoreList), 32.),
+        (Action::Link(widgets::ChatLink::Exiva), 95.),
     ] {
         for (down, x) in [(true, 16.), (false, 0.)] {
             assert_eq!(

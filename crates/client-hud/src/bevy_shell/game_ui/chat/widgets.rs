@@ -147,6 +147,7 @@ pub fn setup(
     );
     let server_messages = link_button(&mut commands, &skins, ChatLink::ServerMessages);
     let ignore_list = link_button(&mut commands, &skins, ChatLink::IgnoreList);
+    let exiva = link_button(&mut commands, &skins, ChatLink::Exiva);
     let split = link_button(&mut commands, &skins, ChatLink::Split);
     let [first, second, third] = super::super::otui::CONSOLE_ORDER
         .map(|ids| {
@@ -167,6 +168,7 @@ pub fn setup(
         server_messages,
         second,
         third,
+        exiva,
         split,
     ]);
     let history = commands
@@ -469,14 +471,36 @@ pub(super) fn reveal_tab(
 pub enum ChatLink {
     ServerMessages,
     IgnoreList,
+    Exiva,
     Split,
 }
 
 fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity {
-    let (name, caption) = match link {
-        ChatLink::ServerMessages => ("chat.server-messages", "S"),
-        ChatLink::IgnoreList => ("chat.ignore-list", "I"),
-        ChatLink::Split => ("chat.split", "||"),
+    let (name, art, caption, hint) = match link {
+        ChatLink::ServerMessages => (
+            "chat.server-messages",
+            "chat-server-messages",
+            "S",
+            oteryn_client_ui::tr!("Show server messages"),
+        ),
+        ChatLink::IgnoreList => (
+            "chat.ignore-list",
+            "chat-ignore-list",
+            "I",
+            oteryn_client_ui::tr!("Ignored and allowed players"),
+        ),
+        ChatLink::Exiva => (
+            "chat.exiva",
+            "control-exiva-lists",
+            "E",
+            oteryn_client_ui::tr!("Exiva permissions"),
+        ),
+        ChatLink::Split => (
+            "chat.split",
+            "chat-split",
+            "||",
+            oteryn_client_ui::tr!("Second chat pane"),
+        ),
     };
     let size = Vec2::splat(TOOL_SIZE);
     let entity = commands
@@ -484,6 +508,7 @@ fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity
             Name::new(name),
             source::button(skins.buttons.clone(), size.x),
             link,
+            crate::bevy_shell::hints::Hint(hint.into()),
             Control {
                 action: match link {
                     ChatLink::IgnoreList => {
@@ -500,7 +525,7 @@ fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity
     let icon = crate::bevy_shell::game_ui::art::spawn(
         commands,
         &skins.font,
-        name.replace('.', "-"),
+        art,
         caption,
         Vec2::splat(14.),
     );
@@ -515,6 +540,9 @@ fn activate_link(play: &crate::play::PlayLink, link: ChatLink) {
             let _ = play.utility_action(crate::play::UtilityAction::ToggleServerMessages);
         }
         ChatLink::IgnoreList => play.chat_lists_open(None),
+        ChatLink::Exiva => {
+            let _ = crate::bevy_shell::ui::toolbar::forms::open(play, "exiva");
+        }
         ChatLink::Split => {
             if play.chat_panel().console.mirror.is_some() {
                 play.chat_console_mirror_close();

@@ -1902,5 +1902,9 @@
  "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.": "Tod durch einen Spieler: Du verlierst {} Erfahrungspunkte; {}% Chance, den Behälter zu verlieren, {}% für jeden getragenen Gegenstand.",
  "Skill and magic progress is protected in {}%.": "Der Fortschritt von Fertigkeiten und Magie ist zu {}% geschützt.",
  "Your character is promoted and has Premium status. You lose 30% less experience on death.": "Dein Charakter ist befördert und hat Premium-Status. Beim Tod verlierst du 30% weniger Erfahrung.",
- "You have no promotion with Premium status, so it does not reduce your experience loss.": "Du hast keine Beförderung mit Premium-Status, daher verringert sie deinen Erfahrungsverlust nicht."
+ "You have no promotion with Premium status, so it does not reduce your experience loss.": "Du hast keine Beförderung mit Premium-Status, daher verringert sie deinen Erfahrungsverlust nicht.",
+ "Show server messages": "Servernachrichten anzeigen",
+ "Ignored and allowed players": "Ignorierte und erlaubte Spieler",
+ "Second chat pane": "Zweites Chatfenster",
+ "Enter a group name of 1–25 characters.": "Gib einen Gruppennamen mit 1–25 Zeichen ein."
 }

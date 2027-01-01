@@ -548,6 +548,7 @@ fn tab_row_follows_the_reference_button_order_and_split_mirrors_the_tab() -> Tes
             "chat.server-messages",
             "+",
             "chat.ignore-list",
+            "chat.exiva",
             "chat.split",
         ]
     );

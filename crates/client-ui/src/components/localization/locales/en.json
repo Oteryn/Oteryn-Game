@@ -1902,5 +1902,9 @@
  "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.": "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.",
  "Skill and magic progress is protected in {}%.": "Skill and magic progress is protected in {}%.",
  "Your character is promoted and has Premium status. You lose 30% less experience on death.": "Your character is promoted and has Premium status. You lose 30% less experience on death.",
- "You have no promotion with Premium status, so it does not reduce your experience loss.": "You have no promotion with Premium status, so it does not reduce your experience loss."
+ "You have no promotion with Premium status, so it does not reduce your experience loss.": "You have no promotion with Premium status, so it does not reduce your experience loss.",
+ "Show server messages": "Show server messages",
+ "Ignored and allowed players": "Ignored and allowed players",
+ "Second chat pane": "Second chat pane",
+ "Enter a group name of 1–25 characters.": "Enter a group name of 1–25 characters."
 }

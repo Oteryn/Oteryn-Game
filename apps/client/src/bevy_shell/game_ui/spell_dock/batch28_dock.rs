@@ -613,3 +613,38 @@ fn the_field_beside_the_expanded_list_keeps_the_keyboard_and_ctrl_arrows_choose_
         Ok(())
     })
 }
+
+/// The value column is half of the sidebar, so a long word for the kind of a spell was cut.
+#[test]
+fn the_kind_of_a_spell_fits_its_column_in_every_language() -> TestResult {
+    use bevy::text::TextLayoutInfo;
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        for (language, kind) in [
+            (Language::Pl, "Zaklęcie"),
+            (Language::De, "Sofort"),
+            (Language::Es, "Hechizo"),
+            (Language::Pt, "Feitiço"),
+            (Language::Sv, "Direkt"),
+        ] {
+            with_language(language, || -> TestResult {
+                let mut played = join(SIZES[0], Arc::default())?;
+                played.open("shell.spells")?;
+                let mut seen = None;
+                played.client.wait(kind, |app| {
+                    let world = app.world_mut();
+                    seen = world
+                        .query::<(&Text, &TextLayoutInfo, &ComputedNode)>()
+                        .iter(world)
+                        .find(|(text, _, node)| text.0 == kind && node.size().x > 0.)
+                        .map(|(_, drawn, node)| (drawn.size.x, node.size().x));
+                    seen.is_some()
+                })?;
+                let (drawn, column) = seen.ok_or("kind")?;
+                assert!(drawn <= column + 0.5, "{kind}: {drawn} in {column}");
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })
+}

@@ -1,7 +1,7 @@
 //! The Exiva window: who may find the character, by group and by name.
 use super::*;
 use crate::{
-    bevy_shell::click_harness::{SIZES, scenario},
+    bevy_shell::click_harness::{SIZES, options_page::named, scenario},
     combat_input::PlayCommand,
 };
 use oteryn_protocol_oteryn::exiva::PlayerList;
@@ -92,5 +92,24 @@ fn several_names_are_added_at_once_and_a_refused_one_is_told() -> TestResult {
         reads(&mut client, "Waiting for the server")?;
         answer(&client, 2)?;
         reads(&mut client, "The server refused: Cedric")
+    })
+}
+
+#[test]
+fn the_button_beside_the_ignore_list_of_the_chat_opens_the_window() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_feature_form_capabilities();
+                Ok(())
+            })?;
+            client.click("the Exiva button", |app| named(app, "chat.exiva"))?;
+            client.wait("the Exiva window", |app| window(app).is_some())?;
+            // The window asks the server for the lists on its own.
+            assert_eq!(sent(&mut client)?, vec![5]);
+            answer(&client, 2)?;
+            reads(&mut client, "(2/100)")?;
+        }
+        Ok(())
     })
 }

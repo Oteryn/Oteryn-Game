@@ -1902,5 +1902,9 @@
  "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.": "Död av en spelare: du förlorar {} erfarenhetspoäng; {}% risk att förlora behållaren, {}% för varje buret föremål.",
  "Skill and magic progress is protected in {}%.": "Framsteg i färdigheter och magi skyddas till {}%.",
  "Your character is promoted and has Premium status. You lose 30% less experience on death.": "Din karaktär är befordrad och har Premium-status. Du förlorar 30% mindre erfarenhet vid döden.",
- "You have no promotion with Premium status, so it does not reduce your experience loss.": "Du har ingen befordran med Premium-status, så den minskar inte din förlust av erfarenhet."
+ "You have no promotion with Premium status, so it does not reduce your experience loss.": "Du har ingen befordran med Premium-status, så den minskar inte din förlust av erfarenhet.",
+ "Show server messages": "Visa servermeddelanden",
+ "Ignored and allowed players": "Ignorerade och tillåtna spelare",
+ "Second chat pane": "Andra chattrutan",
+ "Enter a group name of 1–25 characters.": "Ange ett gruppnamn på 1–25 tecken."
 }

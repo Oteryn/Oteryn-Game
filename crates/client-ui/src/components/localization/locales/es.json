@@ -102,7 +102,7 @@
  "Mana / SP": "Maná / SP" ,
  "Min Level": "Nivel mín." ,
  "Formula": "Fórmula" ,
- "Instant": "Instantáneo" ,
+ "Instant": "Hechizo" ,
  "Rune": "Runa" ,
  "No matches": "Sin resultados" ,
  "Magic Type": "Tipo de magia" ,
@@ -1902,5 +1902,9 @@
  "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.": "Muerte por un jugador: pierdes {} puntos de experiencia; {}% de probabilidad de perder el contenedor, {}% por cada objeto equipado.",
  "Skill and magic progress is protected in {}%.": "El progreso de habilidades y magia está protegido en un {}%.",
  "Your character is promoted and has Premium status. You lose 30% less experience on death.": "Tu personaje está promocionado y tiene estado Premium. Al morir pierdes un 30% menos de experiencia.",
- "You have no promotion with Premium status, so it does not reduce your experience loss.": "No tienes una promoción con estado Premium, así que no reduce tu pérdida de experiencia."
+ "You have no promotion with Premium status, so it does not reduce your experience loss.": "No tienes una promoción con estado Premium, así que no reduce tu pérdida de experiencia.",
+ "Show server messages": "Mostrar mensajes del servidor",
+ "Ignored and allowed players": "Jugadores ignorados y permitidos",
+ "Second chat pane": "Segundo panel de chat",
+ "Enter a group name of 1–25 characters.": "Escribe un nombre de grupo de 1 a 25 caracteres."
 }

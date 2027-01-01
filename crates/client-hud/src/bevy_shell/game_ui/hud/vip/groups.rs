@@ -205,7 +205,7 @@ pub(super) fn activate(action: Action, owner: &HostOwner, state: &mut State) {
 }
 pub fn intent(draft: &mut super::Draft) -> Option<Intent> {
     if !valid_name(&draft.text) {
-        draft.feedback = "Enter a group name of 1–25 characters.".into();
+        draft.feedback = oteryn_client_ui::tr!("Enter a group name of 1–25 characters.").into();
         return None;
     }
     match draft.group.as_ref()? {
