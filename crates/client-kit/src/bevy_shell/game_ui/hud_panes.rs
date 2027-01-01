@@ -43,9 +43,6 @@ pub const HEADER: f32 = 15.;
 #[derive(Component)]
 pub struct BattleFilterHost;
 pub const BORDER: f32 = 4.;
-/// The titles of the original: the battle list stands out from the other widgets.
-const TITLE_MAIN: Color = Color::srgb(223. / 255., 223. / 255., 223. / 255.);
-const TITLE: Color = Color::srgb(144. / 255., 144. / 255., 144. / 255.);
 pub const MINIMISED: f32 = 19.;
 pub const MIN_CONTENT: f32 = 38.;
 pub const MAX_CONTENT: f32 = 600.;
@@ -386,17 +383,23 @@ pub fn frame(
     if let Some(view) = container {
         containers::holder(commands, bar, view, Part::Icon);
     } else {
-        let icon = art::fixed(commands, &skins.font, badge, Vec2::splat(12.));
+        let text = art::fallback(badge);
+        let icon = art::styled(commands, &skins.font, badge, text, "widget.title.icon");
         commands.entity(icon).try_insert(Pickable::IGNORE);
         commands.entity(bar).add_child(icon);
     }
     let font = source::font(skins.font.clone(), false);
+    let title_name = if widget == Widget::BattleList {
+        "widget.title.battle"
+    } else {
+        "widget.title"
+    };
     let title = commands
         .spawn((
             source::text(oteryn_client_ui::localization::tr(widget.title()), font),
             // The line is a row taller than the buttons: capitals keep two rows above them.
             sheet::styled(
-                "widget.title",
+                title_name,
                 Node {
                     flex_grow: 1.,
                     overflow: Overflow::clip_x(),
@@ -405,14 +408,9 @@ pub fn frame(
             ),
         ))
         .id();
-    commands.entity(title).try_insert((
-        Pickable::IGNORE,
-        TextColor(if widget == Widget::BattleList {
-            TITLE_MAIN
-        } else {
-            TITLE
-        }),
-    ));
+    commands
+        .entity(title)
+        .try_insert((Pickable::IGNORE, sheet::text_color(title_name)));
     commands.entity(bar).add_child(title);
     if let Some(view) = container {
         commands
@@ -422,30 +420,34 @@ pub fn frame(
     }
     // A container leaves its sidebar only by dragging.
     if container.is_none() {
-        let float = art::fixed(commands, &skins.font, "widget-float", Vec2::splat(12.));
+        let key = "widget-float";
+        let text = art::fallback(key);
+        let float = art::styled(commands, &skins.font, key, text, "widget.title.float");
         commands
             .entity(float)
             .try_insert((TitleButton::Float(widget), Button));
         commands.entity(bar).add_child(float);
     }
     title::content_buttons(commands, skins, widget, bar);
-    for (button, key) in [
-        (TitleButton::Minimise(widget), "widget-minimise"),
-        (TitleButton::Close(widget), "widget-close"),
+    for (button, key, name) in [
+        (
+            TitleButton::Minimise(widget),
+            "widget-minimise",
+            "widget.title.minimise",
+        ),
+        (
+            TitleButton::Close(widget),
+            "widget-close",
+            "widget.title.close",
+        ),
     ] {
         // The inventory binds the close button of a container to the container it shows.
         if let (Some(view), TitleButton::Close(_)) = (container, button) {
             containers::holder(commands, bar, view, Part::Close);
             continue;
         }
-        let slot = art::fixed(commands, &skins.font, key, Vec2::splat(12.));
+        let slot = art::styled(commands, &skins.font, key, art::fallback(key), name);
         commands.entity(slot).try_insert((button, Button));
-        if matches!(button, TitleButton::Minimise(_)) {
-            commands
-                .entity(slot)
-                .entry::<Node>()
-                .and_modify(|mut node| node.margin.left = px(4.));
-        }
         commands.entity(bar).add_child(slot);
     }
     let scrollable = matches!(

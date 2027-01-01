@@ -492,10 +492,15 @@ fn title_button(
     key: &'static str,
     bundle: impl Bundle,
 ) -> Entity {
-    let button = super::super::super::art::fixed(commands, &skins.font, key, Vec2::splat(12.));
-    commands
-        .entity(button)
-        .try_insert((Name::new(name), Button, bundle));
+    use super::super::super::art;
+    let text = art::fallback(key);
+    let button = art::styled(commands, &skins.font, key, text, "widget.title.button");
+    commands.entity(button).try_insert((
+        Name::new(name),
+        sheet::Rule("widget.title.button"),
+        Button,
+        bundle,
+    ));
     commands.entity(parent).add_child(button);
     button
 }
@@ -510,18 +515,15 @@ fn title_picture(commands: &mut Commands, skins: &Skins, parent: Entity, item: O
                     color: Color::NONE,
                     ..default()
                 },
-                Node {
-                    width: px(12.),
-                    height: px(12.),
-                    ..default()
-                },
+                sheet::styled("widget.title.icon", Node::default()),
             ))
             .id(),
-        None => super::super::super::art::fixed(
+        None => super::super::super::art::styled(
             commands,
             &skins.font,
             "widget-container",
-            Vec2::splat(12.),
+            "C",
+            "widget.title.icon",
         ),
     };
     commands.entity(picture).try_insert(Pickable::IGNORE);

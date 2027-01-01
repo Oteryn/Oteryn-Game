@@ -56,7 +56,7 @@ fn button(
     marker: impl Component,
     [key, text, label]: [&'static str; 3],
 ) {
-    let slot = art::spawn(commands, &skins.font, key, text, Vec2::splat(12.));
+    let slot = art::styled(commands, &skins.font, key, text, "widget.title.button");
     commands
         .entity(slot)
         .try_insert((

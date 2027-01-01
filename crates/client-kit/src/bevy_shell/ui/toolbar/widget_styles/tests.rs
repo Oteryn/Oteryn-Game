@@ -221,6 +221,25 @@ fn a_rule_sets_the_full_size_of_zoomed_nodes_and_text() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn nodes_with_their_own_names_follow_their_shared_rule() -> TestResult {
+    let mut app = App::new();
+    install_defaults(&mut app);
+    let id = app
+        .world_mut()
+        .spawn((
+            Name::new("third of many"),
+            styled_as("quick_loot.right", Node::default()),
+        ))
+        .id();
+    app.update();
+    let width = |app: &App| app.world().get::<Node>(id).map(|node| node.width);
+    assert_eq!(width(&app), Some(px(265.)));
+    live(&mut app, r#"{"quick_loot.right":{"width":50}}"#)?;
+    assert_eq!(width(&app), Some(px(50.)));
+    Ok(())
+}
+
 /// The names that the window code passes as a literal to a function of this module.
 fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet<String>> {
     let call = format!("sheet::{function}(");
@@ -253,7 +272,8 @@ fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet
 
 #[test]
 fn code_and_sheet_name_the_same_colours() -> std::io::Result<()> {
-    let styled = names_passed_to("styled")?;
+    let mut styled = names_passed_to("styled")?;
+    styled.extend(names_passed_to("styled_as")?);
     type Has = fn(&Style) -> bool;
     let kinds: [(&str, Has); 3] = [
         ("background", |style| style.background.is_some()),

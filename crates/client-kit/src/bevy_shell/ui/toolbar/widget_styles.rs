@@ -175,6 +175,14 @@ pub fn styled(name: impl Into<Cow<'static, str>>, node: Node) -> (Name, Node, St
     let node = layout(name.as_str(), node);
     (name, node, Styled)
 }
+/// The rule of a node whose own name tells it apart from others with the same look.
+#[derive(Component, Clone, Copy)]
+pub struct Rule(pub &'static str);
+
+/// As [`styled`], for one of several alike nodes that each have a name of their own.
+pub fn styled_as(rule: &'static str, node: Node) -> (Rule, Node, Styled) {
+    (Rule(rule), layout(rule, node), Styled)
+}
 /// `node` with the sizes and spacing of the rule for `name`, for a node named elsewhere.
 pub fn layout(name: &str, mut node: Node) -> Node {
     if let Some(rule) = DEFAULTS.get(name) {
@@ -304,7 +312,7 @@ struct Base {
 /// A named widget with everything a style can change.
 type Widget = (
     Entity,
-    &'static Name,
+    (&'static Name, Option<&'static Rule>),
     &'static mut Node,
     (
         Option<&'static mut window_layout::Scaled>,
@@ -380,7 +388,7 @@ fn arrange(node: &mut Node, base: &Node, was: &Style, now: &Style) {
 fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Widget>) {
     let (
         entity,
-        name,
+        (name, shared),
         mut node,
         (mut window, mut module),
         (font, zoomed, tagged),
@@ -388,7 +396,8 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         saved,
         (frame, fill, dock, styled),
     ) = widget;
-    let rule = sheet.get(name.as_str());
+    let name = shared.map_or(name.as_str(), |rule| rule.0);
+    let rule = sheet.get(name);
     if saved.is_none() && rule.is_none() {
         return;
     }
@@ -409,7 +418,7 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         border: border.as_deref().copied(),
         fill: fill.copied(),
         applied: DEFAULTS
-            .get(name.as_str())
+            .get(name)
             .filter(|_| styled)
             .map(|rule| Style {
                 // A zoomed node keeps its size in another component.
@@ -446,7 +455,7 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         }
     }
     // The folded tracker intentionally has only a title bar.
-    let folded = name.as_str() == "imbuement_tracker.window" && base.node.height == px(21.);
+    let folded = name == "imbuement_tracker.window" && base.node.height == px(21.);
     if was.height != now.height && !dock && !folded {
         let value = now.height.map(f32::from);
         if let (Some(scaled), Some(Some(original))) = (
