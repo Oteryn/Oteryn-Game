@@ -1,6 +1,7 @@
 //! The frame of the window: its place in the corner of the map, the NPC on its podium with the
 //! name beside it, and the two buttons of the title line.
 use super::{super::outfit_preview::Assets as Artwork, *};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{
         parts::{HoverText, LocalPicture, local_over},
@@ -168,13 +169,14 @@ pub fn hint(commands: &mut Commands, skin: &Skins, frame: Entity, editor: Entity
         ))
         .try_insert((
             Hint(editor),
-            TextColor(Color::srgb_u8(112, 112, 112)),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(4.),
-                top: px(1.),
-                ..default()
-            },
+            sheet::text_color("npc-shop.hint"),
+            sheet::styled(
+                "npc-shop.hint",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
         ));
 }
 
