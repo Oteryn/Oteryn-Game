@@ -630,7 +630,7 @@ pub(super) fn container(
         node.width = percent(100.);
         node.justify_content = JustifyContent::Center;
         // The arrow of the scrollbar stands at the right end of this row.
-        node.padding.right = px(super::super::super::otui::SCROLL_W);
+        node.padding.right = px(otui::SCROLL_W);
     });
     if let Some(page) = page {
         page_controls(

@@ -116,12 +116,13 @@ fn a_closed_window_leaves_the_dragged_button_on_the_bar() -> TestResult {
         // The button takes the pointer again as before.
         client.drag(
             ("the button", |app: &mut App| slot(app, 0).ok()),
-            ("the next free button", |app: &mut App| slot(app, 3).ok()),
+            ("another button", |app: &mut App| slot(app, 3).ok()),
         )?;
         client.wait("the moved button", |app| {
             let owner = app.world().non_send::<HostOwner>();
-            let play = owner.play.as_ref();
-            play.is_some_and(|play| play.link.slot_filled(3) && !play.link.slot_filled(0))
+            let link = owner.play.as_ref().map(|play| &play.link);
+            let moved = link.and_then(|link| link.slot_snapshot(3));
+            moved.is_some_and(|slot| slot.action == Some(text("exura")))
         })
     })
 }
