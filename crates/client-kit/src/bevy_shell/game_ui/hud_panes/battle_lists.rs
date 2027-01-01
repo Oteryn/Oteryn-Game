@@ -135,10 +135,19 @@ pub(super) fn folded(owner: &HostOwner, widget: Widget) -> bool {
             .is_some_and(|list| list.filters_collapsed)
 }
 
+/// The saved name keeps the language, and the translation, of the day the list was made.
+fn is_default_name(name: &str) -> bool {
+    use oteryn_client_ui::localization::{Language, translate};
+    name == "blisko"
+        || Language::ALL
+            .into_iter()
+            .any(|language| name == translate(language, "Nearby"))
+}
+
 /// The title of a list window. The first one is the plain battle list until the player names it.
 fn caption(list: usize, name: &str) -> String {
     let name = name.trim();
-    if list == 0 && (name == "Nearby" || name == tr("Nearby")) {
+    if list == 0 && is_default_name(name) {
         tr("Battle List").to_owned()
     } else if name.chars().count() > TITLE_CHARS {
         let start: String = name.chars().take(CUT_CHARS).collect();
@@ -245,6 +254,9 @@ mod tests {
     fn a_title_is_the_name_of_the_list_cut_as_in_the_reference_client() {
         assert_eq!(caption(0, tr("Nearby")), tr("Battle List"));
         assert_eq!(caption(1, tr("Nearby")), tr("Nearby"));
+        for saved in ["Nearby", "W pobliżu", "nahe", "blisko"] {
+            assert_eq!(caption(0, saved), tr("Battle List"));
+        }
         assert_eq!(caption(0, "Hunt"), "Hunt");
         assert_eq!(caption(1, "Elevenchars"), "Elevenchars");
         assert_eq!(caption(1, "Żółte smoki i węże"), "Żółte sm...");
