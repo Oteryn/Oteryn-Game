@@ -137,7 +137,7 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
             "{}: {}% {}: {}%",
             caption("Equipment Loot Bonus", "Premia łupu"),
             slots.bonus,
-            caption("Next", "Następna"),
+            caption("Next", "Dalej"),
             slots.bonus.saturating_add(1)
         ),
         GREY,

@@ -14,6 +14,28 @@ struct Saved {
     offset: [f32; 2],
 }
 
+/// Initial sizes of earlier clients, which wrote them for every window. Such a size was never
+/// a choice of the player, so the window takes its present one.
+const FORMER_SIZES: [(&str, [f32; 2]); 11] = [
+    ("cyclopedia", [700., 560.]),
+    ("highscores", [698., 590.]),
+    ("highscores", [1050., 620.]),
+    ("imbuing", [740., 640.]),
+    ("journal", [785., 620.]),
+    ("market", [1000., 634.]),
+    ("prey", [688., 520.]),
+    ("proficiency", [1000., 600.]),
+    ("reward_wall", [538., 522.]),
+    ("stash", [789., 544.]),
+    ("store", [940., 620.]),
+];
+
+fn chosen(id: &str, size: Vec2, zoom: f32) -> bool {
+    !FORMER_SIZES.iter().any(|(window, former)| {
+        *window == id && size.abs_diff_eq(Vec2::from_array(*former) * zoom, 0.5)
+    })
+}
+
 impl Serialize for WindowLayouts {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let saved: BTreeMap<&str, Saved> = self
@@ -57,7 +79,7 @@ impl<'de> Deserialize<'de> for WindowLayouts {
             layout.size = saved
                 .size
                 .map(Vec2::from_array)
-                .filter(|size| size.is_finite())
+                .filter(|size| size.is_finite() && chosen(id, *size, layout.zoom))
                 .map_or(layout.initial_size(), |size| Some(size.max(layout.min())));
         }
         Ok(layouts)
