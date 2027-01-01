@@ -265,6 +265,12 @@ impl Plugin for GlobalUiPlugin {
             )
             .add_systems(
                 PostUpdate,
+                frames::regrow
+                    .before(UiSystems::Layout)
+                    .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+            )
+            .add_systems(
+                PostUpdate,
                 frames::project
                     .after(button_skins)
                     .after(UiSystems::Layout)
