@@ -316,8 +316,34 @@ def validate_effects(callback, context):
     allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'paired_transform', 'shared_latch', 'scene', 'base_vocation', 'teleport_effect', 'failure_teleport_effect', 'player_speech', 'return_home',
                'source_appearance', 'item_reward', 'mount_filtered_rewards',
                'item_reward_per_use', 'item_reward_cooldown', 'requires_boss_ready',
-               'timed_obstruction'}
+               'timed_obstruction', 'step_in_transition'}
     fields(effects, set(), allowed, context + ': effects')
+    if 'step_in_transition' in effects:
+        # The vocation gate mirrors world_callbacks/vocation_step.rs. Other
+        # transition owners have distinct state and admission requirements.
+        transition = effects['step_in_transition']
+        fields(transition, {'teleport'}, {'teleport'}, context + ': step transition')
+        teleport = transition['teleport']
+        fields(teleport, {'destination'}, {'destination'}, context + ': step teleport')
+        destination = position(teleport['destination'], context + ': step destination')
+        selector = callback.get('selector')
+        fields(selector, {'position', 'native'}, {'position', 'native'}, context + ': step selector')
+        native = selector['native']
+        fields(native, {'position', 'ordinal', 'appearance'}, {'position', 'ordinal', 'appearance'},
+               context + ': step native')
+        require(integer(native['ordinal'], 0, 255) and integer(native['appearance'], 1, 65535)
+                and position(selector['position'], context + ': step position')
+                == position(native['position'], context + ': step native position')
+                and destination == position(callback.get('teleport'), context + ': callback teleport')
+                and callback.get('trigger') == 'step_in'
+                and callback.get('actor_kind', 'player') == 'player'
+                and callback.get('return_on_failure') is True
+                and not callback.get('requires_world_admission')
+                and not callback.get('storage') and not callback.get('offerings')
+                and not callback.get('passages') and callback.get('lever') is None
+                and callback.get('item_on_target') is None
+                and set(effects) == {'base_vocation', 'step_in_transition'},
+                context + ': invalid vocation step')
     require(type(effects.get('item_reward_per_use', False)) is bool,
             context + ': invalid item_reward_per_use')
     require(effects.get('requires_boss_ready') is None or valid_key(effects['requires_boss_ready']),

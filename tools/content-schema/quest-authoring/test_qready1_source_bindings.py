@@ -58,13 +58,14 @@ class Qready1SourceBindingsTest(unittest.TestCase):
             # The captured Crystal selectors stay pinned below. Oteryn's Crystal Wand
             # journey puts the wand east and the bag with Twinkiller's parchment west.
             corrected = {
-                6124: ('crystalwand1', 32481, 6125, [[3068, 1]]),
-                6125: ('crystalwand2', 32479, 6124, [[11609, 1]]),
+                6124: ('crystalwand2', 32479, 6125, [[3068, 1]]),
+                6125: ('crystalwand1', 32481, 6124, [[11609, 1]]),
             }.get(row['unique'])
             position = dict(zip('xyz', row['position']))
             unique = row['unique']
             if corrected:
-                name, position['x'], unique, donor_items = corrected
+                name, expected_x, reward_source, donor_items = corrected
+                self.assertEqual(position['x'], expected_x)
                 self.assertEqual('oteryn:reward-claim.kv.' + name, key)
                 self.assertEqual(donor_items, entries[row['unique']][1]['reward'])
                 self.assertEqual(1, len(claim['placements']))
@@ -81,7 +82,9 @@ class Qready1SourceBindingsTest(unittest.TestCase):
                       for i in placement['reward']['items']]
             expected_reward = global_corrections.source_reward(
                 row['unique'], setting['itemPos'], setting['reward'])
-            if row['unique'] == 6125:
+            if corrected:
+                expected_reward = entries[reward_source][1]['reward']
+            if unique == 6124:
                 bag = placement['reward']
                 self.assertEqual('oteryn:item.tibia.i2853', bag['container']['key'])
                 self.assertEqual('oteryn:item.tibia.i2835', bag['written_text']['item']['key'])
