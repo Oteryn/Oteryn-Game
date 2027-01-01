@@ -1928,5 +1928,15 @@
  "the permissions": "die Berechtigungen",
  "Press Apply to save the marked permissions": "Drücke Anwenden, um die Auswahl zu speichern",
  "Guilds that invited you or let you into their chat are listed here": "Hier stehen Gilden, die dich eingeladen oder in ihren Chat gelassen haben",
- "The server does not tell which guilds you have allowed": "Der Server teilt nicht mit, welche Gilden du erlaubt hast"
+ "The server does not tell which guilds you have allowed": "Der Server teilt nicht mit, welche Gilden du erlaubt hast",
+ "Choose your vocation": "Wähle deine Berufung",
+ "You start with:": "Du beginnst mit:",
+ "Select {}": "Wählen: {}",
+ "Confirm {}": "Bestätigen: {}",
+ "The server refused the vocation choice. Refreshing the offer.": "Der Server hat die Wahl der Berufung abgelehnt. Das Angebot wird aktualisiert.",
+ "The vocation choice reply has expired. Refreshing the offer.": "Die Antwort auf die Wahl der Berufung ist abgelaufen. Das Angebot wird aktualisiert.",
+ "The server sent an invalid vocation choice reply. Refreshing the offer.": "Der Server hat eine ungültige Antwort auf die Wahl der Berufung gesendet. Das Angebot wird aktualisiert.",
+ "The server refused the vocation offer request.": "Der Server hat die Anfrage nach dem Berufungsangebot abgelehnt.",
+ "The vocation offer reply has expired.": "Die Antwort mit dem Berufungsangebot ist abgelaufen.",
+ "The server sent an invalid vocation offer reply.": "Der Server hat ein ungültiges Berufungsangebot gesendet."
 }

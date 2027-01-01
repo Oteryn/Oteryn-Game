@@ -1928,5 +1928,15 @@
  "the permissions": "los permisos",
  "Press Apply to save the marked permissions": "Pulsa Aplicar para guardar los permisos marcados",
  "Guilds that invited you or let you into their chat are listed here": "Aquí aparecen los gremios que te invitaron o te dejaron entrar en su chat",
- "The server does not tell which guilds you have allowed": "El servidor no indica qué gremios has permitido"
+ "The server does not tell which guilds you have allowed": "El servidor no indica qué gremios has permitido",
+ "Choose your vocation": "Elige tu vocación",
+ "You start with:": "Empiezas con:",
+ "Select {}": "Elegir: {}",
+ "Confirm {}": "Confirmar: {}",
+ "The server refused the vocation choice. Refreshing the offer.": "El servidor rechazó la elección de vocación. Actualizando la oferta.",
+ "The vocation choice reply has expired. Refreshing the offer.": "La respuesta a la elección de vocación ha caducado. Actualizando la oferta.",
+ "The server sent an invalid vocation choice reply. Refreshing the offer.": "El servidor envió una respuesta no válida a la elección de vocación. Actualizando la oferta.",
+ "The server refused the vocation offer request.": "El servidor rechazó la solicitud de la oferta de vocaciones.",
+ "The vocation offer reply has expired.": "La respuesta con la oferta de vocaciones ha caducado.",
+ "The server sent an invalid vocation offer reply.": "El servidor envió una oferta de vocaciones no válida."
 }

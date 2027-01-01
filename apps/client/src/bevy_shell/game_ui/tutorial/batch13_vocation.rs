@@ -1,5 +1,8 @@
 //! The vocation the player picks in the tutorial, on a real session.
-use super::Choice;
+use super::{
+    Choice,
+    starter::{StartingItems, starting_items},
+};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::Live,
@@ -57,9 +60,25 @@ fn a_vocation_is_chosen_only_after_the_player_confirms_it() -> TestResult {
                 "Resilient Melee Fighter",
                 "Sword, Axe and Club",
                 "Ice, Earth and Healing Magic",
+                "You start with:",
             ] {
                 live.shows(told)?;
             }
+            // Each card draws its items inside the window.
+            live.client.wait("the starting items on screen", |app| {
+                let world = app.world_mut();
+                let mut rows =
+                    world.query::<(&StartingItems, &Children, &ComputedNode, &UiGlobalTransform)>();
+                let drawn = rows.iter(world).filter(|(card, children, node, place)| {
+                    let half = node.size() / 2.;
+                    // The first child is the label.
+                    children.len() == starting_items(card.0).len() + 1
+                        && node.size().x > 0.
+                        && place.translation.x + half.x <= size[0] as f32
+                        && place.translation.y + half.y <= size[1] as f32
+                });
+                drawn.count() == 5
+            })?;
 
             // Another card first: a change of mind sends nothing either.
             for card in ["Select Druid", "Select Knight"] {

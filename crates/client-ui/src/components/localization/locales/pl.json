@@ -1928,5 +1928,15 @@
  "the permissions": "uprawnienia",
  "Press Apply to save the marked permissions": "Naciśnij Zastosuj, aby zapisać zaznaczone uprawnienia",
  "Guilds that invited you or let you into their chat are listed here": "Tu pojawią się gildie, które cię zaprosiły lub wpuściły na swój czat",
- "The server does not tell which guilds you have allowed": "Serwer nie podaje, którym gildiom zezwolono"
+ "The server does not tell which guilds you have allowed": "Serwer nie podaje, którym gildiom zezwolono",
+ "Choose your vocation": "Wybierz profesję",
+ "You start with:": "Na start dostajesz:",
+ "Select {}": "Wybierz: {}",
+ "Confirm {}": "Potwierdź: {}",
+ "The server refused the vocation choice. Refreshing the offer.": "Serwer odrzucił wybór profesji. Odświeżanie oferty.",
+ "The vocation choice reply has expired. Refreshing the offer.": "Odpowiedź na wybór profesji wygasła. Odświeżanie oferty.",
+ "The server sent an invalid vocation choice reply. Refreshing the offer.": "Serwer przysłał nieprawidłową odpowiedź na wybór profesji. Odświeżanie oferty.",
+ "The server refused the vocation offer request.": "Serwer odrzucił prośbę o ofertę profesji.",
+ "The vocation offer reply has expired.": "Odpowiedź z ofertą profesji wygasła.",
+ "The server sent an invalid vocation offer reply.": "Serwer przysłał nieprawidłową ofertę profesji."
 }

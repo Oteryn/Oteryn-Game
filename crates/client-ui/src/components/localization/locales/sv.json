@@ -1928,5 +1928,15 @@
  "the permissions": "behörigheterna",
  "Press Apply to save the marked permissions": "Tryck på Verkställ för att spara behörigheterna",
  "Guilds that invited you or let you into their chat are listed here": "Här visas gillen som har bjudit in dig eller släppt in dig i sin chatt",
- "The server does not tell which guilds you have allowed": "Servern talar inte om vilka gillen du har tillåtit"
+ "The server does not tell which guilds you have allowed": "Servern talar inte om vilka gillen du har tillåtit",
+ "Choose your vocation": "Välj din yrkesroll",
+ "You start with:": "Du börjar med:",
+ "Select {}": "Välj: {}",
+ "Confirm {}": "Bekräfta: {}",
+ "The server refused the vocation choice. Refreshing the offer.": "Servern avvisade yrkesvalet. Erbjudandet uppdateras.",
+ "The vocation choice reply has expired. Refreshing the offer.": "Svaret på yrkesvalet har gått ut. Erbjudandet uppdateras.",
+ "The server sent an invalid vocation choice reply. Refreshing the offer.": "Servern skickade ett ogiltigt svar på yrkesvalet. Erbjudandet uppdateras.",
+ "The server refused the vocation offer request.": "Servern avvisade begäran om yrkeserbjudandet.",
+ "The vocation offer reply has expired.": "Svaret med yrkeserbjudandet har gått ut.",
+ "The server sent an invalid vocation offer reply.": "Servern skickade ett ogiltigt yrkeserbjudande."
 }

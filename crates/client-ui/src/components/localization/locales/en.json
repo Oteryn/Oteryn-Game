@@ -1928,5 +1928,15 @@
  "the permissions": "the permissions",
  "Press Apply to save the marked permissions": "Press Apply to save the marked permissions",
  "Guilds that invited you or let you into their chat are listed here": "Guilds that invited you or let you into their chat are listed here",
- "The server does not tell which guilds you have allowed": "The server does not tell which guilds you have allowed"
+ "The server does not tell which guilds you have allowed": "The server does not tell which guilds you have allowed",
+ "Choose your vocation": "Choose your vocation",
+ "You start with:": "You start with:",
+ "Select {}": "Select {}",
+ "Confirm {}": "Confirm {}",
+ "The server refused the vocation choice. Refreshing the offer.": "The server refused the vocation choice. Refreshing the offer.",
+ "The vocation choice reply has expired. Refreshing the offer.": "The vocation choice reply has expired. Refreshing the offer.",
+ "The server sent an invalid vocation choice reply. Refreshing the offer.": "The server sent an invalid vocation choice reply. Refreshing the offer.",
+ "The server refused the vocation offer request.": "The server refused the vocation offer request.",
+ "The vocation offer reply has expired.": "The vocation offer reply has expired.",
+ "The server sent an invalid vocation offer reply.": "The server sent an invalid vocation offer reply."
 }
