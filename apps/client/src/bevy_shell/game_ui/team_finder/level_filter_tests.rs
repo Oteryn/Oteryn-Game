@@ -53,14 +53,18 @@ fn publishing_keeps_the_row_of_the_answer_in_the_listing_form() -> Result {
         world
             .query::<(Entity, &Text, &Node)>()
             .iter(world)
-            .find(|(_, text, node)| text.0 == wanted && node.min_height == px(14.))
+            .filter(|(_, text, node)| text.0 == wanted && node.min_height == px(14.))
             .map(|(entity, _, node)| (entity, node.display))
+            .collect::<Vec<_>>()
     };
-    let before = reserved(&mut app, "").ok_or("the empty row")?;
-    assert_eq!(before.1, Display::Flex);
+    // The page has one such row for the listing and one for the members.
+    let before = reserved(&mut app, "");
     click(&mut app, Kind::Publish(Vec::new()))?;
     app.update();
     let waiting = reserved(&mut app, tr!("Waiting for the server"));
-    assert_eq!(waiting, Some(before));
+    let [(row, Display::Flex)] = waiting[..] else {
+        return Err(format!("one shown answer: {waiting:?}").into());
+    };
+    assert!(before.contains(&(row, Display::Flex)));
     Ok(())
 }
