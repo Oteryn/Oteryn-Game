@@ -2154,6 +2154,13 @@ async fn market_memory(
 
     let wanted = elsewhere(buyer, 1, MarketRequest { action: 5, amount: 2, ..sell }).await?;
     assert_eq!(wanted.code, 1);
+    // Capture the authoritative expiry before holding the write connection.
+    let expiry: i64 = sqlx::query_scalar(
+        "SELECT expires_at_us FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid",
+    )
+    .bind(wanted.offer.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     let mut place = None;
     owner.read_market_changes(&mut place).await.map_err(debug)?;
 
@@ -2165,10 +2172,26 @@ async fn market_memory(
         for request in [empty, own, MarketRequest { action: 4, ..empty }] {
             assert_eq!(look(request).await?.code, 1);
         }
-        let shown = look(book).await?;
+        let legacy = look(book).await?;
+        assert_eq!(legacy.code, 1);
+        assert_eq!(legacy.rows.len(), 1);
+        assert!(legacy.rows[0].expires_at_us.is_none());
+        // Query::Book opts into row metadata. Compare it with the same opt-in
+        // on the regular book request and verify the anonymous offer stays private.
+        let payload =
+            oteryn_protocol_oteryn::market::encode_presented_request(book).map_err(debug)?;
+        let reply = owner
+            .market_command(admitted, 1, &payload)
+            .await
+            .ok_or("presented book")?;
+        let shown = decode_reply(&reply).map_err(debug)?;
         assert_eq!(shown.code, 1);
         assert_eq!(shown.rows.len(), 1);
         assert_eq!((shown.rows[0].offer, shown.rows[0].amount), (wanted.offer, 2));
+        let mut expected = legacy.rows;
+        expected[0].expires_at_us = Some(expiry);
+        assert_eq!(shown.rows, expected);
+        assert!(shown.rows[0].anonymous && shown.rows[0].holder_name.is_none());
         for query in [
             Query::Catalogue { filter: Filter { depot_only: true, ..Filter::default() }, page: 0 },
             Query::Book { definition: sell.definition, page: 0 },
