@@ -230,7 +230,9 @@ fn check_name(
 #[test]
 fn crv10_store_name_window_buys_only_the_accepted_name() -> ResultTest {
     let (mut app, mut rx, outbox) = name_store(&name_page())?;
+    assert!(!text(&mut app).contains("Configurable"));
     click(&mut app, Kind::Product(1))?;
+    assert!(text(&mut app).contains("Configurable"));
     check_name(&mut app, &mut rx, &outbox, "aldric", false)?;
     assert!(rx.try_recv().is_err(), "a refused name was bought");
     assert!(text(&mut app).contains("Name has invalid syntax"));

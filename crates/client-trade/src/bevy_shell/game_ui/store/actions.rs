@@ -389,6 +389,7 @@ fn dismiss(
         Some(notices::Notice::Processing) => state.processing_hidden = true,
         Some(notices::Notice::Purchase(_)) => {
             state.bought = false;
+            state.opening = None;
             let refused = panel.purchase.as_ref().is_some_and(|result| {
                 result.code != oteryn_client_runtime::cui3::store::StorePurchaseCode::Accepted
             });

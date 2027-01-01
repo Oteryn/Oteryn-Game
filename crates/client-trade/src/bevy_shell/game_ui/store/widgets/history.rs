@@ -8,6 +8,7 @@ struct Row {
     date: u64,
     amount: i128,
     text: String,
+    coins: bool,
 }
 struct Table {
     rows: Vec<Row>,
@@ -35,6 +36,7 @@ fn table(state: &State, filter: &filter::Filter) -> Option<Table> {
                     date: entry.created_at,
                     amount: i128::from(entry.available_delta),
                     text: paid(text, &entry.currency),
+                    coins: entry.currency == "TIBIA_COIN",
                 }
             })
             .filter(|row| filter.fits(row.date, &row.text))
@@ -53,6 +55,7 @@ fn table(state: &State, filter: &filter::Filter) -> Option<Table> {
                     offers::title(&state.titles, &entry.offer_key),
                     &entry.currency,
                 ),
+                coins: entry.currency == "TIBIA_COIN",
             })
             .filter(|row| filter.fits(row.date, &row.text))
             .collect();
@@ -114,7 +117,14 @@ pub(super) fn page(
     );
     filters(commands, skin, root, key, state, ready);
     let texts = [tr!("Date"), tr!("Balance"), tr!("Description")];
-    let head = entry(commands, skin, root, texts, source::TEXT_COLOR, HEADER);
+    let head = entry(
+        commands,
+        skin,
+        root,
+        texts,
+        source::TEXT_COLOR,
+        (HEADER, false),
+    );
     commands
         .entity(head)
         .entry::<Node>()
@@ -145,7 +155,10 @@ pub(super) fn page(
                     &row.text,
                 ],
                 if row.amount < 0 { RED } else { GREEN },
-                Color::srgba(1., 1., 1., if index % 2 == 0 { 0. } else { 0.07 }),
+                (
+                    Color::srgba(1., 1., 1., if index % 2 == 0 { 0. } else { 0.07 }),
+                    row.coins,
+                ),
             );
         }
         if table.rows.is_empty() {
@@ -260,7 +273,7 @@ fn entry(
     parent: Entity,
     texts: [&str; 3],
     balance: Color,
-    fill: Color,
+    (fill, coins): (Color, bool),
 ) -> Entity {
     let row = commands
         .spawn((
@@ -287,6 +300,13 @@ fn entry(
             commands
                 .entity(entity)
                 .try_insert((TextLayout::justify(Justify::Right), TextColor(balance)));
+            // The coin stands behind its number; the place is there in every row.
+            let place = commands
+                .spawn((sheet::named("store.history.coin"), ChildOf(row)))
+                .id();
+            if coins {
+                coin_after(commands, skin, place, COIN);
+            }
         }
     }
     row
