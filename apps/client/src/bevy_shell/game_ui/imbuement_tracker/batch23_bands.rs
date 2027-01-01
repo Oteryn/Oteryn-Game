@@ -173,25 +173,24 @@ fn keeps_its_place(app: &mut App) -> TestResult {
     app.world_mut()
         .entity_mut(pane)
         .insert_children(0, &[above]);
+    // The sidebar orders its windows in the same frame: the new window is not lost.
+    let (old, _, _) = window(app).ok_or("the docked tracker")?;
+    Live::play(app)
+        .ok_or("play")?
+        .link
+        .imbue_tracker_toggle_group(0);
+    app.update();
+    let (new, _, _) = window(app).ok_or("the tracker drawn while the sidebar is ordered")?;
+    assert_ne!(old, new, "the window was drawn again");
+    app.update();
     let (old, _, place) = window(app).ok_or("the docked tracker")?;
     assert!(place > 0);
-    let play = Live::play(app).ok_or("play")?;
-    play.link.imbue_tracker_toggle_group(0);
+    Live::play(app)
+        .ok_or("play")?
+        .link
+        .imbue_tracker_toggle_group(0);
     app.update();
-    let (new, _, again) = match window(app) {
-        Some(found) => found,
-        None => {
-            let world = app.world_mut();
-            let names = (world.query::<(Entity, &Name, Option<&ChildOf>)>())
-                .iter(world)
-                .filter(|(_, name, _)| name.as_str().starts_with("imbuement_tracker"))
-                .map(|(entity, name, parent)| format!("{entity} {name} {parent:?}"))
-                .collect::<Vec<_>>();
-            let children = world.get::<Children>(pane).map(|all| all.to_vec());
-            let open = Live::play(app).map(|play| play.link.imbue_panel().tracker_open);
-            return Err(format!("old {old} pane {pane} {children:?} {names:?} {open:?}").into());
-        }
-    };
+    let (new, _, again) = window(app).ok_or("the tracker drawn again")?;
     assert_ne!(old, new, "the window was drawn again");
     assert_eq!(again, place);
     Ok(())

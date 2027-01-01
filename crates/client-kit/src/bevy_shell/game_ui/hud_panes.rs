@@ -900,17 +900,38 @@ fn project(
             for arriving in desired.iter().filter(|entity| !current.contains(entity)) {
                 commands.entity(*arriving).try_remove::<ChildOf>();
             }
-            replaced.push((pane, desired));
+            replaced.push((pane, current, desired));
         }
     }
-    for (pane, desired) in replaced {
-        commands.queue(move |world: &mut World| replace_live_widgets(world, pane, desired));
+    for (pane, seen, desired) in replaced {
+        commands.queue(move |world: &mut World| replace_live_widgets(world, pane, &seen, desired));
     }
 }
 
 // A panel may be rebuilt between projection and application of deferred commands.
-fn replace_live_widgets(world: &mut World, pane: Entity, mut desired: Vec<Entity>) {
+// A window that came into the pane since the projection (`seen`) stays behind its neighbour.
+fn replace_live_widgets(
+    world: &mut World,
+    pane: Entity,
+    seen: &[Entity],
+    mut desired: Vec<Entity>,
+) {
     desired.retain(|id| world.entities().contains(*id));
+    let live = world
+        .get::<Children>(pane)
+        .map(|children| children.to_vec())
+        .unwrap_or_default();
+    for (index, id) in live.iter().enumerate() {
+        if seen.contains(id) || desired.contains(id) {
+            continue;
+        }
+        let before = index.checked_sub(1).and_then(|index| live.get(index));
+        let place = desired
+            .iter()
+            .position(|known| Some(known) == before)
+            .map_or(0, |place| place + 1);
+        desired.insert(place, *id);
+    }
     if let Ok(mut parent) = world.get_entity_mut(pane) {
         parent.replace_children(&desired);
     }
