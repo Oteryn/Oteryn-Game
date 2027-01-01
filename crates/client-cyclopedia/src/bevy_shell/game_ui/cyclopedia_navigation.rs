@@ -457,8 +457,8 @@ pub(super) fn strip_icon(
                     ..default()
                 },
             ),
-            sheet::border_color("cyclopedia.strip.tab"),
-            sheet::background("cyclopedia.strip.tab"),
+            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            BackgroundColor(Color::srgb_u8(65, 65, 65)),
         ))
         .id();
     let glyph = Picture::Art(key, short);

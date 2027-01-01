@@ -301,7 +301,7 @@ pub(super) fn spawn_local_marker(
             ChildOf(canvas),
             Pickable::IGNORE,
             sheet::styled(
-                "map.marker",
+                "satellite_map.marker",
                 Node {
                     position_type: PositionType::Absolute,
                     left: px(left),

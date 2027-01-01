@@ -786,13 +786,13 @@ fn hireling_preview(
             .spawn((
                 preview,
                 ImageNode::new(image),
-                sheet::styled(
-                    "hireling.outfit-preview",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                Name::new("hireling.outfit-preview"),
+                Node {
+                    width: px(96.),
+                    height: px(96.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
             ))
             .id();
         commands.entity(preview.panel).add_child(entity);
