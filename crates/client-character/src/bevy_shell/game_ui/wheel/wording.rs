@@ -9,7 +9,74 @@ use bevy::{
 pub(super) const QUALITIES: [&str; 3] = ["Lesser", "Regular", "Greater"];
 pub(super) const GRADES: [&str; 4] = ["I", "II", "III", "IV"];
 
-pub(super) fn gem_name(quality: u8) -> String {
+/// The names of the three gems and the item number of the lesser one.
+type GemItems = ([&'static str; 3], u32);
+static ITEMS: [(&str, GemItems); 5] = [
+    (
+        "knight",
+        (
+            [
+                "Lesser Guardian Gem",
+                "Guardian Gem",
+                "Greater Guardian Gem",
+            ],
+            44602,
+        ),
+    ),
+    (
+        "paladin",
+        (
+            [
+                "Lesser Marksman Gem",
+                "Marksman Gem",
+                "Greater Marksman Gem",
+            ],
+            44605,
+        ),
+    ),
+    (
+        "sorcerer",
+        (["Lesser Sage Gem", "Sage Gem", "Greater Sage Gem"], 44608),
+    ),
+    (
+        "druid",
+        (
+            ["Lesser Mystic Gem", "Mystic Gem", "Greater Mystic Gem"],
+            44611,
+        ),
+    ),
+    (
+        "monk",
+        (
+            [
+                "Lesser Spiritualist Gem",
+                "Spiritualist Gem",
+                "Greater Spiritualist Gem",
+            ],
+            49371,
+        ),
+    ),
+];
+/// The gems of the character's vocation, once the server told it.
+fn items(panel: &WheelPanel) -> Option<&'static GemItems> {
+    let vocation = gems::current(panel)?.vocation.to_ascii_lowercase();
+    ITEMS
+        .iter()
+        .find(|(name, _)| vocation.contains(name))
+        .map(|(_, gems)| gems)
+}
+/// The gem as the item in the backpack looks; the client's own drawing where it has no picture.
+pub(super) fn gem_item(panel: &WheelPanel, quality: u8) -> Option<Picture> {
+    let (_, first) = items(panel)?;
+    let key = format!("oteryn:item.tibia.i{}", first + u32::from(quality.min(2)));
+    Some(Picture::item_key(&key, 1)).filter(|picture| *picture != Picture::Unknown)
+}
+
+pub(super) fn gem_name(panel: &WheelPanel, quality: u8) -> String {
+    let item = items(panel).and_then(|(names, _)| names.get(usize::from(quality)));
+    if let Some(name) = item {
+        return (*name).to_owned();
+    }
     let quality = QUALITIES.get(usize::from(quality)).copied();
     lfmt!(
         "{} Gem",
@@ -117,6 +184,21 @@ pub fn effects(panel: &WheelPanel, (kind, id): Modifier, grade: u8) -> Vec<Strin
             ))
         })
         .collect()
+}
+
+/// The name of a mod with its grade, and what it gives at that grade.
+pub(super) fn told(panel: &WheelPanel, modifier: Modifier) -> String {
+    let grade = active_grade(panel, modifier);
+    let mut text = format!(
+        "{} ({})",
+        modifier_name(panel, modifier),
+        GRADES[usize::from(grade)]
+    );
+    for line in effects(panel, modifier, grade) {
+        text.push('\n');
+        text.push_str(&line);
+    }
+    text
 }
 
 /// One effect of a mod, such as "+1.5% Fire Resistance".
@@ -270,10 +352,10 @@ impl Vessel {
             }
             None => lfmt!("{name}\nEmpty", name = name),
             Some(gem) => {
-                let mut text = gem_name(gem.quality);
+                let mut text = gem_name(panel, gem.quality);
                 for modifier in modifiers(gem) {
                     text.push('\n');
-                    text.push_str(&modifier_name(panel, modifier));
+                    text.push_str(&told(panel, modifier));
                 }
                 text
             }

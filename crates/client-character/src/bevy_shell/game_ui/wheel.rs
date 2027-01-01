@@ -186,7 +186,11 @@ pub struct Draw<'a> {
     pub state: &'a State,
 }
 impl Draw<'_> {
+    /// The gem as its item looks in the backpack.
     pub fn gem(&self, quality: u8) -> Picture {
+        if let Some(item) = wording::gem_item(self.panel, quality) {
+            return item;
+        }
         self.state
             .images
             .get(usize::from(quality))
@@ -220,7 +224,14 @@ pub fn install(app: &mut App) {
         .add_message::<KeyboardInput>()
         .add_systems(
             Update,
-            (keyboard, hover, hold, project, presets::project_dialog)
+            (
+                keyboard,
+                hover,
+                hold,
+                project,
+                presets::project_dialog,
+                presets::examples,
+            )
                 .chain()
                 .after(parts::FieldChanges),
         );

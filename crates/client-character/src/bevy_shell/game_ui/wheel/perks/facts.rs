@@ -219,7 +219,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
                 slot,
                 name: gem.map_or_else(
                     || tr!("Vessel contains no gem").into(),
-                    |gem| wording::gem_name(gem.quality),
+                    |gem| wording::gem_name(panel, gem.quality),
                 ),
                 lines: gem
                     .map(|gem| {

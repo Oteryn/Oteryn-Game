@@ -5,7 +5,7 @@ use super::{
     shell::{DIM, SHORT, boxed, button, group, label, scrolling},
     *,
 };
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{gameplay_dialogs::popup::context_caption as words, ui::sheet};
 use bevy::ui_widgets::ValueChange;
 
 /// Five columns and six rows of mods, beside the scroll bar.
@@ -27,8 +27,11 @@ struct Entry {
     modifier: Modifier,
     name: String,
     grade: u8,
-    /// The revealed gems that hold the mod.
+    /// The revealed gems that hold the mod, and whether one of them is in a vessel.
     gems: usize,
+    vessel: bool,
+    /// What it gives at its grade.
+    told: String,
 }
 #[derive(PartialEq)]
 struct Cost {
@@ -53,6 +56,8 @@ pub struct View {
     details: Region<Option<Details>>,
     list: Entity,
     entries: Vec<Entry>,
+    /// How many mods are shown.
+    count: Region<usize>,
 }
 
 /// The mods that pass the search and the filter: the supreme ones, then the basic ones.
@@ -81,7 +86,7 @@ fn shown(panel: &WheelPanel, filter: &ShopFilter) -> Vec<Modifier> {
             || wording::modifier_name(panel, *modifier)
                 .to_lowercase()
                 .contains(&words)
-            || wording::effects(panel, *modifier, 0)
+            || wording::effects(panel, *modifier, wording::active_grade(panel, *modifier))
                 .iter()
                 .any(|line| line.to_lowercase().contains(&words)))
     });
@@ -121,6 +126,8 @@ fn entries(draw: &Draw) -> Vec<Entry> {
             name: wording::modifier_name(draw.panel, modifier),
             grade: wording::active_grade(draw.panel, modifier),
             gems: holding(draw.panel, modifier).count(),
+            vessel: holding(draw.panel, modifier).any(|gem| gem.vessel),
+            told: wording::told(draw.panel, modifier),
         })
         .collect()
 }
@@ -147,6 +154,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         text: &filter.search,
         width: px(155.),
         max: 50,
+        clear: true,
         ..default()
     };
     let field = search(commands, skins, bar, spec);
@@ -156,6 +164,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         .to_vec();
     let field = combo(commands, skins, bar, options, filter.filter, 155.);
     commands.entity(field).observe(filtered);
+    let count = group(commands, bar, sheet::named("wheel.workshop.count"));
     let holder = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
@@ -179,6 +188,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         details: Region::new(details),
         list,
         entries,
+        count: Region::new(count),
     }
 }
 
@@ -234,6 +244,13 @@ impl View {
                 list.select(selected);
             }
         }
+        let holder = self.count.entity;
+        self.count
+            .show(commands, self.entries.len(), |commands, count| {
+                let text = words("({} Mods)", "(Modyfikacje: {})");
+                let text = text.replace("{}", &count.to_string());
+                label(commands, draw.skins, holder, text, Some(DIM));
+            });
     }
 }
 
@@ -260,7 +277,8 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
     // The best grade is on top; a line leads from each circle to the one below it.
     for grade in (0_u8..4).rev() {
         let index = usize::from(grade);
-        let active = grade == details.grade;
+        // What a lower grade gave counts as reached.
+        let active = grade <= details.grade;
         let color = (!active).then_some(DIM);
         let row = group(
             commands,
@@ -408,9 +426,10 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
             ChildOf(event.cell),
         ))
         .id();
-    let name = wording::modifier_name(panel, modifier);
-    let grade = wording::GRADES[usize::from(wording::active_grade(panel, modifier))];
+    let level = wording::active_grade(panel, modifier);
+    let grade = wording::GRADES[usize::from(level)];
     let count = holding(panel, modifier).count();
+    let held = holding(panel, modifier).any(|gem| gem.vessel);
     let foot = if count > 0 {
         lfmt!("Grade {grade}   x {count}", grade = grade, count = count)
     } else {
@@ -418,27 +437,47 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     };
     // The picture of the mod stands for its name in the middle of the cell.
     let icon = art::modifier(modifier).filter(|_| state.faces.is_some());
-    let hint = if let Some(icon) = icon {
-        let [_, _, side, _] = icon.cell.unwrap_or_default();
-        let side = side as f32;
-        let middle = ((CELL - 5. - side) / 2.).floor();
-        art::put(
-            &mut commands,
-            &skins,
-            frame,
-            icon,
-            [middle.x, middle.y, side],
-        );
-        // Keeps the line below at the bottom.
-        group(&mut commands, frame, Node::default());
-        name
+    if let Some(icon) = icon {
+        let ground = art::graded(&mut commands, &skins, frame, icon, level);
+        let middle = ((CELL - 5. - art::GROUND) / 2.).floor();
+        commands
+            .entity(ground)
+            .entry::<Node>()
+            .and_modify(move |mut node| {
+                node.position_type = PositionType::Absolute;
+                node.left = px(middle.x);
+                node.top = px(middle.y);
+            });
     } else {
+        let name = wording::modifier_name(panel, modifier);
         let line = label(&mut commands, &skins, frame, name, None);
         centre(&mut commands, line);
-        String::new()
-    };
+    }
+    if held {
+        let line = label(&mut commands, &skins, frame, tr!("In vessel"), None);
+        centre(&mut commands, line);
+    } else {
+        // Keeps the line below at the bottom.
+        group(&mut commands, frame, Node::default());
+    }
     let line = label(&mut commands, &skins, frame, foot, Some(DIM));
     centre(&mut commands, line);
+    let mut hint = wording::told(panel, modifier);
+    if count > 0 {
+        let text = words(
+            "This mod can be found {} time(s) on your gems.",
+            "Ta modyfikacja jest na twoich klejnotach {} raz(y).",
+        );
+        hint.push('\n');
+        hint.push_str(&text.replace("{}", &count.to_string()));
+    }
+    if held {
+        hint.push('\n');
+        hint.push_str(words(
+            "One of these gems is in a vessel.",
+            "Jeden z tych klejnotów jest w naczyniu.",
+        ));
+    }
     commands.entity(event.cell).try_insert(HoverText(hint));
 }
 
