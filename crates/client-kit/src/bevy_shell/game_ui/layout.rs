@@ -384,14 +384,7 @@ pub fn spawn(commands: &mut Commands, target: Entity, id: &'static str) -> Entit
                 target,
                 gesture: None,
             },
-            sheet::styled(
-                "Resize console",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("Resize console"),
             BackgroundColor(Color::srgb(0.32, 0.32, 0.32)),
         ))
         .observe(start)

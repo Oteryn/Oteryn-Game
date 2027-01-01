@@ -10,22 +10,7 @@ use crate::bevy_shell::ui::sheet;
 const CARD: Vec2 = Vec2::new(127., 120.);
 
 pub fn grid(commands: &mut Commands, skins: &Skins, body: Entity, grid: &Grid) {
-    let area = framed(
-        commands,
-        skins,
-        body,
-        sheet::styled(
-            "bestiary.grid",
-            Node {
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                align_content: AlignContent::Start,
-                flex_grow: 1.,
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let area = framed(commands, skins, body, sheet::named("bestiary.grid"));
     commands.entity(area).try_insert(Name::new("bestiary.grid"));
     for cell in &grid.cells {
         match cell {
@@ -87,20 +72,7 @@ pub fn grid(commands: &mut Commands, skins: &Skins, body: Entity, grid: &Grid) {
 pub(super) struct Finished;
 
 fn line(commands: &mut Commands, card: Entity) -> Entity {
-    node(
-        commands,
-        card,
-        sheet::styled(
-            "bestiary.card.line",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    )
+    node(commands, card, sheet::named("bestiary.card.line"))
 }
 
 fn heading_line(commands: &mut Commands, skins: &Skins, card: Entity, value: &str) {
@@ -113,13 +85,7 @@ fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Pict
         commands,
         skins,
         card,
-        sheet::styled(
-            "bestiary.portrait",
-            Node {
-                align_self: AlignSelf::Center,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.portrait", Node { ..column(0.) }),
     );
     parts::picture(commands, skins, place, picture, 64.);
     place
@@ -127,19 +93,7 @@ fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Pict
 
 /// `AnimusMastery`: the soul core in the corner of the portrait, with its explanation on hover.
 fn mastery_mark(commands: &mut Commands, skins: &Skins, portrait: Entity, hint: &str) {
-    let mark = node(
-        commands,
-        portrait,
-        sheet::styled(
-            "bestiary.mastery",
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let mark = node(commands, portrait, sheet::named("bestiary.mastery"));
     commands.entity(mark).try_insert((
         Name::new("bestiary.mastery"),
         HoverText(hint.into()),
@@ -169,17 +123,7 @@ pub(super) fn pager(
     );
     let turn = |forward| Act::Page { forward };
     button(commands, skins, parent, ("<", 20.), turn(false), page == 0);
-    let place = node(
-        commands,
-        parent,
-        sheet::styled(
-            "bestiary.pager.page",
-            Node {
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let place = node(commands, parent, sheet::named("bestiary.pager.page"));
     let value = format!("{} / {pages}", page + 1);
     label(commands, skins, place, value, GREY);
     let last = page + 1 >= pages;

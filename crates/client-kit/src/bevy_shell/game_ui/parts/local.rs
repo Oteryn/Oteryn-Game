@@ -135,7 +135,6 @@ fn in_place(commands: &mut Commands, parent: Entity, room: Node, wanted: Wanted)
         "part.local_picture",
         Node {
             display: Display::None,
-            flex_shrink: 0.,
             ..room
         },
     );
@@ -171,7 +170,6 @@ pub(super) fn spawn(
                 Node {
                     width: px(size),
                     height: px(size),
-                    flex_shrink: 0.,
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
                     // Without a built-in picture an absent file takes no room.
@@ -243,7 +241,6 @@ pub fn resolve(
                 Node {
                     width: px(drawn.x * scale),
                     height: px(drawn.y * scale),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

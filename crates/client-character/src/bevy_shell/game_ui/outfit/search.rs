@@ -34,14 +34,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, root: Entity, value: 
             TextColor(source::TEXT_COLOR),
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
-            sheet::styled(
-                "outfit.search",
-                Node {
-                    min_width: px(0.),
-                    align_self: AlignSelf::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("outfit.search"),
         ))
         .id();
     commands.entity(root).add_child(field);

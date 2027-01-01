@@ -61,9 +61,6 @@ pub fn icon(commands: &mut Commands, slot: ArtSlot, font: Handle<Font>, size: Ve
                 Node {
                     width: px(size.x),
                     height: px(size.y),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

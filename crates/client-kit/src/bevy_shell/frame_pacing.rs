@@ -58,7 +58,6 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         sheet::styled(
             "performance.indicator",
             Node {
-                position_type: PositionType::Absolute,
                 display: Display::None,
                 ..default()
             },

@@ -39,15 +39,7 @@ pub fn project(
                     bevy::window::SystemCursorIcon::Crosshair,
                 ),
                 GlobalZIndex(199),
-                sheet::styled(
-                    "action_editor.picker",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("action_editor.picker"),
             ))
             .observe(pick);
     } else if !picking {

@@ -23,30 +23,14 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
     let block = widgets::block(commands, parent, skins, false);
     for (side, rows) in SIDES {
         let bar = commands
-            .spawn((
-                sheet::styled(
-                    "options.clear.row",
-                    Node {
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-                ChildOf(block),
-            ))
+            .spawn((sheet::named("options.clear.row"), ChildOf(block)))
             .id();
         commands.spawn((
             source::text(
                 format!("Clear {side} Action Bars:"),
                 source::font(skins.font.clone(), false),
             ),
-            sheet::styled(
-                "options.clear.caption",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("options.clear.caption"),
             ChildOf(bar),
         ));
         for (number, row) in rows.into_iter().enumerate() {

@@ -200,17 +200,7 @@ pub(super) fn general(
         return false;
     };
     let facts = scene.facts;
-    let columns = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.general",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let columns = draw.node(parent, sheet::named("cyclopedia.general"));
     let left = half(draw, columns);
     crate::bevy_shell::game_ui::parts::mark(
         draw.commands,
@@ -395,24 +385,12 @@ fn skill(
         sheet::styled(
             "cyclopedia.skill.bar",
             Node {
-                width: percent(100.),
                 margin: UiRect::top(px(2. - LINE_GAP)),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
                 ..default()
             },
         ),
     );
-    let icon = draw.node(
-        row,
-        sheet::styled(
-            "cyclopedia.skill.icon",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let icon = draw.node(row, sheet::named("cyclopedia.skill.icon"));
     if let Some(image) = scene
         .icons
         .zip(u8::try_from(family).ok())

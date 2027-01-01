@@ -627,11 +627,6 @@ fn setup(
         sheet::styled(
             "gameplay_dialog.overlay",
             Node {
-                width: percent(100.),
-                height: percent(100.),
-                position_type: PositionType::Absolute,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 display: Display::None,
                 ..default()
             },

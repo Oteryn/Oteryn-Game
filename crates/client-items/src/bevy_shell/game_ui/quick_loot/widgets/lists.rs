@@ -56,13 +56,6 @@ pub(super) fn spawn(
                 source::button_caption("×", skins.font.clone()),
                 ChildOf(row),
             ))
-            .try_insert(sheet::styled(
-                "quick_loot.remove.mark",
-                Node {
-                    margin: UiRect::left(auto()),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ));
+            .try_insert(sheet::named("quick_loot.remove.mark"));
     }
 }

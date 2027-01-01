@@ -107,7 +107,6 @@ pub(super) fn replace(
                 sheet::styled(
                     "analyser.boss.picture",
                     Node {
-                        position_type: PositionType::Absolute,
                         width: px(PICTURE),
                         height: px(PICTURE),
                         ..default()
@@ -123,7 +122,6 @@ pub(super) fn replace(
                     sheet::styled(
                         "analyser.boss.text",
                         Node {
-                            position_type: PositionType::Absolute,
                             left: px(PICTURE + 6.),
                             top: px(top),
                             ..default()

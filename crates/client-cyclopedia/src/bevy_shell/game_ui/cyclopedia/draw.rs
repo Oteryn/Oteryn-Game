@@ -30,15 +30,7 @@ impl Draw<'_, '_, '_> {
     pub fn column(&mut self, parent: Entity, width: Val) -> Entity {
         self.node(
             parent,
-            sheet::layout(
-                "cyclopedia.column",
-                Node {
-                    width,
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::layout("cyclopedia.column", Node { width, ..default() }),
         )
     }
     pub fn text(&mut self, parent: Entity, value: impl Into<String>, ink: Color) -> Entity {
@@ -58,19 +50,7 @@ impl Draw<'_, '_, '_> {
         value: impl Into<String>,
         ink: Color,
     ) -> Entity {
-        let row = self.node(
-            parent,
-            sheet::styled(
-                "cyclopedia.pair",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-        );
+        let row = self.node(parent, sheet::named("cyclopedia.pair"));
         self.text(row, label, label_ink());
         self.text(row, value, ink);
         row
@@ -98,10 +78,7 @@ impl Draw<'_, '_, '_> {
             sheet::styled(
                 "cyclopedia.table.row",
                 Node {
-                    width: percent(100.),
                     min_height: height,
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

@@ -33,9 +33,7 @@ pub fn spawn(
             sheet::styled(
                 "part.slider.travel",
                 Node {
-                    position_type: PositionType::Absolute,
                     right: px(THUMB),
-                    height: percent(100.),
                     ..default()
                 },
             ),
@@ -48,9 +46,7 @@ pub fn spawn(
             sheet::styled(
                 "part.slider.thumb",
                 Node {
-                    position_type: PositionType::Absolute,
                     width: px(THUMB),
-                    height: percent(100.),
                     ..default()
                 },
             ),
@@ -68,14 +64,7 @@ pub fn spawn(
             SliderValue(amount as f32),
             Name::new(name),
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled_as(
-                "part.amount_slider",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("part.amount_slider", Node::default()),
         ))
         .id();
     commands.entity(slider).add_child(travel);

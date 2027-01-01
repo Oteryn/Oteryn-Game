@@ -19,17 +19,7 @@ pub fn shell(commands: &mut Commands, skins: &Skins) -> (Entity, Entity) {
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "imbuing.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("imbuing.overlay"),
         ))
         .id();
     let window = commands
@@ -39,9 +29,6 @@ pub fn shell(commands: &mut Commands, skins: &Skins) -> (Entity, Entity) {
                 "imbuing.window",
                 Node {
                     width: px(super::super::otui::IMBUING[0]),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -89,10 +76,6 @@ pub fn build(
                 Node {
                     // The page gives the window its height until the player sizes it.
                     height: px(height - layout::AROUND),
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -197,15 +180,9 @@ pub fn build(
                 (panel, &item_label(item, marker)),
                 !panel.pending,
             );
-            commands.entity(entry).try_insert(sheet::styled(
-                "imbuing.item_row",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ));
+            commands
+                .entity(entry)
+                .try_insert(sheet::named("imbuing.item_row"));
             item_picture(commands, entry, item);
         }
     } else if let Some(model) = &panel.window {
@@ -262,17 +239,7 @@ pub fn build(
                     node.row_gap = px(4.);
                 });
             let tiers_row = commands
-                .spawn((
-                    sheet::styled(
-                        "imbuing.levels",
-                        Node {
-                            flex_shrink: 0.,
-                            justify_content: JustifyContent::Center,
-                            ..default()
-                        },
-                    ),
-                    ChildOf(quality),
-                ))
+                .spawn((sheet::named("imbuing.levels"), ChildOf(quality)))
                 .id();
             let right = column(commands, quality, 1);
             commands
@@ -353,19 +320,7 @@ pub fn build(
             [11., 10.],
         );
         let requirements = commands
-            .spawn((
-                sheet::styled(
-                    "imbuing.requirements",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        align_items: AlignItems::Start,
-                        ..default()
-                    },
-                ),
-                ChildOf(req),
-            ))
+            .spawn((sheet::named("imbuing.requirements"), ChildOf(req)))
             .id();
         // Two or three large buttons beside each other, or a question.
         let wide = panel.affordability_selected || selection.confirmation.is_some();
@@ -470,17 +425,7 @@ pub fn build(
             );
         } else {
             let actions = commands
-                .spawn((
-                    sheet::styled(
-                        "imbuing.actions",
-                        Node {
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                    ),
-                    ChildOf(buttons),
-                ))
+                .spawn((sheet::named("imbuing.actions"), ChildOf(buttons)))
                 .id();
             if active.is_none() {
                 let apply = layout::action(commands, actions);
@@ -731,14 +676,11 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
                     } else {
                         1.
                     },
-                    flex_shrink: 0.,
                     flex_basis: if matches!(role, 0 | 7 | 8 | 9) {
                         Val::Auto
                     } else {
                         px(0.)
                     },
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -750,17 +692,7 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) {
     let entity = commands
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "imbuing.text",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("imbuing.text")))
         .id();
     commands.entity(parent).add_child(entity);
 }
@@ -787,7 +719,6 @@ fn button(
             Node {
                 width,
                 min_height: px(height),
-                flex_shrink: 0.,
                 justify_content: if row {
                     JustifyContent::Default
                 } else {
@@ -811,13 +742,7 @@ fn button(
         .spawn(source::button_caption(label, skins.font.clone()))
         .try_insert((
             TextLayout::default(),
-            sheet::styled(
-                "imbuing.button.caption",
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("imbuing.button.caption"),
         ))
         .id();
     commands.entity(entity).add_child(caption);

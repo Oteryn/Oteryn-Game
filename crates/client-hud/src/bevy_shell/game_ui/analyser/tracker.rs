@@ -132,27 +132,11 @@ pub(super) fn build(
             TextCursorStyle::default(),
             TabIndex(0),
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "analyser.item_field",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.item_field"),
         ))
         .id();
     commands.entity(panel).add_child(field);
-    let row = commands
-        .spawn(sheet::styled(
-            "analyser.item_buttons",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let row = commands.spawn(sheet::named("analyser.item_buttons")).id();
     commands.entity(panel).add_child(row);
     button(
         commands,

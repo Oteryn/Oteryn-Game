@@ -84,13 +84,7 @@ pub fn choices(
     super::section::label(commands, parent, skins, tr!("Interface Theme"));
     let group = commands
         .spawn((
-            crate::bevy_shell::ui::sheet::styled(
-                "options.theme",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ),
+            crate::bevy_shell::ui::sheet::named("options.theme"),
             ChildOf(parent),
         ))
         .id();
@@ -116,27 +110,14 @@ pub fn choices(
         }
         let sample = commands
             .spawn((
-                crate::bevy_shell::ui::sheet::styled(
-                    "options.theme.sample",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                crate::bevy_shell::ui::sheet::named("options.theme.sample"),
                 paint::Swatch(theme, Role::Panel),
                 Pickable::IGNORE,
                 ChildOf(button),
             ))
             .id();
         commands.spawn((
-            crate::bevy_shell::ui::sheet::styled(
-                "options.theme.accent",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            crate::bevy_shell::ui::sheet::named("options.theme.accent"),
             paint::Swatch(theme, Role::Accent),
             Pickable::IGNORE,
             ChildOf(sample),

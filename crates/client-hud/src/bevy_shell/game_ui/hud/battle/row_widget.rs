@@ -27,10 +27,7 @@ pub fn spawn(
             sheet::styled(
                 "battle.row",
                 Node {
-                    width: percent(100.),
                     height: px(ROW_HEIGHT),
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),
@@ -55,7 +52,6 @@ pub fn spawn(
                     // The 1 px target outline surrounds the full 18 px outfit.
                     width: px(CREATURE_ICON + 2.),
                     height: px(CREATURE_ICON + 2.),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -70,10 +66,8 @@ pub fn spawn(
             sheet::styled(
                 "battle.row.head",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(BAR_LEFT),
                     right: px(if player_status { 44. } else { 1. }),
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),
@@ -88,14 +82,7 @@ pub fn spawn(
         .spawn((RowCaption(row.entity), source::text(name(row), font)))
         .try_insert((
             // Let party marks consume their own space, then measure the remaining width.
-            sheet::styled(
-                "battle.row.caption",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named("battle.row.caption"),
             TextLayout::linebreak(bevy::text::LineBreak::NoWrap),
             TextColor(marks::row_colors(row.entity, target, None, false).0),
         ))
@@ -127,7 +114,6 @@ fn health_track(commands: &mut Commands, row: &WorldSpatialEntity) -> Entity {
             sheet::styled(
                 "battle.row.health",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(BAR_LEFT),
                     ..default()
                 },
@@ -145,7 +131,6 @@ fn health_track(commands: &mut Commands, row: &WorldSpatialEntity) -> Entity {
                 "battle.row.health.fill",
                 Node {
                     width: percent(f32::from(health.min(100))),
-                    height: percent(100.),
                     ..default()
                 },
             ),

@@ -40,31 +40,12 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
             DeathText,
-            sheet::styled(
-                "death_report.text",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("death_report.text"),
         ))
         .try_insert(TextLayout::default())
         .id();
     let scroll = commands
-        .spawn((
-            ScrollArea,
-            DeathScroll,
-            sheet::styled(
-                "death_report.scroll",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    min_height: px(0.),
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, DeathScroll, sheet::named("death_report.scroll")))
         .id();
     commands.entity(scroll).add_child(text);
     commands.entity(panel).add_child(scroll);
@@ -72,15 +53,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             Banner,
             source::text("", source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "notices.banner",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(20.),
-                    max_width: percent(55.),
-                    ..default()
-                },
-            ),
+            sheet::named("notices.banner"),
             GlobalZIndex(30),
         ))
         .try_insert(TextLayout::default());
@@ -90,19 +63,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         .try_insert(crate::bevy_shell::ui::window_layout::WindowLayer("notices"));
     let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
     let scroll = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "notices.scroll",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    min_height: px(0.),
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("notices.scroll")))
         .id();
     let text = commands
         .spawn((
@@ -125,11 +86,6 @@ fn overlay<C: Component>(commands: &mut Commands, z: i32, marker: C) -> Entity {
             sheet::styled(
                 "notices.overlay",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     display: Display::None,
                     ..default()
                 },
@@ -147,15 +103,7 @@ fn notice_panel(commands: &mut Commands, skins: &Skins, overlay: Entity, title: 
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "notices.window",
-                Node {
-                    max_width: percent(95.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("notices.window"),
         ))
         .id();
     source::dialog_caption(commands, panel, title, skins.font.clone());

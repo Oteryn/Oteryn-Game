@@ -64,9 +64,6 @@ pub fn picture(
         Node {
             width: px(size),
             height: px(size),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
             ..default()
         },
     );
@@ -99,7 +96,6 @@ pub fn picture(
                 Node {
                     width: px(*edge),
                     height: px(*edge),
-                    flex_shrink: 0.,
                     ..default()
                 },
             );
@@ -188,7 +184,6 @@ pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) 
                 Node {
                     width: px(tile.size + 2.),
                     height: px(tile.size + 2.),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -217,13 +212,7 @@ pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) 
                 tile.count.to_string(),
                 source::font(skins.font.clone(), false),
             ),
-            sheet::styled(
-                "part.tile.count",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("part.tile.count"),
             ZIndex(3),
             ChildOf(entity),
         ));
@@ -234,15 +223,7 @@ pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) 
 /// Lies over the whole tile: the picture's own children are rebuilt by its projection.
 fn cover(commands: &mut Commands, tile: Entity, fill: Color, edge: Color, layer: i32) {
     commands.spawn((
-        sheet::styled(
-            "part.tile.cover",
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-        ),
+        sheet::named("part.tile.cover"),
         BackgroundColor(fill),
         BorderColor::all(edge),
         ZIndex(layer),

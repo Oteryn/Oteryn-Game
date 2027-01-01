@@ -27,15 +27,7 @@ pub fn panel(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            sheet::styled(
-                "server_dialog.window",
-                Node {
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("server_dialog.window"),
         ))
         .id();
     commands.entity(overlay).add_child(panel);
@@ -44,20 +36,7 @@ pub fn panel(
     };
     source::dialog_caption(commands, panel, &dialog.title, skin.font.clone());
     let content = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "server_dialog.content",
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_shrink: 1.,
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("server_dialog.content")))
         .id();
     commands.entity(panel).add_child(content);
     if let Some(image) = &dialog.image {
@@ -80,7 +59,6 @@ pub fn panel(
                     Node {
                         width: px(f32::from(image.width)),
                         height: px(f32::from(image.height)),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -95,13 +73,7 @@ pub fn panel(
         ))
         .try_insert((
             TextLayout::default(),
-            sheet::styled(
-                "feature_dialog.message",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("feature_dialog.message"),
         ))
         .id();
     commands.entity(content).add_child(message);
@@ -134,13 +106,7 @@ pub fn panel(
         let frame = commands
             .spawn((
                 source::frame(skin.inset.clone(), [1.; 4]),
-                sheet::styled(
-                    "server_dialog.input",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("server_dialog.input"),
             ))
             .id();
         let mut editable = EditableText::new(server_modal_input::initial_text(input));
@@ -166,13 +132,7 @@ pub fn panel(
                 TextLayout::default(),
                 TextCursorStyle::default(),
                 TabIndex(0),
-                sheet::styled(
-                    "server_dialog.field",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("server_dialog.field"),
             ))
             .id();
         commands.entity(frame).add_child(field);
@@ -223,17 +183,7 @@ pub fn panel(
         ))
         .id();
     commands.entity(panel).add_child(feedback);
-    let footer = commands
-        .spawn(sheet::styled(
-            "server_dialog.buttons",
-            Node {
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                justify_content: JustifyContent::End,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("server_dialog.buttons")).id();
     commands.entity(panel).add_child(footer);
     for (id, label) in &dialog.buttons {
         let button = action(
@@ -267,10 +217,6 @@ fn action(
             "server_dialog.button",
             Node {
                 width: px(width),
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 ..default()
             },
         ))

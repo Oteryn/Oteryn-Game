@@ -139,32 +139,8 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         tr!("Enhance Mod Grade"),
         Vec2::new(352., 522.),
     );
-    let right = group(
-        commands,
-        page,
-        sheet::styled(
-            "wheel.workshop",
-            Node {
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
-    let bar = group(
-        commands,
-        right,
-        sheet::styled(
-            "wheel.workshop.bar",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let right = group(commands, page, sheet::named("wheel.workshop"));
+    let bar = group(commands, right, sheet::named("wheel.workshop.bar"));
     let filter = &draw.state.shop;
     label(commands, skins, bar, tr!("Type to search"), Some(DIM));
     let spec = SearchSpec {
@@ -183,16 +159,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let holder = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "wheel.mods",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.mods"),
             ChildOf(right),
         ))
         .id();
@@ -301,11 +268,7 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
             sheet::styled(
                 "wheel.workshop.grade",
                 Node {
-                    width: percent(100.),
                     min_height: px(if grade == 0 { CIRCLE } else { CIRCLE + LINE }),
-                    flex_shrink: 0.,
-                    padding: UiRect::left(px(18.)),
-                    align_items: AlignItems::FlexStart,
                     ..default()
                 },
             ),
@@ -315,10 +278,8 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
                 sheet::styled(
                     "wheel.workshop.grade.line",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(18. + CIRCLE / 2. - 1.),
                         top: px(CIRCLE),
-                        bottom: px(0.),
                         ..default()
                     },
                 ),
@@ -350,12 +311,7 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
             sheet::styled(
                 "wheel.workshop.grade.text",
                 Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
                     min_height: px(CIRCLE),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -370,19 +326,7 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
     let Some(cost) = &details.cost else {
         return;
     };
-    let row = group(
-        commands,
-        holder,
-        sheet::styled(
-            "wheel.workshop.cost",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let row = group(commands, holder, sheet::named("wheel.workshop.cost"));
     let short = cost.short.contains(&true);
     let entity = button(
         commands,
@@ -457,12 +401,6 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
                 Node {
                     width: px(CELL.x - 5.),
                     height: px(CELL.y - 5.),
-                    margin: px(1.).all(),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

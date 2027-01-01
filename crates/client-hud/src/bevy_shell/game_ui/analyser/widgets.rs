@@ -242,11 +242,7 @@ impl Summary {
                     .spawn(sheet::styled(
                         "analyser.value",
                         Node {
-                            width: percent(100.),
                             height: px(summary::row_height(tool, index, row_count)),
-                            flex_shrink: 0.,
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::SpaceBetween,
                             ..default()
                         },
                     ))
@@ -254,26 +250,14 @@ impl Summary {
                 let key = commands
                     .spawn((
                         source::text(format!("{label}:"), source::font(skins.font.clone(), false)),
-                        sheet::styled(
-                            "analyser.reading.name",
-                            Node {
-                                overflow: Overflow::clip(),
-                                ..default()
-                            },
-                        ),
+                        sheet::named("analyser.reading.name"),
                     ))
                     .id();
                 let number = commands
                     .spawn((
                         Reading,
                         source::text(&value, source::font(skins.font.clone(), false)),
-                        sheet::styled(
-                            "analyser.reading.value",
-                            Node {
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                        ),
+                        sheet::named("analyser.reading.value"),
                     ))
                     .id();
                 commands
@@ -362,15 +346,7 @@ pub(super) fn build(
                 order: 2,
                 modal: false,
             },
-            sheet::styled(
-                "analyser.report",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.report"),
             sheet::border_color("analyser.report"),
             sheet::background("analyser.report"),
         ))
@@ -381,8 +357,6 @@ pub(super) fn build(
                 "analyser.report.title",
                 Node {
                     height: px(otui::REPORT_HEADER),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -419,14 +393,7 @@ pub(super) fn build(
     let caption = commands
         .spawn((
             source::text(title(tool), caption_font),
-            sheet::styled(
-                "analyser.report.caption",
-                Node {
-                    flex_grow: 1.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.report.caption"),
         ))
         .id();
     commands
@@ -447,32 +414,18 @@ pub(super) fn build(
                 "analyser.report.body",
                 Node {
                     height: px(compact),
-                    width: percent(100.),
-                    flex_shrink: 0.,
                     padding: UiRect {
                         left: px(5.),
                         right: px(super::super::otui::SCROLL_W + super::super::otui::SCROLL_RIGHT),
                         bottom: px(3.),
                         ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
         ))
         .id();
-    let scroll = commands
-        .spawn(sheet::styled(
-            "analyser.scroll",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let scroll = commands.spawn(sheet::named("analyser.scroll")).id();
     let nav = navigation::spawn(commands, skins, panel, scroll);
     commands
         .entity(header)
@@ -493,16 +446,7 @@ pub(super) fn build(
         ))
         .observe(menu::show);
     let viewport = commands
-        .spawn(sheet::styled(
-            "analyser.viewport",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ))
+        .spawn(sheet::named("analyser.viewport"))
         .add_child(panel)
         .id();
     super::super::hud_panes::scroll::spawn(commands, viewport, None, panel);
@@ -548,17 +492,7 @@ pub(super) fn build(
         }
         commands.entity(header).add_child(button);
     }
-    let summary_root = commands
-        .spawn(sheet::styled(
-            "analyser.summary",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let summary_root = commands.spawn(sheet::named("analyser.summary")).id();
     commands.entity(scroll).add_child(summary_root);
     if tool == Tool::LootTracker {
         drop_rows::spawn(commands, scroll, generation);
@@ -576,30 +510,13 @@ pub(super) fn build(
                 linebreak: bevy::text::LineBreak::WordOrCharacter,
                 ..default()
             },
-            sheet::styled(
-                "analyser.report.text",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.report.text"),
             sheet::text_color("analyser.report.text"),
         ))
         .id();
     let mut list = |shown: bool| {
         shown.then(|| {
-            let rows = commands
-                .spawn(sheet::styled(
-                    "analyser.rows",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ))
-                .id();
+            let rows = commands.spawn(sheet::named("analyser.rows")).id();
             commands.entity(scroll).add_child(rows);
             rows
         })
@@ -620,16 +537,7 @@ pub(super) fn build(
     let rates = Rate::CONTROLS.iter().filter(|(owner, _, _)| *owner == tool);
     let has_rate = rates.clone().next().is_some();
     if goal || prices || has_rate || matches!(tool, Tool::Input | Tool::Bosses | Tool::Kills) {
-        let inputs = commands
-            .spawn(sheet::styled(
-                "analyser.fields",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
+        let inputs = commands.spawn(sheet::named("analyser.fields")).id();
         for (index, label) in [
             (0, "XP still needed"),
             (1, "Item number"),
@@ -653,15 +561,7 @@ pub(super) fn build(
             {
                 continue;
             }
-            let group = commands
-                .spawn(sheet::styled(
-                    "analyser.target.group",
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ))
-                .id();
+            let group = commands.spawn(sheet::named("analyser.target.group")).id();
             let label = commands
                 .spawn((
                     source::text(
@@ -692,8 +592,6 @@ pub(super) fn build(
                     sheet::styled(
                         "analyser.field",
                         Node {
-                            width: percent(100.),
-                            overflow: Overflow::clip(),
                             height: px(if index == 3 { 64. } else { 24. }),
                             ..default()
                         },
@@ -728,16 +626,7 @@ pub(super) fn build(
         } else {
             commands.entity(panel).add_child(inputs);
         }
-        let actions = commands
-            .spawn(sheet::styled(
-                "analyser.choices",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
+        let actions = commands.spawn(sheet::named("analyser.choices")).id();
         let mut controls = vec![
             (ConfigKind::Goal, "Set XP goal"),
             (ConfigKind::Loot, "Set loot value"),
@@ -825,16 +714,7 @@ pub(super) fn build(
         }
         commands.entity(panel).add_child(actions);
     }
-    let buttons = commands
-        .spawn(sheet::styled(
-            "analyser.encounters",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let buttons = commands.spawn(sheet::named("analyser.encounters")).id();
     use oteryn_client_ui::boss_encounter::Intent;
     let queries = match tool {
         Tool::Party => vec![("Refresh party", None)],

@@ -115,14 +115,7 @@ pub(super) fn holder(commands: &mut Commands, parent: Entity, view: u8, part: Pa
     let node = commands
         .spawn((
             ContainerPart(view, part),
-            sheet::styled(
-                "containers.part",
-                Node {
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("containers.part"),
             Pickable::IGNORE,
         ))
         .id();

@@ -309,15 +309,7 @@ fn project(
                 Tracker(owner.generation()),
                 Button,
                 tracker::panel(&skins),
-                sheet::styled(
-                    "task_tracker",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("task_tracker"),
             ))
             .observe(open_board)
             .id();
@@ -344,14 +336,7 @@ fn project(
             // Keep the 11 px face's original 13 px leading, including wrapped
             // lines when the live editor changes the font size.
             bevy::text::LineHeight::RelativeToFont(13. / 11.),
-            sheet::styled(
-                "task_tracker.text",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("task_tracker.text"),
         ))
         .id();
     commands.entity(root).add_child(label);

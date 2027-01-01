@@ -72,7 +72,6 @@ pub fn attach(
                 sheet::styled(
                     "monk.point",
                     Node {
-                        flex_shrink: 0.,
                         // The original keeps a separator between the points and this mark.
                         margin: UiRect::left(px(if point.is_none() { 8. } else { 0. })),
                         ..default()

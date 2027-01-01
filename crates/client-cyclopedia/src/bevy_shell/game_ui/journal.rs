@@ -162,12 +162,7 @@ pub fn setup(mut commands: Commands) {
         sheet::styled(
             "journal.overlay",
             Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
                 display: Display::None,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 ..default()
             },
         ),

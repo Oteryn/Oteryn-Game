@@ -39,15 +39,7 @@ fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str
                 name: name.to_owned(),
             },
             source::text(name, font),
-            sheet::styled(
-                "vip.group_heading",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::clip_x(),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("vip.group_heading"),
             sheet::border_color("vip.group_heading"),
         ))
         .try_insert(TextColor(Color::srgb_u8(247, 247, 247)))

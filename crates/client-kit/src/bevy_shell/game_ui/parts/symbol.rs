@@ -64,7 +64,6 @@ pub fn resolve(
                 Node {
                     width: px(usable.width as f32),
                     height: px(usable.height as f32),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -140,7 +139,6 @@ pub(super) fn tiles(
                 Node {
                     width: px(drawn.x),
                     height: px(drawn.y),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

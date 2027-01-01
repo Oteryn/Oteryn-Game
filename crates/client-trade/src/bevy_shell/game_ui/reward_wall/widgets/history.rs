@@ -28,15 +28,7 @@ pub(super) fn history(
     let table = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "reward_wall.history",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("reward_wall.history"),
             ChildOf(body),
         ))
         .id();
@@ -88,9 +80,7 @@ fn line(
             sheet::styled(
                 "reward_wall.history.line",
                 Node {
-                    width: percent(100.),
                     min_height: px(height),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -111,11 +101,7 @@ fn line(
                     Node {
                         flex_basis: width,
                         flex_grow: grow,
-                        flex_shrink: 0.,
-                        min_width: px(0.),
                         border: UiRect::left(px(if index > 0 { 1. } else { 0. })),
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::Center,
                         ..default()
                     },
                 ),

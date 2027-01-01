@@ -116,15 +116,7 @@ pub(super) fn project(
         };
         let popup = super::popup::spawn(&mut commands, &look, pointer.position(), &items);
         let layer = commands
-            .spawn(sheet::styled(
-                "gameplay_dialog.context_layer",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ))
+            .spawn(sheet::named("gameplay_dialog.context_layer"))
             .add_children(&[popup.scrim, popup.root])
             .id();
         commands.entity(overlay).add_child(layer);
@@ -177,10 +169,6 @@ pub(super) fn project(
                 "gameplay_dialog.window",
                 Node {
                     width: px(if switch.is_some() { 460. } else { 300. }),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -248,31 +236,13 @@ const FOOTER_BUTTON: f32 = 60.;
 /// The line above the buttons of a dialog, and the row at its right end that takes them.
 fn footer(commands: &mut Commands, window: Entity) -> Entity {
     commands.spawn((
-        sheet::styled(
-            "gameplay_dialog.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("gameplay_dialog.separator"),
         sheet::background("gameplay_dialog.separator"),
         sheet::border_color("gameplay_dialog.separator"),
         ChildOf(window),
     ));
     commands
-        .spawn((
-            sheet::styled(
-                "gameplay_dialog.footer",
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::FlexEnd,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(window),
-        ))
+        .spawn((sheet::named("gameplay_dialog.footer"), ChildOf(window)))
         .id()
 }
 

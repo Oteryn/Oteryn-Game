@@ -88,7 +88,6 @@ fn attach(commands: &mut Commands, parent: Entity, name: String, portrait: Portr
                 Node {
                     width: px(size),
                     height: px(size),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

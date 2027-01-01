@@ -361,17 +361,7 @@ pub(super) fn search_controls(
     }
     let bar = |commands: &mut Commands| {
         commands
-            .spawn((
-                sheet::styled(
-                    "task_board.search.bar",
-                    Node {
-                        width: percent(100.),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
-                ChildOf(head),
-            ))
+            .spawn((sheet::named("task_board.search.bar"), ChildOf(head)))
             .id()
     };
     let controls = bar(commands);
@@ -394,13 +384,7 @@ pub(super) fn search_controls(
         source::font(skins.font.clone(), false),
         TextColor(source::TEXT_COLOR),
         bevy::input_focus::tab_navigation::TabIndex(0),
-        sheet::styled(
-            "task_board.search.field",
-            Node {
-                width: percent(100.),
-                ..default()
-            },
-        ),
+        sheet::named("task_board.search.field"),
         ChildOf(border),
     ));
     if state.tab == Tab::Soulseals {

@@ -82,17 +82,7 @@ pub(super) fn clear_sources(owner: &HostOwner, sources: &[Option<usize>], moved:
 
 pub(super) fn spawn(commands: &mut Commands, parent: Entity, skins: &Skins) {
     let row = commands
-        .spawn((
-            sheet::styled(
-                "action_editor.places",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("action_editor.places"), ChildOf(parent)))
         .id();
     for (index, numeral) in NUMERALS.into_iter().enumerate() {
         let place = commands
@@ -103,11 +93,7 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 sheet::styled(
                     "action_editor.place",
                     Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
                         height: px(PLACE),
-                        align_items: AlignItems::Center,
-                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ),

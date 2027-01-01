@@ -183,7 +183,6 @@ fn fill(
                     sheet::styled(
                         "market.category.icon",
                         Node {
-                            flex_shrink: 0.,
                             display: Display::None,
                             ..default()
                         },

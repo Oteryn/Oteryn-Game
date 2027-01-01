@@ -150,17 +150,7 @@ fn frame(commands: &mut Commands, skins: &Skins, state: &mut ToolUi) -> Entity {
                 order: 3,
                 modal: true,
             },
-            sheet::styled_as(
-                "locker_search.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("locker_search.overlay", Node::default()),
         ))
         .id();
     let window = commands
@@ -245,17 +235,7 @@ fn items(
             ChildOf(frame),
             ScrollArea,
             RememberScroll("locker_search", 0),
-            sheet::styled(
-                "locker_search.list",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_wrap: FlexWrap::Wrap,
-                    align_content: AlignContent::FlexStart,
-                    ..default()
-                },
-            ),
+            sheet::named("locker_search.list"),
         ))
         .id();
     parts::scrollbar(commands, frame, list);
@@ -329,16 +309,7 @@ fn places(
             ChildOf(side),
             ScrollArea,
             RememberScroll("locker_search", 1),
-            sheet::styled(
-                "locker_search.places",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("locker_search.places"),
         ))
         .id();
     let known = located.or(listed);

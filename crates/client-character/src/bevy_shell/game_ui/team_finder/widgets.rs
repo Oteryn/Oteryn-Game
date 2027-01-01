@@ -116,32 +116,14 @@ pub(super) fn build(
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "team_finder.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.overlay"),
         ))
         .id();
     let dialog = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "team_finder.window",
-                Node {
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.window"),
         ))
         .id();
     commands.entity(root).add_child(dialog);
@@ -193,31 +175,11 @@ fn join_page(
         });
     // The keyboard reaches the name first; Tibia draws the level left of it.
     let halves = commands
-        .spawn((
-            sheet::styled(
-                "team_finder.halves",
-                Node {
-                    flex_direction: FlexDirection::RowReverse,
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-            ),
-            ChildOf(filter),
-        ))
+        .spawn((sheet::named("team_finder.halves"), ChildOf(filter)))
         .id();
     let [right, left] = std::array::from_fn(|_| {
         commands
-            .spawn((
-                sheet::styled(
-                    "team_finder.half",
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::SpaceBetween,
-                        ..default()
-                    },
-                ),
-                ChildOf(halves),
-            ))
+            .spawn((sheet::named("team_finder.half"), ChildOf(halves)))
             .id()
     });
     let [name, level] = search;
@@ -236,16 +198,7 @@ fn join_page(
     let line = row(commands, left);
     right_caption(commands, skins, line, || tr!("Activity"), 94.);
     let boxes = commands
-        .spawn((
-            sheet::styled(
-                "team_finder.boxes",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ),
-            ChildOf(line),
-        ))
+        .spawn((sheet::named("team_finder.boxes"), ChildOf(line)))
         .id();
     let [(boss, boss_mark), (hunt, hunt_mark), (quest, quest_mark)] =
         std::array::from_fn(|_| check(commands, skins, boxes));
@@ -254,16 +207,7 @@ fn join_page(
     let info = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "team_finder.info",
-                Node {
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.info"),
             ChildOf(page),
         ))
         .id();
@@ -306,35 +250,11 @@ fn manage_page(
         tr!("Manage Team")
     });
     let halves = commands
-        .spawn((
-            sheet::styled(
-                "team_finder.manage.halves",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    ..default()
-                },
-            ),
-            ChildOf(page),
-        ))
+        .spawn((sheet::named("team_finder.manage.halves"), ChildOf(page)))
         .id();
     let [left, right] = std::array::from_fn(|_| {
         commands
-            .spawn((
-                sheet::styled(
-                    "team_finder.manage.half",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        min_height: px(0.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
-                ChildOf(halves),
-            ))
+            .spawn((sheet::named("team_finder.manage.half"), ChildOf(halves)))
             .id()
     });
 
@@ -343,17 +263,7 @@ fn manage_page(
     let fields = commands
         .spawn((
             ScrollArea,
-            sheet::styled(
-                "team_finder.fields",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.fields"),
             ChildOf(form),
         ))
         .id();
@@ -454,16 +364,7 @@ fn footer_part(commands: &mut Commands, footer: Entity) -> Entity {
 }
 
 fn space(commands: &mut Commands, parent: Entity) {
-    commands.spawn((
-        sheet::styled(
-            "team_finder.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        ChildOf(parent),
-    ));
+    commands.spawn((sheet::named("team_finder.space"), ChildOf(parent)));
 }
 
 fn space_of(commands: &mut Commands, parent: Entity, width: f32) {
@@ -472,7 +373,6 @@ fn space_of(commands: &mut Commands, parent: Entity, width: f32) {
             "team_finder.gap",
             Node {
                 width: px(width),
-                flex_shrink: 0.,
                 ..default()
             },
         ),

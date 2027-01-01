@@ -67,7 +67,6 @@ pub fn picture(
             sheet::styled(
                 "Dragged item",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(point.x),
                     top: px(point.y),
                     width: px(SIZE),

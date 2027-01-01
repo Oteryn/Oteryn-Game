@@ -30,17 +30,7 @@ pub fn shell(commands: &mut Commands, skins: &Skins) -> (Entity, Entity) {
                 order: 3,
                 modal: true,
             },
-            sheet::styled(
-                "stash.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("stash.overlay"),
         ))
         .id();
     let root = commands
@@ -191,31 +181,14 @@ pub fn build(
     } else {
         // Two lines: search, order and a check box, then category, trader and the other box.
         let top = commands
-            .spawn((
-                ChildOf(root),
-                sheet::styled(
-                    "stash.top",
-                    Node {
-                        align_items: AlignItems::Center,
-                        flex_wrap: FlexWrap::Wrap,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-            ))
+            .spawn((ChildOf(root), sheet::named("stash.top")))
             .id();
         let slot = commands
             .spawn((
                 ChildOf(top),
                 sheet::background("stash.search_box"),
                 recessed(),
-                sheet::styled(
-                    "stash.search_box",
-                    Node {
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("stash.search_box"),
             ))
             .id();
         label(commands, skins, slot, "Search");
@@ -274,31 +247,13 @@ pub fn build(
             }
         }
         let content = commands
-            .spawn((
-                ChildOf(root),
-                sheet::styled(
-                    "stash.content",
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        ..default()
-                    },
-                ),
-            ))
+            .spawn((ChildOf(root), sheet::named("stash.content")))
             .id();
         let frame = commands
             .spawn((
                 ChildOf(content),
                 recessed(),
-                sheet::styled(
-                    "stash.list_frame",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        ..default()
-                    },
-                ),
+                sheet::named("stash.list_frame"),
                 sheet::background("stash.list_frame"),
             ))
             .id();
@@ -309,17 +264,7 @@ pub fn build(
                 ScrollArea,
                 super::read_on::List,
                 crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 0),
-                sheet::styled(
-                    "stash.list",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        overflow: Overflow::scroll_y(),
-                        flex_wrap: FlexWrap::Wrap,
-                        align_content: AlignContent::FlexStart,
-                        ..default()
-                    },
-                ),
+                sheet::named("stash.list"),
             ))
             .id();
         parts::scrollbar(commands, frame, list);
@@ -343,14 +288,7 @@ pub fn build(
                 .spawn((
                     ScrollArea,
                     crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 1),
-                    sheet::styled(
-                        "stash.footer_list",
-                        Node {
-                            overflow: Overflow::scroll_y(),
-                            flex_wrap: FlexWrap::Wrap,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("stash.footer_list"),
                 ))
                 .id();
             commands.entity(content).add_child(carried);
@@ -421,13 +359,7 @@ pub fn build(
         commands.spawn((
             ChildOf(root),
             sheet::background("stash.separator"),
-            sheet::styled(
-                "stash.separator",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("stash.separator"),
             sheet::border_color("stash.separator"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ));
@@ -561,15 +493,7 @@ fn search_field(commands: &mut Commands, skins: &Skins, value: &str) -> Entity {
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            sheet::styled(
-                "stash.search",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("stash.search"),
         ))
         .id()
 }
@@ -582,7 +506,6 @@ fn arrow(commands: &mut Commands, button: Entity) {
             sheet::styled(
                 "stash.arrow.line",
                 Node {
-                    position_type: PositionType::Absolute,
                     right: px(6. + line),
                     top: px(8. + line),
                     width: px(7. - 2. * line),
@@ -649,9 +572,6 @@ pub fn button(
             "stash.item",
             Node {
                 width: px(width),
-                height: Val::Auto,
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
                 ..default()
             },
         ));
@@ -679,18 +599,7 @@ pub fn button(
 }
 
 fn line(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(sheet::styled(
-            "stash.line",
-            Node {
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let entity = commands.spawn(sheet::named("stash.line")).id();
     commands.entity(parent).add_child(entity);
     entity
 }

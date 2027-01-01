@@ -225,14 +225,11 @@ fn build(
         .spawn(sheet::styled(
             "imbuement_tracker.menu",
             Node {
-                width: percent(100.),
                 display: if state.menu {
                     Display::Flex
                 } else {
                     Display::None
                 },
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
                 ..default()
             },
         ))
@@ -309,28 +306,13 @@ fn build(
                     } else {
                         Display::Flex
                     },
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.,
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
         ))
         .id();
     let grid = commands
-        .spawn((
-            dock::Grid,
-            sheet::styled(
-                "imbuement_tracker.grid",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((dock::Grid, sheet::named("imbuement_tracker.grid")))
         .id();
     commands.entity(body).add_child(grid);
     dock::populate(commands, skins, grid, &state.rows);
@@ -341,13 +323,11 @@ fn build(
             sheet::styled(
                 "imbuement_tracker.timers",
                 Node {
-                    width: percent(100.),
                     display: if state.rows.is_empty() || state.details {
                         Display::Flex
                     } else {
                         Display::None
                     },
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

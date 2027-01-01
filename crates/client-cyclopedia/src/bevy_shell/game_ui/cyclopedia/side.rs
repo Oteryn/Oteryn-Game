@@ -109,39 +109,12 @@ pub(super) fn column(
     panel: &CyclopediaCharacterPanel,
     scene: &Scene,
 ) {
-    let column = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.tabs",
-            Node {
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    );
+    let column = draw.node(parent, sheet::named("cyclopedia.tabs"));
     draw.commands
         .entity(column)
         .try_insert(Name::new("cyclopedia.tabs"));
     header(draw, column, control, panel, scene);
-    let list = draw.node(
-        column,
-        sheet::styled(
-            "cyclopedia.menu",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    );
+    let list = draw.node(column, sheet::named("cyclopedia.menu"));
     draw.commands
         .entity(list)
         .try_insert(Name::new("cyclopedia.menu"))
@@ -223,7 +196,6 @@ fn category(
             "cyclopedia.menu.entry",
             Node {
                 width: px(WIDTH),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -254,16 +226,7 @@ fn category(
             });
     }
     if let Some(right) = mark {
-        let space = draw.node(
-            button,
-            sheet::styled(
-                "cyclopedia.menu.arrow",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
-        );
+        let space = draw.node(button, sheet::named("cyclopedia.menu.arrow"));
         draw.commands.entity(space).try_insert(Pickable::IGNORE);
         arrow(draw.commands, space, right);
     }

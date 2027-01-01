@@ -93,17 +93,7 @@ pub fn frame(
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "cyclopedia.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.overlay"),
         ))
         .id();
     panel(commands, skins, overlay, generation, (from, boss))
@@ -141,10 +131,7 @@ pub fn panel(
             sheet::styled(
                 "cyclopedia.strip",
                 Node {
-                    width: percent(100.),
                     height: px(super::otui::CYCLO_STRIP_H),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -160,20 +147,7 @@ pub fn panel(
         .id();
     tab_icons(commands, skins, strip, generation, from, boss);
     let body = commands
-        .spawn((
-            sheet::styled(
-                "cyclopedia.body",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(panel),
-        ))
+        .spawn((sheet::named("cyclopedia.body"), ChildOf(panel)))
         .id();
     let footer = foot(commands, skins, panel, generation, (from, boss));
     Frame {
@@ -195,8 +169,6 @@ fn foot(
         sheet::styled(
             "cyclopedia.groove",
             Node {
-                width: percent(100.),
-                flex_shrink: 0.,
                 margin: px(0.).all().with_top(px(5.)).with_bottom(px(10.)),
                 ..default()
             },
@@ -210,35 +182,13 @@ fn foot(
         ChildOf(panel),
     ));
     let row = commands
-        .spawn((
-            sheet::styled(
-                "cyclopedia.footer",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(panel),
-        ))
+        .spawn((sheet::named("cyclopedia.footer"), ChildOf(panel)))
         .id();
     for balance in balances_of(from, boss) {
         balance_box(commands, skins, row, *balance);
     }
     let left = commands
-        .spawn((
-            sheet::styled(
-                "cyclopedia.footer.left",
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(row),
-        ))
+        .spawn((sheet::named("cyclopedia.footer.left"), ChildOf(row)))
         .id();
     spawn_back(commands, skins, row, generation, from);
     let close = commands
@@ -293,9 +243,6 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
                 "cyclopedia.balance",
                 Node {
                     display: Display::None,
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::FlexEnd,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

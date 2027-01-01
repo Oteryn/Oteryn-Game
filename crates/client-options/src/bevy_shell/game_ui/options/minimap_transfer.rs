@@ -35,13 +35,7 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
             Name::new("minimap.transfer-path"),
-            sheet::styled_as(
-                "options.field",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::styled_as("options.field", Node::default()),
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
         ))
         .id();

@@ -386,14 +386,7 @@ fn rows(commands: &mut Commands, skins: &Skins, area: Entity, lines: &[String]) 
         commands
             .spawn((
                 source::text(line.clone(), source::font(skins.font.clone(), false)),
-                sheet::styled(
-                    "cyclopedia.items.line",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.items.line"),
                 ChildOf(area),
             ))
             .try_insert(TextLayout::linebreak(LineBreak::WordOrCharacter));

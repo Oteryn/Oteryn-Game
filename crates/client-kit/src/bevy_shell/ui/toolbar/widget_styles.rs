@@ -467,8 +467,12 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
             .filter(|_| styled)
             .map(|rule| Style {
                 // A zoomed node keeps its size in another component.
-                width: rule.width.filter(|size| !zoomed_size || size.px().is_none()),
-                height: rule.height.filter(|size| !zoomed_size || size.px().is_none()),
+                width: rule
+                    .width
+                    .filter(|size| !zoomed_size || size.px().is_none()),
+                height: rule
+                    .height
+                    .filter(|size| !zoomed_size || size.px().is_none()),
                 // A frame shows the background in its centre piece, which only the sheet sets.
                 background: rule.background.filter(|_| !frame),
                 font_size: None,

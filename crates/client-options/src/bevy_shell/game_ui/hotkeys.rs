@@ -145,14 +145,7 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 picking: false,
                 map_pick: false,
             },
-            sheet::styled(
-                "hotkeys.editor",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("hotkeys.editor"),
         ))
         .id();
     commands.entity(parent).add_child(root);
@@ -161,14 +154,7 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         .spawn((
             Listing,
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "hotkeys.listing",
-                Node {
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("hotkeys.listing"),
         ))
         .id();
     commands.entity(root).add_child(listing);
@@ -179,8 +165,6 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 "hotkeys.objects",
                 Node {
                     display: Display::None,
-                    overflow: Overflow::scroll_y(),
-                    flex_wrap: FlexWrap::Wrap,
                     ..default()
                 },
             ),
@@ -207,13 +191,7 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 TextColor(source::TEXT_COLOR),
                 bevy::text::TextCursorStyle::default(),
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                sheet::styled(
-                    "hotkeys.field",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("hotkeys.field"),
                 BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
             ))
             .id();
@@ -221,28 +199,12 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
     }
     let caption = label(commands, root, skins, "");
     commands.entity(caption).try_insert(Caption);
-    let modes = commands
-        .spawn(sheet::styled(
-            "hotkeys.modes",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let modes = commands.spawn(sheet::named("hotkeys.modes")).id();
     commands.entity(root).add_child(modes);
     for (mode, title) in MODES.into_iter().enumerate() {
         button(commands, modes, skins, title, Control::Mode(mode));
     }
-    let bar = commands
-        .spawn(sheet::styled(
-            "hotkeys.toolbar",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let bar = commands.spawn(sheet::named("hotkeys.toolbar")).id();
     commands.entity(root).add_child(bar);
     for (text, control) in [
         ("New", Control::New),

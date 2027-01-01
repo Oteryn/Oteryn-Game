@@ -21,8 +21,6 @@ pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, ite
                 "inventory.tooltip",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

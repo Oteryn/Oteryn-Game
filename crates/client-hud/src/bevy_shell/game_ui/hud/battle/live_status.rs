@@ -28,7 +28,6 @@ pub fn spawn(
             sheet::styled(
                 "battle.status",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(BAR_LEFT),
                     ..default()
                 },
@@ -61,14 +60,7 @@ pub fn spawn(
                 },
                 bevy::ui_widgets::Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                sheet::styled(
-                    "Player status",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("Player status"),
                 sheet::background("Player status"),
             ))
             .observe(activate)

@@ -31,9 +31,6 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 Node {
                     width: px(super::super::otui::STORE[0]),
                     height: px(super::super::otui::STORE[1]),
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -57,46 +54,16 @@ pub(super) fn render(
     snapshot: &Snapshot,
 ) -> Entity {
     let panel = &snapshot.store;
-    let root = commands
-        .spawn(sheet::styled(
-            "store.body",
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let root = commands.spawn(sheet::named("store.body")).id();
     commands.entity(frame).add_child(root);
     let content = commands
-        .spawn((
-            sheet::styled(
-                "store.content",
-                Node {
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    ..default()
-                },
-            ),
-            ChildOf(root),
-        ))
+        .spawn((sheet::named("store.content"), ChildOf(root)))
         .id();
     browse::categories(commands, skin, content, key, state, panel);
     let page = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "store.page",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("store.page"),
             ChildOf(content),
         ))
         .id();
@@ -113,13 +80,7 @@ pub(super) fn render(
     messages(commands, skin, root, key, state, panel, notice.is_some());
     commands.spawn((
         crate::bevy_shell::local_art::skin::Dress::Groove,
-        sheet::styled(
-            "store.separator",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("store.separator"),
         sheet::border_color("store.separator"),
         sheet::background("store.separator"),
         ChildOf(root),
@@ -223,14 +184,7 @@ fn footer(
     // One box holds the coins and how many of them can be given away.
     let purse = commands
         .spawn((
-            sheet::styled(
-                "store.purse",
-                Node {
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::End,
-                    ..default()
-                },
-            ),
+            sheet::named("store.purse"),
             sheet::background("store.purse"),
             ChildOf(bar),
         ))
@@ -266,16 +220,7 @@ fn footer(
             oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", grouped(tokens));
         wallet(commands, skin, bar, &tokens, None);
     }
-    commands.spawn((
-        sheet::styled(
-            "store.gap",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        ChildOf(bar),
-    ));
+    commands.spawn((sheet::named("store.gap"), ChildOf(bar)));
     let (kind, enabled) = if state.page == Page::Products {
         (
             Kind::History(false),
@@ -300,33 +245,13 @@ fn footer(
 /// has no `bar` and takes the whole width.
 fn scrolled(commands: &mut Commands, parent: Entity, role: u32, bar: bool) -> Entity {
     let line = commands
-        .spawn((
-            sheet::styled(
-                "store.scroll_line",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("store.scroll_line"), ChildOf(parent)))
         .id();
     let entity = commands
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("store", role),
-            sheet::styled(
-                "store.scrolled",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("store.scrolled"),
             ChildOf(line),
         ))
         .id();
@@ -336,18 +261,7 @@ fn scrolled(commands: &mut Commands, parent: Entity, role: u32, bar: bool) -> En
     entity
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(sheet::styled(
-            "store.row",
-            Node {
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let entity = commands.spawn(sheet::named("store.row")).id();
     commands.entity(parent).add_child(entity);
     entity
 }
@@ -361,13 +275,7 @@ fn wallet(
 ) {
     let entity = commands
         .spawn((
-            sheet::styled(
-                "store.wallet",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("store.wallet"),
             sheet::background("store.wallet"),
             ChildOf(parent),
         ))
@@ -388,17 +296,7 @@ fn coin_after(commands: &mut Commands, skin: &Skins, parent: Entity, coin: Local
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "store.label",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("store.label")))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -427,15 +325,7 @@ fn field(
             TextCursorStyle::default(),
             TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "store.field",
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("store.field"),
             ChildOf(parent),
         ))
         .id()
@@ -467,16 +357,7 @@ fn choice(
     }
     let entity = commands
         .spawn((source::button(images, 60.), Action { key, kind }))
-        .try_insert(sheet::styled(
-            "store.button",
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
+        .try_insert(sheet::named("store.button"))
         .observe(activate)
         .id();
     if !enabled {
@@ -508,10 +389,7 @@ fn card(
                 "store.card",
                 Node {
                     width: px(size.x),
-                    max_width: percent(100.),
                     min_height: px(size.y),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -530,17 +408,7 @@ fn card(
 fn lines(commands: &mut Commands, parent: Entity) -> Entity {
     commands
         .spawn((
-            sheet::styled(
-                "store.card.lines",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    align_self: AlignSelf::Stretch,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("store.card.lines"),
             Pickable::IGNORE,
             ChildOf(parent),
         ))

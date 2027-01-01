@@ -74,10 +74,7 @@ pub fn setup(
             sheet::styled(
                 "chat.root",
                 Node {
-                    width: percent(100.),
-                    height: percent(100.),
                     padding: UiRect::horizontal(px(SIDE)),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -100,8 +97,6 @@ pub fn setup(
                     },
                     min_height: px(TAB_HEIGHT),
                     height: px(TAB_HEIGHT),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -115,9 +110,7 @@ pub fn setup(
             sheet::styled(
                 "chat.tabs",
                 Node {
-                    flex_grow: 1.,
                     height: px(TAB_HEIGHT),
-                    overflow: Overflow::scroll_x(),
                     ..default()
                 },
             ),
@@ -188,10 +181,7 @@ pub fn setup(
             sheet::styled(
                 "chat.log",
                 Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
                     margin: UiRect::top(px(BUFFER_GAP)),
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -226,21 +216,7 @@ pub fn setup(
         }
     }
     let transcript = commands
-        .spawn((
-            TranscriptRoot,
-            sheet::styled(
-                "chat.transcript",
-                Node {
-                    min_height: percent(100.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::End,
-                    align_self: AlignSelf::FlexStart,
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((TranscriptRoot, sheet::named("chat.transcript")))
         .id();
     let text = message_row(
         &mut commands,
@@ -264,17 +240,14 @@ pub fn setup(
             sheet::styled(
                 "chat.compose",
                 Node {
-                    width: percent(100.),
                     height: px(INPUT_HEIGHT),
                     min_height: px(INPUT_HEIGHT),
-                    flex_shrink: 0.,
                     column_gap: px(INPUT_SPACING),
                     margin: UiRect {
                         top: px(INPUT_TOP),
                         bottom: px(INPUT_BOTTOM),
                         ..default()
                     },
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -317,7 +290,6 @@ pub fn setup(
             sheet::styled(
                 "chat.input_area",
                 Node {
-                    flex_grow: 1.,
                     height: px(INPUT_HEIGHT),
                     ..default()
                 },
@@ -331,14 +303,7 @@ pub fn setup(
             Placeholder,
             source::text(PLACEHOLDER, source::font(skins.font.clone(), false)),
             chat_font(11.),
-            sheet::styled(
-                "chat.placeholder",
-                Node {
-                    position_type: PositionType::Absolute,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("chat.placeholder"),
         ))
         .try_insert((
             TextLayout::no_wrap(),
@@ -366,9 +331,6 @@ pub fn setup(
                 "chat.feedback",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
-                    bottom: percent(100.),
-                    max_width: percent(100.),
                     ..default()
                 },
             ),
@@ -390,11 +352,8 @@ pub fn setup(
                 "hud.chat_mirror",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
                     top: px(TAB_HEIGHT + BUFFER_GAP),
                     bottom: px(INPUT_TOP + INPUT_HEIGHT + INPUT_BOTTOM),
-                    width: percent(50.),
-                    overflow: Overflow::scroll(),
                     ..default()
                 },
             ),
@@ -402,17 +361,7 @@ pub fn setup(
         ))
         .id();
     let mirror_text = commands
-        .spawn((
-            MirrorText,
-            sheet::styled(
-                "chat.mirror.text",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((MirrorText, sheet::named("chat.mirror.text")))
         .id();
     commands.entity(mirror).add_child(mirror_text);
     commands
@@ -702,14 +651,7 @@ pub fn button(
         ))
         .id();
     if tab {
-        let (name, mut node, mark) = sheet::styled(
-            "chat.tab.caption",
-            Node {
-                max_width: percent(100.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        );
+        let (name, mut node, mark) = sheet::named("chat.tab.caption");
         if let Some(table) = &crate::bevy_shell::game_ui::otui::TAB_CAPTIONS {
             let (_, [x, y]) = source::caption_state(table, false, false, false, false, false);
             node.left = px(x as f32);
@@ -746,7 +688,6 @@ pub fn text_input(commands: &mut Commands, skins: &Skins, field: Field, limit: u
             sheet::styled(
                 "chat.input",
                 Node {
-                    width: percent(100.),
                     height: px(INPUT_HEIGHT),
                     min_height: px(INPUT_HEIGHT),
                     ..default()

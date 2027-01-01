@@ -58,13 +58,7 @@ pub(super) fn build(
                     TextColor(source::TEXT_COLOR),
                     bevy::input_focus::tab_navigation::TabIndex(0),
                     bevy::text::TextCursorStyle::default(),
-                    sheet::styled(
-                        "outfit.preset.name",
-                        Node {
-                            width: percent(100.),
-                            ..default()
-                        },
-                    ),
+                    sheet::named("outfit.preset.name"),
                 ))
                 .id()
         });

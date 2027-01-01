@@ -25,11 +25,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
             sheet::styled(
                 "death_report",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(55.),
-                    max_height: percent(45.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     display: Display::None,
                     ..default()
                 },
@@ -46,13 +41,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
             .spawn((
                 kind,
                 source::text("", font.clone()),
-                sheet::styled(
-                    "death_report.line",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("death_report.line"),
             ))
             .try_insert((TextColor(color), TextLayout::default()))
             .id();

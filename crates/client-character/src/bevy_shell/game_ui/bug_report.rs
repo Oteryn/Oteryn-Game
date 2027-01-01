@@ -280,17 +280,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("bug_report"),
             GlobalZIndex(160),
-            sheet::styled(
-                "bug_report.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("bug_report.overlay"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
         ))
         .id();
@@ -303,16 +293,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             },
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "bug_report.window",
-                Node {
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("bug_report.window"),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -362,9 +343,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
                 sheet::styled(
                     "bug_report.field",
                     Node {
-                        width: percent(100.),
                         min_height: px(if index == 1 { 80. } else { 26. }),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -394,9 +373,6 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             "bug_report.details",
             Node {
                 display: Display::None,
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 ..default()
             },
         ))
@@ -446,17 +422,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
 fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str) -> Entity {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "bug_report.label",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("bug_report.label")))
         .id();
     commands.entity(parent).add_child(entity);
     entity

@@ -18,7 +18,6 @@ pub(super) fn clock(commands: &mut Commands, panel: Entity, handle: &Handle<Imag
                 sheet::styled(
                     "minimap.clock.strip",
                     Node {
-                        position_type: PositionType::Absolute,
                         display: Display::None,
                         ..default()
                     },
@@ -46,7 +45,6 @@ pub fn layers(
             sheet::styled_as(
                 "minimap.floors",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(FLOORS_LEFT),
                     top: px(ROSE + otui::ROSE_GAP - 1.),
                     height: px(TRACK),
@@ -67,10 +65,7 @@ pub fn layers(
                 sheet::styled_as(
                     "minimap.floor.button",
                     Node {
-                        position_type: PositionType::Absolute,
                         top: percent(top),
-                        width: percent(100.),
-                        height: percent(50.),
                         ..default()
                     },
                 ),
@@ -82,13 +77,7 @@ pub fn layers(
     // The scale of the floors at the right of the strip, and the pointer on the shown one.
     let scale = commands
         .spawn((
-            sheet::styled(
-                "Minimap floor scale",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("Minimap floor scale"),
             sheet::background("Minimap floor scale"),
             sheet::border_color("Minimap floor scale"),
             Pickable::IGNORE,

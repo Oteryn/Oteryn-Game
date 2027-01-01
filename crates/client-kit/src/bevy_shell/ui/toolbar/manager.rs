@@ -179,17 +179,7 @@ pub fn project_manager(
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "manage_shortcuts.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("manage_shortcuts.overlay"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
         ))
         .id();
@@ -257,15 +247,7 @@ fn row(
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
             Edit::Pick(id),
-            sheet::styled(
-                "manage_shortcuts.row",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("manage_shortcuts.row"),
             BackgroundColor(if picked {
                 Color::srgb_u8(88, 88, 88)
             } else {

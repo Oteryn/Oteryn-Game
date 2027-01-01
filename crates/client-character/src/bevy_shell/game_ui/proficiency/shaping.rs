@@ -87,11 +87,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> V
             "proficiency.shaping",
             Node {
                 width: px(RIGHT),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
                 ..default()
             },
         ),
@@ -145,20 +140,7 @@ impl View {
 }
 
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    group(
-        commands,
-        parent,
-        sheet::styled(
-            "proficiency.shaping.row",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    )
+    group(commands, parent, sheet::named("proficiency.shaping.row"))
 }
 
 /// The two slots side by side; the button of the chosen one is pressed in.
@@ -169,13 +151,7 @@ fn slots(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sh
             commands,
             skins,
             line,
-            sheet::styled(
-                "proficiency.shaping.slot",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.shaping.slot"),
         );
         let choice = button(
             commands,

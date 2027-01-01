@@ -127,12 +127,7 @@ pub fn spawn(
             sheet::styled(
                 "context_menu.layer",
                 Node {
-                    position_type: PositionType::Absolute,
                     display: Display::Grid,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Start,
-                    align_content: AlignContent::Start,
                     grid_template_columns: tracks(anchor.x),
                     grid_template_rows: tracks(anchor.y),
                     ..default()

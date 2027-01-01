@@ -50,17 +50,7 @@ fn attach(
                     color: Color::NONE,
                     ..default()
                 },
-                sheet::styled(
-                    "action_bar.arrow.sheet",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(-1.),
-                        right: px(-1.),
-                        top: px(-1.),
-                        bottom: px(-1.),
-                        ..default()
-                    },
-                ),
+                sheet::named("action_bar.arrow.sheet"),
             ))
             .id();
         commands.entity(parent.parent()).add_child(image);

@@ -69,13 +69,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, card: Entity, vocati
     let row = commands
         .spawn((
             StartingItems(vocation),
-            sheet::styled(
-                "tutorial.vocation.items",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("tutorial.vocation.items"),
             ChildOf(card),
         ))
         .id();

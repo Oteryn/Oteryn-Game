@@ -30,18 +30,7 @@ pub fn tabs(
     spec: TabsSpec,
 ) -> Entity {
     let bar = commands
-        .spawn((
-            sheet::styled(
-                "part.tabs",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("part.tabs"), ChildOf(parent)))
         .id();
     let mut tabs = Vec::with_capacity(entries.len());
     for (index, (icon, label)) in entries.iter().enumerate() {

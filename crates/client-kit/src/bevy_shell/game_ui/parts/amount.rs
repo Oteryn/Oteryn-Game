@@ -101,31 +101,10 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
     let max = spec.max.max(spec.min);
     let value = spec.value.clamp(spec.min, max);
     let root = commands
-        .spawn((
-            sheet::styled(
-                "part.amount",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("part.amount"), ChildOf(parent)))
         .id();
     let row = commands
-        .spawn((
-            sheet::styled(
-                "part.amount.row",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(root),
-        ))
+        .spawn((sheet::named("part.amount.row"), ChildOf(root)))
         .id();
     let part = AmountPart {
         amount: root,
@@ -144,13 +123,7 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
             TabIndex(0),
             part,
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "part.amount.track",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("part.amount.track"),
             ChildOf(row),
         ))
         .observe(slide)
@@ -160,14 +133,7 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
     let travel = commands
         .spawn((
             Pickable::IGNORE,
-            sheet::styled(
-                "part.amount.travel",
-                Node {
-                    position_type: PositionType::Absolute,
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("part.amount.travel"),
             ChildOf(slider),
         ))
         .id();
@@ -175,14 +141,7 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
         .spawn((
             SliderThumb,
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            sheet::styled(
-                "part.amount.thumb",
-                Node {
-                    position_type: PositionType::Absolute,
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("part.amount.thumb"),
             ChildOf(travel),
         ))
         .id();

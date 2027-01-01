@@ -29,7 +29,6 @@ pub(super) fn copies(commands: &mut Commands, skins: &Skins, lines: &[Entity]) -
                     sheet::styled(
                         "text_messages.outline",
                         Node {
-                            position_type: PositionType::Absolute,
                             display: Display::None,
                             ..default()
                         },

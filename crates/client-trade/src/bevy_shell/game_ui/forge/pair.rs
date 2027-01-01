@@ -216,9 +216,6 @@ fn unknown(commands: &mut Commands, skins: &Skins, parent: Entity, size: f32) ->
             Node {
                 width: px(size + 2.),
                 height: px(size + 2.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 ..default()
             },
         ),
@@ -230,17 +227,7 @@ fn unknown(commands: &mut Commands, skins: &Skins, parent: Entity, size: f32) ->
 /// The pictures of a button that cannot be pressed are faint.
 pub(super) fn faint(commands: &mut Commands, button: Entity) {
     commands.spawn((
-        sheet::styled(
-            "forge.faint",
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-        ),
+        sheet::named("forge.faint"),
         sheet::background("forge.faint"),
         bevy::picking::Pickable::IGNORE,
         ZIndex(4),
@@ -249,19 +236,7 @@ pub(super) fn faint(commands: &mut Commands, button: Entity) {
 }
 
 fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (Entity, Role) {
-    let holder = group(
-        commands,
-        parent,
-        sheet::styled(
-            "forge.grid",
-            Node {
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let holder = group(commands, parent, sheet::named("forge.grid"));
     let stacks = offered(draw.state, draw.panel, role);
     let spec = ListSpec {
         cells: Cells::Tiles(Vec2::splat(37.)),
@@ -288,11 +263,6 @@ fn column(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
             "forge.pair.column",
             Node {
                 width: px(width),
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 ..default()
             },
         ),
@@ -312,18 +282,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     let role = if fusion { Role::Fuse } else { Role::Donor };
     let source = grid(commands, draw, upper, role);
     let centre = column(commands, upper, 124.);
-    let arrows = group(
-        commands,
-        centre,
-        sheet::styled(
-            "forge.arrows",
-            Node {
-                flex_grow: 1.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let arrows = group(commands, centre, sheet::named("forge.arrows"));
     for _ in 0..3 {
         pointer(commands, arrows);
     }
@@ -369,18 +328,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     if fusion && converging {
         other = Some(grid(commands, draw, lower, Role::Partner));
     }
-    let needs = group(
-        commands,
-        lower,
-        sheet::styled(
-            "forge.needs",
-            Node {
-                height: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let needs = group(commands, lower, sheet::named("forge.needs"));
     let options = (fusion && !converging).then(|| {
         let options = column(commands, lower, 136.);
         commands
@@ -390,17 +338,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         Region::new(options)
     });
     // The arrow stands in the middle of the free room before the button.
-    let way = group(
-        commands,
-        lower,
-        sheet::styled(
-            "forge.way",
-            Node {
-                margin: UiRect::horizontal(Val::Auto),
-                ..default()
-            },
-        ),
-    );
+    let way = group(commands, lower, sheet::named("forge.way"));
     pointer(commands, way);
     let action = column(commands, lower, 128.);
     let about = description(commands, skins, page, 75.);
@@ -691,23 +629,14 @@ impl View {
                 let option = group(
                     commands,
                     holder,
-                    sheet::styled("forge.option", Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    }),
+                    sheet::named("forge.option"),
                 );
                 hint(commands, option, about);
                 let line = |commands: &mut Commands| {
                     group(
                         commands,
                         option,
-                        sheet::styled("forge.option.line", Node {
-                            width: percent(100.),
-                            justify_content: JustifyContent::SpaceBetween,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        }),
+                        sheet::named("forge.option.line"),
                     )
                 };
                 let text = line(commands);

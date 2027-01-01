@@ -31,15 +31,7 @@ pub(super) fn tint(
         }
         commands.spawn((
             Veil,
-            sheet::styled(
-                "inventory.slot.blessing",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("inventory.slot.blessing"),
             BackgroundColor(YELLOW),
             Pickable::IGNORE,
             ChildOf(cell),

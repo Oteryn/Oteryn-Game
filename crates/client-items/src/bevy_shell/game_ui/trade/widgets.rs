@@ -26,14 +26,7 @@ pub(super) fn build(
         .spawn((
             TabGroup::new(3),
             source::frame(skins.frame.clone(), [2., 17., 2., 2.]),
-            sheet::styled(
-                "trade.sidebar",
-                Node {
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("trade.sidebar"),
         ))
         .id();
     commands.entity(dock).add_child(root);
@@ -46,14 +39,9 @@ pub(super) fn build(
             .try_insert(sheet::styled("trade.label", Node::default()));
     }
     let grids = row(commands, root);
-    commands.entity(grids).try_insert(sheet::styled(
-        "trade.grids",
-        Node {
-            align_items: AlignItems::Start,
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
+    commands
+        .entity(grids)
+        .try_insert(sheet::named("trade.grids"));
     let state = panel.state.as_ref();
     for (counter, offer) in [
         (false, state.and_then(|s| s.own)),
@@ -73,27 +61,14 @@ pub(super) fn build(
         commands.entity(side).try_insert((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 2 + u32::from(counter)),
-            sheet::styled(
-                "trade.side",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("trade.side"),
         ));
         // Every item of the offer has one cell, as in `playertrade.lua`: the offered item, then
         // what it holds. The place in the list is the number that looks at a held item.
         let cells = row(commands, side);
-        commands.entity(cells).try_insert(sheet::styled(
-            "trade.cells",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ));
+        commands
+            .entity(cells)
+            .try_insert(sheet::named("trade.cells"));
         let contents = state
             .map(|state| state.contents[usize::from(counter)].as_slice())
             .unwrap_or_default();
@@ -134,16 +109,7 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 0),
-            sheet::styled(
-                "trade.details",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("trade.details"),
         ))
         .id();
     commands.entity(root).add_child(details);
@@ -177,15 +143,7 @@ pub(super) fn build(
             .spawn((
                 ScrollArea,
                 crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 1),
-                sheet::styled(
-                    "trade.list",
-                    Node {
-                        width: percent(100.),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("trade.list"),
             ))
             .id();
         commands.entity(root).add_child(list);
@@ -210,15 +168,9 @@ pub(super) fn build(
                 panel,
             );
             // Grow around the icon instead of keeping the fixed button height.
-            commands.entity(select).try_insert(sheet::styled(
-                "trade.choice",
-                Node {
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ));
+            commands
+                .entity(select)
+                .try_insert(sheet::named("trade.choice"));
             let shown = Offer {
                 definition: item.item_definition_ref.get(),
                 count: item.count.get(),
@@ -253,15 +205,7 @@ pub(super) fn build(
     root
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let row = commands
-        .spawn(sheet::styled(
-            "trade.buttons",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let row = commands.spawn(sheet::named("trade.buttons")).id();
     commands.entity(parent).add_child(row);
     row
 }
@@ -269,14 +213,7 @@ fn label_text(commands: &mut Commands, skins: &Skins, parent: Entity, value: &st
     let label = commands
         .spawn((
             source::text(value, source::font(skins.font.clone(), true)),
-            sheet::styled(
-                "trade.text",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("trade.text"),
         ))
         .id();
     commands.entity(label).try_insert(TextLayout::default());
@@ -315,15 +252,7 @@ fn slot(
     let mut slot = commands.spawn((
         OfferSlot,
         crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
-        sheet::styled(
-            "trade.slot",
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
+        sheet::named("trade.slot"),
     ));
     if offer.is_some() {
         slot.try_insert((Button, TabIndex(0), action))
@@ -341,13 +270,9 @@ fn slot(
             label_text(commands, skins, slot, "?");
             if offer.count > 1 {
                 let count = label_text(commands, skins, slot, &offer.count.to_string());
-                commands.entity(count).try_insert(sheet::styled(
-                    "trade.count",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ));
+                commands
+                    .entity(count)
+                    .try_insert(sheet::named("trade.count"));
             }
         }
     }
@@ -362,13 +287,7 @@ fn artwork(commands: &mut Commands, offer: Offer, show_count: bool) -> Option<En
                     color: Color::NONE,
                     ..default()
                 },
-                sheet::styled(
-                    "trade.picture",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("trade.picture"),
                 Pickable::IGNORE,
             ))
             .id(),

@@ -76,16 +76,9 @@ pub(in crate::bevy_shell::game_ui) fn paragraph(
     value: impl Into<String>,
 ) -> Entity {
     let id = label(commands, skins, parent, value, GREY);
-    commands.entity(id).try_insert((
-        TextLayout::default(),
-        sheet::styled(
-            "bestiary.paragraph",
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
-        ),
-    ));
+    commands
+        .entity(id)
+        .try_insert((TextLayout::default(), sheet::named("bestiary.paragraph")));
     id
 }
 
@@ -156,21 +149,7 @@ pub fn card(
 
 /// The line at the top of a card or panel, in its middle.
 pub fn heading(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str) {
-    let line = node(
-        commands,
-        parent,
-        sheet::styled(
-            "bestiary.heading",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let line = node(commands, parent, sheet::named("bestiary.heading"));
     label(commands, skins, line, value, GREY);
 }
 
@@ -216,43 +195,14 @@ pub(super) fn shell(
     let window = node(
         commands,
         frame.body,
-        sheet::styled(
-            "bestiary.content",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.content", Node { ..column(0.) }),
     );
     let body = node(
         commands,
         window,
-        sheet::styled(
-            "bestiary.body",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.body", Node { ..column(0.) }),
     );
-    let line = node(
-        commands,
-        window,
-        sheet::styled(
-            "bestiary.notice",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let line = node(commands, window, sheet::named("bestiary.notice"));
     let notice = paragraph(commands, skins, line, "");
     show_notice(commands, notice, String::new());
     let bottom = node(
@@ -263,9 +213,6 @@ pub(super) fn shell(
             Node {
                 // The charms have no pages and no search.
                 display: if charms { Display::None } else { Display::Flex },
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::End,
                 ..row(0.)
             },
         ),
@@ -273,20 +220,7 @@ pub(super) fn shell(
     commands
         .entity(bottom)
         .try_insert(Name::new("bestiary.paging"));
-    let pager = node(
-        commands,
-        bottom,
-        sheet::styled(
-            "bestiary.pager",
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let pager = node(commands, bottom, sheet::named("bestiary.pager"));
     if !charms {
         let field = parts::search(
             commands,

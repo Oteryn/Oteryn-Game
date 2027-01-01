@@ -61,10 +61,7 @@ impl Build<'_, '_, '_> {
             sheet::styled(
                 "cyclopedia.items.row",
                 Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
                     column_gap: px(GAP),
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -83,10 +80,7 @@ impl Build<'_, '_, '_> {
             sheet::styled(
                 "cyclopedia.items.column",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -132,16 +126,7 @@ impl Build<'_, '_, '_> {
         let frame = self
             .commands
             .spawn((
-                sheet::styled(
-                    "cyclopedia.items.text",
-                    Node {
-                        width: percent(100.),
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_height: px(0.),
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.items.text"),
                 sheet::background("cyclopedia.items.text"),
                 BorderColor {
                     top: Color::srgb_u8(20, 20, 20),
@@ -157,18 +142,7 @@ impl Build<'_, '_, '_> {
             .spawn((
                 ScrollArea,
                 ScrollPosition::default(),
-                sheet::styled(
-                    "cyclopedia.items.scroll",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        height: percent(100.),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.items.scroll"),
                 ChildOf(frame),
             ))
             .id();
@@ -179,28 +153,11 @@ impl Build<'_, '_, '_> {
     fn value(&mut self, parent: Entity, label: &str) -> Entity {
         let row = self.row(parent);
         self.text(row, label);
-        self.node(
-            row,
-            sheet::styled(
-                "cyclopedia.items.space",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-        );
+        self.node(row, sheet::named("cyclopedia.items.space"));
         let field = self
             .commands
             .spawn((
-                sheet::styled(
-                    "cyclopedia.items.value",
-                    Node {
-                        flex_shrink: 0.,
-                        justify_content: JustifyContent::FlexEnd,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.items.value"),
                 source::frame(self.skins.inset.clone(), [1.; 4]),
                 ChildOf(row),
             ))
@@ -229,42 +186,20 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         (Subject::Items, None),
     );
     let mut build = Build { commands, skins };
-    let body = build.node(
-        shown.body,
-        sheet::styled(
-            "cyclopedia.items.body",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let body = build.node(shown.body, sheet::named("cyclopedia.items.body"));
     let left = build.node(
         body,
         sheet::styled(
             "cyclopedia.items.left",
             Node {
                 width: px(LEFT),
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 row_gap: px(GAP),
                 ..default()
             },
         ),
     );
     build.commands.spawn((
-        sheet::styled(
-            "cyclopedia.items.separator",
-            Node {
-                height: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("cyclopedia.items.separator"),
         BorderColor {
             left: Color::srgb_u8(27, 27, 27),
             right: Color::srgb_u8(116, 116, 116),
@@ -272,20 +207,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         },
         ChildOf(body),
     ));
-    let right = build.node(
-        body,
-        sheet::styled(
-            "cyclopedia.items.right",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let right = build.node(body, sheet::named("cyclopedia.items.right"));
 
     build.text(left, &format!("{}:", caption("Categories")));
     let area = build.column(left, 60.);
@@ -324,17 +246,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
     let label = build.text(left, &format!("{}:", caption("Items")));
     build.above(label, 5.);
     // The list gives way to a long notice and the choice of the value's source.
-    let area = build.node(
-        left,
-        sheet::styled(
-            "cyclopedia.items.choice",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let area = build.node(left, sheet::named("cyclopedia.items.choice"));
     let items = list(
         build.commands,
         area,
@@ -355,29 +267,13 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
     let slot = build
         .commands
         .spawn((
-            sheet::styled(
-                "cyclopedia.items.picture",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.items.picture"),
             crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
             ChildOf(row),
         ))
         .id();
     let drawn = picture(build.commands, skins, slot, &Picture::Unknown, 32.);
-    let side = build.node(
-        row,
-        sheet::styled(
-            "cyclopedia.items.side",
-            Node {
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let side = build.node(row, sheet::named("cyclopedia.items.side"));
     build.text(side, &format!("{}:", caption("Search")));
     let line = build.row(side);
     let field = search(
@@ -406,14 +302,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
     let notice = build.text(left, "");
     build.commands.entity(notice).try_insert((
         TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
-        sheet::styled(
-            "cyclopedia.items.notice",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("cyclopedia.items.notice"),
     ));
     let source_area = build.node(
         left,
@@ -421,9 +310,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             "cyclopedia.items.source",
             Node {
                 display: Display::None,
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 ..default()
             },
         ),
@@ -444,11 +330,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             "cyclopedia.items.info",
             Node {
                 display: Display::None,
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
                 ..default()
             },
         ),
@@ -465,57 +346,26 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         sheet::styled(
             "cyclopedia.items.trade",
             Node {
-                width: percent(100.),
                 height: px(100. + 17.),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
     );
     let [sell, buy] = ["Sell To", "Buy From"].map(|title| {
-        let column = build.node(
-            row,
-            sheet::styled(
-                "cyclopedia.items.trader",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        );
+        let column = build.node(row, sheet::named("cyclopedia.items.trader"));
         build.text(column, &format!("{}:", caption(title)));
         let area = build.area(column);
         let text = build.text(area, "");
         build.commands.entity(text).try_insert((
             TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
-            sheet::styled(
-                "cyclopedia.items.prices",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.items.prices"),
         ));
         text
     });
     let market = build.value(info, &format!("{}:", caption("Average Market Value")));
     let row = build.row(info);
     build.text(row, &format!("{}:", caption("Own Value")));
-    build.node(
-        row,
-        sheet::styled(
-            "cyclopedia.items.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-    );
+    build.node(row, sheet::named("cyclopedia.items.space"));
     let own = search(
         build.commands,
         skins,
@@ -545,28 +395,9 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         .commands
         .entity(result)
         .try_insert(Name::new("cyclopedia.items.result"));
-    build.node(
-        info,
-        sheet::styled(
-            "cyclopedia.items.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-    );
+    build.node(info, sheet::named("cyclopedia.items.space"));
     let foot = build.row(info);
-    let side = build.node(
-        foot,
-        sheet::styled(
-            "cyclopedia.items.skips",
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-    );
+    let side = build.node(foot, sheet::named("cyclopedia.items.skips"));
     let track = build.check(side, caption("Track drops of this item"), Check::Track);
     let sale = build.check(side, caption("Skip when Quick Selling"), Check::Sale);
     let loot = build.check(foot, caption("Skip when Quick Looting"), Check::Loot);

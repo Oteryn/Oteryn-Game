@@ -82,18 +82,7 @@ fn build(body: &mut Body, page: Entity) {
             node.flex_wrap = FlexWrap::NoWrap;
         });
     let left = body.panel(columns, 172., "");
-    let stage = body.node(
-        left,
-        sheet::styled(
-            "memorial.stage",
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let stage = body.node(left, sheet::named("memorial.stage"));
     body.commands
         .entity(stage)
         .try_insert(source::frame(body.skin.inset.clone(), [1.; 4]));

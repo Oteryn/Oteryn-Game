@@ -95,27 +95,9 @@ fn build(body: &mut Body, page: Entity) {
     let left = body.panel(columns, 302., "");
     body.live(left, 0);
     body.rule(left);
-    let stage = body.node(
-        left,
-        sheet::styled(
-            "boss_difficulty.stage",
-            Node {
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let stage = body.node(left, sheet::named("boss_difficulty.stage"));
     body.commands.spawn((
-        sheet::styled(
-            "boss_difficulty.podium",
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(0.),
-                left: percent(50.),
-                ..default()
-            },
-        ),
+        sheet::named("boss_difficulty.podium"),
         Dress::Back(PODIUM),
         Pickable::IGNORE,
         ChildOf(stage),
@@ -154,19 +136,7 @@ fn build(body: &mut Body, page: Entity) {
     body.list(right, 106., Cells::Rows(34.), rows);
     let answer = body.panel(right, 0., "");
     body.status(answer, 100.);
-    let fight = body.node(
-        right,
-        sheet::styled(
-            "boss_difficulty.fight",
-            Node {
-                align_self: AlignSelf::Center,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let fight = body.node(right, sheet::named("boss_difficulty.fight"));
     body.commands.entity(fight).try_insert(Dress::Back(START));
     if let Some(start) = body.button(fight, Some(2)) {
         body.commands

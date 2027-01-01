@@ -124,17 +124,7 @@ pub(super) fn window(commands: &mut Commands, skins: &Skins) -> Entity {
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("task_board"),
             GlobalZIndex(159),
-            sheet::styled(
-                "task_board.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.overlay"),
         ))
         .id();
     let frame = commands
@@ -145,15 +135,7 @@ pub(super) fn window(commands: &mut Commands, skins: &Skins) -> Entity {
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "task_board.window",
-                Node {
-                    max_width: percent(100.),
-                    max_height: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.window"),
             ChildOf(root),
         ))
         .id();
@@ -163,48 +145,16 @@ pub(super) fn window(commands: &mut Commands, skins: &Skins) -> Entity {
 
 pub(super) fn panes(commands: &mut Commands, skins: &Skins, frame: Entity, tab: Tab) -> Panes {
     let tabs = commands
-        .spawn((
-            sheet::styled(
-                "task_board.tabs",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(frame),
-        ))
+        .spawn((sheet::named("task_board.tabs"), ChildOf(frame)))
         .id();
     let head = commands
-        .spawn((
-            sheet::styled(
-                "task_board.head",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(frame),
-        ))
+        .spawn((sheet::named("task_board.head"), ChildOf(frame)))
         .id();
     let page = commands
         .spawn((
             Page,
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "task_board.page",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::FlexStart,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.page"),
             bevy::ui_widgets::ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("task_board", tab as u32),
             ChildOf(frame),
@@ -213,15 +163,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins, frame: Entity, tab: 
     let footer = commands
         .spawn((
             sheet::border_color("task_board.footer"),
-            sheet::styled(
-                "task_board.footer",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.footer"),
             ChildOf(frame),
         ))
         .id();
@@ -252,18 +194,9 @@ pub fn tabs(commands: &mut Commands, skins: &Skins, strip: Entity, state: &State
         ),
     ] {
         let entity = widget(commands, skins, strip, state, name, Some(Kind::Tab(tab)));
-        commands.entity(entity).try_insert(sheet::styled(
-            "task_board.tab",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ));
+        commands
+            .entity(entity)
+            .try_insert(sheet::named("task_board.tab"));
         if tab == state.tab {
             commands.entity(entity).try_insert(Checked);
         }
@@ -291,14 +224,7 @@ pub fn footer(
     let bar = commands
         .spawn((
             Footer,
-            sheet::styled(
-                "task_board.footer.bar",
-                Node {
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.footer.bar"),
             ChildOf(parent),
         ))
         .id();
@@ -320,15 +246,7 @@ pub fn footer(
                 .spawn((
                     source::frame(skins.inset.clone(), [1.; 4]),
                     HoverText(name.to_owned()),
-                    sheet::styled(
-                        "task_board.points",
-                        Node {
-                            flex_shrink: 0.,
-                            justify_content: JustifyContent::FlexEnd,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("task_board.points"),
                     ChildOf(bar),
                 ))
                 .id();
@@ -362,16 +280,7 @@ pub fn footer(
             commands.entity(page).try_insert(Checked);
         }
     }
-    commands.spawn((
-        sheet::styled(
-            "task_board.gap",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        ChildOf(bar),
-    ));
+    commands.spawn((sheet::named("task_board.gap"), ChildOf(bar)));
     let close = Some(Kind::Close);
     let close = widget(commands, skins, bar, state, tr!("Close"), close);
     low(commands, close, 43.);
@@ -410,10 +319,7 @@ pub fn question(
             sheet::styled(
                 "task_board.question",
                 Node {
-                    width: percent(100.),
                     padding: px(GAP).all(),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
                     row_gap: px(GAP),
                     ..default()
                 },
@@ -498,11 +404,8 @@ fn talisman_panel(commands: &mut Commands, skins: &Skins, page: Entity) -> Entit
             sheet::styled(
                 "task_board.talisman",
                 Node {
-                    width: percent(100.),
                     min_height: px(TALISMAN),
                     padding: UiRect::axes(px(GAP), px(4.)),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -525,8 +428,6 @@ fn path_card(
                 "task_board.path",
                 Node {
                     width: px(PATH),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -564,9 +465,6 @@ fn panel_line(commands: &mut Commands, page: Entity) -> Entity {
             sheet::styled(
                 "task_board.panels",
                 Node {
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
                     row_gap: px(GAP),
                     ..default()
                 },
@@ -593,7 +491,6 @@ fn task_panel(
                     width: px(TASKS[0]),
                     min_height: px(TASKS[1]),
                     padding: px(GAP).all(),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -725,9 +622,6 @@ fn framed_card(
                         top: px(if bounty { 6. } else { padding }),
                         ..px(padding).all()
                     },
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -771,13 +665,7 @@ fn framed_card(
     if let Some(caption) = &card.button {
         // The buttons of one row of cards stand at the same height.
         commands.spawn((
-            sheet::styled(
-                "task_board.card.gap",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.card.gap"),
             ChildOf(if weekly { column } else { entity }),
         ));
         let row = if shop {
@@ -824,14 +712,7 @@ fn framed_card(
             let field = commands
                 .spawn((
                     source::frame(skins.inset.clone(), [1.; 4]),
-                    sheet::styled(
-                        "task_board.price",
-                        Node {
-                            justify_content: JustifyContent::FlexEnd,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("task_board.price"),
                     ChildOf(row),
                 ))
                 .id();
@@ -850,35 +731,13 @@ fn card_line(commands: &mut Commands, skins: &Skins, parent: Entity, state: &Sta
 /// A line over the whole width of a shop offer.
 fn offer_line(commands: &mut Commands, card: Entity) -> Entity {
     commands
-        .spawn((
-            sheet::styled(
-                "task_board.offer.line",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
-            ChildOf(card),
-        ))
+        .spawn((sheet::named("task_board.offer.line"), ChildOf(card)))
         .id()
 }
 
 /// The column of texts at the right of an offer's picture.
 fn offer_texts(commands: &mut Commands, line: Entity) -> Entity {
     commands
-        .spawn((
-            sheet::styled(
-                "task_board.offer.texts",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::FlexStart,
-                    ..default()
-                },
-            ),
-            ChildOf(line),
-        ))
+        .spawn((sheet::named("task_board.offer.texts"), ChildOf(line)))
         .id()
 }

@@ -102,25 +102,15 @@ fn log(body: &mut Body, parent: Entity, height: f32) {
         sheet::styled(
             "channels.log",
             Node {
-                width: percent(100.),
                 height: px(height),
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::End,
                 ..default()
             },
         ),
     );
     let lines = body.live(place, 0);
-    body.commands.entity(lines).try_insert(sheet::styled(
-        "channels.log.lines",
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
+    body.commands
+        .entity(lines)
+        .try_insert(sheet::named("channels.log.lines"));
 }
 
 fn build_private(body: &mut Body, page: Entity) {

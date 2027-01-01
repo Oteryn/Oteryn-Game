@@ -397,26 +397,11 @@ pub fn setup(
         .spawn((
             ShellToolbar,
             TabGroup::new(0),
-            sheet::styled(
-                "shell.toolbar",
-                Node {
-                    position_type: PositionType::Absolute,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("shell.toolbar"),
             GlobalZIndex(10),
         ))
         .id();
-    let toolbar = commands
-        .spawn(sheet::styled(
-            "shell.toolbar.buttons",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let toolbar = commands.spawn(sheet::named("shell.toolbar.buttons")).id();
     let shell_feedback = commands
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
@@ -455,11 +440,6 @@ pub fn setup(
             sheet::styled(
                 "shell.dialog.overlay",
                 Node {
-                    width: percent(100.),
-                    height: percent(100.),
-                    position_type: PositionType::Absolute,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     display: Display::None,
                     ..default()
                 },
@@ -479,15 +459,7 @@ pub fn setup(
             // Tibia Global options: 685 wide; a 129px category column beside a 470px page.
             crate::bevy_shell::ui::window_layout::window(
                 "options",
-                sheet::layout(
-                    "options.window",
-                    Node {
-                        max_width: percent(98.),
-                        max_height: percent(98.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::layout("options.window", Node::default()),
             ),
         ))
         .id();
@@ -496,15 +468,7 @@ pub fn setup(
     let content = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "options.window.content",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("options.window.content"),
         ))
         .id();
     let nav = commands
@@ -521,16 +485,7 @@ pub fn setup(
         .id();
     commands.entity(graphics).add_child(caption);
     commands.entity(nav).add_child(graphics);
-    let page = commands
-        .spawn(sheet::styled(
-            "options.window.page",
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                ..default()
-            },
-        ))
-        .id();
+    let page = commands.spawn(sheet::named("options.window.page")).id();
     let title = commands
         .spawn(source::text(
             "Graphics",
@@ -600,15 +555,7 @@ pub fn setup(
         .id();
     commands.entity(page).add_child(feedback);
     commands.entity(content).add_children(&[nav, page]);
-    let footer = commands
-        .spawn(sheet::styled(
-            "options.window.footer",
-            Node {
-                justify_content: JustifyContent::End,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("options.window.footer")).id();
     for (control, caption) in [
         (Control::Ok, "Ok"),
         (Control::Apply, "Apply"),

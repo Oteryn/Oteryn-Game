@@ -152,7 +152,6 @@ pub fn item_appearances(
                             sheet::styled(
                                 "part.item.cell",
                                 Node {
-                                    position_type: PositionType::Absolute,
                                     left: percent((draw.offset[0] - min[0]) as f32 * scale),
                                     top: percent((draw.offset[1] - min[1]) as f32 * scale),
                                     width: percent(32. * scale),
@@ -174,13 +173,7 @@ pub fn item_appearances(
             let label = commands
                 .spawn((
                     source::text("?", source::font(skins.font.clone(), false)),
-                    sheet::styled(
-                        "item.unknown",
-                        Node {
-                            position_type: PositionType::Absolute,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("item.unknown"),
                 ))
                 .id();
             commands
@@ -192,13 +185,7 @@ pub fn item_appearances(
             let label = commands
                 .spawn((
                     source::text(count.to_string(), source::font(skins.font.clone(), false)),
-                    sheet::styled(
-                        "item.count",
-                        Node {
-                            position_type: PositionType::Absolute,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("item.count"),
                     ZIndex(100),
                 ))
                 .id();
@@ -220,7 +207,6 @@ pub fn item_appearances(
                         sheet::styled(
                             "Loot value border",
                             Node {
-                                position_type: PositionType::Absolute,
                                 width: size,
                                 height: size,
                                 border,

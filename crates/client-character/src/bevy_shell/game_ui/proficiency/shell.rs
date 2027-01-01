@@ -135,17 +135,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 order: 3,
                 modal: true,
             },
-            sheet::styled(
-                "proficiency.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.overlay"),
         ))
         .observe(answered)
         .id();
@@ -158,9 +148,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 Node {
                     width: px(WINDOW.x),
                     height: px(WINDOW.y),
-                    max_width: percent(100.),
-                    max_height: percent(100.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -180,10 +167,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
             sheet::styled(
                 "proficiency.body",
                 Node {
-                    width: percent(100.),
                     height: px(BODY),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll(),
                     ..default()
                 },
             ),
@@ -199,8 +183,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 Node {
                     width: px(width),
                     height: px(BODY),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -211,30 +193,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     let right = column(commands, RIGHT);
     commands.spawn((
         crate::bevy_shell::local_art::skin::Dress::Groove,
-        sheet::styled(
-            "proficiency.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("proficiency.separator"),
         sheet::border_color("proficiency.separator"),
         sheet::background("proficiency.separator"),
         ChildOf(panel),
     ));
-    let footer = group(
-        commands,
-        panel,
-        sheet::styled(
-            "proficiency.footer",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let footer = group(commands, panel, sheet::named("proficiency.footer"));
     for (part, name) in [
         (body, "proficiency.body"),
         (right, "proficiency.right"),
@@ -256,17 +220,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     let status = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "proficiency.status",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    align_items: AlignItems::Start,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.status"),
             ChildOf(footer),
         ))
         .id();
@@ -451,9 +405,6 @@ pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Co
                 Node {
                     width: px(size),
                     height: px(size),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -468,7 +419,6 @@ pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Co
                 Node {
                     width: px(size),
                     height: px(size),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -483,7 +433,6 @@ pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Co
             sheet::styled(
                 "proficiency.star.square",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px((size - side) / 2.),
                     top: px((size - side) / 2.),
                     width: px(side),

@@ -54,17 +54,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, window: Entity) {
         Color::srgb_u8(54, 54, 54),
     );
     let body = commands
-        .spawn((
-            sheet::styled(
-                "blessings.history.body",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-            ChildOf(part),
-        ))
+        .spawn((sheet::named("blessings.history.body"), ChildOf(part)))
         .id();
     let rows = commands
         .spawn((
@@ -72,16 +62,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, window: Entity) {
             ScrollArea,
             ScrollPosition::default(),
             Pickable::default(),
-            sheet::styled(
-                "blessings.history.rows",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.history.rows"),
             ChildOf(body),
         ))
         .id();
@@ -99,13 +80,7 @@ pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity) {
                 oteryn_client_ui::tr!("History"),
                 source::font(skins.font.clone(), false),
             ),
-            sheet::styled(
-                "blessings.history.toggle",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.history.toggle"),
             ChildOf(parent),
         ))
         .try_insert(Pickable::default())
@@ -219,36 +194,16 @@ pub(super) fn project(
 fn row(commands: &mut Commands, skins: &Skins, parent: Entity, texts: [&str; 2], shade: Color) {
     let row = commands
         .spawn((
-            sheet::styled(
-                "blessings.history.row",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.history.row"),
             BackgroundColor(shade),
             ChildOf(parent),
         ))
         .id();
     for (index, text) in texts.into_iter().enumerate() {
         let node = if index == 0 {
-            sheet::styled(
-                "blessings.history.date",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            )
+            sheet::named("blessings.history.date")
         } else {
-            sheet::styled(
-                "blessings.history.event",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    ..default()
-                },
-            )
+            sheet::named("blessings.history.event")
         };
         commands
             .spawn((

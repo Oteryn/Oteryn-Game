@@ -148,7 +148,6 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
                 "Skills tooltip",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
                     ..default()
                 },
             ),

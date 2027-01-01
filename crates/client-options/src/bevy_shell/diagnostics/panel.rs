@@ -143,16 +143,7 @@ fn button(
 }
 
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let id = commands
-        .spawn(sheet::styled(
-            "diagnostics.row",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let id = commands.spawn(sheet::named("diagnostics.row")).id();
     commands.entity(parent).add_child(id);
     id
 }
@@ -165,17 +156,7 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
                 modal: true,
             },
             GlobalZIndex(910),
-            sheet::styled(
-                "diagnostics.console",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("diagnostics.console"),
             BackgroundColor(Color::srgba(0.02, 0.02, 0.03, 0.32)),
         ))
         .id();
@@ -189,9 +170,6 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
                 Node {
                     width: if large { percent(96.) } else { px(720.) },
                     height: if large { percent(96.) } else { px(530.) },
-                    max_width: percent(96.),
-                    max_height: percent(96.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -220,17 +198,7 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
             ReportScroll,
             ScrollArea,
             BackgroundColor(Color::srgba(0.075, 0.08, 0.10, 0.93)),
-            sheet::styled(
-                "diagnostics.scroll",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("diagnostics.scroll"),
         ))
         .id();
     let body = commands
@@ -242,14 +210,7 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
                 ..TextFont::from_font_size(13.)
             },
             sheet::text_color("diagnostics.report"),
-            sheet::styled(
-                "diagnostics.report",
-                Node {
-                    flex_shrink: 0.,
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("diagnostics.report"),
             Pickable::IGNORE,
         ))
         .id();
@@ -259,14 +220,7 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
         .spawn((
             Label::Status,
             source::text("", source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "diagnostics.status",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("diagnostics.status"),
         ))
         .insert(TextLayout::default())
         .id();
@@ -300,16 +254,7 @@ fn mount(
     if data.recording && !view.open {
         if mounted.badge.is_none() {
             let id = commands
-                .spawn((
-                    GlobalZIndex(405),
-                    sheet::styled(
-                        "diagnostics.recording",
-                        Node {
-                            position_type: PositionType::Absolute,
-                            ..default()
-                        },
-                    ),
-                ))
+                .spawn((GlobalZIndex(405), sheet::named("diagnostics.recording")))
                 .id();
             button(
                 &mut commands,

@@ -29,7 +29,22 @@ fn each_rule_is_applied_and_taken_back() -> TestResult {
         ..default()
     };
     type Change = fn(&mut Node);
-    let cases: [(&str, Change); 10] = [
+    let cases: [(&str, Change); 17] = [
+        (r#""shrink":0"#, |n| n.flex_shrink = 0.),
+        (r#""basis":"auto""#, |n| n.flex_basis = Val::Auto),
+        (r#""basis":"25%""#, |n| n.flex_basis = percent(25.)),
+        (r#""overflow":"scroll_y""#, |n| {
+            n.overflow = Overflow::scroll_y()
+        }),
+        (r#""align_content":"flex_end""#, |n| {
+            n.align_content = AlignContent::FlexEnd;
+        }),
+        (r#""width":"100%","height":"auto""#, |n| {
+            n.width = percent(100.)
+        }),
+        (r#""margin":[0,"auto",-3,1.5]"#, |n| {
+            n.margin = UiRect::new(px(1.5), auto(), px(0.), px(-3.));
+        }),
         (r#""flow":"row_reverse""#, |n| {
             n.flex_direction = FlexDirection::RowReverse;
         }),

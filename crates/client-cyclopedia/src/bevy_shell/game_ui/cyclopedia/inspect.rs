@@ -28,28 +28,8 @@ const SLOTS: [(Option<u8>, f32, f32); 10] = [
 
 /// A label that ends in the middle of the page's left half, and its value beside it.
 fn fact(draw: &mut Draw, parent: Entity, label: &str, value: &str) {
-    let row = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.fact",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
-    let place = draw.node(
-        row,
-        sheet::styled(
-            "cyclopedia.fact.label",
-            Node {
-                flex_shrink: 0.,
-                justify_content: JustifyContent::FlexEnd,
-                ..default()
-            },
-        ),
-    );
+    let row = draw.node(parent, sheet::named("cyclopedia.fact"));
+    let place = draw.node(row, sheet::named("cyclopedia.fact.label"));
     draw.text(place, label, label_ink());
     draw.text(row, value, value_ink());
 }
@@ -67,29 +47,8 @@ pub(super) fn profile(
         draw.text(parent, model::profile_heading(panel), value_ink());
         return;
     };
-    let top = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.profile",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
-    let panel_node = draw.node(
-        top,
-        sheet::styled(
-            "cyclopedia.outfit",
-            Node {
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let top = draw.node(parent, sheet::named("cyclopedia.profile"));
+    let panel_node = draw.node(top, sheet::named("cyclopedia.outfit"));
     if scene.outfit {
         draw.commands
             .entity(panel_node)
@@ -105,7 +64,6 @@ pub(super) fn profile(
                 sheet::styled(
                     "cyclopedia.equipment.slot",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(left),
                         top: px(top),
                         ..default()
@@ -166,19 +124,7 @@ pub(super) fn profile(
     }
     let heading = localized("You are inspecting", "Oglądasz");
     draw.text(parent, format!("{heading}: {}", profile.name), grey(247));
-    let parent = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.profile.facts",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let parent = draw.node(parent, sheet::named("cyclopedia.profile.facts"));
     draw.commands
         .entity(parent)
         .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));

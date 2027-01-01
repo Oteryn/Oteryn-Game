@@ -38,13 +38,7 @@ fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
                 color: Color::NONE,
                 ..default()
             },
-            sheet::styled(
-                "inventory.slot.mirror",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("inventory.slot.mirror"),
             bevy::ui::UiTransform::from_scale(Vec2::new(-1., 1.)),
             Pickable::IGNORE,
         ))
@@ -52,15 +46,7 @@ fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
     // Half of the slot's own colour over the picture shows it at half opacity.
     let veil = commands
         .spawn((
-            sheet::styled(
-                "inventory.slot.veil",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("inventory.slot.veil"),
             sheet::background("inventory.slot.veil"),
             Pickable::IGNORE,
         ))
@@ -95,7 +81,6 @@ pub(super) fn equipment_grid(
                     top: px(TOP),
                     ..default()
                 },
-                flex_shrink: 0.,
                 ..default()
             },
         ),))
@@ -157,13 +142,7 @@ pub(super) fn equipment_grid(
     // the top corners and end in the Soul and Cap boxes.
     let row = commands
         .spawn((
-            sheet::styled(
-                "equipment.row",
-                Node {
-                    align_items: AlignItems::FlexStart,
-                    ..default()
-                },
-            ),
+            sheet::named("equipment.row"),
             // The row lies over the minimise button and must not take its clicks.
             Pickable::IGNORE,
         ))
@@ -183,7 +162,6 @@ pub(super) fn equipment_grid(
                     "equipment.column",
                     Node {
                         width: px(CELL),
-                        flex_direction: FlexDirection::Column,
                         ..default()
                     },
                 ),
@@ -198,7 +176,6 @@ pub(super) fn equipment_grid(
                         "equipment.spacer",
                         Node {
                             height: px(TOGGLE),
-                            flex_shrink: 0.,
                             ..default()
                         },
                     ),
@@ -216,7 +193,6 @@ pub(super) fn equipment_grid(
                             Node {
                                 width: px(CELL),
                                 height: px(CELL),
-                                flex_shrink: 0.,
                                 ..default()
                             },
                         ),
@@ -294,7 +270,6 @@ fn corner(commands: &mut Commands, left: Val, right: Val) -> Entity {
         .spawn(sheet::styled(
             "equipment.corner",
             Node {
-                position_type: PositionType::Absolute,
                 left,
                 right,
                 ..default()
@@ -330,8 +305,6 @@ pub fn grid(
                 grid_template_columns: RepeatedGridTrack::px(COLUMNS as u16, CELL),
                 column_gap: px(GAP),
                 row_gap: px(GAP),
-                align_self: AlignSelf::Center,
-                flex_shrink: 0.,
                 ..default()
             },
         ))
@@ -416,7 +389,6 @@ pub(super) fn slot_node(
                 Node {
                     width: px(CELL),
                     height: px(CELL),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -471,14 +443,7 @@ fn part_row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
         .spawn((
             Projection,
-            sheet::styled(
-                "inventory.part_row",
-                Node {
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("inventory.part_row"),
             Pickable::IGNORE,
         ))
         .id();
@@ -488,18 +453,7 @@ fn part_row(commands: &mut Commands, parent: Entity) -> Entity {
 /// The slots, centred in the window.
 fn part_body(commands: &mut Commands, parent: Entity) -> Entity {
     let body = commands
-        .spawn((
-            Projection,
-            sheet::styled(
-                "inventory.part_body",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Projection, sheet::named("inventory.part_body")))
         .id();
     commands.entity(parent).add_child(body);
     body

@@ -89,13 +89,7 @@ pub fn build(
     );
     let bar = commands
         .spawn((
-            sheet::styled(
-                "npc-shop.ribbon.bar",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.ribbon.bar"),
             sheet::background("npc-shop.ribbon.bar"),
             Pickable::IGNORE,
             ChildOf(ribbon),
@@ -181,13 +175,7 @@ pub fn hint(commands: &mut Commands, skin: &Skins, frame: Entity, editor: Entity
         .try_insert((
             Hint(editor),
             sheet::text_color("npc-shop.hint"),
-            sheet::styled(
-                "npc-shop.hint",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.hint"),
         ));
 }
 

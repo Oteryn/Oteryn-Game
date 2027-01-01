@@ -87,7 +87,6 @@ pub(super) fn heading(
             sheet::styled(
                 "analyser.heading",
                 Node {
-                    flex_shrink: 0.,
                     margin: UiRect::top(px(gap)),
                     ..default()
                 },
@@ -105,8 +104,6 @@ pub(super) fn divider(commands: &mut Commands, parent: Entity, gap: f32) {
         sheet::styled(
             "analyser.divider",
             Node {
-                flex_shrink: 0.,
-                width: percent(100.),
                 margin: UiRect::bottom(px(gap)),
                 ..default()
             },
@@ -133,14 +130,7 @@ pub(super) fn level_bar(commands: &mut Commands, parent: Entity) -> Entity {
     let track = commands
         .spawn((
             ChildOf(parent),
-            sheet::styled(
-                "analyser.level",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.level"),
             sheet::border_color("analyser.level"),
             sheet::background("analyser.level"),
             Pickable::IGNORE,
@@ -150,14 +140,7 @@ pub(super) fn level_bar(commands: &mut Commands, parent: Entity) -> Entity {
         .spawn((
             ChildOf(track),
             LevelBar,
-            sheet::styled(
-                "analyser.level.bar",
-                Node {
-                    width: percent(0.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.level.bar"),
             sheet::background("analyser.level.bar"),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,

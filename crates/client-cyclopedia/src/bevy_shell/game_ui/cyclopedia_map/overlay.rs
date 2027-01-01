@@ -178,11 +178,8 @@ pub(super) fn marks(
                     sheet::styled(
                         "cyclopedia.map.flag",
                         Node {
-                            position_type: PositionType::Absolute,
                             width: px(SIDE),
                             height: px(SIDE),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
                             ..default()
                         },
                     ),
@@ -217,17 +214,7 @@ pub fn symbol(commands: &mut Commands, parent: Entity, mark: u8) {
         return;
     }
     let drawing = commands
-        .spawn((
-            sheet::styled(
-                "map.mark",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            Pickable::IGNORE,
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("map.mark"), Pickable::IGNORE, ChildOf(parent)))
         .id();
     // A quest has an upright cross and a mark the player noted a slanted one.
     let dots: Vec<(f32, f32)> = (0u8..4)
@@ -245,7 +232,6 @@ pub fn symbol(commands: &mut Commands, parent: Entity, mark: u8) {
             sheet::styled(
                 "map.mark.pixel",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(left),
                     top: px(top),
                     ..default()

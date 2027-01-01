@@ -77,7 +77,6 @@ fn below(top: f32) -> impl Bundle {
         "cyclopedia.houses.text",
         Node {
             margin: UiRect::top(px(top)),
-            flex_shrink: 0.,
             ..default()
         },
     )
@@ -176,7 +175,6 @@ impl Build<'_, '_, '_> {
                 "cyclopedia.houses.problem",
                 Node {
                     display: Display::None,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -244,10 +242,7 @@ impl Build<'_, '_, '_> {
             sheet::layout(
                 "cyclopedia.houses.members",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),
@@ -265,14 +260,7 @@ pub(super) fn build(
 ) -> Parts {
     let [name, heading] = title(act);
     let mut parts = Parts::default();
-    let top = sheet::styled(
-        "cyclopedia.houses.form.title",
-        Node {
-            align_self: AlignSelf::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
-    );
+    let top = sheet::named("cyclopedia.houses.form.title");
     build.text(form, caption(name), LABEL, top);
     information(build, form, house);
     if !heading.is_empty() {
@@ -311,19 +299,7 @@ pub(super) fn build(
     if !advice(act).is_empty() {
         build.text(form, caption(advice(act)), TEXT, below(10.));
     }
-    let foot = build.node(
-        form,
-        sheet::styled(
-            "cyclopedia.houses.form.buttons",
-            Node {
-                width: percent(100.),
-                margin: UiRect::top(auto()),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::RowReverse,
-                ..default()
-            },
-        ),
-    );
+    let foot = build.node(form, sheet::named("cyclopedia.houses.form.buttons"));
     build.button(foot, Act::Back, Act::Back.button());
     if act != Act::Lists {
         build.button(foot, Act::Submit, act.button());

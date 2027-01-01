@@ -37,17 +37,7 @@ impl Widgets<'_, '_, '_> {
                     order: 3,
                     modal: true,
                 },
-                sheet::styled(
-                    "Depot",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("Depot"),
             ))
             .id();
         let root = self
@@ -360,17 +350,7 @@ impl Widgets<'_, '_, '_> {
             kind,
             Kind::Request(Intent::Withdraw(_) | Intent::Deposit(_))
         ) {
-            button.try_insert(sheet::styled(
-                "depot.row",
-                Node {
-                    width: percent(100.),
-                    height: Val::Auto,
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::FlexStart,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ));
+            button.try_insert(sheet::named("depot.row"));
         }
         let entity = button.observe(activate).id();
         let text = self
@@ -382,16 +362,7 @@ impl Widgets<'_, '_, '_> {
         entity
     }
     fn line(&mut self, parent: Entity) -> Entity {
-        let entity = self
-            .commands
-            .spawn(sheet::styled(
-                "depot.line",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ))
-            .id();
+        let entity = self.commands.spawn(sheet::named("depot.line")).id();
         self.commands.entity(parent).add_child(entity);
         entity
     }
@@ -405,14 +376,7 @@ impl Widgets<'_, '_, '_> {
                 Scroll(area),
                 ScrollPosition(offset),
                 ScrollArea,
-                sheet::styled(
-                    "depot.list",
-                    Node {
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("depot.list"),
             ))
             .id();
         self.commands.entity(parent).add_child(entity);

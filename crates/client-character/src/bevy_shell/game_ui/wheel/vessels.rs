@@ -50,11 +50,6 @@ pub(super) fn frames(commands: &mut Commands, draw: &Draw, parent: Entity, vesse
                     "wheel.vessel",
                     Node {
                         flex_grow: mods,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        height: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
                         ..default()
                     },
                 ),
@@ -95,18 +90,7 @@ pub(super) fn tiles(
         label(commands, draw.skins, parent, tr!("No vessels"), Some(DIM));
         return;
     }
-    let row = group(
-        commands,
-        parent,
-        sheet::styled(
-            "wheel.vessel.tiles",
-            Node {
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ),
-    );
+    let row = group(commands, parent, sheet::named("wheel.vessel.tiles"));
     let size = if vessels.len() > 8 { 26. } else { 30. };
     for (slot, ((quality, open, selected, hint), gem)) in vessels.iter().zip(held).enumerate() {
         let Ok(slot) = u8::try_from(slot) else {
@@ -132,17 +116,7 @@ pub(super) fn tiles(
             .try_remove::<TabIndex>();
         if gem.is_none() {
             // An empty vessel names the quality it takes; a locked one is dark.
-            let mark = group(
-                commands,
-                entity,
-                sheet::styled(
-                    "wheel.vessel.mark",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
-            );
+            let mark = group(commands, entity, sheet::named("wheel.vessel.mark"));
             commands.entity(mark).try_insert(Pickable::IGNORE);
             let color = if *open { ACTIVE } else { CLOSED };
             label(commands, draw.skins, mark, letter(*quality), Some(color));

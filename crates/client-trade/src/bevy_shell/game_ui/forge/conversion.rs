@@ -123,19 +123,7 @@ pub(super) struct View {
 }
 
 pub(super) fn build(commands: &mut Commands, page: Entity) -> View {
-    let columns = group(
-        commands,
-        page,
-        sheet::styled(
-            "forge.conversion",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
-        ),
-    );
+    let columns = group(commands, page, sheet::named("forge.conversion"));
     View {
         columns,
         offers: None,
@@ -166,16 +154,7 @@ impl View {
                 Region::new(group(
                     commands,
                     inner,
-                    sheet::styled(
-                        "forge.conversion.offers",
-                        Node {
-                            width: percent(100.),
-                            height: percent(100.),
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("forge.conversion.offers"),
                 ))
             })
         });
@@ -190,17 +169,7 @@ impl View {
                 ready: draw.panel.editing(),
             };
             region.show(commands, next, |commands, Shown { offer, ready }| {
-                let paying = group(
-                    commands,
-                    holder,
-                    sheet::styled(
-                        "forge.conversion.payment",
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            ..default()
-                        },
-                    ),
-                );
+                let paying = group(commands, holder, sheet::named("forge.conversion.payment"));
                 let slot = place(
                     commands,
                     skins,
@@ -244,18 +213,7 @@ impl View {
                 if !(*ready && offer.possible()) {
                     super::pair::faint(commands, button);
                 }
-                let text = group(
-                    commands,
-                    holder,
-                    sheet::styled(
-                        "forge.conversion.text",
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
-                );
+                let text = group(commands, holder, sheet::named("forge.conversion.text"));
                 for line in offer.result.lines() {
                     result(commands, skins, text, line, given);
                 }
@@ -273,17 +231,7 @@ impl View {
 
 /// A line of what a conversion gives, with the picture of the resource after each number.
 fn result(commands: &mut Commands, skins: &Skins, parent: Entity, line: &str, given: u16) {
-    let row = group(
-        commands,
-        parent,
-        sheet::styled(
-            "forge.conversion.result",
-            Node {
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let row = group(commands, parent, sheet::named("forge.conversion.result"));
     let mut words = String::new();
     for word in line.split_whitespace() {
         if !words.is_empty() {

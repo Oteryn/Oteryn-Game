@@ -157,8 +157,6 @@ pub(super) fn build_communication(
                 "communication.row",
                 Node {
                     column_gap: px(gap),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ))
@@ -204,7 +202,6 @@ pub(super) fn build_communication(
                 sheet::styled(
                     "communication.check",
                     Node {
-                        width: percent(100.),
                         margin: UiRect::top(px(top)),
                         ..source::checkbox_row(true)
                     },
@@ -239,7 +236,6 @@ pub(super) fn build_communication(
                     "communication.heading",
                     Node {
                         margin: UiRect::top(px(top)),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -265,28 +261,12 @@ pub(super) fn build_communication(
             CommunicationPart::Allowed,
         ),
     ] {
-        let column = commands
-            .spawn(sheet::styled(
-                "communication.column",
-                Node {
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ))
-            .id();
+        let column = commands.spawn(sheet::named("communication.column")).id();
         commands.entity(columns).add_child(column);
         checkbox(commands, column, 6 + index, toggle, 0.);
         heading(commands, column, title, 11.);
         let outer = commands
-            .spawn(sheet::styled(
-                "communication.list.frame",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
+            .spawn(sheet::named("communication.list.frame"))
             .id();
         let list = commands
             .spawn((
@@ -296,11 +276,7 @@ pub(super) fn build_communication(
                 sheet::styled(
                     "communication.list",
                     Node {
-                        flex_grow: 1.,
-                        min_width: px(0.),
                         margin: UiRect::right(px(super::super::otui::SCROLL_W)),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
                         ..default()
                     },
                 ),
@@ -310,14 +286,7 @@ pub(super) fn build_communication(
             .spawn((
                 part,
                 source::text("", source::font(skin.font.clone(), false)),
-                sheet::styled(
-                    "communication.names",
-                    Node {
-                        flex_shrink: 0.,
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("communication.names"),
             ))
             .id();
         commands.entity(list).add_child(names);
@@ -352,13 +321,7 @@ pub(super) fn build_communication(
                     right: Color::srgb_u8(113, 113, 113),
                     bottom: Color::srgb_u8(113, 113, 113),
                 },
-                sheet::styled(
-                    "communication.name",
-                    Node {
-                        min_width: px(0.),
-                        ..default()
-                    },
-                ),
+                sheet::named("communication.name"),
             ))
             .id();
         commands.entity(controls).add_child(field);
@@ -373,32 +336,13 @@ pub(super) fn build_communication(
         }
     }
     let status = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "communication.status",
-                Node {
-                    overflow: Overflow::scroll_y(),
-                    flex_shrink: 0.,
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("communication.status")))
         .id();
     let extra = commands
         .spawn((
             CommunicationPart::Blacklist,
             source::text("", source::font(skin.font.clone(), false)),
-            sheet::styled(
-                "communication.blacklist",
-                Node {
-                    flex_shrink: 0.,
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("communication.blacklist"),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -406,13 +350,7 @@ pub(super) fn build_communication(
     commands.entity(content).add_child(status);
     let rule = commands
         .spawn((
-            sheet::styled(
-                "communication.groove",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("communication.groove"),
             sheet::background("communication.groove"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ))

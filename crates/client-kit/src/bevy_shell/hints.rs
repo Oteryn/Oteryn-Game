@@ -130,9 +130,6 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             sheet::styled(
                 "Help lens",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
                     display: Display::None,
                     ..default()
                 },
@@ -146,9 +143,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             sheet::styled(
                 "hint.window",
                 Node {
-                    position_type: PositionType::Absolute,
                     display: Display::None,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

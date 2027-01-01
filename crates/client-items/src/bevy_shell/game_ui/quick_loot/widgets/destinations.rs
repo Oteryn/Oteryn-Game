@@ -95,17 +95,7 @@ pub(super) fn header(
         );
     }
     let heading = commands
-        .spawn((
-            ChildOf(parent),
-            sheet::styled(
-                "quick_loot.heading",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(parent), sheet::named("quick_loot.heading")))
         .id();
     for title in ["Loot", "Obtain"] {
         commands
@@ -155,15 +145,7 @@ pub(super) fn render(
         let line = commands
             .spawn((
                 ChildOf(parent),
-                sheet::styled(
-                    "quick_loot.target",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("quick_loot.target"),
                 BackgroundColor(if index % 2 == 0 {
                     Color::srgb_u8(72, 72, 72)
                 } else {
@@ -185,17 +167,7 @@ pub(super) fn render(
             let target = entries.iter().find(|entry| entry.category == category);
             let recipient = target.map(|entry| entry.recipient);
             let slot = commands
-                .spawn((
-                    ChildOf(line),
-                    sheet::styled(
-                        "quick_loot.target.place",
-                        Node {
-                            align_items: AlignItems::Center,
-                            flex_direction: FlexDirection::Column,
-                            ..default()
-                        },
-                    ),
-                ))
+                .spawn((ChildOf(line), sheet::named("quick_loot.target.place")))
                 .id();
             text(
                 commands,
@@ -209,16 +181,9 @@ pub(super) fn render(
                 },
             );
             let row = row_node(commands, slot);
-            commands.entity(row).try_insert(sheet::styled(
-                "quick_loot.target.buttons",
-                Node {
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
-                    justify_content: JustifyContent::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ));
+            commands
+                .entity(row)
+                .try_insert(sheet::named("quick_loot.target.buttons"));
             if recipient == Some(Recipient::MainContainer) {
                 button(
                     commands,

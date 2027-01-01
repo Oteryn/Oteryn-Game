@@ -43,7 +43,6 @@ pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, tar
             sheet::styled(
                 "Sidebar scrollbar",
                 Node {
-                    position_type: PositionType::Absolute,
                     width: px(otui::SCROLL_W),
                     top: px(top + otui::SCROLL_W),
                     right: px(right),
@@ -98,7 +97,6 @@ pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, tar
                 sheet::styled_as(
                     "scroll.button",
                     Node {
-                        position_type: PositionType::Absolute,
                         width: px(otui::SCROLL_W),
                         height: px(otui::SCROLL_W),
                         right: px(right),
@@ -109,8 +107,6 @@ pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, tar
                         } else {
                             FlexDirection::ColumnReverse
                         },
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
                         ..default()
                     },
                 ),

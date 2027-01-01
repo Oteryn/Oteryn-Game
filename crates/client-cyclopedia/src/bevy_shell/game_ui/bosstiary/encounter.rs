@@ -30,14 +30,7 @@ pub fn page(
     let place = node(
         commands,
         left,
-        sheet::styled(
-            "bosstiary.encounter.list",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.encounter.list", Node { ..column(0.) }),
     );
     let list = parts::list(
         commands,
@@ -76,14 +69,7 @@ pub fn page(
     let buttons = node(
         commands,
         right,
-        sheet::styled(
-            "bosstiary.encounter.buttons",
-            Node {
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                ..row(0.)
-            },
-        ),
+        sheet::styled("bosstiary.encounter.buttons", Node { ..row(0.) }),
     );
     for (text, kind) in [
         (
@@ -123,13 +109,7 @@ pub fn page(
     node(
         commands,
         right,
-        sheet::styled(
-            "bosstiary.encounter.content",
-            Node {
-                width: percent(100.),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.encounter.content", Node { ..column(0.) }),
     )
 }
 

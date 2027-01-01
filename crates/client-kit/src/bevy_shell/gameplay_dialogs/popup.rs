@@ -235,15 +235,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
         .spawn((
             PopupScrim,
             GlobalZIndex(260),
-            sheet::styled(
-                "popup.scrim",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("popup.scrim"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.01)),
         ))
         .id();
@@ -257,13 +249,10 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
             sheet::styled(
                 "popup.menu",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(anchor.x),
                     top: px(anchor.y),
                     max_height: vh(100.),
-                    overflow: Overflow::scroll_y(),
                     padding: UiRect::all(px(PADDING)),
-                    flex_direction: FlexDirection::Column,
                     row_gap: px(ENTRY_SPACING),
                     ..default()
                 },
@@ -277,14 +266,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
             Item::Separator => {
                 let line = commands
                     .spawn((
-                        sheet::styled(
-                            "popup.separator",
-                            Node {
-                                width: percent(100.),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                        ),
+                        sheet::named("popup.separator"),
                         sheet::background("popup.separator"),
                         crate::bevy_shell::local_art::skin::Dress::Separator,
                     ))
@@ -306,8 +288,6 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                             Node {
                                 height: px(ENTRY_HEIGHT),
                                 min_height: px(ENTRY_HEIGHT),
-                                flex_direction: FlexDirection::Row,
-                                align_items: AlignItems::Center,
                                 ..default()
                             },
                         ),
@@ -328,7 +308,6 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                                 Node {
                                     width: px(CHECK_SIZE),
                                     height: px(CHECK_SIZE),
-                                    flex_shrink: 0.,
                                     ..default()
                                 },
                             ),
@@ -356,13 +335,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                 let caption = commands
                     .spawn((
                         source::text(label.as_str(), source::font(look.font.clone(), false)),
-                        sheet::styled(
-                            "popup.caption",
-                            Node {
-                                flex_grow: 1.,
-                                ..default()
-                            },
-                        ),
+                        sheet::named("popup.caption"),
                     ))
                     .id();
                 commands.entity(entry).add_child(caption);
@@ -375,7 +348,6 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                                 "popup.shortcut",
                                 Node {
                                     margin: UiRect::left(px(SHORTCUT_GAP)),
-                                    flex_shrink: 0.,
                                     ..default()
                                 },
                             ),

@@ -47,7 +47,6 @@ pub(super) fn draw(
             sheet::styled(
                 "market.coins",
                 Node {
-                    justify_content: JustifyContent::FlexEnd,
                     ..button_node(110.)
                 },
             ),

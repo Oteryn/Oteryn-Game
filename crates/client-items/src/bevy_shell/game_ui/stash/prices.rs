@@ -24,7 +24,6 @@ pub(super) fn tooltip_node(position: Option<Vec2>) -> Node {
             } else {
                 Display::None
             },
-            position_type: PositionType::Absolute,
             left: px(point.x),
             top: px(point.y),
             ..default()

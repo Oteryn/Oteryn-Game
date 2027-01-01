@@ -31,14 +31,7 @@ pub(super) fn build(
             // The window picture has a bevel of four pixels. With less, the rest of it is part of
             // the tiled middle and comes back as lines across the content.
             source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
-            sheet::styled(
-                "party.sidebar",
-                Node {
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("party.sidebar"),
         ))
         .id();
     commands.entity(dock).add_child(root);
@@ -137,15 +130,7 @@ pub(super) fn build(
                 commands.spawn_empty()
             };
             row.try_insert((
-                sheet::styled(
-                    "party.member",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        overflow: Overflow::clip_x(),
-                        ..default()
-                    },
-                ),
+                sheet::named("party.member"),
                 BackgroundColor(if selected {
                     Color::srgb_u8(88, 88, 88)
                 } else {
@@ -393,15 +378,7 @@ pub(super) fn build(
 #[derive(Component)]
 pub struct Answer;
 pub fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(sheet::styled(
-            "party.row",
-            Node {
-                width: percent(100.),
-                ..default()
-            },
-        ))
-        .id();
+    let entity = commands.spawn(sheet::named("party.row")).id();
     commands.entity(parent).add_child(entity);
     entity
 }
@@ -413,10 +390,7 @@ fn list(commands: &mut Commands, parent: Entity, role: u32, rows: f32) -> Entity
             sheet::styled(
                 "party.rows",
                 Node {
-                    width: percent(100.),
                     max_height: px(rows),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -428,16 +402,7 @@ fn list(commands: &mut Commands, parent: Entity, role: u32, rows: f32) -> Entity
 pub fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "party.text",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("party.text")))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -485,23 +450,12 @@ pub fn button(
             "party.invitation",
             Node {
                 width: px(width),
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 ..default()
             },
         ));
-        commands.entity(caption).try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "party.text",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
-        ));
+        commands
+            .entity(caption)
+            .try_insert((TextLayout::default(), sheet::named("party.text")));
     }
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);

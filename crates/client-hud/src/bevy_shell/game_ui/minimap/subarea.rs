@@ -42,8 +42,6 @@ pub fn setup(commands: &mut Commands, skins: &Skins, generation: u64) -> Entity 
                     // Overlay only the action. Its reply still flows below the viewport.
                     margin: UiRect::top(px(-AREA_H)),
                     padding: UiRect::left(px(otui::MAP_LEFT - 2.)),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

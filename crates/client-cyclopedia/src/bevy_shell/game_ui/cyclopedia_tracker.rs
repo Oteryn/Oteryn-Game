@@ -295,15 +295,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
                 "bestiary_tracker.window"
             }),
             tracker::panel(skins),
-            sheet::layout(
-                "bosstiary_tracker.window",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::layout("bosstiary_tracker.window", Node::default()),
         ))
         .id();
     let bar = tracker::bar(
@@ -363,27 +355,14 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             sheet::styled(
                 "cyclopedia_tracker.rows",
                 Node {
-                    width: percent(100.),
                     max_height: px(4. * (ROW_HEIGHT + ROW_GAP)),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
         ))
         .id();
     let status = commands
-        .spawn((
-            ChildOf(root),
-            sheet::styled(
-                "cyclopedia_tracker.status",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(root), sheet::named("cyclopedia_tracker.status")))
         .id();
     fill_rows(commands, skins, rows, &view.rows);
     fill_status(commands, skins, status, &view.status);
@@ -408,13 +387,8 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
                 sheet::styled(
                     "cyclopedia_tracker.row",
                     Node {
-                        width: percent(100.),
                         height: px(ROW_HEIGHT),
                         margin: UiRect::bottom(px(ROW_GAP)),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ),
@@ -428,10 +402,7 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
                 sheet::styled(
                     "cyclopedia_tracker.line",
                     Node {
-                        width: percent(100.),
                         height: px(PORTRAIT),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
                         ..default()
                     },
                 ),
@@ -447,13 +418,7 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
         commands.spawn((
             ChildOf(line),
             Pickable::IGNORE,
-            sheet::styled(
-                "cyclopedia_tracker.bar",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia_tracker.bar"),
         ));
         let kills = format!("{}/{}", row.kills, row.goals[2]);
         let length = 18_usize.saturating_sub(kills.len()).max(11);
@@ -503,7 +468,6 @@ fn text(
         sheet::styled(
             "cyclopedia_tracker.text",
             Node {
-                min_width: px(0.),
                 flex_grow: grow,
                 flex_shrink: grow,
                 ..default()

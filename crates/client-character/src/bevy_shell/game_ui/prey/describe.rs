@@ -17,16 +17,7 @@ pub(super) fn tab_bar(commands: &mut Commands, skin: &Skins, parent: Entity) {
     let bar = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "prey.tab",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("prey.tab"),
             ChildOf(parent),
         ))
         .id();
@@ -182,18 +173,7 @@ pub(super) fn priced(
     price: Price,
 ) {
     let column = commands
-        .spawn((
-            sheet::styled(
-                "prey.priced",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(row),
-        ))
+        .spawn((sheet::named("prey.priced"), ChildOf(row)))
         .id();
     commands.entity(column).add_child(button);
     let place = field(commands, skin, column, 66.);
@@ -220,9 +200,6 @@ fn field(commands: &mut Commands, skin: &Skins, parent: Entity, width: f32) -> E
                 "prey.field",
                 Node {
                     width: px(width),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::FlexEnd,
                     ..default()
                 },
             ),

@@ -43,15 +43,7 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, generation: u64) {
             generation,
             shown: Vec::new(),
         },
-        sheet::styled(
-            "analyser.members",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("analyser.members"),
     ));
 }
 
@@ -145,15 +137,7 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, line: &Line) {
                 balance
             )),
             Pickable::default(),
-            sheet::styled(
-                "analyser.member",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.member"),
         ))
         .id();
     let name = if !line.known {
@@ -183,14 +167,7 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, line: &Line) {
             .spawn((
                 ChildOf(row),
                 Pickable::IGNORE,
-                sheet::styled(
-                    "analyser.member.value",
-                    Node {
-                        width: percent(100.),
-                        justify_content: JustifyContent::SpaceBetween,
-                        ..default()
-                    },
-                ),
+                sheet::named("analyser.member.value"),
             ))
             .id();
         text(commands, pair, &format!("{label}:"), PLAIN);

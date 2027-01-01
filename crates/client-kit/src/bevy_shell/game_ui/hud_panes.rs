@@ -368,10 +368,7 @@ pub fn frame(
             sheet::styled(
                 "widget.title_bar",
                 Node {
-                    width: percent(100.),
                     height: px(HEADER),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -465,14 +462,11 @@ pub fn frame(
             sheet::styled(
                 "widget.body",
                 Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
                     padding: UiRect::right(px(if scrollable {
                         super::otui::SCROLL_W
                     } else {
                         0.
                     })),
-                    overflow: Overflow::scroll_y(),
                     height: widget.content_height().map_or(Val::Auto, px),
                     ..default()
                 },
@@ -496,9 +490,7 @@ pub fn frame(
             sheet::styled(
                 "Resize widget",
                 Node {
-                    width: percent(100.),
                     height: px(BORDER),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -532,9 +524,6 @@ pub fn arrows(commands: &mut Commands, skins: &Skins, side: Side) -> Entity {
             "sidebar.arrows",
             Node {
                 width: px(ARROW.x),
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 ..default()
             },
         ))

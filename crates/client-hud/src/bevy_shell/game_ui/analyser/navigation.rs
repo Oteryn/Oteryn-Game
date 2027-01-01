@@ -65,7 +65,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, body: Entity, report: Entit
                 "Analyser navigation",
                 Node {
                     display: Display::None,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

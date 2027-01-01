@@ -29,17 +29,7 @@ pub(super) enum Shown {
 pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: u8, search: &str) {
     let mut editor = EditableText::new(search);
     editor.max_characters = Some(256);
-    let line = commands
-        .spawn(sheet::styled(
-            "prey.search.line",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let line = commands.spawn(sheet::named("prey.search.line")).id();
     let field = commands
         .spawn((
             ChildOf(line),
@@ -64,16 +54,7 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
         .id();
     crate::bevy_shell::game_ui::parts::clear_button(commands, skin, line, field);
     let picture = commands
-        .spawn((
-            Shown::Picture,
-            sheet::styled(
-                "prey.wildcard.picture",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Shown::Picture, sheet::named("prey.wildcard.picture")))
         .id();
     let results = commands
         .spawn((
@@ -84,18 +65,7 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
             },
             Name::new(format!("prey.catalogue.list.{slot}")),
             bevy::ui_widgets::ScrollArea,
-            sheet::styled_as(
-                "prey.catalogue.list",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("prey.catalogue.list", Node::default()),
         ))
         .id();
     commands
@@ -138,14 +108,7 @@ pub(super) fn project(
                 ))
                 .try_insert((
                     Pickable::default(),
-                    sheet::styled_as(
-                        "prey.catalogue.row",
-                        Node {
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                    ),
+                    sheet::styled_as("prey.catalogue.row", Node::default()),
                 ))
                 .observe(choose)
                 .id();

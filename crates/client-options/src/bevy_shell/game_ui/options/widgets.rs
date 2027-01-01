@@ -32,12 +32,7 @@ pub fn setup(
             sheet::styled(
                 "options.dialog",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
                     display: Display::None,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -53,16 +48,7 @@ pub fn setup(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "options.panel",
-                Node {
-                    max_width: percent(98.),
-                    max_height: percent(98.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("options.panel"),
         ))
         .id();
     commands.entity(modal).add_child(panel);
@@ -72,88 +58,28 @@ pub fn setup(
         localized("Options"),
         skins.font.clone(),
     );
-    let body = commands
-        .spawn(sheet::styled(
-            "options.body",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                ..default()
-            },
-        ))
-        .id();
+    let body = commands.spawn(sheet::named("options.body")).id();
     let nav = commands
         .spawn((
             ScrollArea,
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "options.navigation.frame",
-                Node {
-                    flex_shrink: 0.,
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("options.navigation.frame"),
         ))
         .id();
     let navigation = commands
-        .spawn((
-            Navigation,
-            sheet::styled(
-                "options.navigation",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Navigation, sheet::named("options.navigation")))
         .id();
     commands.entity(nav).add_child(navigation);
     let right = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "options.page_frame",
-                Node {
-                    height: percent(100.),
-                    flex_grow: 1.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("options.page_frame"),
         ))
         .id();
     let page = commands
-        .spawn((
-            PageBody,
-            ScrollArea,
-            sheet::styled(
-                "options.page",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((PageBody, ScrollArea, sheet::named("options.page")))
         .id();
-    let reset_row = commands
-        .spawn(sheet::styled(
-            "options.reset_row",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::End,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let reset_row = commands.spawn(sheet::named("options.reset_row")).id();
     let reset = button(
         &mut commands,
         &skins,
@@ -173,26 +99,14 @@ pub fn setup(
             sheet::styled(
                 "options.feedback",
                 Node {
-                    width: percent(100.),
                     height: px(0.),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
         ))
         .try_insert(TextLayout::default())
         .id();
-    let footer = commands
-        .spawn(sheet::styled(
-            "options.footer",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("options.footer")).id();
     let advanced = checkbox(
         &mut commands,
         &skins,
@@ -225,14 +139,7 @@ pub fn setup(
     }
     let line = commands
         .spawn((
-            sheet::styled(
-                "options.footer.line",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("options.footer.line"),
             BackgroundColor(Color::srgb(0.13, 0.13, 0.13)),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
@@ -326,13 +233,7 @@ pub(super) fn category(
                 .spawn((
                     source::text(arrow, source::font(skins.font.clone(), false)),
                     Visibility::Hidden,
-                    sheet::styled(
-                        "options.navigation.arrow",
-                        Node {
-                            position_type: PositionType::Absolute,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("options.navigation.arrow"),
                 ))
                 .id();
             commands.entity(entity).add_child(mark);
@@ -413,8 +314,6 @@ fn checkbox(
                 Node {
                     // Fill the row after the indicator instead of using min-content width.
                     flex_grow: 1.,
-                    flex_shrink: 1.,
-                    flex_basis: px(0.),
                     ..default()
                 },
             ),
@@ -447,8 +346,6 @@ pub fn page(
                 sheet::styled(
                     "options.sound.status",
                     Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
                         display: Display::None,
                         ..default()
                     },

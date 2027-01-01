@@ -283,15 +283,7 @@ fn trained_row(
         .spawn((
             SkillIcon(index),
             ImageNode::default(),
-            sheet::styled(
-                "skills.icon",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-15.),
-                    top: px(-3.),
-                    ..default()
-                },
-            ),
+            sheet::named("skills.icon"),
             Pickable::IGNORE,
         ))
         .id();
@@ -310,17 +302,9 @@ fn populate_line(commands: &mut Commands, line: Entity, label: Entity, value: En
     commands
         .entity(label)
         .try_insert((SkillColumn, sheet::styled("skills.label", Node::default())));
-    commands.entity(value).try_insert((
-        SkillColumn,
-        sheet::styled(
-            "skills.value",
-            Node {
-                max_width: percent(65.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    ));
+    commands
+        .entity(value)
+        .try_insert((SkillColumn, sheet::named("skills.value")));
     commands.entity(line).add_children(&[label, value]);
 }
 
@@ -360,11 +344,7 @@ fn row_line(commands: &mut Commands) -> Entity {
         .spawn(sheet::styled(
             "skills.row",
             Node {
-                width: percent(100.),
                 height: px(ROW_HEIGHT),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
                 ..default()
             },
         ))
@@ -374,28 +354,14 @@ fn row_line(commands: &mut Commands) -> Entity {
 pub fn progress(commands: &mut Commands) -> (Entity, Entity) {
     let track = commands
         .spawn((
-            sheet::styled(
-                "skills.progress",
-                Node {
-                    width: percent(100.),
-                    margin: UiRect::bottom(px(1.)),
-                    ..default()
-                },
-            ),
+            sheet::named("skills.progress"),
             sheet::border_color("skills.progress"),
             Pickable::IGNORE,
         ))
         .id();
     let fill = commands
         .spawn((
-            sheet::styled(
-                "skills.progress.fill",
-                Node {
-                    width: percent(0.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("skills.progress.fill"),
             BackgroundColor(Color::WHITE),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,

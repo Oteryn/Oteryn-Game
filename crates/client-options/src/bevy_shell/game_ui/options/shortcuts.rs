@@ -126,14 +126,7 @@ pub fn build(
         section::label(commands, parent, skins, title);
         let selected = entries.iter().position(|entry| Some(entry.1) == selection);
         let group = commands
-            .spawn(sheet::styled(
-                "options.shortcuts.columns",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
+            .spawn(sheet::named("options.shortcuts.columns"))
             .id();
         commands.entity(parent).add_child(group);
         let offset = selected.unwrap_or_default().saturating_sub(6) as f32 * 24.;
@@ -142,26 +135,11 @@ pub fn build(
                 source::frame(skins.inset.clone(), [1.; 4]),
                 ScrollArea,
                 ScrollPosition(Vec2::new(0., offset)),
-                sheet::styled(
-                    "options.shortcuts.list",
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        flex_grow: 1.,
-                        height: percent(100.),
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
-                ),
+                sheet::named("options.shortcuts.list"),
             ))
             .id();
         let tools = commands
-            .spawn(sheet::styled(
-                "options.shortcuts.actions",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ))
+            .spawn(sheet::named("options.shortcuts.actions"))
             .id();
         commands.entity(group).add_children(&[list, tools]);
         if entries.is_empty() {
@@ -181,15 +159,7 @@ pub fn build(
                     Button,
                     Edit::Select(id),
                     bevy::input_focus::tab_navigation::TabIndex(0),
-                    sheet::styled_as(
-                        "options.shortcuts.row",
-                        Node {
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
+                    sheet::styled_as("options.shortcuts.row", Node::default()),
                     BackgroundColor(color),
                 ))
                 .observe(edit)

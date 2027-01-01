@@ -100,7 +100,10 @@ fn the_checked_in_sheet_is_valid_and_survives_an_empty_edit() -> Result<(), Stri
 fn an_edit_keeps_the_compiled_fields_that_it_leaves_out() -> TestResult {
     let sheet = over_defaults(parse(r#"{"quick_loot.right":{"width":300}}"#).ok_or("sheet")?);
     let style = sheet.get("quick_loot.right").ok_or("rule")?;
-    assert_eq!((style.width, style.row_gap), (Some(Length(px(300.))), Some(Length(px(5.)))));
+    assert_eq!(
+        (style.width, style.row_gap),
+        (Some(Length(px(300.))), Some(Length(px(5.))))
+    );
     Ok(())
 }
 

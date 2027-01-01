@@ -471,15 +471,7 @@ fn widget(
                     kind,
                 },
             ))
-            .try_insert(sheet::styled(
-                "task_board.button",
-                Node {
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
+            .try_insert(sheet::named("task_board.button"))
             .observe(activate)
             .id();
         let caption = commands
@@ -493,16 +485,7 @@ fn widget(
     } else {
         commands
             .spawn(source::text(text, source::font(skins.font.clone(), false)))
-            .try_insert((
-                TextLayout::default(),
-                sheet::styled(
-                    "task_board.text",
-                    Node {
-                        max_width: percent(100.),
-                        ..default()
-                    },
-                ),
-            ))
+            .try_insert((TextLayout::default(), sheet::named("task_board.text")))
             .id()
     };
     commands.entity(parent).add_child(entity);

@@ -89,17 +89,7 @@ pub fn project(
                         generation,
                         group: group.clone(),
                     },
-                    sheet::styled(
-                        "vip.group_row",
-                        Node {
-                            width: percent(100.),
-                            overflow: Overflow::clip(),
-                            flex_shrink: 0.,
-                            justify_content: JustifyContent::FlexStart,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("vip.group_row"),
                 ));
             commands.entity(parent).add_child(row);
         }

@@ -33,14 +33,7 @@ pub fn page(
     let line = node(
         commands,
         main,
-        sheet::styled(
-            "bosstiary.slots.line",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row(0.)
-            },
-        ),
+        sheet::styled("bosstiary.slots.line", Node { ..row(0.) }),
     );
     for (index, field) in fields.iter_mut().enumerate() {
         if index == 1 {
@@ -83,14 +76,7 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
         commands,
         skins,
         main,
-        sheet::styled(
-            "bosstiary.progress",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.progress", Node { ..column(0.) }),
     );
     commands
         .entity(base)
@@ -99,42 +85,15 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
     let line = node(
         commands,
         base,
-        sheet::styled(
-            "bosstiary.progress.line",
-            Node {
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                ..row(0.)
-            },
-        ),
+        sheet::styled("bosstiary.progress.line", Node { ..row(0.) }),
     );
     let text = caption("Boss Points", "Punkty bossów");
     label(commands, skins, line, text, GREY);
-    let place = node(
-        commands,
-        line,
-        sheet::styled(
-            "bosstiary.progress.bar",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let place = node(commands, line, sheet::named("bosstiary.progress.bar"));
     let points = format!("{}/{}", slots.points, slots.target);
     let part = (slots.points.into(), slots.target.into());
     parts::progress(commands, skins, place, part, &points, RUNNING);
-    node(
-        commands,
-        line,
-        sheet::styled(
-            "bosstiary.progress.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-    );
+    node(commands, line, sheet::named("bosstiary.progress.space"));
     let bonus = label(
         commands,
         skins,
@@ -169,13 +128,7 @@ fn body(commands: &mut Commands, skins: &Skins, parent: Entity, boss: Option<&Bo
     let place = node(
         commands,
         parent,
-        sheet::styled(
-            "bosstiary.boss",
-            Node {
-                align_items: AlignItems::Start,
-                ..row(0.)
-            },
-        ),
+        sheet::styled("bosstiary.boss", Node { ..row(0.) }),
     );
     // The boost and the slot name the boss, so its picture is never the outline.
     let picture = boss.map_or(Picture::Unknown, |boss| {
@@ -192,17 +145,7 @@ fn body(commands: &mut Commands, skins: &Skins, parent: Entity, boss: Option<&Bo
     let Some(boss) = boss else {
         return;
     };
-    node(
-        commands,
-        parent,
-        sheet::styled(
-            "bosstiary.boss.gap",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    node(commands, parent, sheet::named("bosstiary.boss.gap"));
     let text = caption("Total Kills", "Zabójstwa");
     label(commands, skins, parent, text, GREY);
     progress(commands, skins, parent, 42., (boss.kills, boss.goals));
@@ -217,13 +160,7 @@ fn boosted(
     let place = node(
         commands,
         line,
-        sheet::styled(
-            "bosstiary.boosted",
-            Node {
-                align_items: AlignItems::Center,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.boosted", Node { ..column(0.) }),
     );
     let Some((name, boss)) = boosted else {
         return;
@@ -234,17 +171,7 @@ fn boosted(
         shorten(name, 18)
     );
     heading(commands, skins, place, &title);
-    node(
-        commands,
-        place,
-        sheet::styled(
-            "bosstiary.boosted.gap",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    node(commands, place, sheet::named("bosstiary.boosted.gap"));
     body(commands, skins, place, boss.as_ref());
     // The server counts a kill of the boosted boss three times (`kill_credit`).
     let text = caption("Kill bonus: 3x", "Premia do zabójstw: 3x");
@@ -283,18 +210,7 @@ fn slot(
     heading(commands, skins, base, &title);
     match slot {
         Slot::Locked => {
-            let place = node(
-                commands,
-                base,
-                sheet::styled(
-                    "bosstiary.slot.locked",
-                    Node {
-                        flex_grow: 1.,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
-            );
+            let place = node(commands, base, sheet::named("bosstiary.slot.locked"));
             let text = if index == 0 {
                 caption(
                     "Unlocks if you reach the\nProwess level for any boss",
@@ -316,13 +232,7 @@ fn slot(
             let place = node(
                 commands,
                 base,
-                sheet::styled(
-                    "bosstiary.slot.list",
-                    Node {
-                        flex_shrink: 0.,
-                        ..column(0.)
-                    },
-                ),
+                sheet::styled("bosstiary.slot.list", Node { ..column(0.) }),
             );
             let list = parts::list(
                 commands,
@@ -357,14 +267,7 @@ fn slot(
             let line = node(
                 commands,
                 base,
-                sheet::styled(
-                    "bosstiary.slot.select",
-                    Node {
-                        width: percent(100.),
-                        justify_content: JustifyContent::End,
-                        ..row(0.)
-                    },
-                ),
+                sheet::styled("bosstiary.slot.select", Node { ..row(0.) }),
             );
             let select = button(
                 commands,
@@ -388,34 +291,14 @@ fn slot(
             affordable,
             ..
         } => {
-            node(
-                commands,
-                base,
-                sheet::styled(
-                    "bosstiary.slot.gap",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-            );
+            node(commands, base, sheet::named("bosstiary.slot.gap"));
             body(commands, skins, base, boss.as_ref());
             let text = format!(
                 "{}: {bonus}%",
                 caption("Equipment loot bonus", "Premia łupu")
             );
             label(commands, skins, base, text, GREY);
-            node(
-                commands,
-                base,
-                sheet::styled(
-                    "bosstiary.slot.space",
-                    Node {
-                        flex_grow: 1.,
-                        ..default()
-                    },
-                ),
-            );
+            node(commands, base, sheet::named("bosstiary.slot.space"));
             let price = thousands(*fee);
             let remove = button(
                 commands,
@@ -440,20 +323,7 @@ fn slot(
             if !affordable {
                 commands.entity(remove).try_insert(InteractionDisabled);
             }
-            let value = framed(
-                commands,
-                skins,
-                base,
-                sheet::styled(
-                    "bosstiary.slot.price",
-                    Node {
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-            );
+            let value = framed(commands, skins, base, sheet::named("bosstiary.slot.price"));
             let text = format!("{price} {}", caption("gold", "złota"));
             let ink = if *affordable { GREY } else { RED };
             label(commands, skins, value, text, ink);
@@ -482,26 +352,10 @@ fn fill(
         commands,
         &skins,
         event.cell,
-        sheet::styled(
-            "bosstiary.choice",
-            Node {
-                align_items: AlignItems::Center,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.choice", Node { ..column(0.) }),
     );
     heading(commands, &skins, cell, &shorten(&row.name, 12));
     parts::picture(commands, &skins, cell, &row.picture, 64.);
-    let corner = node(
-        commands,
-        cell,
-        sheet::styled(
-            "bosstiary.choice.type",
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-        ),
-    );
+    let corner = node(commands, cell, sheet::named("bosstiary.choice.type"));
     type_icon(commands, &skins, corner, row.category);
 }

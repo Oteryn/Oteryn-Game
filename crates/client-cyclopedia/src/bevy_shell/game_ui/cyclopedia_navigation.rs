@@ -399,9 +399,6 @@ pub(super) fn strip_icon(
                         otui::CYCLO_CELL_W
                     }),
                     height: px(otui::CYCLO_CELL_H),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -425,13 +422,7 @@ pub(super) fn strip_icon(
                     to.caption(current()),
                     source::font(skin.font.clone(), false),
                 ),
-                sheet::styled(
-                    "cyclopedia.strip.label",
-                    Node {
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.strip.label"),
             ))
             .try_insert(TextColor(Color::srgb_u8(251, 218, 141)));
     }

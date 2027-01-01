@@ -171,15 +171,7 @@ pub fn open(
         .spawn((
             // Above the stash itself (166).
             GlobalZIndex(167),
-            sheet::styled(
-                "stash.filter_popup",
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: percent(100.),
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("stash.filter_popup"),
         ))
         .id();
     commands.entity(anchor).add_child(popup);
@@ -194,7 +186,6 @@ pub fn open(
             sheet::styled(
                 "stash.filter_outside",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: Val::Vw(-100.),
                     top: Val::Vh(-100.),
                     width: Val::Vw(200.),
@@ -210,15 +201,7 @@ pub fn open(
             ScrollArea,
             ZIndex(1),
             sheet::background("stash.filter_menu"),
-            sheet::styled(
-                "stash.filter_menu",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("stash.filter_menu"),
         ))
         .id();
     commands.entity(popup).add_children(&[outside, list]);

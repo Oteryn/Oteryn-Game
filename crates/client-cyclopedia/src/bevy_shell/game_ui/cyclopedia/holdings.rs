@@ -36,13 +36,7 @@ pub(super) fn editor(commands: &mut Commands, skins: &Skins, search: &str) -> En
             text,
             source::font(skins.font.clone(), false),
             TextColor(source::TEXT_COLOR),
-            sheet::styled(
-                "cyclopedia.holdings.input",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.holdings.input"),
         ))
         .id()
 }
@@ -56,18 +50,7 @@ pub(super) fn filters(
     scene: &Scene,
 ) {
     let disabled = !panel.holdings_selected || panel.target.is_some();
-    let bar = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.holdings.filters",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let bar = draw.node(parent, sheet::named("cyclopedia.holdings.filters"));
     draw.commands
         .entity(bar)
         .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
@@ -79,7 +62,6 @@ pub(super) fn filters(
                 display: Display::Grid,
                 grid_template_columns: RepeatedGridTrack::auto(3),
                 grid_template_rows: RepeatedGridTrack::px(2, 20.),
-                align_items: AlignItems::Center,
                 ..default()
             },
         ),
@@ -111,28 +93,9 @@ pub(super) fn filters(
             draw.commands.entity(choice).try_insert(InteractionDisabled);
         }
     }
-    let space = draw.node(
-        bar,
-        sheet::styled(
-            "cyclopedia.holdings.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-    );
+    let space = draw.node(bar, sheet::named("cyclopedia.holdings.space"));
     draw.commands.entity(space).try_insert(Pickable::IGNORE);
-    let field = draw.node(
-        bar,
-        sheet::styled(
-            "cyclopedia.holdings.search",
-            Node {
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    );
+    let field = draw.node(bar, sheet::named("cyclopedia.holdings.search"));
     draw.commands
         .entity(field)
         .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
@@ -146,18 +109,7 @@ pub(super) fn filters(
         }
         draw.commands.entity(field).add_child(editor);
     }
-    let options = draw.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.holdings.options",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let options = draw.node(parent, sheet::named("cyclopedia.holdings.options"));
     sized_button(
         draw.commands,
         draw.skins,
@@ -246,7 +198,6 @@ fn grid(draw: &mut Draw, parent: Entity, items: &ItemSummary, rows: &[(&Row, u64
             "cyclopedia.holdings",
             Node {
                 display: Display::Grid,
-                width: percent(100.),
                 grid_template_columns: vec![RepeatedGridTrack::px(
                     GridTrackRepetition::AutoFill,
                     34.,

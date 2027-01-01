@@ -246,7 +246,6 @@ fn project(
                         sheet::styled_as(
                             "satellite_map.cell",
                             Node {
-                                position_type: PositionType::Absolute,
                                 left: px(left),
                                 top: px(top),
                                 width: px(state.scale as f32),
@@ -281,7 +280,6 @@ fn project(
                 sheet::styled(
                     "satellite_map.player",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(left),
                         top: px(top),
                         ..default()
@@ -309,10 +307,8 @@ pub(super) fn spawn_local_marker(
             sheet::styled(
                 "satellite_map.marker",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(left),
                     top: px(top),
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -344,7 +340,6 @@ pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Op
                 Node {
                     width: px(4. * PIXEL),
                     height: px(4. * PIXEL),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -357,7 +352,6 @@ pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Op
             sheet::styled_as(
                 "satellite_map.icon.pixel",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(x as f32 * PIXEL),
                     top: px(y as f32 * PIXEL),
                     width: px(PIXEL),

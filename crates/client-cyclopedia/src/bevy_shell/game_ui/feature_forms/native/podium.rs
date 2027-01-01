@@ -262,18 +262,7 @@ fn build(body: &mut Body, page: Entity) {
         332.,
         local("Podium artwork preview", "Podgląd podium"),
     );
-    let stage = body.node(
-        middle,
-        sheet::styled(
-            "podium.stage",
-            Node {
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let stage = body.node(middle, sheet::named("podium.stage"));
     body.commands
         .entity(stage)
         .try_insert((Stage, source::frame(body.skin.inset.clone(), [1.; 4])));

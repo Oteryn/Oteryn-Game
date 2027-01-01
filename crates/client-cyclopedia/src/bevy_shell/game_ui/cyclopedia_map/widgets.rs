@@ -93,10 +93,7 @@ impl Build<'_, '_, '_> {
             sheet::styled(
                 "cyclopedia.map.row",
                 Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
                     column_gap: px(gap),
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -118,8 +115,6 @@ impl Build<'_, '_, '_> {
                 sheet::styled(
                     "cyclopedia.map.heading",
                     Node {
-                        align_self: AlignSelf::Center,
-                        flex_shrink: 0.,
                         margin: UiRect::vertical(px(0.))
                             .with_top(px(above))
                             .with_bottom(px(below)),
@@ -156,10 +151,7 @@ impl Build<'_, '_, '_> {
                 sheet::styled(
                     "map.group",
                     Node {
-                        width: percent(100.),
                         height,
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
                         ..default()
                     },
                 ),
@@ -175,14 +167,7 @@ impl Build<'_, '_, '_> {
         let title = self.text(group, title);
         self.commands.entity(title).try_insert((
             sheet::text_color("map.group.title"),
-            sheet::styled(
-                "map.group.title",
-                Node {
-                    align_self: AlignSelf::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("map.group.title"),
         ));
         group
     }
@@ -223,31 +208,9 @@ impl Build<'_, '_, '_> {
     fn marks(&mut self, parent: Entity) {
         let area = self
             .commands
-            .spawn((
-                sheet::styled(
-                    "map.marks.frame",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-                sunken(),
-                ChildOf(parent),
-            ))
+            .spawn((sheet::named("map.marks.frame"), sunken(), ChildOf(parent)))
             .id();
-        let grid = self.node(
-            area,
-            sheet::styled(
-                "map.marks",
-                Node {
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
-                    align_content: AlignContent::FlexStart,
-                    ..default()
-                },
-            ),
-        );
+        let grid = self.node(area, sheet::named("map.marks"));
         for mark in ORDER {
             let button = self
                 .commands
@@ -289,32 +252,11 @@ impl Build<'_, '_, '_> {
     fn views(&mut self, parent: Entity) -> [Entity; 3] {
         let area = self
             .commands
-            .spawn((
-                sheet::styled(
-                    "map.views",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
-                sunken(),
-                ChildOf(parent),
-            ))
+            .spawn((sheet::named("map.views"), sunken(), ChildOf(parent)))
             .id();
         self.check(area, caption("Surface View"), Control::Surface);
         self.check(area, caption("Map View"), Control::Map);
-        self.node(
-            area,
-            sheet::styled(
-                "cyclopedia.map.views.space",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-        );
+        self.node(area, sheet::named("cyclopedia.map.views.space"));
         let label = self.text(area, caption("Level separator"));
         let slider = self
             .commands
@@ -328,14 +270,7 @@ impl Build<'_, '_, '_> {
                 SliderStep(1.),
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 source::frame(self.skins.inset.clone(), [1.; 4]),
-                sheet::styled(
-                    "cyclopedia.map.separator",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.map.separator"),
                 ChildOf(area),
             ))
             .observe(separated)
@@ -345,14 +280,7 @@ impl Build<'_, '_, '_> {
             .commands
             .spawn((
                 Pickable::IGNORE,
-                sheet::styled(
-                    "map.separator.travel",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        height: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("map.separator.travel"),
                 ChildOf(slider),
             ))
             .id();
@@ -361,15 +289,7 @@ impl Build<'_, '_, '_> {
             .spawn((
                 SliderThumb,
                 source::frame(self.skins.buttons.up.clone(), [1.; 4]),
-                sheet::styled(
-                    "map.separator.thumb",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: percent(100.),
-                        height: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("map.separator.thumb"),
                 ChildOf(travel),
             ))
             .id();
@@ -377,28 +297,8 @@ impl Build<'_, '_, '_> {
     }
     /// The rose with the zoom buttons below it, and the floors beside it.
     fn navigation(&mut self, parent: Entity, floors: Option<Handle<Image>>) -> [Entity; 2] {
-        let row = self.node(
-            parent,
-            sheet::styled(
-                "map.navigation",
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
-        );
-        let side = self.node(
-            row,
-            sheet::styled(
-                "map.rose",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-            ),
-        );
+        let row = self.node(parent, sheet::named("map.navigation"));
+        let side = self.node(row, sheet::named("map.rose"));
         let font = &self.skins.font;
         let rose = art::fixed(self.commands, font, "minimap-rose", Vec2::splat(43.));
         self.commands.entity(rose).try_insert(ChildOf(side));
@@ -410,17 +310,7 @@ impl Build<'_, '_, '_> {
             let name = format!("cyclopedia.map.rose.{name}");
             self.zone(points, name, absolute(place), Control::Rose(x, y));
         }
-        let zooms = self.node(
-            side,
-            sheet::styled(
-                "cyclopedia.map.zooms",
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-            ),
-        );
+        let zooms = self.node(side, sheet::named("cyclopedia.map.zooms"));
         for (name, key, step) in [
             ("cyclopedia.map.zoom.out", "minimap-zoom-out", -1),
             ("cyclopedia.map.zoom.in", "minimap-zoom-in", 1),
@@ -438,16 +328,7 @@ impl Build<'_, '_, '_> {
         }
         let strip = self
             .commands
-            .spawn((
-                sheet::styled(
-                    "map.floors",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-                ChildOf(row),
-            ))
+            .spawn((sheet::named("map.floors"), ChildOf(row)))
             .id();
         match floors {
             Some(image) => self
@@ -496,19 +377,7 @@ pub(super) fn build(
         (Subject::Map, None),
     );
     let mut build = Build { commands, skins };
-    let body = build.node(
-        shown.body,
-        sheet::styled(
-            "map.columns",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let body = build.node(shown.body, sheet::named("map.columns"));
     let left = build
         .commands
         .spawn((
@@ -516,8 +385,6 @@ pub(super) fn build(
                 "map.column",
                 Node {
                     width: px(LEFT),
-                    height: percent(100.),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -530,18 +397,7 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             ScrollPosition::default(),
-            sheet::styled(
-                "cyclopedia.map.options",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.map.options"),
             ChildOf(left),
         ))
         .id();
@@ -556,18 +412,7 @@ pub(super) fn build(
     let [strip, floor] = build.navigation(navigation, floors);
 
     let exploration = build.group(column, caption("Exploration"), auto());
-    let space = build.node(
-        exploration,
-        sheet::styled(
-            "map.exploration",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let space = build.node(exploration, sheet::named("map.exploration"));
     let region = combo(
         build.commands,
         skins,
@@ -630,20 +475,7 @@ pub(super) fn build(
 
     let field = build
         .commands
-        .spawn((
-            sheet::styled(
-                "map.field",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
-            sunken(),
-            ChildOf(body),
-        ))
+        .spawn((sheet::named("map.field"), sunken(), ChildOf(body)))
         .id();
     let map = build
         .commands
@@ -651,15 +483,7 @@ pub(super) fn build(
             crate::bevy_shell::ui::window_layout::ContentWheel,
             crate::bevy_shell::ui::window_layout::ContentMenu,
             RelativeCursorPosition::default(),
-            sheet::styled(
-                "cyclopedia.map.view",
-                Node {
-                    width: percent(100.),
-                    height: percent(100.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.map.view"),
             sheet::background("cyclopedia.map.view"),
             ChildOf(field),
         ))
@@ -702,16 +526,10 @@ pub(super) fn build(
             .id()
     });
     let empty = build.text(map, "");
-    build.commands.entity(empty).try_insert((
-        Pickable::IGNORE,
-        sheet::styled(
-            "cyclopedia.map.empty",
-            Node {
-                margin: auto().all(),
-                ..default()
-            },
-        ),
-    ));
+    build
+        .commands
+        .entity(empty)
+        .try_insert((Pickable::IGNORE, sheet::named("cyclopedia.map.empty")));
     View {
         overlay: shown.overlay,
         map,

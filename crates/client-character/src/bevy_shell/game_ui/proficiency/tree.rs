@@ -53,8 +53,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             "proficiency.levels",
             Node {
                 width: px(RIGHT),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 ..default()
             },
         ),
@@ -68,7 +66,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             Node {
                 width: px(RIGHT),
                 height: px(PERKS),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -80,10 +77,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             sheet::styled(
                 "proficiency.perks.layer",
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    top: px(0.),
-                    width: percent(100.),
                     height,
                     ..default()
                 },
@@ -103,7 +96,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             "proficiency.details",
             Node {
                 width: px(RIGHT),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -185,7 +177,6 @@ impl Tree {
                             "proficiency.level",
                             Node {
                                 width: px(COLUMN),
-                                height: percent(100.),
                                 ..default()
                             },
                         ),
@@ -199,7 +190,6 @@ impl Tree {
                         "proficiency.level.reached",
                         Node {
                             width: percent(*share as f32),
-                            height: percent(100.),
                             ..default()
                         },
                     ),
@@ -246,9 +236,6 @@ fn rest(commands: &mut Commands, parent: Entity, border: UiRect) {
         sheet::styled(
             "proficiency.rest",
             Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                height: percent(100.),
                 border,
                 ..default()
             },
@@ -260,19 +247,7 @@ fn rest(commands: &mut Commands, parent: Entity, border: UiRect) {
 }
 
 fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progress) {
-    let row = group(
-        commands,
-        parent,
-        sheet::styled(
-            "proficiency.bars",
-            Node {
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let row = group(commands, parent, sheet::named("proficiency.bars"));
     for (index, goal) in progress.goals.iter().enumerate() {
         let cell = group(
             commands,
@@ -295,21 +270,7 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
         parts::progress_art(commands, bar, art::LEVEL_BAR);
         tall(commands, bar, 20.);
         // The star of the level lies in the middle of its bar.
-        let over = group(
-            commands,
-            cell,
-            sheet::styled(
-                "proficiency.bar.star",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
-        );
+        let over = group(commands, cell, sheet::named("proficiency.bar.star"));
         commands
             .entity(over)
             .try_insert(bevy::picking::Pickable::IGNORE);
@@ -359,10 +320,7 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
             "proficiency.perks.column",
             Node {
                 width: px(COLUMN),
-                height: percent(100.),
                 padding: px(edge).vertical(),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
                 justify_content: spread,
                 ..default()
             },
@@ -383,10 +341,7 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
                 sheet::styled(
                     "proficiency.perk",
                     Node {
-                        flex_shrink: 0.,
                         border: px(edge).all(),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
                         ..default()
                     },
                 ),
@@ -439,13 +394,7 @@ fn place(
 fn lock(commands: &mut Commands, parent: Entity) -> Entity {
     let lock = commands
         .spawn((
-            sheet::styled(
-                "proficiency.lock",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.lock"),
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -481,11 +430,7 @@ fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
                 "proficiency.detail",
                 Node {
                     width: px(COLUMN),
-                    height: percent(100.),
                     border,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),
@@ -508,16 +453,7 @@ fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
 fn warning(commands: &mut Commands, skins: &Skins, parent: Entity) {
     let strip = commands
         .spawn((
-            sheet::styled(
-                "proficiency.warning",
-                Node {
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.warning"),
             sheet::background("proficiency.warning"),
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),

@@ -68,7 +68,6 @@ impl Panel<'_> {
             .spawn(sheet::styled(
                 "battle.filters.plain",
                 Node {
-                    width: percent(100.),
                     display: if self.docked && self.list.filters_collapsed {
                         Display::None
                     } else {
@@ -79,9 +78,6 @@ impl Panel<'_> {
                     } else {
                         button_size
                     }),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     row_gap: sheet::layout("battle.filters", Node::default()).row_gap,
                     ..default()
                 },
@@ -112,8 +108,6 @@ impl Panel<'_> {
             sheet::styled(
                 "battle.filters.line",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
                     height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
                     ..default()
                 },
@@ -130,7 +124,6 @@ impl Panel<'_> {
                 .spawn(sheet::styled(
                     "battle.filters.plain_row",
                     Node {
-                        width: percent(100.),
                         column_gap: gap,
                         ..default()
                     },

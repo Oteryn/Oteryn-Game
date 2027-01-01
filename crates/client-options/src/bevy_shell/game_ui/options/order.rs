@@ -33,15 +33,7 @@ pub fn build(
     for (index, family) in families(draft).into_iter().enumerate() {
         let bar = commands
             .spawn((
-                sheet::styled(
-                    "options.order.row",
-                    Node {
-                        width: percent(100.),
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("options.order.row"),
                 BackgroundColor(if index % 2 == 0 {
                     Color::srgba(1., 1., 1., 0.07)
                 } else {
@@ -56,16 +48,7 @@ pub fn build(
                 widgets::localized(name),
                 source::font(skins.font.clone(), false),
             ))
-            .try_insert((
-                TextLayout::default(),
-                sheet::styled(
-                    "options.order.caption",
-                    Node {
-                        flex_grow: 1.,
-                        ..default()
-                    },
-                ),
-            ))
+            .try_insert((TextLayout::default(), sheet::named("options.order.caption")))
             .id();
         commands.entity(bar).add_child(label);
         for (caption, down) in [(tr!("Up"), false), (tr!("Down"), true)] {

@@ -35,13 +35,7 @@ pub fn build(
             keys::localized("Preset", "Zestaw"),
             source::font(skins.font.clone(), false),
         ),
-        sheet::styled(
-            "options.preset.caption",
-            Node {
-                align_self: AlignSelf::Center,
-                ..default()
-            },
-        ),
+        sheet::named("options.preset.caption"),
         ChildOf(bar),
     ));
     for name in sets.presets.keys() {
@@ -118,13 +112,7 @@ pub fn build(
             keys::localized("Edit keys", "Edytuj skróty"),
             source::font(skins.font.clone(), false),
         ),
-        sheet::styled(
-            "options.preset.caption",
-            Node {
-                align_self: AlignSelf::Center,
-                ..default()
-            },
-        ),
+        sheet::named("options.preset.caption"),
         ChildOf(bar),
     ));
     for (caption, chat_on) in [

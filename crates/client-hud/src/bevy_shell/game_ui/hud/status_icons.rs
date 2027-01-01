@@ -57,7 +57,6 @@ pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static s
                 "States bar",
                 Node {
                     min_width: px(BOX),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -69,8 +68,6 @@ pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static s
                     "status_icons.row",
                     Node {
                         display: Display::None,
-                        flex_wrap: FlexWrap::Wrap,
-                        align_items: AlignItems::Center,
                         ..default()
                     }
                 ),
@@ -90,10 +87,6 @@ pub fn setup(commands: &mut Commands, skins: &Skins, vitals: Entity, world: Enti
             sheet::styled(
                 "HUD condition icons",
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(50.),
-                    top: percent(50.),
-                    flex_direction: FlexDirection::Column,
                     display: Display::None,
                     ..default()
                 },
@@ -456,13 +449,7 @@ fn render_icons(
         let container = commands
             .spawn((
                 Name::new(icon.key.clone()),
-                sheet::styled_as(
-                    "status_icons.icon",
-                    Node {
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::styled_as("status_icons.icon", Node::default()),
             ))
             .id();
         if let Some(shrink) = shrink {

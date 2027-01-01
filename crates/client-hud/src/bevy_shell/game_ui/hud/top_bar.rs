@@ -69,15 +69,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         .spawn((
             BarRoot,
             BarBody,
-            sheet::styled(
-                "Status bar",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("Status bar"),
             sheet::background("Status bar"),
         ))
         .observe(menu::open)
@@ -88,7 +80,6 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
             sheet::styled(
                 "Status bar vitals",
                 Node {
-                    width: percent(100.),
                     height: px(VITAL_HEIGHT),
                     ..default()
                 },
@@ -102,17 +93,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         let track = commands
             .spawn((
                 VitalTrack,
-                sheet::styled(
-                    "status_bar.vital",
-                    Node {
-                        width: percent(50.),
-                        height: percent(100.),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                ),
+                sheet::named("status_bar.vital"),
                 sheet::border_color("status_bar.vital"),
                 sheet::background("status_bar.vital"),
             ))
@@ -120,14 +101,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         let fill = commands
             .spawn((
                 BarFill(mana),
-                sheet::styled(
-                    "status_bar.vital.fill",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(0.),
-                        ..default()
-                    },
-                ),
+                sheet::named("status_bar.vital.fill"),
                 BackgroundColor(color),
                 crate::bevy_shell::local_art::skin::Dress::Progress,
                 Pickable::IGNORE,
@@ -151,9 +125,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
             sheet::styled(
                 "Status bar experience",
                 Node {
-                    width: percent(100.),
                     height: px(XP_LINE),
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -171,7 +143,6 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
             sheet::styled(
                 "status_bar.xp",
                 Node {
-                    flex_grow: 1.,
                     height: px(XP_BAR),
                     ..default()
                 },
@@ -184,14 +155,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
     let fill = commands
         .spawn((
             XpFill,
-            sheet::styled(
-                "Status bar XP fill",
-                Node {
-                    width: percent(0.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("Status bar XP fill"),
             sheet::background("Status bar XP fill"),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
@@ -204,7 +168,6 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
                 sheet::styled(
                     "XP tick",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: percent(f32::from(tick) * 10.),
                         ..default()
                     },
@@ -224,16 +187,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
     commands
         .entity(experience)
         .add_children(&[level, track, weapon, boost]);
-    let conditions = commands
-        .spawn(sheet::styled(
-            "status_bar.conditions",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let conditions = commands.spawn(sheet::named("status_bar.conditions")).id();
     let skills = commands
         .spawn((
             SelectedSkills,
@@ -241,8 +195,6 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
                 "status_bar.skills",
                 Node {
                     display: Display::None,
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
                     ..default()
                 },
             ),
@@ -268,9 +220,7 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
                 "status_bar.skill",
                 Node {
                     display: Display::None,
-                    width: percent(50.),
                     height: px(SKILL_ROW),
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -281,7 +231,6 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
                 sheet::styled(
                     "status_bar.skill.bar",
                     Node {
-                        flex_grow: 1.,
                         height: px(SKILL_BAR),
                         ..default()
                     },
@@ -291,14 +240,7 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
                 Pickable::IGNORE,
                 children![(
                     SkillFill(family),
-                    sheet::styled(
-                        "Status bar skill fill",
-                        Node {
-                            width: percent(0.),
-                            height: percent(100.),
-                            ..default()
-                        }
-                    ),
+                    sheet::named("Status bar skill fill"),
                     sheet::background("Status bar skill fill"),
                     crate::bevy_shell::local_art::skin::Dress::Progress,
                     Pickable::IGNORE,

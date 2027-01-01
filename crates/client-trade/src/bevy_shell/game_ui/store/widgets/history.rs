@@ -196,13 +196,7 @@ pub(super) fn page(
         let text = label(commands, skin, foot, &text);
         commands.entity(text).try_insert((
             TextLayout::justify(Justify::Center),
-            sheet::styled(
-                "store.history.page",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("store.history.page"),
         ));
     }
     let next = if ledger {
@@ -273,9 +267,7 @@ fn entry(
             sheet::styled(
                 "store.history.row",
                 Node {
-                    width: percent(100.),
                     min_height: px(if fill == HEADER { 16. } else { 15. }),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -286,29 +278,9 @@ fn entry(
     for (index, text) in texts.into_iter().enumerate() {
         let entity = label(commands, skin, row, text);
         let node = match index {
-            0 => sheet::styled(
-                "store.history.date",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            1 => sheet::styled(
-                "store.history.balance",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            _ => sheet::styled(
-                "store.history.text",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    ..default()
-                },
-            ),
+            0 => sheet::named("store.history.date"),
+            1 => sheet::named("store.history.balance"),
+            _ => sheet::named("store.history.text"),
         };
         commands.entity(entity).try_insert(node);
         if index == 1 {

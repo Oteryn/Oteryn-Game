@@ -201,31 +201,12 @@ pub(super) fn page_row(
 ) -> [Entity; 2] {
     let mut place = || {
         commands
-            .spawn((
-                sheet::styled(
-                    "inventory.page_button",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-                Pickable::IGNORE,
-            ))
+            .spawn((sheet::named("inventory.page_button"), Pickable::IGNORE))
             .id()
     };
     let (previous, next) = (place(), place());
     let middle = commands
-        .spawn((
-            sheet::styled(
-                "inventory.page_caption",
-                Node {
-                    flex_grow: 1.,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
-            Pickable::IGNORE,
-        ))
+        .spawn((sheet::named("inventory.page_caption"), Pickable::IGNORE))
         .id();
     let text = lfmt!("Page {} of {}", current, count);
     super::view::label(commands, skins, middle, &text);

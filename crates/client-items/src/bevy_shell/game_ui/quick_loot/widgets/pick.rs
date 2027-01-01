@@ -58,15 +58,7 @@ pub(super) fn begin(
                 should_block_lower: false,
                 is_hoverable: true,
             },
-            sheet::styled(
-                "quick_loot.crosshair",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("quick_loot.crosshair"),
         ))
         .observe(choose)
         .id();

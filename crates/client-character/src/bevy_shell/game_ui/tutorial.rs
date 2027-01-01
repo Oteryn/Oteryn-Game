@@ -109,16 +109,7 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
     let panel = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "tutorial.window",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(20.),
-                    max_width: percent(60.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("tutorial.window"),
             GlobalZIndex(100),
         ))
         .id();

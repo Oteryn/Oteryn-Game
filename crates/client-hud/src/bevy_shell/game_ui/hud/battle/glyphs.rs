@@ -34,7 +34,6 @@ pub(super) fn icon_slot(commands: &mut Commands, actor: EntityRef, slot: usize) 
             sheet::styled(
                 "Battle creature icon",
                 Node {
-                    position_type: PositionType::Absolute,
                     display: Display::None,
                     width: px(ICON_PX as f32),
                     height: px(ICON_PX as f32),
@@ -70,7 +69,6 @@ pub fn spawn(commands: &mut Commands, actor: EntityRef, kind: Kind) -> Entity {
                     display: Display::None,
                     width: px(ICON_PX as f32),
                     height: px(ICON_PX as f32),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

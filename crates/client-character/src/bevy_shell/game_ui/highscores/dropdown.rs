@@ -29,7 +29,6 @@ pub(super) fn selector(
                 "highscores.selector",
                 Node {
                     width: px(WIDTH),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -52,7 +51,6 @@ pub(super) fn selector(
                 sheet::styled(
                     "highscores.selector.arrow",
                     Node {
-                        position_type: PositionType::Absolute,
                         right: px(6. + i as f32),
                         top: px(8. + i as f32),
                         width: px(7. - 2. * i as f32),
@@ -85,9 +83,6 @@ pub(super) fn open(
             sheet::styled(
                 "highscores.selector.popup",
                 Node {
-                    position_type: PositionType::Absolute,
-                    top: percent(100.),
-                    left: px(0.),
                     width: px(menu_width),
                     ..default()
                 },
@@ -105,7 +100,6 @@ pub(super) fn open(
             sheet::styled(
                 "highscores.selector.outside",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: Val::Vw(-100.),
                     top: Val::Vh(-100.),
                     width: Val::Vw(200.),
@@ -122,15 +116,7 @@ pub(super) fn open(
             ScrollArea,
             ZIndex(1),
             sheet::background("highscores.menu"),
-            sheet::styled(
-                "highscores.menu",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("highscores.menu"),
         ))
         .id();
     commands.entity(popup).add_child(list);

@@ -166,44 +166,10 @@ fn position(entries: &[Entry], gem: Option<Gem>) -> Option<usize> {
 
 pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let skins = draw.skins;
-    let column = group(
-        commands,
-        page,
-        sheet::styled(
-            "wheel.atelier",
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
-    let head = group(
-        commands,
-        column,
-        sheet::styled(
-            "wheel.atelier.title",
-            Node {
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let column = group(commands, page, sheet::named("wheel.atelier"));
+    let head = group(commands, column, sheet::named("wheel.atelier.title"));
     label(commands, skins, head, tr!("Vessels"), None);
-    let vessels = group(
-        commands,
-        column,
-        sheet::styled(
-            "wheel.vessels",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let vessels = group(commands, column, sheet::named("wheel.vessels"));
     commands
         .entity(vessels)
         .try_insert(Name::new("wheel.vessels"));
@@ -213,44 +179,16 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         sheet::styled(
             "wheel.atelier.lower",
             Node {
-                width: percent(100.),
                 height: px(LOWER),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
     );
     let size = Vec2::new(SIDE, LOWER);
     let details = boxed(commands, skins, lower, tr!("Gem"), size);
-    let middle = group(
-        commands,
-        lower,
-        sheet::styled(
-            "wheel.atelier.middle",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let middle = group(commands, lower, sheet::named("wheel.atelier.middle"));
     let unrevealed = boxed(commands, skins, lower, tr!("Gem Revelation"), size);
-    let bar = group(
-        commands,
-        middle,
-        sheet::styled(
-            "wheel.atelier.bar",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let bar = group(commands, middle, sheet::named("wheel.atelier.bar"));
     let filter = &draw.state.gems;
     label(commands, skins, bar, tr!("Type to search"), Some(DIM));
     let spec = SearchSpec {
@@ -275,16 +213,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let holder = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "wheel.gems",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.gems"),
             ChildOf(middle),
         ))
         .id();
@@ -519,20 +448,7 @@ fn reveal(
     (ready, outside): (bool, bool),
 ) {
     let skins = draw.skins;
-    let block = group(
-        commands,
-        parent,
-        sheet::styled(
-            "wheel.atelier.reveal",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let block = group(commands, parent, sheet::named("wheel.atelier.reveal"));
     picture(commands, skins, block, &draw.gem(quality), 32.);
     let count_text = count.map_or("?".to_owned(), wording::grouped);
     let name = label(
@@ -683,19 +599,7 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
 
 /// A mod of the chosen gem: its way to the workshop, what it does, and its reshape.
 fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details, line: &Line) {
-    let block = group(
-        commands,
-        area,
-        sheet::styled(
-            "wheel.atelier.mod",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let block = group(commands, area, sheet::named("wheel.atelier.mod"));
     let grade = wording::GRADES[usize::from(line.grade)];
     let name = commands
         .spawn((
@@ -725,31 +629,12 @@ fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details,
         ))
         .try_insert((
             TextLayout::justify(Justify::Center),
-            sheet::styled(
-                "wheel.atelier.mod.name",
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.atelier.mod.name"),
         ));
     for effect in &line.effects {
         centred(commands, skins, block, effect.clone(), None);
     }
-    let row = group(
-        commands,
-        block,
-        sheet::styled(
-            "wheel.atelier.mod.icons",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let row = group(commands, block, sheet::named("wheel.atelier.mod.icons"));
     if let Some(icon) = art::modifier(line.modifier) {
         parts::icon(commands, skins, row, icon, 35.);
     }
@@ -792,11 +677,6 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
                 Node {
                     width: px(CELL.x - 5.),
                     height: px(CELL.y - 5.),
-                    margin: px(1.).all(),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),
@@ -837,32 +717,11 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         });
     if gem.vessel {
         let line = label(&mut commands, &skins, frame, tr!("In vessel"), Some(DIM));
-        commands.entity(line).try_insert((
-            Pickable::IGNORE,
-            sheet::styled(
-                "wheel.atelier.held",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
-        ));
+        commands
+            .entity(line)
+            .try_insert((Pickable::IGNORE, sheet::named("wheel.atelier.held")));
     }
-    let row = group(
-        &mut commands,
-        frame,
-        sheet::styled(
-            "wheel.atelier.gem.mods",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::End,
-                ..default()
-            },
-        ),
-    );
+    let row = group(&mut commands, frame, sheet::named("wheel.atelier.gem.mods"));
     commands.entity(row).try_insert(Pickable::IGNORE);
     let modifiers = wording::modifiers(gem);
     let names: Vec<String> = modifiers

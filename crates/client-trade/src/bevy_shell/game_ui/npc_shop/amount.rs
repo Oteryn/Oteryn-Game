@@ -18,17 +18,7 @@ pub struct Widgets {
 struct Step(bool);
 
 pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
-    let row = commands
-        .spawn(sheet::styled(
-            "npc-shop.amount",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let row = commands.spawn(sheet::named("npc-shop.amount")).id();
     let steps = [false, true].map(|up| {
         let button = commands
             .spawn((
@@ -75,13 +65,7 @@ pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
             InteractionDisabled,
             TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "npc-shop.quantity-slider",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.quantity-slider"),
         ))
         .observe(slide)
         .id();
@@ -92,31 +76,13 @@ pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
             node.set_label("Trade amount");
         });
     let travel = commands
-        .spawn((
-            Pickable::IGNORE,
-            sheet::styled(
-                "npc-shop.quantity-travel",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Pickable::IGNORE, sheet::named("npc-shop.quantity-travel")))
         .id();
     let thumb = commands
         .spawn((
             SliderThumb,
             source::frame(skin.buttons.up.clone(), [1.; 4]),
-            sheet::styled(
-                "npc-shop.quantity-thumb",
-                Node {
-                    position_type: PositionType::Absolute,
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.quantity-thumb"),
         ))
         .id();
     commands.entity(travel).add_child(thumb);

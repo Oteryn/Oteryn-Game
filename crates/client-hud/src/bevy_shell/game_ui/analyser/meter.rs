@@ -38,9 +38,6 @@ impl Meter {
                         "analyser.meter",
                         Node {
                             height: px(height),
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            align_items: AlignItems::FlexEnd,
                             ..default()
                         },
                     ),
@@ -117,7 +114,6 @@ impl Meter {
                     sheet::styled(
                         "analyser.meter.grid",
                         Node {
-                            position_type: PositionType::Absolute,
                             left,
                             top,
                             width,
@@ -137,10 +133,8 @@ impl Meter {
                 sheet::styled(
                     "analyser.meter.time",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: percent(i as f32 * 25.),
                         margin: UiRect::left(px(if i == 4 { -4. } else { -9. })),
-                        bottom: px(-15.),
                         ..default()
                     },
                 ),
@@ -158,13 +152,7 @@ impl Meter {
                 },
                 axis_font,
             ),
-            sheet::styled(
-                "ChartTimeAxis",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("ChartTimeAxis"),
             ZIndex(2),
         ));
         let pl = super::labels::polish();
@@ -200,27 +188,13 @@ impl Meter {
             ChildOf(graph),
             source::text(unit, unit_font),
             UiTransform::from_rotation(Rot2::degrees(-90.)),
-            sheet::styled(
-                "analyser.meter.unit",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-30.),
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.meter.unit"),
             ZIndex(2),
         ));
         let fill = commands
             .spawn((
                 ChildOf(gauge),
-                sheet::styled(
-                    "analyser.meter.mark",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        top: px(-1.),
-                        ..default()
-                    },
-                ),
+                sheet::named("analyser.meter.mark"),
                 sheet::border_color("analyser.meter.mark"),
                 sheet::background("analyser.meter.mark"),
                 Pickable::IGNORE,
@@ -234,8 +208,6 @@ impl Meter {
                         sheet::styled(
                             "analyser.meter.bar",
                             Node {
-                                flex_basis: px(0.),
-                                flex_grow: 1.,
                                 height: px(0.),
                                 ..default()
                             },

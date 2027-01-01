@@ -27,7 +27,6 @@ pub(super) fn input(
                 "team_finder.input",
                 Node {
                     width: px(width),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -82,7 +81,6 @@ pub(super) fn right_caption(
             "team_finder.caption",
             Node {
                 width: px(width),
-                align_self: AlignSelf::Center,
                 ..default()
             },
         ),
@@ -171,17 +169,7 @@ pub(super) fn active_tab(
         .id();
     parts::exact(commands, skins, tab, icon.picture());
     let rest = commands
-        .spawn((
-            sheet::styled(
-                "team_finder.tab.caption",
-                Node {
-                    flex_grow: 1.,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(tab),
-        ))
+        .spawn((sheet::named("team_finder.tab.caption"), ChildOf(tab)))
         .id();
     caption(commands, skins, rest, value);
 }
@@ -196,14 +184,7 @@ pub(super) fn pane(
     let pane = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "team_finder.pane",
-                Node {
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.pane"),
             ChildOf(parent),
         ))
         .id();
@@ -229,14 +210,7 @@ pub(super) fn pane(
 /// The groove over the foot of the window: 5 pixels above it, 10 below.
 pub(super) fn groove(commands: &mut Commands, parent: Entity) {
     commands.spawn((
-        sheet::styled(
-            "team_finder.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("team_finder.separator"),
         sheet::background("team_finder.separator"),
         sheet::border_color("team_finder.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
@@ -245,16 +219,7 @@ pub(super) fn groove(commands: &mut Commands, parent: Entity) {
 }
 
 pub(super) fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let child = commands
-        .spawn(sheet::styled(
-            "team_finder.row",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let child = commands.spawn(sheet::named("team_finder.row")).id();
     commands.entity(parent).add_child(child);
     child
 }
@@ -302,9 +267,6 @@ pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity, wid
         "team_finder.button",
         Node {
             min_width: px(width),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
             ..default()
         },
     ));

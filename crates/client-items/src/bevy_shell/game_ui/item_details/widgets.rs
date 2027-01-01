@@ -52,17 +52,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "inspect.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("inspect.overlay"),
         ))
         .id();
     let panel = commands
@@ -73,9 +63,6 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
                 "inspect.window",
                 Node {
                     width: px(ITEM_WIDTH),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -132,9 +119,7 @@ fn worn(
             sheet::styled(
                 "inspect.body",
                 Node {
-                    width: percent(100.),
                     height: px(3. * STEP + SLOT),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -143,18 +128,7 @@ fn worn(
         .id();
     // What the server lists beside the ten slots of the body.
     let others = commands
-        .spawn((
-            sheet::styled(
-                "inspect.others",
-                Node {
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("inspect.others"), ChildOf(parent)))
         .id();
     let cell = |place: Option<(u8, u8)>| {
         let mut node = Node {
@@ -242,31 +216,14 @@ pub(super) fn render(
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
     }
-    let content = commands
-        .spawn(sheet::styled(
-            "inspect.content",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let content = commands.spawn(sheet::named("inspect.content")).id();
     widgets.content = Some(content);
     commands.entity(widgets.panel).add_child(content);
     let scroll = commands
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("item_details", 0),
-            sheet::styled(
-                "inspect.scroll",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("inspect.scroll"),
         ))
         .id();
     commands.entity(content).add_child(scroll);
@@ -274,17 +231,7 @@ pub(super) fn render(
     // A player's window has the body at the left and the text at the right.
     let (left, right) = if player.is_some() {
         let columns = commands
-            .spawn((
-                sheet::styled(
-                    "inspect.columns",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-                ChildOf(scroll),
-            ))
+            .spawn((sheet::named("inspect.columns"), ChildOf(scroll)))
             .id();
         let mut column = |width: Val, grow: f32| {
             commands
@@ -295,7 +242,6 @@ pub(super) fn render(
                             width,
                             flex_grow: grow,
                             flex_shrink: if grow > 0. { 1. } else { 0. },
-                            flex_direction: FlexDirection::Column,
                             ..default()
                         },
                     ),
@@ -333,14 +279,7 @@ pub(super) fn render(
                         },
                         source::button(skin.buttons.clone(), 430.),
                     ))
-                    .try_insert(sheet::styled(
-                        "inspect.choice",
-                        Node {
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                    ))
+                    .try_insert(sheet::named("inspect.choice"))
                     .observe(activate)
                     .id();
                 if !enabled {
@@ -360,18 +299,7 @@ pub(super) fn render(
         }
         if let Some(item) = reply.items.get(selected_index) {
             let header = commands
-                .spawn((
-                    sheet::styled(
-                        "inspect.header",
-                        Node {
-                            width: percent(100.),
-                            align_items: AlignItems::End,
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                    ),
-                    ChildOf(right),
-                ))
+                .spawn((sheet::named("inspect.header"), ChildOf(right)))
                 .id();
             // The slot of a player already shows the picture.
             if player.is_none() {
@@ -382,9 +310,6 @@ pub(super) fn render(
                             Node {
                                 width: px(SLOT),
                                 height: px(SLOT),
-                                flex_shrink: 0.,
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
                                 ..default()
                             },
                         ),
@@ -396,19 +321,7 @@ pub(super) fn render(
             }
             marks::imbued(commands, skin, header, item);
             let words = commands
-                .spawn((
-                    sheet::styled(
-                        "inspect.words",
-                        Node {
-                            flex_grow: 1.,
-                            flex_basis: px(0.),
-                            flex_direction: FlexDirection::Column,
-                            justify_content: JustifyContent::End,
-                            ..default()
-                        },
-                    ),
-                    ChildOf(header),
-                ))
+                .spawn((sheet::named("inspect.words"), ChildOf(header)))
                 .id();
             told = Some(words);
             text(
@@ -426,10 +339,7 @@ pub(super) fn render(
                     sheet::styled(
                         "inspect.text",
                         Node {
-                            width: percent(100.),
                             height: px(height),
-                            flex_shrink: 0.,
-                            overflow: Overflow::scroll_y(),
                             ..default()
                         },
                     ),
@@ -459,9 +369,7 @@ pub(super) fn render(
                     sheet::styled(
                         "inspect.details",
                         Node {
-                            width: percent(100.),
                             min_height: px((lines as f32 * 13.).max(height - 12.)),
-                            flex_shrink: 0.,
                             ..default()
                         },
                     ),
@@ -513,16 +421,7 @@ pub(super) fn render(
         }
         for &target in requests {
             let name = peer_name(names, target);
-            let row = commands
-                .spawn(sheet::styled(
-                    "inspect.request",
-                    Node {
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ))
-                .id();
+            let row = commands.spawn(sheet::named("inspect.request")).id();
             commands.entity(scroll).add_child(row);
             text(
                 commands,
@@ -573,16 +472,7 @@ pub(super) fn render(
     if model.selected && !model.pending {
         for &target in &model.confirmed_grants {
             let name = peer_name(names, target);
-            let row = commands
-                .spawn(sheet::styled(
-                    "inspect.grant",
-                    Node {
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ))
-                .id();
+            let row = commands.spawn(sheet::named("inspect.grant")).id();
             commands.entity(scroll).add_child(row);
             text(
                 commands,
@@ -627,31 +517,13 @@ pub(super) fn render(
         .entity(told.unwrap_or(scroll))
         .insert_children(0, &[status]);
     commands.spawn((
-        sheet::styled(
-            "inspect.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("inspect.separator"),
         sheet::background("inspect.separator"),
         sheet::border_color("inspect.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(content),
     ));
-    let footer = commands
-        .spawn(sheet::styled(
-            "inspect.footer",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::End,
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("inspect.footer")).id();
     commands.entity(content).add_child(footer);
     let copy = Control {
         key,

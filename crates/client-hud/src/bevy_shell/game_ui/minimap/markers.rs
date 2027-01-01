@@ -127,16 +127,7 @@ fn project(
             super::super::GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("minimap_marker"),
             GlobalZIndex(180),
-            sheet::styled(
-                "minimap.marker",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(35.),
-                    top: percent(30.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("minimap.marker"),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
         ))
         .id();
@@ -273,7 +264,6 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
                 sheet::styled(
                     "minimap.marker.pixel",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(3. * x as f32),
                         top: px(3. * y as f32),
                         ..default()

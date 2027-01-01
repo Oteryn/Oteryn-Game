@@ -45,17 +45,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
     let fill = commands
         .spawn((
             ShieldFill,
-            sheet::styled(
-                "status_bar.shield.fill",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    top: px(0.),
-                    bottom: px(0.),
-                    width: percent(0.),
-                    ..default()
-                },
-            ),
+            sheet::named("status_bar.shield.fill"),
             sheet::background("status_bar.shield.fill"),
             crate::bevy_shell::local_art::skin::Dress::Back(MANA_SHIELD),
             Pickable::IGNORE,
@@ -75,10 +65,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
                 "Status bar mana shield",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
-                    height: percent(50.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

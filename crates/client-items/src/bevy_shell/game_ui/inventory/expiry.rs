@@ -171,7 +171,6 @@ pub fn project(
                 sheet::styled(
                     "inventory.slot.expiry",
                     Node {
-                        position_type: PositionType::Absolute,
                         top,
                         bottom,
                         ..default()

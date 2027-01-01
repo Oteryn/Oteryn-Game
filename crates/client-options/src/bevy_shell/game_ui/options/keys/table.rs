@@ -172,15 +172,7 @@ pub(super) fn caption(binding: &PreferenceBinding) -> String {
 fn row(commands: &mut Commands, parent: Entity, fill: Color) -> Entity {
     commands
         .spawn((
-            sheet::styled(
-                "hotkeys.row",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("hotkeys.row"),
             BackgroundColor(fill),
             ChildOf(parent),
         ))
@@ -232,15 +224,7 @@ pub(super) fn build(
     let panel = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "hotkeys.table",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("hotkeys.table"),
             ChildOf(parent),
         ))
         .id();
@@ -259,16 +243,7 @@ pub(super) fn build(
     let list = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "hotkeys.rows",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("hotkeys.rows"),
             ChildOf(panel),
         ))
         .id();

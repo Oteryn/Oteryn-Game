@@ -44,13 +44,7 @@ pub(super) fn tier(commands: &mut Commands, skin: &Skins, cell: Entity, item: &I
             ))
             .try_insert((
                 sheet::text_color("inspect.tier"),
-                sheet::styled(
-                    "inspect.tier",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
+                sheet::named("inspect.tier"),
                 ZIndex(3),
                 Pickable::IGNORE,
                 ChildOf(cell),
@@ -81,9 +75,6 @@ pub(super) fn imbued(commands: &mut Commands, skin: &Skins, header: Entity, item
                     Node {
                         width: px(MARK),
                         height: px(MARK),
-                        flex_shrink: 0.,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
                         ..default()
                     },
                 ),

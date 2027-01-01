@@ -78,15 +78,7 @@ pub fn build(
     ));
     let shown = commands
         .spawn((
-            sheet::styled(
-                "hotkeys.binding.chord",
-                Node {
-                    flex_basis: px(138.),
-                    flex_grow: 1.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("hotkeys.binding.chord"),
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
             ChildOf(row),
         ))
@@ -111,17 +103,7 @@ pub fn build(
             source::text(hint, source::font(skins.font.clone(), false)),
             ChildOf(row),
         ))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "hotkeys.binding.hint",
-                Node {
-                    flex_basis: px(150.),
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-        ));
+        .try_insert((TextLayout::default(), sheet::named("hotkeys.binding.hint")));
     let bar = section::bar(commands, parent);
     for (text, action, id) in [
         (
@@ -165,33 +147,16 @@ pub(super) fn labeled_field(
     value: &str,
 ) -> (Entity, Entity) {
     let row = section::bar(commands, parent);
-    commands.entity(row).try_insert(sheet::styled(
-        "hotkeys.binding.line",
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            flex_wrap: FlexWrap::Wrap,
-            ..default()
-        },
-    ));
+    commands
+        .entity(row)
+        .try_insert(sheet::named("hotkeys.binding.line"));
     commands.spawn((
         source::text(label, source::font(skins.font.clone(), false)),
         sheet::styled("hotkeys.binding.caption", Node::default()),
         ChildOf(row),
     ));
     let holder = commands
-        .spawn((
-            sheet::styled(
-                "hotkeys.binding.holder",
-                Node {
-                    flex_basis: px(138.),
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-            ChildOf(row),
-        ))
+        .spawn((sheet::named("hotkeys.binding.holder"), ChildOf(row)))
         .id();
     let field = section::field(commands, holder, skins, id, value);
     (row, field)

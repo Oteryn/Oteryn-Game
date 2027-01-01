@@ -26,20 +26,7 @@ pub(super) fn chosen_item(
 ) {
     let label = item_label(item, "");
     let name = commands
-        .spawn((
-            sheet::styled(
-                "imbuing.chosen.name",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    justify_content: JustifyContent::FlexEnd,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("imbuing.chosen.name"), ChildOf(parent)))
         .id();
     let name_text = commands
         .spawn(source::text(
@@ -53,17 +40,7 @@ pub(super) fn chosen_item(
         .id();
     commands.entity(name).add_child(name_text);
     let place = commands
-        .spawn((
-            sheet::styled(
-                "imbuing.chosen.picture",
-                Node {
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("imbuing.chosen.picture"), ChildOf(parent)))
         .id();
     if let Some(picture) = item_picture(commands, place, item) {
         enlarge(commands, picture);
@@ -105,9 +82,6 @@ fn field(
                 "imbuing.field",
                 Node {
                     width: px(width),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -139,17 +113,7 @@ pub(super) fn price(
 /// The place of one action: the button is added next and its price below it.
 pub(super) fn action(commands: &mut Commands, parent: Entity) -> Entity {
     commands
-        .spawn((
-            sheet::styled(
-                "imbuing.action",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("imbuing.action"), ChildOf(parent)))
         .id()
 }
 
@@ -169,15 +133,7 @@ pub(super) fn material(
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             HoverText(hover.clone()),
-            sheet::styled(
-                "imbuing.material",
-                Node {
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("imbuing.material"),
             ChildOf(column),
         ))
         .id();
@@ -328,15 +284,7 @@ pub(super) fn group(
     let header = commands
         .spawn((
             sheet::background("imbuing.group.title"),
-            sheet::styled(
-                "imbuing.group.title",
-                Node {
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("imbuing.group.title"),
         ))
         .with_child(source::text(title, source::font(skins.font.clone(), false)))
         .id();
@@ -344,8 +292,6 @@ pub(super) fn group(
         .spawn(sheet::styled(
             "imbuing.group.content",
             Node {
-                flex_grow: 1.,
-                min_height: px(0.),
                 padding: UiRect {
                     left: px(side),
                     right: px(side),
@@ -369,7 +315,6 @@ pub(super) fn blocked(commands: &mut Commands, parent: Entity, height: f32) {
                 "blockedPanels",
                 Node {
                     height: px(height),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -390,39 +335,14 @@ pub(super) fn footer(
             crate::bevy_shell::local_art::skin::Dress::Groove,
             sheet::background("bottomSep"),
             sheet::border_color("bottomSep"),
-            sheet::styled(
-                "bottomSep",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("bottomSep"),
         ))
         .id();
-    let bar = commands
-        .spawn(sheet::styled(
-            "imbuing.footer",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let bar = commands.spawn(sheet::named("imbuing.footer")).id();
     commands.entity(parent).add_children(&[line, bar]);
     // The session sends no total: this is the gold that the client sees carried.
     let balance = commands
-        .spawn((
-            sheet::background("gold"),
-            bevel(),
-            sheet::styled(
-                "gold",
-                Node {
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::End,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((sheet::background("gold"), bevel(), sheet::named("gold")))
         .with_child(source::text(
             carried.map_or_else(
                 || localized("Gold: —", "Złoto: —").to_owned(),
@@ -444,21 +364,7 @@ pub(super) fn footer(
     commands.entity(bar).add_child(balance);
     // What the last action came to, between the balance and the buttons.
     let status = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "imbuing.status",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
-            ChildOf(bar),
-        ))
+        .spawn((ScrollArea, sheet::named("imbuing.status"), ChildOf(bar)))
         .id();
     let mut add = |kind: Kind, name: &str, width: f32, enabled: bool| {
         let id = commands
@@ -551,7 +457,6 @@ fn glyph(commands: &mut Commands, parent: Entity, pixels: &[&str]) {
                 sheet::styled(
                     "imbuing.glyph.dot",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(47. - size + start as f32 * 2.),
                         top: px(23. - size + y as f32 * 2.),
                         width: px((end - start) as f32 * 2.),
@@ -615,13 +520,7 @@ pub(super) fn picker(
     let drawn = commands
         .spawn((
             Pickable::IGNORE,
-            sheet::styled(
-                "imbuing.tile.glyph",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("imbuing.tile.glyph"),
             ChildOf(tile),
         ))
         .id();

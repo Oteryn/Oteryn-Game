@@ -141,15 +141,9 @@ pub fn row(
     name: &str,
 ) -> Entity {
     use super::widgets::label;
-    commands.entity(parent).try_insert(sheet::styled(
-        "party.combat-row",
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            overflow: Overflow::clip(),
-            ..default()
-        },
-    ));
+    commands
+        .entity(parent)
+        .try_insert(sheet::named("party.combat-row"));
     if let Some(image) = image {
         let portrait = commands
             .spawn((
@@ -158,13 +152,7 @@ pub fn row(
                     rect: Some(Rect::new(32., 32., 96., 96.)),
                     ..default()
                 },
-                sheet::styled(
-                    "party.portrait",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("party.portrait"),
                 Pickable::IGNORE,
             ))
             .id();
@@ -172,14 +160,7 @@ pub fn row(
     }
     let details = commands
         .spawn((
-            sheet::styled(
-                "party.combat.values",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("party.combat.values"),
             // The row is the pick target; its rebuilt content never takes a press.
             Pickable::IGNORE,
         ))
@@ -204,13 +185,7 @@ pub fn row(
                 let bar = commands
                     .spawn((
                         Name::new(name),
-                        sheet::styled_as(
-                            "party.bar",
-                            Node {
-                                width: percent(100.),
-                                ..default()
-                            },
-                        ),
+                        sheet::styled_as("party.bar", Node::default()),
                         sheet::background("party.bar"),
                         Pickable::IGNORE,
                     ))
@@ -222,7 +197,6 @@ pub fn row(
                             "party.bar.fill",
                             Node {
                                 width: percent(f32::from(value.min(100))),
-                                height: percent(100.),
                                 ..default()
                             },
                         ),

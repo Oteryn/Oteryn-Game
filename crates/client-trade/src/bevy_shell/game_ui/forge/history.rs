@@ -46,10 +46,6 @@ fn cell(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
             "forge.history.cell",
             Node {
                 width: px(width),
-                height: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
                 ..default()
             },
         ),
@@ -79,10 +75,7 @@ impl View {
                     sheet::styled(
                         "forge.history",
                         Node {
-                            width: percent(100.),
                             height: px(TABLE),
-                            flex_shrink: 0.,
-                            flex_direction: FlexDirection::Column,
                             ..default()
                         },
                     ),
@@ -96,9 +89,7 @@ impl View {
                     sheet::styled(
                         "forge.history.line",
                         Node {
-                            width: percent(100.),
                             height: px(height),
-                            flex_shrink: 0.,
                             ..default()
                         },
                     ),
@@ -162,20 +153,7 @@ impl View {
                     }
                 }
             }
-            let bar = group(
-                commands,
-                holder,
-                sheet::styled(
-                    "forge.history.pages",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
-            );
+            let bar = group(commands, holder, sheet::named("forge.history.pages"));
             let side = |commands: &mut Commands| {
                 group(
                     commands,

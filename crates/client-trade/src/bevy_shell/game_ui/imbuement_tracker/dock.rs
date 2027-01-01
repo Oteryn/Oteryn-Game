@@ -86,17 +86,7 @@ fn initials(name: &str) -> String {
 
 pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, rows: &[Row]) {
     for row in rows {
-        let line = commands
-            .spawn(sheet::styled(
-                "imbuement_tracker.line",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
-            .id();
+        let line = commands.spawn(sheet::named("imbuement_tracker.line")).id();
         commands.entity(parent).add_child(line);
         let mut previous = 0;
         for index in 0..=row.slots.len() {
@@ -114,10 +104,6 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                         "imbuement_tracker.cell",
                         Node {
                             margin: UiRect::left(px(37. * gap as f32)),
-                            flex_direction: FlexDirection::Column,
-                            flex_shrink: 0.,
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
                             ..default()
                         },
                     ),

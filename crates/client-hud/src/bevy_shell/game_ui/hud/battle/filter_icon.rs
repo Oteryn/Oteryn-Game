@@ -20,8 +20,6 @@ pub fn spawn(
                     height: px(size.y as f32),
                     // OTUI rounds the leading inset down when the spare width is odd.
                     margin: UiRect::right(px((size.x % 2) as f32)),
-                    max_width: percent(100.),
-                    max_height: percent(100.),
                     ..default()
                 },
             ),
@@ -36,10 +34,6 @@ pub fn spawn(
                 Node {
                     width: px(edge),
                     height: px(edge),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

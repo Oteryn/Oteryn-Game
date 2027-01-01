@@ -41,15 +41,7 @@ pub fn spawn(commands: &mut Commands, parent: Entity, generation: u64) {
                 generation,
                 rows: Vec::new(),
             },
-            sheet::styled(
-                "analyser.drops",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.drops"),
         ))
         .id();
     commands.entity(parent).add_child(list);
@@ -95,15 +87,7 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
             Name::new(format!("Tracked item {}", item.item)),
             Hint(item.name.clone()),
             ContentMenu,
-            sheet::styled_as(
-                "analyser.drop",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
-                    ..column.clone()
-                },
-            ),
+            sheet::styled_as("analyser.drop", Node { ..column.clone() }),
         ))
         .observe(open)
         .id();
@@ -111,13 +95,7 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
         .spawn((
             ChildOf(row),
             Pickable::IGNORE,
-            sheet::styled(
-                "analyser.drop.head",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.drop.head"),
         ))
         .id();
     if let Some(appearance) = crate::play::PlayLink::definition_appearance(item.item) {
@@ -149,13 +127,7 @@ fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
             .spawn((
                 ChildOf(row),
                 Pickable::IGNORE,
-                sheet::styled(
-                    "analyser.drop.monster",
-                    Node {
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("analyser.drop.monster"),
             ))
             .id();
         text(

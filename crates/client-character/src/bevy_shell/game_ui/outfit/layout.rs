@@ -50,8 +50,6 @@ pub fn panel(
             Node {
                 width: px(width),
                 height: px(height),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -64,8 +62,6 @@ pub fn panel(
         sheet::styled(
             "outfit.panel.body",
             Node {
-                flex_grow: 1.,
-                min_height: px(0.),
                 flex_direction: if horizontal {
                     FlexDirection::Row
                 } else {
@@ -98,8 +94,6 @@ pub(super) fn checkbox(
                 "outfit.checkbox",
                 Node {
                     width: px(if filter { 78. } else { 118. }),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -116,15 +110,7 @@ pub(super) fn checkbox(
             Pickable::IGNORE,
             sheet::background("outfit.checkbox.mark"),
             sheet::border_color("outfit.checkbox.mark"),
-            sheet::styled(
-                "outfit.checkbox.mark",
-                Node {
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("outfit.checkbox.mark"),
         ))
         .id();
     if checked {
@@ -144,7 +130,6 @@ pub(super) fn checkbox(
                 sheet::styled(
                     "outfit.checkbox.tick",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(x),
                         top: px(y),
                         ..default()
@@ -209,12 +194,9 @@ pub(super) fn portrait_controls(
             sheet::styled_as(
                 "outfit.preview.button",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(x),
                     top: px(y),
                     width: px(w),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -228,14 +210,7 @@ pub(super) fn portrait_controls(
             .spawn((
                 Pickable::IGNORE,
                 sheet::background("outfit.preview.bars"),
-                sheet::styled(
-                    "outfit.preview.bars",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("outfit.preview.bars"),
             ))
             .id();
         for (amount, color) in [

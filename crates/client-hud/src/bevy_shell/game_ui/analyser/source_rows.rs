@@ -40,15 +40,7 @@ pub(super) fn spawn(commands: &mut Commands, parent: Entity, generation: u64) {
             nodes: BTreeMap::new(),
             opened: BTreeSet::new(),
         },
-        sheet::styled(
-            "analyser.sources",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("analyser.sources"),
     ));
 }
 
@@ -106,17 +98,7 @@ pub(super) fn project(
 
 fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool) -> Nodes {
     let font = || source::font(skins.font.clone(), false);
-    let root = commands
-        .spawn(sheet::styled(
-            "analyser.source.group",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let root = commands.spawn(sheet::named("analyser.source.group")).id();
     let button = commands
         .spawn((
             ChildOf(root),
@@ -128,15 +110,7 @@ fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool
                 line.name,
                 tr!("Click for the damage types")
             )),
-            sheet::styled(
-                "analyser.source",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.source"),
         ))
         .observe(toggle)
         .id();
@@ -144,14 +118,7 @@ fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool
         .spawn((
             ChildOf(button),
             Pickable::IGNORE,
-            sheet::styled(
-                "analyser.source.clip",
-                Node {
-                    flex_shrink: 1.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.source.clip"),
         ))
         .id();
     commands
@@ -171,7 +138,6 @@ fn row(commands: &mut Commands, skins: &Skins, line: &DamageSource, opened: bool
                 "analyser.source.types",
                 Node {
                     display: shown(opened),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

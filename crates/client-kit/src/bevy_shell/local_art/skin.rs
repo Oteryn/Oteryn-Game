@@ -447,9 +447,6 @@ fn marked(
                 sheet::styled(
                     "part.control_picture",
                     Node {
-                        position_type: PositionType::Absolute,
-                        right: px(-1.),
-                        top: px(-1.),
                         width: px(side as f32),
                         height: px(side as f32),
                         ..default()

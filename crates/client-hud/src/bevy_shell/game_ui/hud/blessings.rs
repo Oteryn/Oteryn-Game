@@ -155,11 +155,6 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
             sheet::styled(
                 "blessings.overlay",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     display: Display::None,
                     ..default()
                 },
@@ -174,9 +169,6 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
                 "Blessings window",
                 Node {
                     width: px(WIDTH),
-                    max_width: percent(100.),
-                    max_height: percent(100.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -202,18 +194,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         history::Page::Front,
     ));
     let icons = commands
-        .spawn((
-            sheet::styled(
-                "blessings.icons",
-                Node {
-                    width: percent(100.),
-                    flex_wrap: FlexWrap::Wrap,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(owned),
-        ))
+        .spawn((sheet::named("blessings.icons"), ChildOf(owned)))
         .id();
     commands.entity(root).try_insert(Panel(icons));
     wrapped(&mut commands, &skins, owned, "", Waiting);
@@ -235,14 +216,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
     history::spawn(&mut commands, &skins, window);
     commands.spawn((
         Dress::Groove,
-        sheet::styled(
-            "blessings.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("blessings.separator"),
         sheet::border_color("blessings.separator"),
         sheet::background("blessings.separator"),
         ChildOf(window),
@@ -255,7 +229,6 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
             sheet::styled(
                 "Blessings tooltip",
                 Node {
-                    position_type: PositionType::Absolute,
                     display: Display::None,
                     ..default()
                 },
@@ -271,29 +244,13 @@ fn section(commands: &mut Commands, skins: &Skins, window: Entity, title: &str) 
     let part = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "blessings.part",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.part"),
             ChildOf(window),
         ))
         .id();
     let head = commands
         .spawn((
-            sheet::styled(
-                "blessings.part.title",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.part.title"),
             Pickable::IGNORE,
             ChildOf(part),
         ))
@@ -317,14 +274,7 @@ fn wrapped(
         .spawn((
             role,
             source::text(value, source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "blessings.text",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.text"),
             ChildOf(parent),
         ))
         .try_insert(TextLayout::default())
@@ -334,44 +284,17 @@ fn wrapped(
 /// The Store at the left, the history and Close at the right.
 fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
     let row = commands
-        .spawn((
-            sheet::styled(
-                "blessings.footer",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(window),
-        ))
+        .spawn((sheet::named("blessings.footer"), ChildOf(window)))
         .id();
     let store = store_button(commands, skins, row);
     commands
         .entity(store)
         .try_insert(Name::new("blessings.store"));
-    commands.spawn((
-        sheet::styled(
-            "blessings.footer.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        ChildOf(row),
-    ));
+    commands.spawn((sheet::named("blessings.footer.space"), ChildOf(row)));
     let holder = commands
         .spawn((
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            sheet::styled(
-                "blessings.footer.history",
-                Node {
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.footer.history"),
             ChildOf(row),
         ))
         .id();
@@ -713,8 +636,6 @@ pub fn icon(
                 "blessings.icon",
                 Node {
                     width: px(AMOUNT.x),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -744,8 +665,6 @@ pub fn icon(
                     Node {
                         width: px(AMOUNT.x),
                         min_height: px(AMOUNT.y),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
                         ..default()
                     },
                 ),
@@ -756,13 +675,7 @@ pub fn icon(
         store_button(commands, skins, cell);
         commands
             .spawn((
-                sheet::styled(
-                    "blessings.icon.glyph",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
+                sheet::named("blessings.icon.glyph"),
                 ZIndex(3),
                 Pickable::IGNORE,
                 ChildOf(slot),
@@ -773,13 +686,7 @@ pub fn icon(
         .spawn((
             Name::new(key.to_owned()),
             source::text(text, source::font(skins.font.clone(), false)),
-            sheet::styled_as(
-                "blessings.icon.text",
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::styled_as("blessings.icon.text", Node::default()),
             ChildOf(room),
         ))
         .try_insert((

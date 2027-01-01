@@ -73,11 +73,6 @@ pub fn setup(mut commands: Commands) {
             "market.overlay",
             Node {
                 display: Display::None,
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 ..default()
             },
         ),

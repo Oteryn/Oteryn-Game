@@ -91,9 +91,6 @@ pub(super) fn section(
             sheet::styled(
                 "action_editor.section",
                 Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
                     display: Display::None,
                     ..default()
                 },
@@ -109,42 +106,17 @@ pub(super) fn spawn_footer(commands: &mut Commands, panel: Entity, skins: &Skins
     let line = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "action_editor.separator",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("action_editor.separator"),
         ))
         .id();
-    let footer = commands
-        .spawn(sheet::styled(
-            "action_editor.footer",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::FlexEnd,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("action_editor.footer")).id();
     commands.entity(panel).add_children(&[line, footer]);
     footer
 }
 
 /// 43 x 20, or as wide as a longer translated word needs.
 pub(super) fn footer_button() -> impl Bundle {
-    sheet::styled(
-        "action_editor.footer_button",
-        Node {
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-    )
+    sheet::named("action_editor.footer_button")
 }
 
 fn row(
@@ -157,20 +129,11 @@ fn row(
     let row = commands
         .spawn(source::button_width(skins.buttons.clone(), percent(100.)))
         .try_insert(if radio {
-            sheet::layout(
-                "action_editor.radio",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            )
+            sheet::layout("action_editor.radio", Node::default())
         } else {
             sheet::layout(
                 "action_editor.check",
                 Node {
-                    width: percent(100.),
                     ..source::checkbox_row(true)
                 },
             )
@@ -215,9 +178,6 @@ pub(super) fn spawn_preview(commands: &mut Commands, panel: Entity, skins: &Skin
     commands.entity(section).try_insert(sheet::styled(
         "action_editor.object_row",
         Node {
-            width: percent(100.),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
             display: Display::None,
             ..default()
         },
@@ -235,13 +195,7 @@ fn preview(commands: &mut Commands) -> Entity {
                 color: Color::NONE,
                 ..default()
             },
-            sheet::styled(
-                "action_editor.preview",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("action_editor.preview"),
             Pickable::IGNORE,
         ))
         .id()
@@ -268,8 +222,6 @@ fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity
             "action_editor.object",
             Node {
                 width: px(OBJECT_FRAME),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
                 ..default()
             },
         ))
@@ -282,8 +234,6 @@ fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity
                 Node {
                     width: px(OBJECT_FRAME),
                     height: px(OBJECT_FRAME),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -303,16 +253,7 @@ fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity
         .id();
     commands.entity(select).add_child(caption);
     commands.entity(left).add_children(&[frame, select]);
-    let choices = commands
-        .spawn(sheet::styled(
-            "action_editor.choices",
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                ..default()
-            },
-        ))
-        .id();
+    let choices = commands.spawn(sheet::named("action_editor.choices")).id();
     commands.entity(columns).add_children(&[left, choices]);
     let name = preview_text(commands, skins);
     commands.entity(part).add_children(&[columns, name]);

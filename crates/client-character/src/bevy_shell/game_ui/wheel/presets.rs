@@ -265,17 +265,7 @@ fn open(
                 order: 3,
                 modal: true,
             },
-            sheet::styled_as(
-                "wheel.preset.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("wheel.preset.overlay", Node::default()),
         ))
         .id();
     let frame = commands
@@ -286,7 +276,6 @@ fn open(
                 "wheel.preset",
                 Node {
                     min_height: px(height),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -305,17 +294,7 @@ fn open(
         for (index, code) in codes.iter().enumerate() {
             let caption = [tr!("Export code"), "URL", tr!("Tibia code")];
             label(commands, skins, frame, caption[index.min(2)], None);
-            let row = group(
-                commands,
-                frame,
-                sheet::styled(
-                    "wheel.preset.code",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
-            );
+            let row = group(commands, frame, sheet::named("wheel.preset.code"));
             search(
                 commands,
                 skins,
@@ -372,19 +351,7 @@ fn open(
             .observe(coded);
         code_field = Some(entity);
     }
-    let foot = group(
-        commands,
-        frame,
-        sheet::styled(
-            "wheel.preset.footer",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                align_items: AlignItems::End,
-                ..default()
-            },
-        ),
-    );
+    let foot = group(commands, frame, sheet::named("wheel.preset.footer"));
     let part = |commands: &mut Commands, flex_grow| {
         group(
             commands,
@@ -545,7 +512,6 @@ pub fn row(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut comman
                 "wheel.preset.cell",
                 Node {
                     width: px(width),
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

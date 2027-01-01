@@ -141,8 +141,6 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
             sheet::styled(
                 "banner.place",
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(50.),
                     margin: UiRect::left(px(-WIDTH / 2.)),
                     width: px(WIDTH),
                     height: px(HEIGHT),
@@ -161,15 +159,7 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
         .spawn((
             Paper,
             Pickable::IGNORE,
-            sheet::styled(
-                "banner.paper",
-                Node {
-                    position_type: PositionType::Absolute,
-                    height: percent(100.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("banner.paper"),
             sheet::background("banner.paper"),
             sheet::border_color("banner.paper"),
         ))

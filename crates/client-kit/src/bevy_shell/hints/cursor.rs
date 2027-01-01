@@ -146,7 +146,6 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         sheet::styled(
             "hints.cursor",
             Node {
-                position_type: PositionType::Absolute,
                 display: Display::None,
                 ..default()
             },

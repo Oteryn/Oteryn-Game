@@ -49,29 +49,13 @@ pub fn ask(
             Question { owner },
             GameModal,
             style::QUESTION_LAYER,
-            sheet::styled(
-                "Question",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("Question"),
         ))
         .id();
     let panel = commands
         .spawn((
             super::super::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "question.panel",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("question.panel"),
             ChildOf(question),
         ))
         .id();
@@ -83,32 +67,14 @@ pub fn ask(
         ))
         .try_insert(TextLayout::default());
     commands.spawn((
-        sheet::styled(
-            "question.groove",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("question.groove"),
         style::sunken(),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(panel),
     ));
     // OTClient anchors the first button, Yes, to the right edge.
     let holder = commands
-        .spawn((
-            sheet::styled(
-                "question.buttons",
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::FlexEnd,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(panel),
-        ))
+        .spawn((sheet::named("question.buttons"), ChildOf(panel)))
         .id();
     for yes in [false, true] {
         let button = commands

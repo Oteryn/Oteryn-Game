@@ -241,11 +241,7 @@ pub(super) fn row(commands: &mut Commands, body: Entity, height: f32) -> Entity 
         sheet::styled(
             "forge.result.row",
             Node {
-                width: percent(100.),
                 height: px(height),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 ..default()
             },
         ),

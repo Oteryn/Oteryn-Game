@@ -15,43 +15,20 @@ pub fn page(commands: &mut Commands, skins: &Skins, body: Entity, detail: &Detai
         commands,
         skins,
         body,
-        sheet::styled(
-            "bestiary.detail",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.detail", Node { ..column(0.) }),
     );
     heading(commands, skins, panel, &detail.name);
     let top = node(
         commands,
         panel,
-        sheet::styled(
-            "bestiary.detail.top",
-            Node {
-                width: percent(100.),
-                ..row(0.)
-            },
-        ),
+        sheet::styled("bestiary.detail.top", Node { ..row(0.) }),
     );
     creature(commands, skins, top, detail);
     kills(commands, skins, top, detail);
     let right = node(
         commands,
         top,
-        sheet::styled(
-            "bestiary.detail.right",
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                flex_shrink: 1.,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.detail.right", Node { ..column(0.) }),
     );
     resistances(commands, skins, right, detail.resistances);
     traits(commands, skins, right, &detail.traits);
@@ -62,14 +39,7 @@ fn creature(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail
     let left = node(
         commands,
         top,
-        sheet::styled(
-            "bestiary.detail.creature",
-            Node {
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.detail.creature", Node { ..column(0.) }),
     );
     parts::picture(commands, skins, left, &detail.picture, 96.);
     let caption = localized("Track Kills", "Śledź zabicia");
@@ -85,13 +55,7 @@ fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
     let middle = node(
         commands,
         top,
-        sheet::styled(
-            "bestiary.detail.kills",
-            Node {
-                align_items: AlignItems::Center,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.detail.kills", Node { ..column(0.) }),
     );
     let caption = localized("Total Kills", "Zabicia");
     label(commands, skins, middle, caption, GREY);
@@ -128,25 +92,12 @@ fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
         let line = node(
             commands,
             middle,
-            sheet::styled(
-                "bestiary.detail.value",
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..row(0.)
-                },
-            ),
+            sheet::styled("bestiary.detail.value", Node { ..row(0.) }),
         );
         let left = node(
             commands,
             line,
-            sheet::styled(
-                "bestiary.detail.value.name",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..row(0.)
-                },
-            ),
+            sheet::styled("bestiary.detail.value.name", Node { ..row(0.) }),
         );
         parts::icon(commands, skins, left, icon, 9.);
         label(commands, skins, left, format!("{name}:"), GREY);
@@ -218,13 +169,7 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
             let bar = node(
                 commands,
                 place,
-                sheet::styled(
-                    "bestiary.resistance.line",
-                    Node {
-                        align_items: AlignItems::Center,
-                        ..row(0.)
-                    },
-                ),
+                sheet::styled("bestiary.resistance.line", Node { ..row(0.) }),
             );
             commands.entity(bar).try_insert(Pickable::default());
             let square = Box::new(Picture::Swatch(*kind, 9.));
@@ -245,7 +190,6 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
                     "bestiary.resistance.fill",
                     Node {
                         width: px((width - 2.).max(0.)),
-                        height: percent(100.),
                         ..default()
                     },
                 );
@@ -277,30 +221,12 @@ fn traits(
         commands,
         skins,
         parent,
-        sheet::styled(
-            "bestiary.traits.area",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                ..default()
-            },
-        ),
+        sheet::named("bestiary.traits.area"),
     );
     let text = node(
         commands,
         area,
-        sheet::styled(
-            "bestiary.traits",
-            Node {
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_width: px(0.),
-                overflow: Overflow::scroll_y(),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.traits", Node { ..column(0.) }),
     );
     commands
         .entity(text)
@@ -320,34 +246,11 @@ fn traits(
 }
 
 fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) {
-    let area = framed(
-        commands,
-        skins,
-        panel,
-        sheet::styled(
-            "bestiary.loot.area",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let area = framed(commands, skins, panel, sheet::named("bestiary.loot.area"));
     let list = node(
         commands,
         area,
-        sheet::styled(
-            "bestiary.loot",
-            Node {
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_width: px(0.),
-                overflow: Overflow::scroll_y(),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bestiary.loot", Node { ..column(0.) }),
     );
     commands.entity(list).try_insert((
         ScrollArea,
@@ -368,32 +271,9 @@ fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) 
             list,
             sheet::styled("bestiary.loot.group", row(0.)),
         );
-        let caption = node(
-            commands,
-            group,
-            sheet::styled(
-                "bestiary.loot.rarity",
-                Node {
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        );
+        let caption = node(commands, group, sheet::named("bestiary.loot.rarity"));
         label(commands, skins, caption, format!("{name}:"), GREY);
-        let slots = node(
-            commands,
-            group,
-            sheet::styled(
-                "bestiary.loot.slots",
-                Node {
-                    flex_grow: 1.,
-                    flex_wrap: FlexWrap::Wrap,
-                    min_width: px(0.),
-                    ..default()
-                },
-            ),
-        );
+        let slots = node(commands, group, sheet::named("bestiary.loot.slots"));
         match detail.loot.get(index).and_then(Option::as_ref) {
             Some(items) => {
                 for item in items {
@@ -425,13 +305,7 @@ fn drop_tile(commands: &mut Commands, skins: &Skins, slots: Entity, item: &LootI
     let tile = parts::tile(commands, skins, slots, parts::Tile { hover, ..default() });
     commands.spawn((
         source::text(count, source::font(skins.font.clone(), true)),
-        sheet::styled(
-            "bestiary.loot.count",
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-        ),
+        sheet::named("bestiary.loot.count"),
         ZIndex(3),
         ChildOf(tile),
     ));

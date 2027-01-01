@@ -193,7 +193,6 @@ fn table(
             "market.heading",
             Node {
                 padding: tables::CELL,
-                align_items: AlignItems::Center,
                 justify_content: if tables::number(*column) {
                     JustifyContent::FlexEnd
                 } else {
@@ -242,32 +241,11 @@ fn form(
 ) {
     let sell = selling(state);
     let form = commands
-        .spawn((
-            sheet::styled(
-                "market.create",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("market.create"), ChildOf(parent)))
         .id();
     label(commands, skin, form, "Create Offer:");
     let area = commands
-        .spawn((
-            sheet::styled(
-                "market.create.columns",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(form),
-        ))
+        .spawn((sheet::named("market.create.columns"), ChildOf(form)))
         .id();
     let types = part(commands, area, Val::Auto);
     for (side, caption, name) in [
@@ -331,13 +309,7 @@ fn form(
                 .try_insert((
                     Quantity::Create,
                     // Its total is empty and takes no line.
-                    sheet::styled(
-                        "market.create.amount",
-                        Node {
-                            width: percent(100.),
-                            ..default()
-                        },
-                    ),
+                    sheet::named("market.create.amount"),
                 ))
                 .observe(change_amount);
             entity
@@ -429,15 +401,7 @@ fn form(
 fn part(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
     commands
         .spawn((
-            sheet::styled(
-                "market.create.part",
-                Node {
-                    width,
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::styled("market.create.part", Node { width, ..default() }),
             ChildOf(parent),
         ))
         .id()

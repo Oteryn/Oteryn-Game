@@ -53,14 +53,7 @@ pub fn field(skins: &Skins, text: &str, width: Val, max: usize) -> impl Bundle +
         TextLayout::no_wrap(),
         TextCursorStyle::default(),
         TabIndex(0),
-        sheet::styled(
-            "part.field",
-            Node {
-                width,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::styled("part.field", Node { width, ..default() }),
         source::frame(skins.inset.clone(), [1.; 4]),
     )
 }
@@ -72,7 +65,6 @@ pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Sear
             "part.field.line",
             Node {
                 width: spec.width,
-                flex_shrink: 0.,
                 ..default()
             },
         );
@@ -139,7 +131,6 @@ pub fn clear_button(
                 sheet::styled(
                     "part.clear.mark",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(5. + x as f32),
                         top: px(5. + step as f32),
                         ..default()

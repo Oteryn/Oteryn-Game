@@ -25,15 +25,7 @@ pub fn progress(
 ) -> Entity {
     let fill = commands
         .spawn((
-            sheet::styled(
-                "part.progress.fill",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(0.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("part.progress.fill"),
             BackgroundColor(color),
             Dress::Progress,
             Pickable::IGNORE,
@@ -51,17 +43,7 @@ pub fn progress(
                 fill,
                 label,
             },
-            sheet::styled(
-                "part.progress",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("part.progress"),
             BackgroundColor(style::EDGE_DARK),
             style::sunken(),
             ChildOf(parent),
@@ -112,13 +94,7 @@ pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
                 orientation: ControlOrientation::Vertical,
                 min_thumb_length: 12.,
             },
-            sheet::styled(
-                "part.scrollbar",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("part.scrollbar"),
             sheet::background("part.scrollbar"),
             sheet::border_color("part.scrollbar"),
         ))
@@ -160,7 +136,6 @@ pub fn arrow(commands: &mut Commands, parent: Entity, right: bool) {
             sheet::styled(
                 "part.arrow",
                 Node {
-                    position_type: PositionType::Absolute,
                     right: px(x),
                     top: px(y),
                     width: px(w),

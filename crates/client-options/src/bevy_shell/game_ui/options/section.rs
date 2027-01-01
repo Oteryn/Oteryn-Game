@@ -7,17 +7,7 @@ use bevy::{text::EditableText, ui_widgets::TextInput};
 pub fn label(commands: &mut Commands, parent: Entity, skins: &Skins, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "options.label",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("options.label")))
         .id();
     commands.entity(parent).add_child(entity);
 }
@@ -51,17 +41,7 @@ pub fn action(
 
 /// A wrapping row of section buttons.
 pub(super) fn bar(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(sheet::styled(
-            "options.bar",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let entity = commands.spawn(sheet::named("options.bar")).id();
     commands.entity(parent).add_child(entity);
     entity
 }
@@ -86,7 +66,6 @@ pub fn field(
             sheet::styled_as(
                 "options.field",
                 Node {
-                    width: percent(100.),
                     flex_shrink: 0.,
                     ..default()
                 },

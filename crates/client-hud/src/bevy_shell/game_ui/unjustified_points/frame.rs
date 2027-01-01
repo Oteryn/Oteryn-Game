@@ -63,28 +63,11 @@ pub(super) fn title(
     commands
         .entity(root)
         .try_insert((WindowId(ID), UiTransform::default()));
-    commands.entity(caption).try_insert(sheet::styled(
-        "unjustified.title",
-        Node {
-            position_type: PositionType::Absolute,
-            justify_content: JustifyContent::FlexStart,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip_x(),
-            ..default()
-        },
-    ));
+    commands
+        .entity(caption)
+        .try_insert(sheet::named("unjustified.title"));
     let tools = commands
-        .spawn((
-            sheet::styled(
-                "unjustified.title.buttons",
-                Node {
-                    position_type: PositionType::Absolute,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(root),
-        ))
+        .spawn((sheet::named("unjustified.title.buttons"), ChildOf(root)))
         .id();
     for (tool, key, name) in [
         (Tool::Lock, "bar-unlocked", "unjustified.title.lock"),

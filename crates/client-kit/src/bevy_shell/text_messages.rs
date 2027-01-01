@@ -251,13 +251,8 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
                 sheet::styled(
                     "text_messages.column",
                     Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
                         flex_basis: if flex_grow > 0. { px(0.) } else { auto() },
                         flex_grow,
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -275,16 +270,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
         .spawn((
             Pickable::IGNORE,
             GlobalZIndex(30),
-            sheet::styled(
-                "text_messages.screen",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("text_messages.screen"),
         ))
         .id();
     commands.entity(regions.world).add_child(screen);

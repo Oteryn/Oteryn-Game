@@ -73,17 +73,7 @@ pub(super) fn attach(
                     rect: Some(rect),
                     ..ImageNode::new(handle.clone())
                 },
-                sheet::styled(
-                    "chat.console_icon",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(-1.),
-                        right: px(-1.),
-                        top: px(-1.),
-                        bottom: px(-1.),
-                        ..default()
-                    },
-                ),
+                sheet::named("chat.console_icon"),
                 Pickable::IGNORE,
             ))
             .id();

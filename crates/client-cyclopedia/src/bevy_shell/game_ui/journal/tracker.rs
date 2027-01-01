@@ -161,14 +161,8 @@ fn project(
                     sheet::layout(
                         "quest_tracker.window",
                         Node {
-                            position_type: PositionType::Absolute,
                             right: px(10. + (index % 4) as f32 * 32.),
                             top: px(68. + index as f32 * 32.),
-                            width: px(176.),
-                            max_width: percent(94.),
-                            max_height: percent(75.),
-                            overflow: Overflow::clip(),
-                            flex_direction: FlexDirection::Column,
                             ..default()
                         },
                     ),
@@ -224,15 +218,7 @@ fn project(
                     u32::try_from(index).unwrap_or(u32::MAX),
                 ),
                 sheet::background("quest_tracker.body"),
-                sheet::styled(
-                    "quest_tracker.body",
-                    Node {
-                        width: percent(100.),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("quest_tracker.body"),
             ))
             .id();
         commands.entity(root).add_child(body);
@@ -266,16 +252,9 @@ fn project(
                 .entity(text)
                 .entry::<TextFont>()
                 .and_modify(|mut font| font.font_size = bevy::text::FontSize::Px(11.));
-            commands.entity(text).try_insert((
-                TextLayout::default(),
-                sheet::styled(
-                    "quest_tracker.title",
-                    Node {
-                        max_width: percent(96.),
-                        ..default()
-                    },
-                ),
-            ));
+            commands
+                .entity(text)
+                .try_insert((TextLayout::default(), sheet::named("quest_tracker.title")));
             commands.entity(entity).add_child(text);
             commands.entity(body).add_child(entity);
         };
@@ -286,17 +265,9 @@ fn project(
         };
         if let Some(count) = &windows.mission_count {
             let text = commands.spawn(source::text(count, small_font())).id();
-            commands.entity(text).try_insert((
-                TextLayout::default(),
-                sheet::styled(
-                    "quest_tracker.count",
-                    Node {
-                        max_width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-            ));
+            commands
+                .entity(text)
+                .try_insert((TextLayout::default(), sheet::named("quest_tracker.count")));
             commands.entity(body).add_child(text);
         }
         if windows.lines.is_empty() {
@@ -313,14 +284,7 @@ fn project(
             commands.entity(heading).try_insert((
                 TextLayout::default(),
                 sheet::text_color("quest_tracker.line"),
-                sheet::styled(
-                    "quest_tracker.line",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("quest_tracker.line"),
             ));
             commands.entity(body).add_child(heading);
             for mission in &line.missions {
@@ -343,14 +307,7 @@ fn project(
                         // The text of a mission opens its menu too.
                         Pickable::default(),
                         TextLayout::default(),
-                        sheet::styled(
-                            "quest_tracker.mission",
-                            Node {
-                                width: percent(100.),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                        ),
+                        sheet::named("quest_tracker.mission"),
                     ));
                     commands.entity(body).add_child(description);
                 }

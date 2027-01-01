@@ -64,8 +64,6 @@ pub(super) fn setup(mut commands: Commands) {
             sheet::styled(
                 "diagnostics.overlay",
                 Node {
-                    position_type: PositionType::Absolute,
-                    flex_direction: FlexDirection::Column,
                     display: Display::None,
                     ..default()
                 },

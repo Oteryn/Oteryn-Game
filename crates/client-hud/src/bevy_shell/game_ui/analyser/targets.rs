@@ -141,17 +141,7 @@ fn launch(
                 order: 0,
                 modal: true,
             },
-            sheet::styled(
-                "analyser.target.layer",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("analyser.target.layer"),
             sheet::background("analyser.target.layer"),
         ))
         .id();

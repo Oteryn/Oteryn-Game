@@ -33,9 +33,6 @@ pub(in super::super) fn block(
             sheet::styled(
                 "options.block",
                 Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
                     padding: UiRect {
                         left: px(5.),
                         right: px(5.),
@@ -57,30 +54,14 @@ impl PageView<'_, '_, '_> {
             .commands
             .spawn((
                 source::frame(self.skins.inset.clone(), [1.; 4]),
-                sheet::styled(
-                    "options.section",
-                    Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("options.section"),
                 ChildOf(page),
             ))
             .id();
         let bar = self
             .commands
             .spawn((
-                sheet::styled(
-                    "options.section.title",
-                    Node {
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("options.section.title"),
                 BackgroundColor(Color::srgba(0., 0., 0., 0.22)),
                 ChildOf(section),
             ))
@@ -110,9 +91,6 @@ impl PageView<'_, '_, '_> {
                 sheet::styled(
                     "options.row.place",
                     Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
                         padding: UiRect::left(px(indent)),
                         ..default()
                     },
@@ -163,7 +141,6 @@ impl PageView<'_, '_, '_> {
                             Node {
                                 min_height: px(ROW),
                                 margin: UiRect::left(px(INNER)),
-                                flex_shrink: 0.,
                                 ..default()
                             },
                         ),
@@ -187,10 +164,7 @@ impl PageView<'_, '_, '_> {
                 sheet::styled(
                     "options.strip",
                     Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
                         min_height: px(ROW),
-                        align_items: AlignItems::Center,
                         ..default()
                     },
                 ),
@@ -206,7 +180,6 @@ impl PageView<'_, '_, '_> {
                 "options.strip.caption",
                 Node {
                     width: px(column),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -270,8 +243,6 @@ impl PageView<'_, '_, '_> {
                 sheet::styled(
                     "options.events",
                     Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
                         padding: UiRect::left(px(INNER)),
                         ..default()
                     },
@@ -282,17 +253,7 @@ impl PageView<'_, '_, '_> {
         for ids in EVENTS {
             let column = self
                 .commands
-                .spawn((
-                    sheet::styled(
-                        "options.events.column",
-                        Node {
-                            width: percent(50.),
-                            flex_direction: FlexDirection::Column,
-                            ..default()
-                        },
-                    ),
-                    ChildOf(pair),
-                ))
+                .spawn((sheet::named("options.events.column"), ChildOf(pair)))
                 .id();
             for id in ids {
                 let Some(mut row) = metadata::find(Page::Screenshots, id) else {

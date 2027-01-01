@@ -152,17 +152,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             Root,
             GameModal,
             GlobalZIndex(150),
-            sheet::styled(
-                "item_amount.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("item_amount.overlay"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.3)),
         ))
         .id();
@@ -174,14 +164,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
                 order: 4,
                 modal: true,
             },
-            sheet::styled(
-                "item_amount.panel",
-                Node {
-                    max_width: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("item_amount.panel"),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -191,15 +174,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         if stowing { "Stow Items" } else { "Move stack" },
         skins.font.clone(),
     );
-    let row = commands
-        .spawn(sheet::styled(
-            "item_amount.row",
-            Node {
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let row = commands.spawn(sheet::named("item_amount.row")).id();
     commands.entity(panel).add_child(row);
     let slot = commands
         .spawn((
@@ -244,13 +219,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            sheet::styled(
-                "item_amount.field",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("item_amount.field"),
         ))
         .observe(super::input::changed)
         .observe(super::input::mark)
@@ -292,26 +261,12 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         .spawn((
             Feedback,
             source::text("", source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "item_amount.feedback",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("item_amount.feedback"),
         ))
         .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(feedback);
-    let buttons = commands
-        .spawn(sheet::styled(
-            "item_amount.buttons",
-            Node {
-                justify_content: JustifyContent::End,
-                ..default()
-            },
-        ))
-        .id();
+    let buttons = commands.spawn(sheet::named("item_amount.buttons")).id();
     commands.entity(panel).add_child(buttons);
     for (caption, control, width) in [
         ("All", Control::All(prompt), 30.),

@@ -296,9 +296,6 @@ fn spawn(
                 Node {
                     height: px(otui::CD_ICON_HEIGHT),
                     min_width: px(otui::CD_WIDTH),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -336,13 +333,7 @@ fn spawn(
                 &caption(icon, false),
                 source::font(skins.font.clone(), true),
             ),
-            sheet::styled(
-                "action_bar.cooldown.caption",
-                Node {
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("action_bar.cooldown.caption"),
         ))
         .id();
     let fill = commands
@@ -351,9 +342,6 @@ fn spawn(
             sheet::styled(
                 "Cooldown remaining",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
                     display: sweep_display(icon),
                     ..default()
                 },

@@ -124,11 +124,7 @@ pub fn button(
             "outfit.button",
             Node {
                 width,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
                 height: px(height),
-                flex_shrink: 0.,
                 ..default()
             },
         ))
@@ -174,16 +170,7 @@ fn heading(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
         commands,
         parent,
         (
-            sheet::styled(
-                "outfit.heading",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("outfit.heading"),
             sheet::background("outfit.heading"),
         ),
     );
@@ -308,14 +295,8 @@ fn project(
             sheet::styled(
                 "outfit.window",
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(15.),
-                    top: percent(8.),
                     width: px(super::otui::OUTFIT[0]),
                     height: px(super::otui::OUTFIT[1]),
-                    max_height: percent(96.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -328,15 +309,7 @@ fn project(
         &mut commands,
         root,
         (
-            sheet::styled(
-                "outfit.title",
-                Node {
-                    position_type: PositionType::Absolute,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("outfit.title"),
             source::DialogCaption,
             Pickable::IGNORE,
             sheet::background("outfit.title"),
@@ -346,51 +319,15 @@ fn project(
         caption("Customise Character"),
         source::font(skin.font.clone(), false),
     ));
-    let body = group(
-        &mut commands,
-        root,
-        sheet::styled(
-            "outfit.body",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
-    let left = group(
-        &mut commands,
-        body,
-        sheet::styled(
-            "outfit.left",
-            Node {
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let body = group(&mut commands, root, sheet::named("outfit.body"));
+    let left = group(&mut commands, body, sheet::named("outfit.left"));
     let top = layout::panel(&mut commands, &skin, left, "Preview", 469., 220., true);
-    let controls = group(
-        &mut commands,
-        top,
-        sheet::styled(
-            "outfit.controls",
-            Node {
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let controls = group(&mut commands, top, sheet::named("outfit.controls"));
     let scene = group(
         &mut commands,
         top,
         (
-            sheet::styled(
-                "outfit.preview",
-                Node {
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("outfit.preview"),
             sheet::border_color("outfit.preview"),
             sheet::background("outfit.preview"),
         ),
@@ -414,17 +351,7 @@ fn project(
         .entity(appearance)
         .entry::<Node>()
         .and_modify(|mut n| n.row_gap = px(2.));
-    let right = group(
-        &mut commands,
-        body,
-        sheet::styled(
-            "outfit.right",
-            Node {
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let right = group(&mut commands, body, sheet::named("outfit.right"));
     let filter = layout::panel(&mut commands, &skin, right, "Filter", 230., 50., true);
     layout::checkbox(
         &mut commands,
@@ -458,11 +385,7 @@ fn project(
         sheet::styled(
             "outfit.catalogue.rows",
             Node {
-                flex_grow: 1.,
-                min_width: px(0.),
                 margin: UiRect::right(px(super::otui::SCROLL_W)),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
                 ..default()
             },
         ),
@@ -493,8 +416,6 @@ fn project(
                 "outfit.tabs",
                 Node {
                     height: px(if state.familiar.enabled { 90. } else { 86. }),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     row_gap: px(if state.familiar.enabled { 1. } else { 2. }),
                     padding: px(if state.familiar.enabled { 3. } else { 4. }).all(),
                     ..default()
@@ -553,15 +474,7 @@ fn project(
                 Pickable::IGNORE,
                 sheet::background("outfit.value"),
                 sheet::border_color("outfit.value"),
-                sheet::styled(
-                    "outfit.value",
-                    Node {
-                        overflow: Overflow::clip(),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("outfit.value"),
             ))
             .with_child(source::text(
                 value.to_owned(),
@@ -617,18 +530,7 @@ fn project(
                 enabled,
             );
         }
-        let parts = group(
-            &mut commands,
-            appearance,
-            sheet::styled(
-                "outfit.parts",
-                Node {
-                    justify_content: JustifyContent::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        );
+        let parts = group(&mut commands, appearance, sheet::named("outfit.parts"));
         let part = state.colour_part;
         for (index, label) in PARTS.iter().enumerate() {
             let label = caption(label);
@@ -658,8 +560,6 @@ fn project(
                 Node {
                     display: Display::Grid,
                     grid_template_columns: RepeatedGridTrack::px(19, 15.),
-                    align_self: AlignSelf::Center,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -781,16 +681,7 @@ fn project(
         let picture = commands
             .spawn((
                 ImageNode::new(handle),
-                sheet::styled(
-                    "outfit.preview.picture",
-                    Node {
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Start,
-                        position_type: PositionType::Absolute,
-                        top: px(-63.),
-                        ..default()
-                    },
-                ),
+                sheet::named("outfit.preview.picture"),
             ))
             .id();
         state.gallery.attach_title(&mut commands, &skin, picture);
@@ -854,30 +745,13 @@ fn project(
         &mut commands,
         root,
         (
-            sheet::styled(
-                "outfit.separator",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("outfit.separator"),
             sheet::border_color("outfit.separator"),
             sheet::background("outfit.separator"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ),
     );
-    let footer = group(
-        &mut commands,
-        root,
-        sheet::styled(
-            "outfit.footer",
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let footer = group(&mut commands, root, sheet::named("outfit.footer"));
     let preview = commands
         .spawn(source::button_caption(
             format!(
@@ -909,14 +783,9 @@ fn project(
             skin.font.clone(),
         ))
         .id();
-    commands.entity(preview).try_insert(sheet::styled(
-        "outfit.status",
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            ..default()
-        },
-    ));
+    commands
+        .entity(preview)
+        .try_insert(sheet::named("outfit.status"));
     commands.entity(footer).add_child(preview);
     button(&mut commands, &skin, footer, generation, Kind::Ok, "OK");
     button(

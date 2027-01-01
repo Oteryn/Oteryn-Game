@@ -539,17 +539,7 @@ fn local(en: &'static str, pl: &'static str) -> &'static str {
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let child = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "prey.text",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("prey.text")))
         .id();
     commands.entity(parent).add_child(child);
     child
@@ -607,8 +597,6 @@ pub fn button(
             "prey.button",
             Node {
                 width: px(width),
-                max_width: percent(100.),
-                min_width: px(0.),
                 min_height: px(if portrait {
                     36.
                 } else if footer {
@@ -621,9 +609,6 @@ pub fn button(
                 } else {
                     UiRect::axes(px(5.), px(3.))
                 },
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 ..default()
             },
         ))
@@ -656,16 +641,7 @@ pub fn button(
     commands.entity(caption).try_insert((
         source::ButtonCaption,
         TextLayout::justify(Justify::Center),
-        sheet::styled(
-            "prey.button.caption",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                max_width: percent(100.),
-                ..default()
-            },
-        ),
+        sheet::named("prey.button.caption"),
     ));
     commands.entity(parent).add_child(child);
     child

@@ -20,17 +20,7 @@ pub(super) fn title(panel: &PartyPanel) -> &str {
 }
 
 pub(super) fn build(commands: &mut Commands, skin: &Skins, title: &str) -> Widgets {
-    let row = commands
-        .spawn(sheet::styled(
-            "party.rename_row",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let row = commands.spawn(sheet::named("party.rename_row")).id();
     let mut text = EditableText::new(title);
     text.max_characters = Some(64);
     let field = commands
@@ -42,15 +32,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, title: &str) -> Widge
             TextLayout::no_wrap(),
             TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "party.list-title",
-                Node {
-                    flex_basis: px(0.),
-                    flex_grow: 1.,
-                    overflow: Overflow::clip_x(),
-                    ..default()
-                },
-            ),
+            sheet::named("party.list-title"),
         ))
         .id();
     commands

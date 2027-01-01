@@ -48,28 +48,10 @@ pub struct Tooltip;
 
 pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
     let summary = commands
-        .spawn((
-            Summary,
-            sheet::styled(
-                "unjustified.summary",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Summary, sheet::named("unjustified.summary")))
         .id();
     let left = commands
-        .spawn(sheet::styled(
-            "unjustified.summary.left",
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::FlexStart,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
+        .spawn(sheet::named("unjustified.summary.left"))
         .id();
     let open = line(commands, skins, Line::Open, Tip::Open);
     let current = socket(commands, Skull::Current);
@@ -79,39 +61,19 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
     let days = line(commands, skins, Line::Days, Tip::Days);
     commands.entity(left).add_children(&[open, current, days]);
     let right = commands
-        .spawn(sheet::styled(
-            "unjustified.summary.right",
-            Node {
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
+        .spawn(sheet::named("unjustified.summary.right"))
         .id();
     for period in 0..3 {
         let row = commands
             .spawn((
                 Tip::Period(period),
                 Hovered::default(),
-                sheet::styled(
-                    "unjustified.period",
-                    Node {
-                        width: percent(100.),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("unjustified.period"),
             ))
             .id();
         let track = commands
             .spawn((
-                sheet::styled(
-                    "unjustified.period.track",
-                    Node {
-                        flex_grow: 1.,
-                        ..default()
-                    },
-                ),
+                sheet::named("unjustified.period.track"),
                 sheet::background("unjustified.period.track"),
                 Dress::Back(TRACK),
             ))
@@ -119,14 +81,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
         let fill = commands
             .spawn((
                 Fill(period),
-                sheet::styled(
-                    "unjustified.period.fill",
-                    Node {
-                        width: percent(0.),
-                        height: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("unjustified.period.fill"),
                 BackgroundColor(Color::NONE),
                 Dress::Points,
             ))
@@ -161,9 +116,6 @@ fn socket(commands: &mut Commands, skull: Skull) -> Entity {
                 Node {
                     width: px(SOCKET),
                     height: px(SOCKET),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -406,13 +358,7 @@ pub(super) fn hint(
     let factor = scale.map_or(1., |scale| scale.0.max(0.01));
     let size = Vec2::new(window.width(), window.height()) / factor;
     let pointer = cursor / factor;
-    let (name, mut node, mark) = sheet::styled(
-        "Unjustified points tooltip",
-        Node {
-            position_type: PositionType::Absolute,
-            ..default()
-        },
-    );
+    let (name, mut node, mark) = sheet::named("Unjustified points tooltip");
     if pointer.x > size.x * 0.5 {
         node.right = px(size.x - pointer.x + 10.);
     } else {

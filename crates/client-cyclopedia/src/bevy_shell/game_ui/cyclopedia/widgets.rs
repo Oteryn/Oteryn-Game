@@ -118,19 +118,7 @@ pub(super) fn render(
 ) -> Entity {
     let tab = scene.tab;
     let body = commands
-        .spawn((
-            sheet::styled(
-                "cyclopedia.columns",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("cyclopedia.columns"), ChildOf(parent)))
         .id();
     side::column(
         &mut Draw {
@@ -143,21 +131,7 @@ pub(super) fn render(
         scene,
     );
     let content = commands
-        .spawn((
-            sheet::styled(
-                "cyclopedia.page",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
-            ChildOf(body),
-        ))
+        .spawn((sheet::named("cyclopedia.page"), ChildOf(body)))
         .id();
     if tab == Tab::Titles {
         commands
@@ -259,13 +233,8 @@ pub(super) fn render(
             sheet::styled(
                 "cyclopedia.rows",
                 Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_grow: 1.,
                     padding: UiRect::all(px(if table { 1. } else { 5. })),
-                    flex_direction: FlexDirection::Column,
                     row_gap: px(if table { 0. } else { 5. }),
-                    overflow: Overflow::scroll(),
                     ..default()
                 },
             ),
@@ -287,15 +256,7 @@ pub(super) fn render(
                 ),
             );
         } else if tab == Tab::Character(CharacterTab::Appearances) && panel.target.is_none() {
-            let filters = commands
-                .spawn(sheet::styled(
-                    "cyclopedia.filters",
-                    Node {
-                        flex_wrap: FlexWrap::Wrap,
-                        ..default()
-                    },
-                ))
-                .id();
+            let filters = commands.spawn(sheet::named("cyclopedia.filters")).id();
             commands.entity(rows).add_child(filters);
             for (source, name) in Gallery::source_filters() {
                 let choice = button(
@@ -367,16 +328,7 @@ pub(super) fn render(
         );
     }
     if tab == Tab::Badges && panel.target.is_none() && panel.badge_visibility_known {
-        let toggles = commands
-            .spawn(sheet::styled(
-                "cyclopedia.toggles",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
+        let toggles = commands.spawn(sheet::named("cyclopedia.toggles")).id();
         commands.entity(rows).add_child(toggles);
         for row in model_badges(panel) {
             let label = if panel.server_hidden_badges.contains(&row.id) {
@@ -405,17 +357,7 @@ pub(super) fn render(
             );
         }
     }
-    let footer = commands
-        .spawn(sheet::styled(
-            "cyclopedia.controls",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("cyclopedia.controls")).id();
     commands.entity(content).add_child(footer);
     button(
         commands,
@@ -544,9 +486,7 @@ fn looks(
             "cyclopedia.gallery",
             Node {
                 display: Display::Grid,
-                width: percent(100.),
                 grid_template_columns: vec![RepeatedGridTrack::flex(3, 1.)],
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -557,9 +497,6 @@ fn looks(
             sheet::styled(
                 "cyclopedia.gallery.card",
                 Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    min_width: px(0.),
                     padding: px(3.).all().with_top(px(11.)),
                     ..default()
                 },
@@ -571,25 +508,13 @@ fn looks(
         draw.commands.spawn((
             // The character's own colours; mounts and familiars have none.
             artwork::Portrait(entry.look_type, dye.filter(|_| entry.kind == Kind::Outfit)),
-            sheet::styled(
-                "cyclopedia.gallery.portrait",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.gallery.portrait"),
             ChildOf(card),
         ));
         let name = draw.text(card, name, value_ink());
         draw.commands.entity(name).try_insert((
             TextLayout::justify(Justify::Center),
-            sheet::styled(
-                "cyclopedia.card.name",
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.card.name"),
         ));
     }
     !entries.is_empty()
@@ -603,14 +528,7 @@ pub(super) fn text(
     let row = commands
         .spawn((
             source::text(value, source::font(skin.font.clone(), false)),
-            sheet::styled(
-                "cyclopedia.text",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.text"),
         ))
         .try_insert(TextLayout::linebreak(
             bevy::text::LineBreak::WordOrCharacter,
@@ -637,14 +555,7 @@ fn achievement_controls(
     completion: Completion,
 ) {
     let controls = commands
-        .spawn(sheet::styled(
-            "cyclopedia.achievements.controls",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
+        .spawn(sheet::named("cyclopedia.achievements.controls"))
         .id();
     commands.entity(parent).add_child(controls);
     for (mode, label) in [
@@ -780,14 +691,7 @@ fn badge_filters(
     panel: &CyclopediaCharacterPanel,
 ) {
     let filters = commands
-        .spawn(sheet::styled(
-            "cyclopedia.badges.filters",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
+        .spawn(sheet::named("cyclopedia.badges.filters"))
         .id();
     commands.entity(parent).add_child(filters);
     for (filter, label) in [

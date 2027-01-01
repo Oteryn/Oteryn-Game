@@ -166,15 +166,7 @@ pub fn open(
             MenuLayer(window),
             GameModal,
             depth,
-            sheet::styled(
-                "window.menu.layer",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("window.menu.layer"),
         ))
         .id();
     let menu = commands
@@ -186,11 +178,9 @@ pub fn open(
             sheet::styled(
                 "window.menu",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(at.x),
                     top: px(at.y),
                     padding: px(PADDING).all(),
-                    flex_direction: FlexDirection::Column,
                     row_gap: px(GAP),
                     ..default()
                 },

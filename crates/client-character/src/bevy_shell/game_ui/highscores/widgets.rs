@@ -38,9 +38,6 @@ pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 Node {
                     width: px(super::super::otui::HIGHSCORES[0]),
                     height: px(super::super::otui::HIGHSCORES[1]),
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -68,31 +65,12 @@ pub(super) fn body(
     now: i64,
     offset: f32,
 ) -> Entity {
-    let root = commands
-        .spawn(sheet::styled(
-            "highscores.body",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let root = commands.spawn(sheet::named("highscores.body")).id();
     commands.entity(frame).add_child(root);
     let group = commands
         .spawn((
             ChildOf(root),
-            sheet::styled(
-                "highscores.filter",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("highscores.filter"),
             BorderColor {
                 left: Color::srgb_u8(91, 91, 91),
                 top: Color::srgb_u8(91, 91, 91),
@@ -193,21 +171,7 @@ pub(super) fn body(
         82.,
     );
     let choices = commands
-        .spawn((
-            ChildOf(types),
-            ScrollArea,
-            sheet::styled(
-                "highscores.types",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(types), ScrollArea, sheet::named("highscores.types")))
         .id();
     let submit = button(
         commands,
@@ -252,14 +216,9 @@ pub(super) fn body(
                 commands.entity(choice).try_insert(bevy::ui::Checked);
             }
             // Keep the existing Activate binding: world types are exclusive.
-            commands.entity(choice).try_insert(sheet::styled(
-                "highscores.type",
-                Node {
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ));
+            commands
+                .entity(choice)
+                .try_insert(sheet::named("highscores.type"));
             commands.spawn((
                 ChildOf(choice),
                 Pickable::IGNORE,
@@ -269,13 +228,7 @@ pub(super) fn body(
                 } else {
                     skin.unchecked.clone()
                 }),
-                sheet::styled(
-                    "highscores.type.mark",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
+                sheet::named("highscores.type.mark"),
             ));
         }
     }
@@ -292,17 +245,7 @@ pub(super) fn body(
     }
     let results = commands
         .spawn((
-            sheet::styled(
-                "highscores.table",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    flex_basis: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named("highscores.table"),
             sheet::border_color("highscores.table"),
         ))
         .id();
@@ -313,17 +256,7 @@ pub(super) fn body(
             ScrollArea,
             ResultTable,
             ScrollPosition(Vec2::new(0., offset)),
-            sheet::styled(
-                "highscores.results",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("highscores.results"),
         ))
         .id();
     commands.entity(results).add_child(scroll);
@@ -375,19 +308,7 @@ pub(super) fn body(
         label(commands, skin, results, term(feedback));
     }
     let paging = commands
-        .spawn((
-            ChildOf(root),
-            sheet::styled(
-                "highscores.paging",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(root), sheet::named("highscores.paging")))
         .id();
     button(
         commands,
@@ -419,13 +340,7 @@ pub(super) fn body(
     let page = label(commands, skin, paging, &page);
     commands.entity(page).try_insert((
         TextLayout::justify(Justify::Center),
-        sheet::styled(
-            "highscores.page",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("highscores.page"),
     ));
     for (kind, caption) in [(Kind::Next, ">"), (Kind::Last, ">|")] {
         button(
@@ -447,31 +362,13 @@ pub(super) fn body(
     ));
     commands.spawn((
         ChildOf(root),
-        sheet::styled(
-            "highscores.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("highscores.separator"),
         sheet::background("highscores.separator"),
         sheet::border_color("highscores.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
     ));
     let footer = commands
-        .spawn((
-            ChildOf(root),
-            sheet::styled(
-                "highscores.footer",
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::FlexEnd,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(root), sheet::named("highscores.footer")))
         .id();
     let close = button(
         commands,
@@ -490,15 +387,7 @@ pub(super) fn body(
 const CAPTION: f32 = 100.;
 /// Tibia's small button: 43 wide, wider only for a longer caption.
 fn small() -> Node {
-    sheet::layout(
-        "highscores.button",
-        Node {
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-    )
+    sheet::layout("highscores.button", Node::default())
 }
 #[cfg(any(test, feature = "test-support"))]
 pub fn table(
@@ -589,10 +478,7 @@ pub fn cells(
             sheet::styled(
                 "highscores.row",
                 Node {
-                    width: percent(100.),
                     height: px(ROW_HEIGHT),
-                    align_items: AlignItems::Stretch,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -622,18 +508,15 @@ pub fn cells(
                     "highscores.row.cell",
                     Node {
                         width: percent(width * 100. / 666.),
-                        min_width: px(0.),
                         border: if heading {
                             px(1.).all()
                         } else {
                             UiRect::right(px(if i == 5 { 0. } else { 1. }))
                         },
-                        overflow: Overflow::clip(),
                         padding: UiRect::axes(
                             px(if matches!(i, 0 | 1 | 5) { 4. } else { 0. }),
                             px(if heading { 0. } else { 1. }),
                         ),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -644,18 +527,7 @@ pub fn cells(
 }
 fn filter_row(commands: &mut Commands, parent: Entity) -> Entity {
     commands
-        .spawn((
-            ChildOf(parent),
-            sheet::styled(
-                "highscores.filter.row",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(parent), sheet::named("highscores.filter.row")))
         .id()
 }
 
@@ -674,7 +546,6 @@ fn field_label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str
                 } else {
                     13.
                 })),
-                min_width: px(0.),
                 ..default()
             },
         ),
@@ -736,7 +607,6 @@ pub fn button(
                             _ => 3.,
                         })
                     .max(0.)),
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

@@ -59,10 +59,6 @@ pub(super) fn build(
             "proficiency.item",
             Node {
                 width: px(LEFT),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
                 ..default()
             },
         ),
@@ -77,8 +73,6 @@ pub(super) fn build(
             "proficiency.pages",
             Node {
                 display: Display::None,
-                width: percent(100.),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -86,20 +80,8 @@ pub(super) fn build(
     commands
         .entity(pages)
         .try_insert(Name::new("proficiency.pages"));
-    let row = |commands: &mut Commands| {
-        group(
-            commands,
-            parent,
-            sheet::styled(
-                "proficiency.filters",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        )
-    };
+    let row =
+        |commands: &mut Commands| group(commands, parent, sheet::named("proficiency.filters"));
     let line = row(commands);
     let toggles = Change::TOGGLES.map(|(change, caption, hint)| {
         let toggle = button(
@@ -134,21 +116,7 @@ pub(super) fn build(
     commands.entity(field).observe(searched);
     hover(commands, field, tr!("Type to search"));
 
-    let holder = group(
-        commands,
-        parent,
-        sheet::styled(
-            "proficiency.weapons",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let holder = group(commands, parent, sheet::named("proficiency.weapons"));
     let spec = ListSpec {
         cells: Cells::Tiles(CELL),
         count: 0,
@@ -240,16 +208,7 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
     // The name is the caption of the box.
     let head = commands
         .spawn((
-            sheet::styled(
-                "proficiency.item.title",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.item.title"),
             sheet::background("proficiency.item.title"),
             ChildOf(parent),
         ))
@@ -261,34 +220,12 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
         item.name.clone(),
         Some(Color::srgb_u8(144, 144, 144)),
     );
-    let plate = group(
-        commands,
-        parent,
-        sheet::styled(
-            "proficiency.item.plate",
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let plate = group(commands, parent, sheet::named("proficiency.item.plate"));
     let ground = boxed(
         commands,
         skins,
         plate,
-        sheet::styled(
-            "proficiency.item.ground",
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-        ),
+        sheet::named("proficiency.item.ground"),
     );
     banner(commands, plate, ground, art::banner(item.stars));
     parts::picture(
@@ -365,15 +302,7 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     );
     let stars = commands
         .spawn((
-            sheet::styled(
-                "proficiency.cell.stars",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.cell.stars"),
             ZIndex(3),
             bevy::picking::Pickable::IGNORE,
             ChildOf(frame),

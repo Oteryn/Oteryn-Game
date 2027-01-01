@@ -140,7 +140,7 @@ pub(super) fn project(
     let shared = cell.map_or(slot.key.as_str(), |_| STRIP);
     let picture = built.entry(shared.to_owned()).or_insert_with(|| {
         let strip = cell.and_then(|_| strip());
-        images.add(strip.unwrap_or_else(|| glyph()))
+        images.add(strip.unwrap_or_else(glyph))
     });
     node.image = picture.clone();
     node.rect = cell.map(cell_rect);

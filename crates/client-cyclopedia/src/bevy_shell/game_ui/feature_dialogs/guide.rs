@@ -237,14 +237,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
             }
             world.entity_mut(body).insert((
                 sheet::text_color("notices.text"),
-                sheet::styled(
-                    "notices.text",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("notices.text"),
             ));
         }
     });

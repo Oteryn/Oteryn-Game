@@ -72,10 +72,7 @@ pub fn bar(
             sheet::styled(
                 "widget.title_bar",
                 Node {
-                    width: percent(100.),
                     height: px(HEADER),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

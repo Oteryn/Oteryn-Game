@@ -67,15 +67,7 @@ fn letter(
 ) -> Entity {
     let id = commands
         .spawn((
-            sheet::styled(
-                "bosstiary.letter",
-                Node {
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("bosstiary.letter"),
             BorderColor::all(ink),
             sheet::background("bosstiary.letter"),
             HoverText(hover.into()),
@@ -99,13 +91,7 @@ pub(super) fn type_icon(commands: &mut Commands, skins: &Skins, parent: Entity, 
     );
     let place = commands
         .spawn((
-            sheet::styled(
-                "bosstiary.type",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("bosstiary.type"),
             HoverText(hover.into()),
             ChildOf(parent),
         ))
@@ -165,8 +151,6 @@ pub(super) fn progress(
                 "bosstiary.progress.stage",
                 Node {
                     width: px(width),
-                    justify_content: JustifyContent::Center,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -202,17 +186,7 @@ pub(super) fn spawn(commands: &mut Commands) -> Entity {
             crate::bevy_shell::ui::window_layout::WindowLayer("bosstiary"),
             GlobalZIndex(150),
             Pickable::IGNORE,
-            sheet::styled(
-                "bosstiary.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("bosstiary.overlay"),
         ))
         .observe(actions::answered)
         .id()
@@ -239,48 +213,18 @@ pub fn page(
     let content = node(
         commands,
         frame.body,
-        sheet::styled(
-            "bosstiary.window",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.window", Node { ..column(0.) }),
     );
     let body = commands
         .spawn((
             Window,
             bevy::ui_widgets::ScrollArea,
             super::super::dialog::RememberScroll("bosstiary", tab as u32),
-            sheet::styled(
-                "bosstiary.content",
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_grow: 1.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("bosstiary.content"),
             ChildOf(content),
         ))
         .id();
-    let line = node(
-        commands,
-        content,
-        sheet::styled(
-            "bosstiary.notice",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let line = node(commands, content, sheet::named("bosstiary.notice"));
     let notice = paragraph(commands, skins, line, "");
     show_notice(commands, notice, String::new());
     let bottom = node(
@@ -295,29 +239,11 @@ pub fn page(
                 } else {
                     Display::None
                 },
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::End,
                 ..default()
             },
         ),
     );
-    let pager = node(
-        commands,
-        bottom,
-        sheet::styled(
-            "bosstiary.pager",
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let pager = node(commands, bottom, sheet::named("bosstiary.pager"));
     let main = match tab {
         BossTab::Catalogue => {
             gallery::top(commands, skins, body, view);
@@ -325,25 +251,13 @@ pub fn page(
             node(
                 commands,
                 body,
-                sheet::styled(
-                    "bosstiary.gallery",
-                    Node {
-                        width: percent(100.),
-                        ..column(0.)
-                    },
-                ),
+                sheet::styled("bosstiary.gallery", Node { ..column(0.) }),
             )
         }
         BossTab::Slots => node(
             commands,
             body,
-            sheet::styled(
-                "bosstiary.slots",
-                Node {
-                    width: percent(100.),
-                    ..column(0.)
-                },
-            ),
+            sheet::styled("bosstiary.slots", Node { ..column(0.) }),
         ),
         BossTab::Encounter => {
             encounter::page(commands, skins, body, generation, view, rows, difficulty)
@@ -393,40 +307,12 @@ pub(super) fn legend(commands: &mut Commands, skins: &Skins, parent: Entity) {
         let line = node(
             commands,
             parent,
-            sheet::styled(
-                "bosstiary.legend.line",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    ..row(0.)
-                },
-            ),
+            sheet::styled("bosstiary.legend.line", Node { ..row(0.) }),
         );
-        let marks = node(
-            commands,
-            line,
-            sheet::styled(
-                "bosstiary.legend.stars",
-                Node {
-                    justify_content: JustifyContent::End,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        );
+        let marks = node(commands, line, sheet::named("bosstiary.legend.stars"));
         stars(commands, skins, marks, stage, true);
         label(commands, skins, line, text, ink);
-        node(
-            commands,
-            line,
-            sheet::styled(
-                "bosstiary.legend.space",
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-        );
+        node(commands, line, sheet::named("bosstiary.legend.space"));
         letter(commands, skins, line, ("?", ink, hover));
     }
 }

@@ -225,16 +225,7 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
         _ => return,
     };
     let icon = commands
-        .spawn((
-            Pickable::IGNORE,
-            sheet::styled(
-                "analyser.menu.icon",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Pickable::IGNORE, sheet::named("analyser.menu.icon")))
         .id();
     for (y, bits) in bitmap.into_iter().enumerate() {
         let mut x = 0;
@@ -254,7 +245,6 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
                     sheet::styled(
                         "analyser.menu.mark",
                         Node {
-                            position_type: PositionType::Absolute,
                             left: px(2. + start as f32),
                             top: px(2. + y as f32),
                             width: px((x - start) as f32),

@@ -126,18 +126,7 @@ fn build_achievements(body: &mut Body, page: Entity) {
         icon: 0.,
     };
     body.list(page, 194., Cells::Rows(16.), rows);
-    let place = body.node(
-        page,
-        sheet::styled(
-            "achievements.answer",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    );
+    let place = body.node(page, sheet::named("achievements.answer"));
     body.live(place, 1);
     let line = body.row(page, 5.);
     for action in [1, 2] {

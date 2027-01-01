@@ -36,15 +36,7 @@ pub(super) fn project(
                 Overlay,
                 GameModal,
                 GlobalZIndex(199),
-                sheet::styled(
-                    "hotkeys.map_picker",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("hotkeys.map_picker"),
             ))
             .observe(pick);
     } else if editor.is_none() && !overlays.is_empty() {

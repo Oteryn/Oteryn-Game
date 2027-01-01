@@ -363,14 +363,7 @@ fn check(
             Button,
             Action::Expanded(choice),
             TabIndex(0),
-            sheet::styled(
-                "spells.full.check",
-                Node {
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("spells.full.check"),
         ))
         .id();
     if !enabled {
@@ -400,17 +393,7 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
             super::super::GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("spell_list"),
             GlobalZIndex(159),
-            sheet::styled(
-                "spells.full.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("spells.full.overlay"),
         ))
         .id();
     let frame = c
@@ -418,34 +401,13 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
             BackgroundColor(Color::srgb_u8(66, 66, 66)),
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(s.frame.clone(), [4., 17., 4., 4.]),
-            sheet::styled(
-                "spells.full",
-                Node {
-                    max_width: percent(98.),
-                    max_height: percent(96.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("spells.full"),
         ))
         .id();
     source::dialog_caption(c, frame, tr("Spell List"), s.font.clone());
     // Frame slices and caption belong to the persistent frame, not the content
     // replaced on selection or arrival of the next page.
-    let content = container(
-        c,
-        frame,
-        sheet::styled(
-            "spells.full.content",
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-        66,
-    );
+    let content = container(c, frame, sheet::named("spells.full.content"), 66);
     c.entity(layer)
         .try_insert(Overlay(content))
         .add_child(frame);
@@ -459,44 +421,9 @@ fn render(
     y: f32,
     frame: Entity,
 ) {
-    let body = container(
-        c,
-        frame,
-        sheet::styled(
-            "spells.full.body",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        57,
-    );
-    let left = container(
-        c,
-        body,
-        sheet::styled(
-            "spells.full.left",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-        38,
-    );
-    let list = container(
-        c,
-        left,
-        sheet::styled(
-            "spells.full.listing",
-            Node {
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-        ),
-        36,
-    );
+    let body = container(c, frame, sheet::named("spells.full.body"), 57);
+    let left = container(c, body, sheet::named("spells.full.left"), 38);
+    let list = container(c, left, sheet::named("spells.full.listing"), 36);
     c.entity(list)
         .try_insert((List, ScrollArea, ScrollPosition(Vec2::new(0., y))));
     scrollbar(c, left, list);
@@ -518,46 +445,9 @@ fn render(
         c.entity(row)
             .try_insert((Button, Action::Expanded(Choice::Select(entry.0))));
     }
-    let right = container(
-        c,
-        body,
-        sheet::styled(
-            "spells.full.right",
-            Node {
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-        57,
-    );
-    let detail_panel = container(
-        c,
-        right,
-        sheet::styled(
-            "spells.full.details_panel",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        66,
-    );
-    let details = container(
-        c,
-        detail_panel,
-        sheet::styled(
-            "spells.full.details",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-        66,
-    );
+    let right = container(c, body, sheet::named("spells.full.right"), 57);
+    let detail_panel = container(c, right, sheet::named("spells.full.details_panel"), 66);
+    let details = container(c, detail_panel, sheet::named("spells.full.details"), 66);
     c.entity(details).try_insert(ScrollArea);
     if let Some(id) = snap.selected {
         c.entity(details)
@@ -591,19 +481,7 @@ fn render(
                     .find(|(k, _)| *k == key)
                     .map_or("", |(_, v)| v.as_str()),
             };
-            let row = container(
-                c,
-                details,
-                sheet::styled(
-                    "spells.full.fact",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-                66,
-            );
+            let row = container(c, details, sheet::named("spells.full.fact"), 66);
             let k = label(
                 c,
                 s,
@@ -619,13 +497,7 @@ fn render(
             );
             c.entity(k).try_insert((
                 TextLayout::justify(Justify::Right),
-                sheet::styled(
-                    "spells.full.fact.name",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("spells.full.fact.name"),
             ));
             let v = label(
                 c,
@@ -642,44 +514,13 @@ fn render(
             c.entity(v).try_insert((
                 TextColor(Color::WHITE),
                 TextLayout::default(),
-                sheet::styled(
-                    "spells.full.value",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        ..default()
-                    },
-                ),
+                sheet::named("spells.full.value"),
             ));
         }
     }
-    let filters = container(
-        c,
-        right,
-        sheet::styled(
-            "spells.full.filters",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-        66,
-    );
+    let filters = container(c, right, sheet::named("spells.full.filters"), 66);
     let group = |c: &mut Commands, title: &str| {
-        let column = container(
-            c,
-            filters,
-            sheet::styled(
-                "spells.full.filter_group",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            66,
-        );
+        let column = container(c, filters, sheet::named("spells.full.filter_group"), 66);
         label(c, s, column, title);
         column
     };
@@ -745,19 +586,7 @@ fn render(
         f.available,
         true,
     );
-    let footer = container(
-        c,
-        frame,
-        sheet::styled(
-            "spells.full.footer",
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-        57,
-    );
+    let footer = container(c, frame, sheet::named("spells.full.footer"), 57);
     label(c, s, footer, &format!("{}:", tr("Filters")));
     for (choice, title, hint, enabled, checked) in [
         (
@@ -793,29 +622,11 @@ fn render(
             c.entity(id).try_insert(bevy::ui::InteractionDisabled);
         }
     }
-    let space = container(
-        c,
-        footer,
-        sheet::styled(
-            "spells.full.footer.space",
-            Node {
-                flex_grow: 1.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-        66,
-    );
+    let space = container(c, footer, sheet::named("spells.full.footer.space"), 66);
     label(c, s, space, &snap.entries.len().to_string());
     let status = label(c, s, filters, &format!("{} {}", snap.status, f.search));
-    c.entity(status).try_insert(sheet::styled(
-        "spells.full.hint",
-        Node {
-            position_type: PositionType::Absolute,
-            overflow: Overflow::clip(),
-            ..default()
-        },
-    ));
+    c.entity(status)
+        .try_insert(sheet::named("spells.full.hint"));
     if snap.retry {
         button(
             c,

@@ -97,9 +97,6 @@ pub fn dialog(
                 "forge.dialog",
                 Node {
                     width: px(width),
-                    max_width: percent(100.),
-                    max_height: percent(100.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -120,17 +117,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "forge.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("forge.overlay"),
         ))
         .id();
     let panel = dialog(commands, skins, root, tr!("Exaltation Forge"), MAIN.x + 32.);
@@ -142,10 +129,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             sheet::styled(
                 "forge.row",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -159,9 +143,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             sheet::styled(
                 "forge.page",
                 Node {
-                    width: percent(100.),
                     height: px(MAIN.y),
-                    overflow: Overflow::scroll(),
                     ..default()
                 },
             ),
@@ -170,14 +152,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
         .id();
     commands.spawn((
         crate::bevy_shell::local_art::skin::Dress::Groove,
-        sheet::styled(
-            "forge.separator",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("forge.separator"),
         sheet::border_color("forge.separator"),
         sheet::background("forge.separator"),
         ChildOf(panel),
@@ -194,8 +169,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 "forge.status",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -204,20 +177,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             ChildOf(panel),
         ))
         .id();
-    let funds = group(
-        commands,
-        footer,
-        sheet::styled(
-            "forge.funds",
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let funds = group(commands, footer, sheet::named("forge.funds"));
     let close = button(
         commands,
         skins,
@@ -296,11 +256,7 @@ impl Window {
                     sheet::styled(
                         "forge.tab.picture",
                         Node {
-                            position_type: PositionType::Absolute,
                             left: px(left),
-                            top: px(0.),
-                            height: percent(100.),
-                            align_items: AlignItems::Center,
                             ..default()
                         },
                     ),
@@ -327,8 +283,6 @@ impl Window {
                     Node {
                         width: px(MAIN.x),
                         height: px(MAIN.y),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
                         ..default()
                     },
                 ),
@@ -381,32 +335,8 @@ impl Window {
         let (root, skins) = (self.root, draw.skins);
         let window = self.result.get_or_insert_with(|| {
             let panel = dialog(commands, skins, root, &shown.title, 416.);
-            let body = group(
-                commands,
-                panel,
-                sheet::styled(
-                    "forge.result",
-                    Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
-            );
-            let pictures = group(
-                commands,
-                body,
-                sheet::styled(
-                    "forge.result.pictures",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
-            );
+            let body = group(commands, panel, sheet::named("forge.result"));
+            let pictures = group(commands, body, sheet::named("forge.result.pictures"));
             ResultWindow {
                 dialog: panel,
                 pictures: Region::new(pictures),
@@ -582,13 +512,11 @@ pub(super) fn amount(
                 "forge.amount",
                 Node {
                     min_width: px(width),
-                    flex_shrink: 0.,
                     justify_content: if hover.is_some() {
                         JustifyContent::End
                     } else {
                         JustifyContent::Center
                     },
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),
@@ -699,8 +627,6 @@ pub(super) fn boxed(
                 Node {
                     width: px(size.x),
                     height: px(size.y),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -709,36 +635,13 @@ pub(super) fn boxed(
         .id();
     let head = commands
         .spawn((
-            sheet::styled(
-                "forge.box.title",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("forge.box.title"),
             sheet::background("forge.box.title"),
             ChildOf(frame),
         ))
         .id();
     label(commands, skins, head, title, None);
-    group(
-        commands,
-        frame,
-        sheet::styled(
-            "forge.box.content",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    )
+    group(commands, frame, sheet::named("forge.box.content"))
 }
 
 /// The box at the bottom that explains what the pointer is over.
@@ -754,9 +657,7 @@ pub(super) fn description(
             sheet::styled(
                 "forge.description",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -766,16 +667,7 @@ pub(super) fn description(
     let area = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "forge.box.scroll",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("forge.box.scroll"),
             ChildOf(frame),
         ))
         .id();
@@ -847,13 +739,7 @@ pub fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier: u8) {
     if tier > 0 {
         let mut label = commands.spawn((
             source::text(format!("T{tier}"), source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "forge.tier",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("forge.tier"),
             ZIndex(3),
             ChildOf(parent),
         ));
@@ -878,13 +764,7 @@ pub fn draw_arrow(commands: &mut Commands, parent: Entity, filled: bool, sign: S
         .spawn((
             Arrow(filled),
             sign,
-            sheet::styled(
-                "forge.arrow",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("forge.arrow"),
             ChildOf(parent),
         ))
         .id();
@@ -900,7 +780,6 @@ pub fn draw_arrow(commands: &mut Commands, parent: Entity, filled: bool, sign: S
             sheet::styled(
                 "forge.arrow.line",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(column),
                     top: px(column),
                     height: px(25. - 2. * column),
@@ -915,34 +794,13 @@ pub fn draw_arrow(commands: &mut Commands, parent: Entity, filled: bool, sign: S
 }
 /// The built-in drawing of an arrow, which the player's own picture replaces.
 fn shape(commands: &mut Commands, holder: Entity) -> Entity {
-    let shape = group(
-        commands,
-        holder,
-        sheet::styled(
-            "forge.arrow.shape",
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-        ),
-    );
+    let shape = group(commands, holder, sheet::named("forge.arrow.shape"));
     commands.entity(shape).try_insert(BuiltIn);
     shape
 }
 /// The arrow from what a conversion costs to what it gives.
 pub fn down(commands: &mut Commands, parent: Entity) {
-    let holder = group(
-        commands,
-        parent,
-        sheet::styled(
-            "forge.arrow.down",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let holder = group(commands, parent, sheet::named("forge.arrow.down"));
     commands.entity(holder).try_insert(DOWN);
     let shape = shape(commands, holder);
     for row in 0_u8..13 {
@@ -951,7 +809,6 @@ pub fn down(commands: &mut Commands, parent: Entity) {
             sheet::styled(
                 "forge.arrow.down.line",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(row),
                     top: px(row),
                     width: px(25. - 2. * row),

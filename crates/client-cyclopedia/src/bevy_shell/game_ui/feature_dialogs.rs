@@ -100,11 +100,6 @@ pub fn setup(mut commands: Commands) {
         sheet::styled(
             "feature_dialog.overlay",
             Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 display: Display::None,
                 ..default()
             },

@@ -268,18 +268,7 @@ pub fn project(
         commands.entity(entity).despawn();
     }
     let equipment = commands
-        .spawn((
-            Projection,
-            sheet::styled(
-                "inventory.view",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Projection, sheet::named("inventory.view")))
         .id();
     commands.entity(regions.equipment).add_child(equipment);
     equipment_grid(&mut commands, &skins, equipment, &snapshot);
@@ -333,11 +322,7 @@ pub fn project(
                     sheet::styled(
                         "inventory.backpack",
                         Node {
-                            width: percent(100.),
                             height: px(height),
-                            flex_direction: FlexDirection::Column,
-                            flex_shrink: 0.,
-                            overflow: Overflow::scroll_y(),
                             ..default()
                         },
                     ),
@@ -474,15 +459,7 @@ pub fn panel(commands: &mut Commands, skins: &Skins, parent: Entity, title: &str
         .spawn((
             Projection,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "inventory.container",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("inventory.container"),
         ))
         .id();
     commands.entity(parent).add_child(entity);
@@ -499,16 +476,7 @@ pub fn panel(commands: &mut Commands, skins: &Skins, parent: Entity, title: &str
 pub fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), true)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "inventory.label",
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("inventory.label")))
         .id();
     commands.entity(parent).add_child(entity);
 }

@@ -41,19 +41,7 @@ fn window(
     // The shade covers the frame of the Store too, whose padding holds `root`.
     let shade = commands
         .spawn((
-            sheet::styled(
-                "store.box.shade",
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-16.),
-                    right: px(-16.),
-                    top: px(-29.),
-                    bottom: px(-16.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("store.box.shade"),
             sheet::background("store.box.shade"),
             ZIndex(20),
             ChildOf(root),
@@ -66,9 +54,6 @@ fn window(
                 "store.box",
                 Node {
                     width: px(width),
-                    max_width: percent(96.),
-                    max_height: percent(96.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -77,16 +62,7 @@ fn window(
         .id();
     source::dialog_caption(commands, frame, title, skin.font.clone());
     let body = commands
-        .spawn((
-            sheet::styled(
-                "store.box.body",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(frame),
-        ))
+        .spawn((sheet::named("store.box.body"), ChildOf(frame)))
         .id();
     let buttons = row(commands, frame);
     commands

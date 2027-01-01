@@ -95,8 +95,6 @@ pub(super) fn build(
                     "options.hud.pair",
                     Node {
                         display: Display::Grid,
-                        width: percent(100.),
-                        flex_shrink: 0.,
                         grid_template_columns: vec![
                             GridTrack::flex(1.),
                             GridTrack::px(1.),
@@ -118,15 +116,7 @@ pub(super) fn build(
                     .id();
                 commands.entity(pair).add_child(separator);
             }
-            let column = commands
-                .spawn(sheet::styled(
-                    "options.hud.column",
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ))
-                .id();
+            let column = commands.spawn(sheet::named("options.hud.column")).id();
             commands.entity(pair).add_child(column);
             for (index, id) in group.iter().enumerate() {
                 let Some(row) = metadata::find(Page::Hud, id) else {

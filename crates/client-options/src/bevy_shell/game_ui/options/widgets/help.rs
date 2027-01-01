@@ -9,26 +9,13 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
     let Some(explanation) = field.help() else {
         return editor;
     };
-    let container = commands
-        .spawn(sheet::styled(
-            "options.help",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let container = commands.spawn(sheet::named("options.help")).id();
     let line = commands
         .spawn(sheet::styled(
             "options.help.line",
             Node {
                 display: Display::Grid,
-                width: percent(100.),
-                flex_shrink: 0.,
                 grid_template_columns: vec![GridTrack::flex(1.), GridTrack::px(12.)],
-                align_items: AlignItems::Center,
                 ..default()
             },
         ))
@@ -44,8 +31,6 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
                 "options.help.text",
                 Node {
                     display: Display::None,
-                    width: percent(100.),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -76,7 +61,6 @@ fn sign(commands: &mut Commands, id: &str) -> Entity {
                 "options.help.sign",
                 Node {
                     border_radius: BorderRadius::MAX,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -89,7 +73,6 @@ fn sign(commands: &mut Commands, id: &str) -> Entity {
             sheet::styled(
                 "options.help.sign.mark",
                 Node {
-                    position_type: PositionType::Absolute,
                     top: px(top),
                     height: px(height),
                     ..default()

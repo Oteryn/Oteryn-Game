@@ -256,13 +256,7 @@ pub fn hover(
         let factor = scale.as_deref().map_or(1., |s| s.0.max(0.01));
         let size = Vec2::new(window.width(), window.height()) / factor;
         let pointer = cursor / factor;
-        let (rule, mut node, mark) = sheet::styled_as(
-            "battle.tooltip",
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-        );
+        let (rule, mut node, mark) = sheet::styled_as("battle.tooltip", Node::default());
         if pointer.x > size.x * 0.5 {
             node.right = px(size.x - pointer.x + 10.);
             node.max_width = px((pointer.x - 12.).clamp(1., 380.));

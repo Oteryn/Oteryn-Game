@@ -46,67 +46,20 @@ pub fn build(
             },
             GlobalZIndex(60),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            window(
-                "npc",
-                sheet::layout(
-                    "npc-shop.dialog",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(20.),
-                        top: px(60.),
-                        max_width: percent(96.),
-                        max_height: percent(90.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
-            ),
+            window("npc", sheet::layout("npc-shop.dialog", Node::default())),
         ))
         .id();
     let content = commands
-        .spawn((
-            sheet::styled(
-                "npc-shop.content",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
-            ChildOf(panel),
-        ))
+        .spawn((sheet::named("npc-shop.content"), ChildOf(panel)))
         .id();
     let details = commands
-        .spawn((
-            sheet::styled(
-                "npc-shop.details",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(content),
-        ))
+        .spawn((sheet::named("npc-shop.details"), ChildOf(content)))
         .id();
     let talk = commands
         .spawn((
             ScrollArea,
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "npc-shop.talk",
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.talk"),
             ChildOf(details),
         ))
         .id();
@@ -114,8 +67,6 @@ pub fn build(
     commands.entity(status).try_insert(sheet::styled(
         "npc-shop.status",
         Node {
-            width: percent(100.),
-            flex_shrink: 0.,
             display: Display::None,
             ..default()
         },
@@ -127,7 +78,6 @@ pub fn build(
             sheet::styled(
                 "npc-shop.trade-pane",
                 Node {
-                    flex_shrink: 0.,
                     display: Display::None,
                     ..default()
                 },
@@ -146,9 +96,6 @@ pub fn build(
                 "npc-shop.trade",
                 Node {
                     width: px(frame::TRADE),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    min_height: px(0.),
                     ..default()
                 },
             ),
@@ -184,17 +131,7 @@ pub fn build(
         .spawn((
             ScrollArea,
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "npc-shop.goods",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.goods"),
             ChildOf(goods),
         ))
         .id();
@@ -311,8 +248,6 @@ fn column(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
                 Node {
                     width: if rest { px(0.) } else { width },
                     flex_grow: if rest { 1. } else { 0. },
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -333,15 +268,7 @@ fn slot(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "npc-shop.slot",
-                Node {
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.slot"),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -398,16 +325,7 @@ pub fn rows(
                     min_height: Some(35.),
                     ..default()
                 },
-                sheet::styled(
-                    "npc-shop.offer",
-                    Node {
-                        width: percent(100.),
-                        min_height: px(35.),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("npc-shop.offer"),
                 BackgroundColor(if selection == Some(*quote) {
                     Color::srgb_u8(88, 88, 88)
                 } else {
@@ -428,17 +346,7 @@ pub fn rows(
                     "Item appearance unavailable"
                 }),
                 Scaled::square(32.),
-                sheet::styled_as(
-                    "npc-shop.offer.picture",
-                    Node {
-                        width: px(32.),
-                        height: px(32.),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                ),
+                sheet::styled_as("npc-shop.offer.picture", Node::default()),
                 Pickable::IGNORE,
             ))
             .id();
@@ -450,8 +358,6 @@ pub fn rows(
                     "npc-shop.offer.text",
                     Node {
                         width: px(0.),
-                        flex_grow: 1.,
-                        flex_direction: FlexDirection::Column,
                         ..default()
                     },
                 ),
@@ -479,16 +385,7 @@ pub fn rows(
     }
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let row = commands
-        .spawn(sheet::styled(
-            "npc-shop.row",
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
+    let row = commands.spawn(sheet::named("npc-shop.row")).id();
     commands.entity(parent).add_child(row);
     row
 }
@@ -496,13 +393,7 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> E
     let label = commands
         .spawn((
             source::text(text, source::font(skin.font.clone(), false)),
-            sheet::styled(
-                "npc-shop.label",
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("npc-shop.label"),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -527,10 +418,6 @@ pub fn action(
             "npc-shop.action",
             Node {
                 width: px(width),
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 ..default()
             },
         ))
@@ -556,8 +443,6 @@ fn field(
             sheet::styled(
                 "npc-shop.field",
                 Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
                     height: px(height),
                     ..default()
                 },
@@ -579,7 +464,6 @@ fn field(
             sheet::styled(
                 "npc-shop.field.text",
                 Node {
-                    width: percent(100.),
                     height: px(height),
                     padding: UiRect::axes(px(4.), px((height - 14.) / 2.)),
                     ..default()

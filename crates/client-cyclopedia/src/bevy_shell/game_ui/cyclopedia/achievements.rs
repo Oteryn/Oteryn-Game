@@ -18,13 +18,7 @@ pub(super) fn sort_controls(
     let row = commands
         .spawn((
             ChildOf(parent),
-            sheet::styled(
-                "cyclopedia.achievements.sort",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.achievements.sort"),
         ))
         .id();
     for (sort, label) in [

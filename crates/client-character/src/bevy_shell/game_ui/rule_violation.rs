@@ -151,17 +151,7 @@ fn project(
                 order: 5,
                 modal: true,
             },
-            sheet::styled(
-                "rule_violation.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("rule_violation.overlay"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
         ))
         .id();
@@ -173,9 +163,6 @@ fn project(
                 Node {
                     width: px(super::otui::RULEVIOLATION[0]),
                     height: px(super::otui::RULEVIOLATION[1]),
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -190,15 +177,7 @@ fn project(
             source::DialogCaption,
             Pickable::IGNORE,
             sheet::background("rule_violation.title"),
-            sheet::styled(
-                "rule_violation.title",
-                Node {
-                    position_type: PositionType::Absolute,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("rule_violation.title"),
         ))
         .with_child(source::text(
             tr("Rule Violation", "Naruszenie zasad"),
@@ -206,19 +185,7 @@ fn project(
         ))
         .id();
     let body = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "rule_violation.body",
-                Node {
-                    min_height: px(0.),
-                    flex_grow: 1.,
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("rule_violation.body")))
         .id();
     commands.entity(window).add_children(&[caption, body]);
     let generation = state.generation;
@@ -332,31 +299,14 @@ fn project(
     );
     editor(&mut commands, &skins, body, 4, &panel.fields[4]);
     let feedback = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "rule_violation.feedback",
-                Node {
-                    flex_shrink: 0.,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("rule_violation.feedback")))
         .id();
     commands.entity(body).add_child(feedback);
     let status = commands
         .spawn((
             Status,
             source::text("", source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "rule_violation.status",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("rule_violation.status"),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -389,9 +339,6 @@ pub fn row(commands: &mut Commands, parent: Entity, height: f32, gap: f32) -> En
             Node {
                 height: px(height),
                 margin: UiRect::top(px(gap)),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::End,
                 ..default()
             },
         ))
@@ -421,11 +368,7 @@ fn choices(commands: &mut Commands, parent: Entity, id: &'static str, height: f3
             sheet::styled(
                 "rule_violation.list",
                 Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
                     margin: UiRect::right(px(super::otui::SCROLL_W)),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -444,7 +387,6 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str, ga
                 "rule_violation.label",
                 Node {
                     margin: UiRect::top(px(gap)),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -453,14 +395,7 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str, ga
     commands.entity(parent).add_child(label);
 }
 pub fn input_node() -> Node {
-    sheet::layout(
-        "rule_violation.input",
-        Node {
-            min_width: px(0.),
-            flex_shrink: 0.,
-            ..default()
-        },
-    )
+    sheet::layout("rule_violation.input", Node::default())
 }
 pub fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, value: &str) {
     let mut text = EditableText::new(value);
@@ -519,9 +454,7 @@ fn option(
                 "rule_violation.option",
                 Node {
                     height: px(if suggestion { 20. } else { 16. }),
-                    flex_shrink: 0.,
                     flex_grow: if suggestion { 1. } else { 0. },
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

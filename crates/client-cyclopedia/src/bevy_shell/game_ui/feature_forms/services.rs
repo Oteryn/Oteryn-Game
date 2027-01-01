@@ -487,14 +487,7 @@ fn fill(
     }
     if let Some([red, green, blue]) = row.colour {
         commands.spawn((
-            sheet::styled(
-                "service.colour",
-                Node {
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("service.colour"),
             BackgroundColor(Color::srgb_u8(red, green, blue)),
             Pickable::IGNORE,
             ChildOf(event.cell),

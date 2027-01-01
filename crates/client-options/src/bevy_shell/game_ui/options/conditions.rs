@@ -74,13 +74,7 @@ fn picture(commands: &mut Commands, line: Entity, skins: &Skins, key: &str, labe
     let holder = commands
         .spawn((
             Name::new(format!("hud.conditions.name.{key}")),
-            sheet::styled_as(
-                "options.conditions.name",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("options.conditions.name", Node::default()),
         ))
         .id();
     if let Some(sentence) = state_sentence(key) {
@@ -111,9 +105,6 @@ fn line(
             sheet::styled(
                 "options.conditions.line",
                 Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     display: Display::Grid,
                     grid_template_columns: vec![
                         GridTrack::flex(1.),
@@ -157,15 +148,7 @@ pub fn build(
     let table = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "options.conditions.table",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("options.conditions.table"),
         ))
         .id();
     commands.entity(parent).add_child(table);
@@ -180,16 +163,7 @@ pub fn build(
     let list = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "options.conditions.list",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("options.conditions.list"),
         ))
         .id();
     commands.entity(table).add_child(list);

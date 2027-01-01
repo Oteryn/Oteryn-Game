@@ -160,7 +160,6 @@ pub(super) fn spawn_parameter_field(commands: &mut Commands, panel: Entity, skin
             sheet::styled(
                 "action_editor.parameter",
                 Node {
-                    width: percent(100.),
                     display: Display::None,
                     ..default()
                 },
@@ -180,13 +179,7 @@ pub(super) fn spawn_parameter_field(commands: &mut Commands, panel: Entity, skin
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(PARAMETER_FIELD as i32),
-            sheet::styled(
-                "action_editor.parameter.input",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("action_editor.parameter.input"),
         ))
         .id();
     commands.entity(frame).add_child(field);
@@ -365,13 +358,7 @@ pub fn project(
             } else {
                 let text = commands
                     .spawn(source::button_caption(&row.name, skins.font.clone()))
-                    .try_insert(sheet::styled(
-                        "action_editor.spell.name",
-                        Node {
-                            overflow: Overflow::clip(),
-                            ..default()
-                        },
-                    ))
+                    .try_insert(sheet::named("action_editor.spell.name"))
                     .id();
                 commands.entity(button).add_child(text);
             }
@@ -404,10 +391,7 @@ fn spell_row(
     commands.entity(button).try_insert(sheet::styled(
         "action_editor.spell",
         Node {
-            width: percent(100.),
             height: px(ROW_HEIGHT),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
             ..default()
         },
     ));
@@ -422,29 +406,12 @@ fn spell_row(
     let picture = commands
         .spawn((
             picture,
-            sheet::styled(
-                "action_editor.spell.picture",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("action_editor.spell.picture"),
             Pickable::IGNORE,
         ))
         .id();
     let words = commands
-        .spawn((
-            sheet::styled(
-                "action_editor.spell.words",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
-            Pickable::IGNORE,
-        ))
+        .spawn((sheet::named("action_editor.spell.words"), Pickable::IGNORE))
         .id();
     for line in [&row.name, &row.words] {
         let line = commands

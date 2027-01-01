@@ -199,15 +199,7 @@ pub fn context(
         .spawn((
             Projection,
             GameModal,
-            sheet::styled(
-                "inventory.menu",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("inventory.menu"),
             GlobalZIndex(148),
         ))
         .add_children(&[opened.scrim, opened.root]);

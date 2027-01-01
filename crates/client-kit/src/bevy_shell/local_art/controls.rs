@@ -304,7 +304,6 @@ fn signs(
                 Node {
                     width: px(size.x),
                     height: px(size.y),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),

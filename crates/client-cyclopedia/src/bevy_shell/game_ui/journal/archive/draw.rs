@@ -45,11 +45,6 @@ fn section(commands: &mut Commands, skin: &Skins, parent: Entity, title: &str) -
             sheet::styled(
                 "archive.section",
                 Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
                     row_gap: px(GAP),
                     ..default()
                 },
@@ -57,19 +52,7 @@ fn section(commands: &mut Commands, skin: &Skins, parent: Entity, title: &str) -
             ChildOf(parent),
         ))
         .id();
-    let head = node(
-        commands,
-        area,
-        sheet::styled(
-            "archive.section.head",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let head = node(commands, area, sheet::named("archive.section.head"));
     text(commands, skin, head, labels::caption(title), 192);
     area
 }
@@ -81,11 +64,8 @@ fn line(commands: &mut Commands, parent: Entity) -> Entity {
         sheet::styled(
             "archive.line",
             Node {
-                width: percent(100.),
                 min_height: px(ROW),
-                flex_shrink: 0.,
                 column_gap: px(GAP),
-                align_items: AlignItems::Center,
                 ..default()
             },
         ),
@@ -131,20 +111,7 @@ pub fn build(
         order: 2,
         modal: true,
     });
-    let content = node(
-        commands,
-        window.body,
-        sheet::styled(
-            "archive.content",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let content = node(commands, window.body, sheet::named("archive.content"));
     let column = |width: Val, grow: f32| Node {
         width,
         flex_grow: grow,
@@ -211,22 +178,7 @@ pub fn build(
 
     let shown = section(commands, skin, right, "Spell / Rune Information");
     let details = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "archive.details",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(shown),
-        ))
+        .spawn((ScrollArea, sheet::named("archive.details"), ChildOf(shown)))
         .id();
     let boxes = line(commands, right);
     let button = widgets::action(
@@ -309,20 +261,7 @@ pub fn build(
 
 /// A line of the spell list.
 pub(super) fn row(commands: &mut Commands, skin: &Skins, cell: Entity, name: &str) {
-    let area = node(
-        commands,
-        cell,
-        sheet::styled(
-            "archive.spell",
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    );
+    let area = node(commands, cell, sheet::named("archive.spell"));
     commands.entity(area).try_insert(Pickable::IGNORE);
     commands
         .spawn((
@@ -340,81 +279,26 @@ pub(super) fn detail(
     detail: Option<&Detail>,
 ) {
     let Some(detail) = detail else {
-        let middle = node(
-            commands,
-            area,
-            sheet::styled(
-                "archive.hint",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-        );
+        let middle = node(commands, area, sheet::named("archive.hint"));
         let hint = labels::caption("select a spell to view detailed information.");
         text(commands, skin, middle, hint, 144);
         return;
     };
-    let head = node(
-        commands,
-        area,
-        sheet::styled(
-            "archive.detail.head",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
-    );
+    let head = node(commands, area, sheet::named("archive.detail.head"));
     if let Some(cell) = detail.icon {
         commands.spawn((
             spell_art::image(assets, cell),
-            sheet::styled(
-                "archive.icon",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("archive.icon"),
             ChildOf(head),
         ));
     }
-    let names = node(
-        commands,
-        head,
-        sheet::styled(
-            "archive.detail.names",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let names = node(commands, head, sheet::named("archive.detail.names"));
     text(commands, skin, names, &detail.name, 246);
     if !detail.words.is_empty() {
         text(commands, skin, names, &format!("'{}'", detail.words), 192);
     }
     for (title, value) in &detail.rows {
-        let row = node(
-            commands,
-            area,
-            sheet::styled(
-                "archive.detail.row",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        );
+        let row = node(commands, area, sheet::named("archive.detail.row"));
         let caption = text(
             commands,
             skin,
@@ -422,33 +306,18 @@ pub(super) fn detail(
             &format!("{}:", labels::caption(title)),
             144,
         );
-        commands.entity(caption).try_insert(sheet::styled(
-            "archive.detail.caption",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ));
+        commands
+            .entity(caption)
+            .try_insert(sheet::named("archive.detail.caption"));
         let value = text(commands, skin, row, value, 192);
-        commands.entity(value).try_insert(sheet::styled(
-            "archive.detail.value",
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                ..default()
-            },
-        ));
+        commands
+            .entity(value)
+            .try_insert(sheet::named("archive.detail.value"));
     }
     if !detail.note.is_empty() {
         let note = text(commands, skin, area, &detail.note, 192);
-        commands.entity(note).try_insert(sheet::styled(
-            "archive.detail.note",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ));
+        commands
+            .entity(note)
+            .try_insert(sheet::named("archive.detail.note"));
     }
 }

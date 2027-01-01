@@ -442,17 +442,7 @@ pub fn project(
             Root,
             super::super::GameModal,
             GlobalZIndex(150),
-            sheet::styled(
-                "item_bulk.overlay",
-                Node {
-                    width: percent(100.),
-                    height: percent(100.),
-                    position_type: PositionType::Absolute,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("item_bulk.overlay"),
             sheet::background("item_bulk.overlay"),
         ))
         .id();
@@ -464,16 +454,7 @@ pub fn project(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "item_bulk.panel",
-                Node {
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("item_bulk.panel"),
         ))
         .id();
     commands.entity(overlay).add_child(panel);

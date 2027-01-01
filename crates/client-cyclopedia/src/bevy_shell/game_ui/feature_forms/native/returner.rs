@@ -36,18 +36,7 @@ fn build(body: &mut Body, page: Entity) {
         .entity(line)
         .entry::<Node>()
         .and_modify(|mut node| node.flex_wrap = FlexWrap::NoWrap);
-    let slot = body.node(
-        line,
-        sheet::styled(
-            "returner.reward",
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let slot = body.node(line, sheet::named("returner.reward"));
     body.commands
         .entity(slot)
         .try_insert(source::frame(body.skin.inset.clone(), [1.; 4]));

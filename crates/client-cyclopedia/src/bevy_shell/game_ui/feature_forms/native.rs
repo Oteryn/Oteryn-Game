@@ -391,15 +391,7 @@ fn fill_row(
     };
     let line = commands
         .spawn((
-            sheet::styled(
-                "native_form.row",
-                Node {
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("native_form.row"),
             Pickable::IGNORE,
             ChildOf(event.cell),
         ))
@@ -417,8 +409,6 @@ fn fill_row(
                         flex_grow: if *width > 0. { 0. } else { 1. },
                         flex_basis: if *width > 0. { Val::Auto } else { px(0.) },
                         flex_shrink: if *width > 0. { 0. } else { 1. },
-                        min_width: px(0.),
-                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ),
@@ -590,9 +580,6 @@ impl Body<'_, '_, '_> {
                 "native_form.line",
                 Node {
                     column_gap: px(gap),
-                    align_items: AlignItems::Center,
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -609,9 +596,7 @@ impl Body<'_, '_, '_> {
                     width: if width > 0. { px(width) } else { Val::Auto },
                     flex_grow: if width > 0. { 0. } else { 1. },
                     flex_shrink: if width > 0. { 0. } else { 1. },
-                    min_width: px(0.),
                     margin: UiRect::left(px(indent)),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -800,14 +785,7 @@ impl Body<'_, '_, '_> {
                 TextColor(source::TEXT_COLOR),
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
-                sheet::styled(
-                    "native_form.field",
-                    Node {
-                        width,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::styled("native_form.field", Node { width, ..default() }),
                 source::frame(self.skin.inset.clone(), [1.; 4]),
                 ChildOf(parent),
             ))
@@ -821,10 +799,7 @@ impl Body<'_, '_, '_> {
             sheet::styled(
                 "native_form.list",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -878,7 +853,6 @@ impl Body<'_, '_, '_> {
                 Node {
                     width: px(size),
                     height: px(size),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -914,14 +888,7 @@ impl Body<'_, '_, '_> {
 
     pub fn rule(&mut self, parent: Entity) {
         self.commands.spawn((
-            sheet::styled(
-                "native_form.groove",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("native_form.groove"),
             sheet::background("native_form.groove"),
             Dress::Groove,
             ChildOf(parent),
@@ -935,28 +902,16 @@ impl Body<'_, '_, '_> {
             sheet::styled(
                 "native_form.status",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
         );
         self.commands.entity(place).try_insert(ScrollArea);
         let summary = self.label(place, self.text);
-        self.commands.entity(summary).try_insert((
-            Summary,
-            sheet::styled(
-                "native_form.summary",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ));
+        self.commands
+            .entity(summary)
+            .try_insert((Summary, sheet::named("native_form.summary")));
     }
 
     /// The line at the bottom: the buttons no part of the body has placed, and Close.

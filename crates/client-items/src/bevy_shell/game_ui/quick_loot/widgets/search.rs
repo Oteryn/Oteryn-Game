@@ -31,15 +31,7 @@ fn field(text: &str) -> EditableText {
 pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity, typed: &Typed) {
     let line = row_node(commands, parent);
     commands.entity(line).try_insert((
-        sheet::styled(
-            "quick_loot.search_box",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ),
+        sheet::named("quick_loot.search_box"),
         sheet::border_color("quick_loot.search_box"),
         sheet::background("quick_loot.search_box"),
     ));
@@ -54,14 +46,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity, type
             TextColor(source::TEXT_COLOR),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
-            sheet::styled(
-                "quick_loot.search",
-                Node {
-                    flex_basis: px(0.),
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("quick_loot.search"),
         ))
         .id();
     if typed.focused {

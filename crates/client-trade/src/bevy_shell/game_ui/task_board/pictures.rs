@@ -77,18 +77,7 @@ pub(super) fn beside(
         return content(commands, parent);
     };
     let line = commands
-        .spawn((
-            sheet::styled(
-                "task_board.beside",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("task_board.beside"), ChildOf(parent)))
         .id();
     if mark.first {
         parts::exact(commands, skins, line, mark.picture);
@@ -160,16 +149,7 @@ pub(super) fn creature(
         return picture(commands, skins, card, shown, edge);
     }
     let place = commands
-        .spawn((
-            sheet::styled(
-                "task_board.picture.known",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(card),
-        ))
+        .spawn((sheet::named("task_board.picture.known"), ChildOf(card)))
         .id();
     picture(commands, skins, place, shown, edge);
     let right = UiRect {

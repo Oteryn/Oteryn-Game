@@ -66,11 +66,6 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                 "channels.overlay",
                 Node {
                     display: Display::None,
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ),
@@ -88,9 +83,6 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                 Node {
                     width: px(width),
                     height: px(height),
-                    max_width: percent(100.),
-                    max_height: percent(100.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -117,7 +109,6 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             sheet::styled(
                 "channels.list_frame",
                 Node {
-                    width: percent(100.),
                     height: px(LIST_HEIGHT),
                     ..default()
                 },
@@ -132,10 +123,7 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             sheet::styled(
                 "channelList",
                 Node {
-                    flex_grow: 1.,
                     margin: UiRect::right(px(super::super::otui::SCROLL_W)),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -170,9 +158,7 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             sheet::styled(
                 "openPrivateChannelWith",
                 Node {
-                    width: percent(100.),
                     height: px(super::super::otui::CHANNEL_SIZES[1]),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -185,18 +171,7 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
         .id();
-    let footer = commands
-        .spawn(sheet::styled(
-            "channels.footer",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                margin: UiRect::top(Val::Auto),
-                justify_content: JustifyContent::End,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("channels.footer")).id();
     let open = commands
         .spawn((
             source::button(skins.buttons.clone(), FOOTER_BUTTON),
@@ -452,10 +427,6 @@ fn project(
                         "channels.entry",
                         Node {
                             height: px(ROW),
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            align_items: AlignItems::Center,
-                            overflow: Overflow::clip(),
                             ..default()
                         },
                     ),

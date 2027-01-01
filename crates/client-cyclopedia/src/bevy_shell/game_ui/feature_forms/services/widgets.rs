@@ -74,10 +74,6 @@ impl Body<'_, '_, '_> {
             sheet::styled(
                 "service.row",
                 Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_wrap: FlexWrap::Wrap,
-                    align_items: AlignItems::Center,
                     column_gap: px(GAP),
                     row_gap: px(GAP),
                     ..default()
@@ -88,17 +84,7 @@ impl Body<'_, '_, '_> {
 
     /// Columns of a window, one for each share of its width.
     pub fn columns<const N: usize>(&mut self, shares: [f32; N]) -> [Entity; N] {
-        let row = self.node(
-            self.panel,
-            sheet::styled(
-                "service.columns",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        );
+        let row = self.node(self.panel, sheet::named("service.columns"));
         shares.map(|share| {
             self.node(
                 row,
@@ -106,9 +92,6 @@ impl Body<'_, '_, '_> {
                     "service.column",
                     Node {
                         flex_grow: share,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        flex_direction: FlexDirection::Column,
                         row_gap: px(GAP),
                         ..default()
                     },
@@ -125,17 +108,9 @@ impl Body<'_, '_, '_> {
                 ChildOf(parent),
             ))
             .id();
-        self.commands.entity(text).try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "service.text",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ));
+        self.commands
+            .entity(text)
+            .try_insert((TextLayout::default(), sheet::named("service.text")));
         text
     }
 
@@ -176,9 +151,7 @@ impl Body<'_, '_, '_> {
                 sheet::styled(
                     "service.log",
                     Node {
-                        width: percent(100.),
                         height: px(height),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -190,18 +163,7 @@ impl Body<'_, '_, '_> {
             .commands
             .spawn((
                 ScrollArea,
-                sheet::styled(
-                    "service.log.scroll",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        height: percent(100.),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("service.log.scroll"),
                 ChildOf(frame),
             ))
             .id();
@@ -237,10 +199,7 @@ impl Body<'_, '_, '_> {
             sheet::styled(
                 "service.list",
                 Node {
-                    width: percent(100.),
                     height: px(height),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -288,14 +247,7 @@ impl Body<'_, '_, '_> {
             TextColor(source::TEXT_COLOR),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
-            sheet::styled(
-                "service.field",
-                Node {
-                    width,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::styled("service.field", Node { width, ..default() }),
             source::frame(self.skin.inset.clone(), [1.; 4]),
             ChildOf(parent),
         ));
@@ -348,16 +300,7 @@ impl Body<'_, '_, '_> {
     pub fn portrait(&mut self, parent: Entity) {
         self.commands.spawn((
             Portrait,
-            sheet::styled(
-                "service.portrait",
-                Node {
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("service.portrait"),
             source::frame(self.skin.inset.clone(), [1.; 4]),
             ChildOf(parent),
         ));
@@ -366,14 +309,7 @@ impl Body<'_, '_, '_> {
     /// The groove between two parts of the window.
     pub fn rule(&mut self) {
         self.commands.spawn((
-            sheet::styled(
-                "service.groove",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("service.groove"),
             sheet::background("service.groove"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
             ChildOf(self.panel),
@@ -405,8 +341,6 @@ pub fn cell(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str, 
                     flex_grow: if rest { 1. } else { 0. },
                     flex_basis: if rest { px(0.) } else { Val::Auto },
                     flex_shrink: if rest { 1. } else { 0. },
-                    min_width: px(0.),
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),

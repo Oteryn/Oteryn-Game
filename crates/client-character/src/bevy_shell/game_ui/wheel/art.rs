@@ -197,18 +197,7 @@ pub(super) fn priced(
     parent: Entity,
     picture: LocalPicture,
 ) -> Entity {
-    let line = shell::group(
-        commands,
-        parent,
-        sheet::styled(
-            "wheel.priced",
-            Node {
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let line = shell::group(commands, parent, sheet::named("wheel.priced"));
     parts::icon(commands, skins, line, picture, 12.);
     line
 }

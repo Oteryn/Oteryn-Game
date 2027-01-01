@@ -32,13 +32,7 @@ impl Gallery {
         {
             let label = commands
                 .spawn(source::button_caption(title, skin.font.clone()))
-                .try_insert(sheet::styled(
-                    "outfit.preview.title",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ))
+                .try_insert(sheet::named("outfit.preview.title"))
                 .id();
             commands.entity(picture).add_child(label);
         }
@@ -177,15 +171,7 @@ pub(super) fn build(
         );
     }
     if gallery.model.owned_selected && gallery.model.page.is_some() {
-        let filters = commands
-            .spawn(sheet::styled(
-                "outfit.gallery.sources",
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ))
-            .id();
+        let filters = commands.spawn(sheet::named("outfit.gallery.sources")).id();
         commands.entity(root).add_child(filters);
         for (source, name) in GalleryModel::source_filters() {
             let label = if gallery.model.outfit_source == source {

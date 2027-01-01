@@ -28,16 +28,7 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
     text: Option<&str>,
 ) -> Entity {
     let row = commands
-        .spawn((
-            sheet::styled(
-                "bestiary.kills",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("bestiary.kills"), ChildOf(parent)))
         .id();
     let done = kills >= goals[2];
     for (goal, share) in goals.into_iter().zip(shares(kills, goals)) {
@@ -50,7 +41,6 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
                     Node {
                         width: px(size.x),
                         height: px(size.y),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -66,7 +56,6 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
                     "bestiary.bar.fill",
                     Node {
                         width: px(width),
-                        height: percent(100.),
                         ..default()
                     },
                 ),
@@ -80,17 +69,7 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
     if let Some(text) = text {
         let over = commands
             .spawn((
-                sheet::styled(
-                    "bestiary.bar.text",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::named("bestiary.bar.text"),
                 Pickable::IGNORE,
                 ChildOf(row),
             ))

@@ -34,15 +34,9 @@ pub fn setup(
     children: Query<&Children>,
     live: Option<Res<window_tree::Live>>,
 ) {
-    commands.entity(regions.vitals).try_insert(sheet::styled(
-        "vitals",
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-    ));
+    commands
+        .entity(regions.vitals)
+        .try_insert(sheet::named("vitals"));
     commands
         .entity(regions.vitals)
         .try_insert((sheet::background("vitals"), sheet::border_color("vitals")));
@@ -52,10 +46,7 @@ pub fn setup(
             .spawn(sheet::styled(
                 "vitals.line",
                 Node {
-                    width: percent(100.),
                     height: px(STATUS_ICON.y),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ))
@@ -67,9 +58,7 @@ pub fn setup(
             sheet::styled(
                 "vitals.grid",
                 Node {
-                    width: percent(100.),
                     display: Display::Grid,
-                    flex_shrink: 0.,
                     grid_template_columns: vec![GridTrack::flex(1.)],
                     // 12 px rows centred at y=12 and y=26.
                     height: px(otui::VITAL_H),
@@ -130,9 +119,6 @@ pub fn setup(
                             right: px(otui::BAR_RIGHT),
                             ..default()
                         },
-                        flex_grow: 1.,
-                        flex_shrink: 1.,
-                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ),
@@ -148,8 +134,6 @@ pub fn setup(
                     "vitals.bar.fill",
                     Node {
                         border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
-                        position_type: PositionType::Absolute,
-                        width: percent(0.),
                         ..default()
                     },
                 ),
@@ -167,7 +151,6 @@ pub fn setup(
                     "vitals.bar.value",
                     Node {
                         width: px(STATUS_VALUE),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -189,9 +172,6 @@ pub fn setup(
                 "vitals.resources",
                 Node {
                     display: Display::None,
-                    width: percent(100.),
-                    overflow: Overflow::clip(),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -242,13 +222,7 @@ pub fn setup(
             .spawn((
                 InfoText::Status,
                 source::text("", font.clone()),
-                sheet::styled(
-                    "hud.status_text",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
+                sheet::named("hud.status_text"),
                 GlobalZIndex(5),
             ))
             .try_insert((TextColor(Color::srgb(1., 1., 0.6)), TextLayout::default()))
@@ -350,10 +324,7 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
         .try_insert(sheet::styled(
             "equipment.backdrop",
             Node {
-                width: percent(100.),
                 min_height: px(INVENTORY_HEIGHT),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 padding: UiRect {
                     left: px(3.),
                     right: px(COMBAT_COLUMN + 7. - SIDE_INSET),
@@ -368,12 +339,10 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
             sheet::styled(
                 "Combat controls",
                 Node {
-                    position_type: PositionType::Absolute,
                     right: px(7. - SIDE_INSET),
                     top: px(POSTURE_TOP),
                     height: px(INVENTORY_HEIGHT - POSTURE_TOP),
                     width: px(COMBAT_COLUMN),
-                    flex_direction: FlexDirection::Column,
                     row_gap: px(POSTURE_GAP),
                     ..default()
                 },

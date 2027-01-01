@@ -17,9 +17,6 @@ pub fn setup(
             sheet::styled(
                 "hud.root",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
                     display: Display::None,
                     ..default()
                 },
@@ -28,23 +25,11 @@ pub fn setup(
         ))
         .id();
     // Left sidebar | centre | right sidebars, every column the full window height.
-    let main = commands
-        .spawn(sheet::styled(
-            "hud.main",
-            Node {
-                flex_grow: 1.,
-                height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let main = commands.spawn(sheet::named("hud.main")).id();
     let map_row = commands
         .spawn(sheet::styled(
             "hud.map_row",
             Node {
-                width: percent(100.),
-                flex_grow: 1.,
                 // The slots of the side bars take the row's height and never ask for more.
                 flex_basis: px(0.),
                 ..default()
@@ -54,49 +39,18 @@ pub fn setup(
     let status_bar = region(&mut commands);
     // The world camera draws under this node, so the node has no background of its own.
     let world = commands
-        .spawn((
-            WorldRegion,
-            sheet::styled(
-                "hud.world",
-                Node {
-                    flex_grow: 1.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((WorldRegion, sheet::named("hud.world")))
         .id();
     let bars = commands
         .spawn((
-            sheet::styled(
-                "hud.action_bars",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("hud.action_bars"),
             source::frame(skins.frame.clone(), [2.; 4]),
         ))
         .id();
     let chat = commands
         .spawn((
             source::frame(skins.frame.clone(), [2.; 4]),
-            sheet::styled(
-                "hud.console",
-                Node {
-                    width: percent(100.),
-                    height: px(150.),
-                    min_height: px(90.),
-                    max_height: percent(50.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("hud.console"),
         ))
         .id();
     let column = |commands: &mut Commands, shown: bool| {
@@ -109,9 +63,6 @@ pub fn setup(
                         width: px(SIDEBAR_WIDTH),
                         min_width: px(SIDEBAR_WIDTH),
                         max_width: px(SIDEBAR_WIDTH),
-                        height: percent(100.),
-                        flex_shrink: 0.,
-                        flex_direction: FlexDirection::Column,
                         display: if shown { Display::Flex } else { Display::None },
                         ..default()
                     },
@@ -145,16 +96,7 @@ pub fn setup(
         let pane = commands
             .spawn((
                 hud_panes::WidgetPane,
-                sheet::styled(
-                    "sidebar.widgets",
-                    Node {
-                        width: percent(100.),
-                        flex_grow: 1.,
-                        flex_direction: FlexDirection::Column,
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
-                ),
+                sheet::named("sidebar.widgets"),
                 bevy::ui_widgets::ScrollArea,
             ))
             .id();
@@ -167,14 +109,7 @@ pub fn setup(
                     right: Color::srgb_u8(33, 33, 31),
                     bottom: Color::srgb_u8(33, 33, 31),
                 },
-                sheet::styled(
-                    "hud.sidebar_rest",
-                    Node {
-                        width: percent(100.),
-                        flex_grow: 1.,
-                        ..default()
-                    },
-                ),
+                sheet::named("hud.sidebar_rest"),
             ))
             .id();
         commands.entity(pane).add_child(fill);
@@ -310,15 +245,5 @@ pub fn setup(
 }
 
 pub fn region(commands: &mut Commands) -> Entity {
-    commands
-        .spawn(sheet::styled(
-            "hud.region",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id()
+    commands.spawn(sheet::named("hud.region")).id()
 }

@@ -156,13 +156,10 @@ pub fn setup(
                 sheet::styled(
                     "action_bar.row",
                     Node {
-                        width: percent(100.),
                         min_height: px(SLOT_SIZE),
                         height: px(SLOT_SIZE),
-                        flex_shrink: 0.,
                         column_gap: px(SLOT_GAP),
                         row_gap: px(SLOT_GAP),
-                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ),
@@ -187,10 +184,6 @@ pub fn setup(
                         min_width: px(SLOT_SIZE),
                         height: px(SLOT_SIZE),
                         min_height: px(SLOT_SIZE),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        flex_shrink: 0.,
-                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ))
@@ -206,9 +199,6 @@ pub fn setup(
                     sheet::styled(
                         "action_bar.slot.blank",
                         Node {
-                            position_type: PositionType::Absolute,
-                            left: px(0.),
-                            top: px(0.),
                             width: px(SLOT_SIZE),
                             height: px(SLOT_SIZE),
                             ..default()
@@ -229,7 +219,6 @@ pub fn setup(
                     sheet::styled(
                         "action_bar.slot.icon",
                         Node {
-                            position_type: PositionType::Absolute,
                             width: px(ICON_SIZE),
                             height: px(ICON_SIZE),
                             ..default()
@@ -257,12 +246,9 @@ pub fn setup(
                     sheet::styled(
                         "action_bar.slot.caption",
                         Node {
-                            position_type: PositionType::Absolute,
                             bottom: px(action_style::PARAM_BOTTOM),
                             left: px(action_style::PARAM_LEFT),
                             right: px(action_style::PARAM_RIGHT),
-                            max_width: percent(100.),
-                            max_height: percent(66.),
                             ..default()
                         },
                     ),
@@ -280,7 +266,6 @@ pub fn setup(
                     sheet::styled(
                         "action_bar.slot.hotkey",
                         Node {
-                            position_type: PositionType::Absolute,
                             top: px(action_style::HOTKEY_TOP),
                             right: px(action_style::HOTKEY_RIGHT),
                             ..default()
@@ -296,9 +281,6 @@ pub fn setup(
                     sheet::styled_as(
                         "action_bar.slot.cooldown",
                         Node {
-                            position_type: PositionType::Absolute,
-                            width: percent(100.),
-                            height: percent(100.),
                             display: Display::None,
                             ..default()
                         },
@@ -309,17 +291,7 @@ pub fn setup(
             let seconds = commands
                 .spawn((
                     Pickable::IGNORE,
-                    sheet::styled(
-                        "action_bar.slot.seconds",
-                        Node {
-                            position_type: PositionType::Absolute,
-                            width: percent(100.),
-                            height: percent(100.),
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..default()
-                        },
-                    ),
+                    sheet::named("action_bar.slot.seconds"),
                     children![(
                         SlotSeconds(slot),
                         bevy::ui::widget::TextShadow {
@@ -340,7 +312,6 @@ pub fn setup(
                     sheet::styled_as(
                         "action_bar.unusable",
                         Node {
-                            position_type: PositionType::Absolute,
                             display: Display::None,
                             ..default()
                         },
@@ -360,30 +331,13 @@ pub fn setup(
         commands.entity(bars).add_child(row);
     }
     let cooldown = commands
-        .spawn((
-            CooldownLine,
-            sheet::styled(
-                "action_bar.cooldowns",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((CooldownLine, sheet::named("action_bar.cooldowns")))
         .id();
     let hint = commands
         .spawn((
             ActionHint,
             source::text("", source::font(skins.font.clone(), true)),
-            sheet::styled(
-                "action_bar.hint",
-                Node {
-                    max_height: px(13.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            sheet::named("action_bar.hint"),
         ))
         .id();
     commands

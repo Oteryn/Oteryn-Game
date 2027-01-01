@@ -61,13 +61,7 @@ pub(super) fn refresh_rows(
 fn dialog_text(commands: &mut Commands, skin: &Skin, parent: Entity, text: &str) -> Entity {
     let text = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert(sheet::styled(
-            "channel_switch.text",
-            Node {
-                width: percent(100.),
-                ..default()
-            },
-        ))
+        .insert(sheet::named("channel_switch.text"))
         .id();
     commands.entity(parent).add_child(text);
     text

@@ -40,8 +40,6 @@ fn cell(commands: &mut Commands, parent: Entity, columns: &[Column], index: usiz
                     width: if last { auto() } else { px(width) },
                     flex_grow: if last { 1. } else { 0. },
                     flex_basis: if last { px(0.) } else { auto() },
-                    flex_shrink: 0.,
-                    min_width: px(0.),
                     border: UiRect::left(px(if index == 0 { 0. } else { 1. })),
                     ..default()
                 },
@@ -59,15 +57,7 @@ pub(super) fn row(commands: &mut Commands, skins: &Skins, list: Entity, columns:
             bevy::ui_widgets::Button,
             bevy::picking::hover::Hovered::default(),
             TabIndex(0),
-            sheet::styled(
-                "team_finder.table.row",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.table.row"),
             BackgroundColor(Color::NONE),
             ChildOf(list),
         ))
@@ -135,31 +125,11 @@ pub(super) fn result_list(
         ))
         .id();
     let table = commands
-        .spawn((
-            sheet::styled(
-                "team_finder.table",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(frame),
-        ))
+        .spawn((sheet::named("team_finder.table"), ChildOf(frame)))
         .id();
     let heading = commands
         .spawn((
-            sheet::styled(
-                "team_finder.table.heading",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.table.heading"),
             sheet::background("team_finder.table.heading"),
             ChildOf(table),
         ))
@@ -172,17 +142,7 @@ pub(super) fn result_list(
     let list = commands
         .spawn((
             ScrollArea,
-            sheet::styled(
-                "team_finder.table.rows",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("team_finder.table.rows"),
             ChildOf(table),
         ))
         .id();
@@ -191,13 +151,7 @@ pub(super) fn result_list(
     let status = label(commands, skins, list, "");
     commands.entity(status).try_insert((
         TextLayout::justify(Justify::Center),
-        sheet::styled(
-            "team_finder.table.status",
-            Node {
-                margin: auto().all(),
-                ..default()
-            },
-        ),
+        sheet::named("team_finder.table.status"),
     ));
     (list, status)
 }

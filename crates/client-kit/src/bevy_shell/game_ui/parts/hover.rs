@@ -104,13 +104,7 @@ pub(super) fn present(
         commands
             .spawn((
                 HoverRoot(label.clone()),
-                sheet::styled(
-                    "Hover text",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
+                sheet::named("Hover text"),
                 BackgroundColor(ground),
                 BorderColor::all(edge),
                 style::HINT_LAYER,

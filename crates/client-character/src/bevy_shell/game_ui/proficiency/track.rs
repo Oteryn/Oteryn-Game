@@ -133,9 +133,6 @@ fn project(
                 sheet::styled(
                     "Progress to next weapon level",
                     Node {
-                        position_type: PositionType::Absolute,
-                        left: px(0.),
-                        bottom: px(0.),
                         width: percent(progress as f32),
                         ..default()
                     },

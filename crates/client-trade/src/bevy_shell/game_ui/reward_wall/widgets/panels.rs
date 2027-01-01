@@ -12,29 +12,10 @@ pub(super) const PANEL: f32 = 249.;
 /// The column at the right after the arrow that leads to it.
 pub(super) fn streak_panel(commands: &mut Commands, skin: &Skins, columns: Entity) -> Entity {
     let side = commands
-        .spawn((
-            sheet::styled(
-                "reward_wall.side",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(columns),
-        ))
+        .spawn((sheet::named("reward_wall.side"), ChildOf(columns)))
         .id();
     let gap = commands
-        .spawn((
-            sheet::styled(
-                "reward_wall.streak.arrow",
-                Node {
-                    align_self: AlignSelf::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(side),
-        ))
+        .spawn((sheet::named("reward_wall.streak.arrow"), ChildOf(side)))
         .id();
     arrow(commands, gap, true);
     let streak = section(commands, skin, side);
@@ -68,13 +49,7 @@ pub(super) fn streak_steps(commands: &mut Commands, skin: &Skins, parent: Entity
         let step = commands
             .spawn((
                 Name::new(format!("reward.streak.{level}")),
-                sheet::styled_as(
-                    "reward_wall.streak.step",
-                    Node {
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ),
+                sheet::styled_as("reward_wall.streak.step", Node::default()),
                 BorderColor::all(if active {
                     Color::srgb_u8(185, 149, 82)
                 } else {
@@ -184,29 +159,11 @@ pub(super) fn lower_part(
     control: Control,
 ) -> Entity {
     let lower = commands
-        .spawn((
-            sheet::styled(
-                "reward_wall.lower",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(body),
-        ))
+        .spawn((sheet::named("reward_wall.lower"), ChildOf(body)))
         .id();
     let premium = commands
         .spawn((
-            sheet::styled(
-                "reward_wall.premium_box",
-                Node {
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("reward_wall.premium_box"),
             sheet::border_color("reward_wall.premium_box"),
             ChildOf(lower),
         ))
@@ -239,18 +196,6 @@ pub(super) fn lower_part(
         ),
     );
     commands
-        .spawn((
-            sheet::styled(
-                "reward_wall.detail",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(lower),
-        ))
+        .spawn((sheet::named("reward_wall.detail"), ChildOf(lower)))
         .id()
 }

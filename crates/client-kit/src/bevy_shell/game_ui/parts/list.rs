@@ -105,28 +105,13 @@ pub fn list(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
         .spawn(sheet::styled(
             "part.list.content",
             Node {
-                width: percent(100.),
                 height: px(0.),
-                flex_shrink: 0.,
                 ..default()
             },
         ))
         .id();
     let viewport = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "part.list.viewport",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("part.list.viewport")))
         .add_child(content)
         .id();
     if let Some((window, role)) = spec.remember {
@@ -148,15 +133,7 @@ pub fn list(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
                 pressed: None,
             },
             TabIndex(0),
-            sheet::styled(
-                "part.list",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named("part.list"),
             BackgroundColor(style::GROUND),
             style::sunken(),
             ChildOf(parent),
@@ -227,10 +204,7 @@ pub fn project(
                     sheet::styled(
                         "part.list.cell",
                         Node {
-                            position_type: PositionType::Absolute,
                             display: Display::None,
-                            align_items: AlignItems::Center,
-                            overflow: Overflow::clip(),
                             ..default()
                         },
                     ),

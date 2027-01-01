@@ -40,13 +40,7 @@ pub fn page(
     let text = node(
         commands,
         line,
-        sheet::styled(
-            "charms.text",
-            Node {
-                overflow: Overflow::scroll_y(),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("charms.text", Node { ..column(0.) }),
     );
     commands
         .entity(text)
@@ -75,16 +69,7 @@ pub fn page(
         commands,
         skins,
         body,
-        sheet::styled(
-            "charms.lower",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                ..column(0.)
-            },
-        ),
+        sheet::styled("charms.lower", Node { ..column(0.) }),
     );
     commands.entity(lower).try_insert(Name::new("charms.lower"));
     kinds(commands, skins, lower, charms.minor);
@@ -158,20 +143,7 @@ fn charm_picture(name: &str, ink: Color) -> Picture {
 /// The charm in the frame of its stage.
 fn icon(commands: &mut Commands, skins: &Skins, parent: Entity, name: &str, stage: u8) {
     let edge = EDGES.get(usize::from(stage)).copied().unwrap_or(EDGES[3]);
-    let place = framed(
-        commands,
-        skins,
-        parent,
-        sheet::styled(
-            "charms.icon",
-            Node {
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let place = framed(commands, skins, parent, sheet::named("charms.icon"));
     commands.entity(place).try_insert(BorderColor::all(edge));
     let grade = usize::from(stage).checked_sub(1);
     if let Some(grade) = grade.and_then(|grade| GRADES.get(grade)) {
@@ -204,21 +176,7 @@ fn price(
     ink: Color,
     (hover, picture): (&str, LocalPicture),
 ) {
-    let place = framed(
-        commands,
-        skins,
-        parent,
-        sheet::styled(
-            "charms.price",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let place = framed(commands, skins, parent, sheet::named("charms.price"));
     commands
         .entity(place)
         .try_insert((HoverText(hover.into()), Pickable::default()));
@@ -303,15 +261,7 @@ fn creatures(
         commands,
         skins,
         place,
-        sheet::styled(
-            "charms.creatures.list",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("charms.creatures.list"),
     );
     if let Some((name, _)) = chosen.and_then(|chosen| chosen.assigned.as_ref()) {
         // `creatureWidget:setEnabled(false)`: the creature that has the charm already.
@@ -365,16 +315,7 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         commands,
         skins,
         place,
-        sheet::styled(
-            "charms.selection.picture",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("charms.selection.picture"),
     );
     let Some(chosen) = chosen else {
         return;
@@ -384,15 +325,7 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     } else if let Some(picture) = &chosen.picked {
         parts::picture(commands, skins, frame, picture, 64.);
         // `sprite:setOpacity(0.5)`: only picked, not given the charm yet.
-        let cover = sheet::styled(
-            "charms.selection.cover",
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-        );
+        let cover = sheet::named("charms.selection.cover");
         commands.spawn((
             cover,
             sheet::background("charms.selection.cover"),
@@ -425,13 +358,7 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         let line = node(
             commands,
             place,
-            sheet::styled(
-                "charms.reset.balance",
-                Node {
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..row(0.)
-                },
-            ),
+            sheet::styled("charms.reset.balance", Node { ..row(0.) }),
         );
         commands
             .entity(line)
@@ -452,17 +379,7 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
     }
     let payable = charms.reset_affordable;
     // The button and its price stand at the lower end.
-    node(
-        commands,
-        place,
-        sheet::styled(
-            "charms.reset.space",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-    );
+    node(commands, place, sheet::named("charms.reset.space"));
     button(
         commands,
         skins,
@@ -509,36 +426,8 @@ fn kinds(commands: &mut Commands, skins: &Skins, body: Entity, minor: bool) {
 }
 
 fn tiles(commands: &mut Commands, skins: &Skins, body: Entity, charms: &Charms) {
-    let area = framed(
-        commands,
-        skins,
-        body,
-        sheet::styled(
-            "charms.tiles",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
-    let list = node(
-        commands,
-        area,
-        sheet::styled(
-            "charms.tiles.list",
-            Node {
-                flex_grow: 1.,
-                flex_wrap: FlexWrap::Wrap,
-                align_content: AlignContent::Start,
-                min_width: px(0.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-        ),
-    );
+    let area = framed(commands, skins, body, sheet::named("charms.tiles"));
+    let list = node(commands, area, sheet::named("charms.tiles.list"));
     commands.entity(list).try_insert((
         ScrollArea,
         Pickable::default(),
@@ -555,33 +444,9 @@ fn charm(commands: &mut Commands, skins: &Skins, list: Entity, tile: &CharmTile,
     let act = Some(Act::Charm(tile.id));
     let card = card(commands, skins, list, Vec2::new(148., 93.), act);
     heading(commands, skins, card, &tile.name);
-    let line = node(
-        commands,
-        card,
-        sheet::styled(
-            "charms.tile",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
-        ),
-    );
+    let line = node(commands, card, sheet::named("charms.tile"));
     icon(commands, skins, line, &tile.name, tile.stage);
-    let place = framed(
-        commands,
-        skins,
-        line,
-        sheet::styled(
-            "charms.tile.creature",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let place = framed(commands, skins, line, sheet::named("charms.tile.creature"));
     if let Some(picture) = &tile.creature {
         parts::picture(commands, skins, place, picture, 64.);
     }
@@ -591,12 +456,8 @@ fn charm(commands: &mut Commands, skins: &Skins, list: Entity, tile: &CharmTile,
             sheet::styled(
                 "charms.tile.chosen",
                 Node {
-                    position_type: PositionType::Absolute,
                     // Around the card.
                     left: px(-2.),
-                    top: px(-2.),
-                    right: px(-2.),
-                    bottom: px(-2.),
                     ..default()
                 },
             ),

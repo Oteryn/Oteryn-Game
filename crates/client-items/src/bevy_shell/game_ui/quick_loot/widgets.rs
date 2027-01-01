@@ -113,17 +113,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "quick_loot.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("quick_loot.overlay"),
         ))
         .id();
     let panel = commands
@@ -170,30 +160,10 @@ pub(super) fn render(
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
     }
-    let content = commands
-        .spawn(sheet::styled(
-            "quick_loot.content",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+    let content = commands.spawn(sheet::named("quick_loot.content")).id();
     commands.entity(widgets.panel).add_child(content);
     widgets.content = Some(content);
-    let body = commands
-        .spawn(sheet::styled(
-            "quick_loot.body",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                ..default()
-            },
-        ))
-        .id();
+    let body = commands.spawn(sheet::named("quick_loot.body")).id();
     commands.entity(content).add_child(body);
     let left = pane(commands, body, "quick_loot.left");
     let middle = pane(commands, body, "quick_loot.middle");
@@ -201,15 +171,7 @@ pub(super) fn render(
     let footer = row_node(commands, content);
     commands
         .entity(footer)
-        .try_insert(sheet::styled(
-            "quick_loot.footer",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
+        .try_insert(sheet::named("quick_loot.footer"))
         .try_insert(sheet::border_color("quick_loot.footer"));
     if panel.destinations_selected {
         destinations::header(commands, skins, left, key, panel);
@@ -225,17 +187,7 @@ pub(super) fn render(
             ChildOf(middle),
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("quick_loot", 1),
-            sheet::styled(
-                "quick_loot.page",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("quick_loot.page"),
             sheet::border_color("quick_loot.page"),
         ))
         .id();
@@ -349,18 +301,7 @@ pub(super) fn render(
         );
     }
     let status = commands
-        .spawn((
-            ChildOf(footer),
-            sheet::styled(
-                "quick_loot.status",
-                Node {
-                    flex_basis: px(0.),
-                    flex_grow: 1.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(footer), sheet::named("quick_loot.status")))
         .id();
     if !panel.selected {
         text(
@@ -413,15 +354,7 @@ fn scrolling(commands: &mut Commands, parent: Entity, name: &'static str, index:
     let outer = commands
         .spawn((
             ChildOf(parent),
-            sheet::styled(
-                "quick_loot.list_frame",
-                Node {
-                    width: percent(100.),
-                    flex_basis: px(0.),
-                    flex_grow: 1.,
-                    ..default()
-                },
-            ),
+            sheet::named("quick_loot.list_frame"),
             sheet::border_color("quick_loot.list_frame"),
             BackgroundColor(if index == 0 {
                 Color::srgba_u8(255, 255, 255, 17)
@@ -436,15 +369,7 @@ fn scrolling(commands: &mut Commands, parent: Entity, name: &'static str, index:
             Name::new(name),
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("quick_loot", index),
-            sheet::styled_as(
-                "quick_loot.list",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("quick_loot.list", Node::default()),
         ))
         .id();
     super::super::hud_panes::scroll::spawn(commands, outer, None, target);
@@ -617,31 +542,12 @@ fn gold_pouch_button(
 }
 
 fn column(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(sheet::styled(
-            "quick_loot.column",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let entity = commands.spawn(sheet::named("quick_loot.column")).id();
     commands.entity(parent).add_child(entity);
     entity
 }
 fn row_node(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(sheet::styled(
-            "quick_loot.row",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let entity = commands.spawn(sheet::named("quick_loot.row")).id();
     commands.entity(parent).add_child(entity);
     entity
 }
@@ -651,17 +557,7 @@ fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into
             label_for(&value.into()).to_owned(),
             source::font(skins.font.clone(), false),
         ))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "quick_loot.text",
-                Node {
-                    max_width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("quick_loot.text")))
         .id();
     commands.entity(parent).add_child(entity);
 }
@@ -722,13 +618,7 @@ fn button(
             } else {
                 skins.unchecked.clone()
             }),
-            sheet::styled(
-                "quick_loot.check",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("quick_loot.check"),
         ));
     }
     let text = commands
@@ -801,15 +691,7 @@ fn filter_button(
                 number: definition.to_string(),
                 name: item_facts::label(names, definition).to_lowercase(),
             },
-            sheet::styled_as(
-                "quick_loot.item",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::styled_as("quick_loot.item", Node::default()),
         ));
         let appearance = Some(seen)
             .filter(|seen| *seen != 0)

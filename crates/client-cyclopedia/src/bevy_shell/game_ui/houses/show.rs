@@ -237,17 +237,7 @@ impl HouseWindow {
 
 /// The icons of `house.lua` with their hints: own, to be transferred, a shop.
 fn icons(build: &mut Build, parent: Entity, shown: [bool; 3]) {
-    let row = build.node(
-        parent,
-        sheet::styled(
-            "cyclopedia.houses.icons",
-            Node {
-                margin: UiRect::left(auto()),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let row = build.node(parent, sheet::named("cyclopedia.houses.icons"));
     for (shown, key, hint) in [
         (
             shown[1],
@@ -326,13 +316,7 @@ fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
             view.map,
             caption("No house selected"),
             TEXT,
-            sheet::styled(
-                "cyclopedia.houses.map.empty",
-                Node {
-                    margin: auto().all(),
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia.houses.map.empty"),
         );
     }
     // The chosen house lies over the others.
@@ -355,7 +339,6 @@ fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
             sheet::styled_as(
                 "cyclopedia.houses.entrance",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(place(house.pixel.0, 20, 400., 165.)),
                     top: px(place(house.pixel.1, 50, 300., 189.)),
                     width: px(size),
@@ -394,42 +377,18 @@ pub(super) fn fill(
                 event.cell,
                 caption(text),
                 HEADING,
-                sheet::styled(
-                    "cyclopedia.houses.turn",
-                    Node {
-                        margin: auto().all(),
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia.houses.turn"),
             );
             return;
         }
         None => return,
     };
-    let column = build.node(
-        event.cell,
-        sheet::styled(
-            "cyclopedia.houses.house",
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ),
-    );
+    let column = build.node(event.cell, sheet::named("cyclopedia.houses.house"));
     build.text(
         column,
         &house.name,
         HEADING,
-        sheet::styled(
-            "cyclopedia.houses.house.name",
-            Node {
-                align_self: AlignSelf::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
+        sheet::named("cyclopedia.houses.house.name"),
     );
     let facts = build.row(column, 4.);
     let size = house.size.map(|size| format!("{size} sqm"));
@@ -448,8 +407,6 @@ pub(super) fn fill(
                 "cyclopedia.houses.fact",
                 Node {
                     width: px(width),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
             ),

@@ -60,7 +60,6 @@ pub fn spawn(
                 sheet::styled(
                     "action_bar.dock",
                     Node {
-                        flex_grow: 1.,
                         flex_direction: if dock == BarDock::Bottom {
                             FlexDirection::Column
                         } else {
@@ -256,7 +255,6 @@ pub(super) fn multi_mark(
             sheet::styled(
                 "action_bar.multi",
                 Node {
-                    position_type: PositionType::Absolute,
                     width: px(size.x),
                     height: px(size.y),
                     ..default()

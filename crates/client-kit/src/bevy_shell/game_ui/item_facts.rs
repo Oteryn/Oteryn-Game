@@ -69,13 +69,7 @@ pub fn picture(
                 color: Color::NONE,
                 ..default()
             },
-            sheet::styled(
-                "item.picture",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("item.picture"),
             Pickable::IGNORE,
         ))
         .id();

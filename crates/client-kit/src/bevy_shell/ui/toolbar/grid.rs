@@ -171,10 +171,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
             sheet::styled(
                 "Control buttons",
                 Node {
-                    width: percent(100.),
                     padding: UiRect::horizontal(px(SIDE_INSET)),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::SpaceBetween,
                     ..default()
                 },
             ),
@@ -184,13 +181,9 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         .spawn(sheet::styled(
             "control_buttons.header",
             Node {
-                width: percent(100.),
                 padding: UiRect::horizontal(px(SIDE_INSET)),
                 margin: UiRect::top(px(STORE_TOP)),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::SpaceBetween,
                 height: px(HEADER_HEIGHT),
-                align_items: AlignItems::Center,
                 ..default()
             },
         ))
@@ -237,8 +230,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
                 Node {
                     width: px(LEFT_WIDTH),
                     padding: UiRect::horizontal(px(GRID_INSET)),
-                    flex_shrink: 0.,
-                    align_content: AlignContent::Start,
                     display: Display::Grid,
                     grid_template_columns: RepeatedGridTrack::px(COLUMNS, BUTTON),
                     grid_auto_rows: vec![GridTrack::px(BUTTON)],
@@ -273,7 +264,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
                         "Unused weapon perk",
                         Node {
                             display: Display::None,
-                            position_type: PositionType::Absolute,
                             ..default()
                         },
                     ),
@@ -289,9 +279,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
             "control_buttons.side",
             Node {
                 width: px(RIGHT_WIDTH),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
                 row_gap: px(PITCH - BUTTON),
                 ..default()
             },
@@ -301,7 +288,6 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         .spawn(sheet::styled(
             "control_buttons.pair",
             Node {
-                justify_content: JustifyContent::Center,
                 column_gap: px(PITCH - BUTTON),
                 ..default()
             },
@@ -325,14 +311,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
     commands.entity(right).add_children(&[pair, manage]);
     let divider = commands
         .spawn((
-            sheet::styled(
-                "Toolbar separator",
-                Node {
-                    flex_shrink: 0.,
-                    align_self: AlignSelf::Stretch,
-                    ..default()
-                },
-            ),
+            sheet::named("Toolbar separator"),
             sheet::background("Toolbar separator"),
             sheet::border_color("Toolbar separator"),
             Pickable::IGNORE,
@@ -341,15 +320,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
     commands
         .entity(widget)
         .add_children(&[grid, divider, right]);
-    let controls = commands
-        .spawn(sheet::styled(
-            "control_buttons.menu",
-            Node {
-                flex_direction: FlexDirection::Row,
-                ..default()
-            },
-        ))
-        .id();
+    let controls = commands.spawn(sheet::named("control_buttons.menu")).id();
     for (name, action) in [
         ("Toggle top menu", MenuAction::Toggle),
         ("Zoom in", MenuAction::Zoom(50)),

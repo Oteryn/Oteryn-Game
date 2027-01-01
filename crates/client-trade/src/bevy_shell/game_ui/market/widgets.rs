@@ -30,15 +30,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> (E
             // Tibia Global market: 1000 wide over a 600px content area. At 1024 it still fits.
             crate::bevy_shell::ui::window_layout::window(
                 "market",
-                sheet::layout(
-                    "market.window",
-                    Node {
-                        max_width: percent(100.),
-                        max_height: percent(94.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::layout("market.window", Node::default()),
             ),
         ))
         .id();
@@ -82,19 +74,7 @@ pub(super) fn render(
     let mut search = None;
     if panel.view == MarketView::Browse {
         let content = commands
-            .spawn((
-                sheet::styled(
-                    "market.content",
-                    Node {
-                        width: percent(100.),
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_height: px(0.),
-                        ..default()
-                    },
-                ),
-                ChildOf(root),
-            ))
+            .spawn((sheet::named("market.content"), ChildOf(root)))
             .id();
         let left = spaced(commands, "market.catalogue", content, px(160.), 5.);
         search = Some(catalogue(commands, skin, left, key, panel, state, drafts));
@@ -179,7 +159,6 @@ fn footer(
         .try_insert(sheet::layout(
             "market.funds",
             Node {
-                justify_content: JustifyContent::FlexEnd,
                 ..button_node(130.)
             },
         ));
@@ -275,18 +254,7 @@ fn catalogue(
 ) -> Entity {
     let filter = state.want.as_ref().unwrap_or(&panel.details.filter);
     let categories = commands
-        .spawn((
-            sheet::styled(
-                "market.categories_box",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(left),
-        ))
+        .spawn((sheet::named("market.categories_box"), ChildOf(left)))
         .id();
     // A search covers every category, so none is marked then.
     let category = match &filter.category {
@@ -308,13 +276,9 @@ fn catalogue(
     );
     filters(commands, skin, left, key, panel, filter, drafts);
     let items = label(commands, skin, left, "Items:");
-    commands.entity(items).try_insert(sheet::styled(
-        "market.items_title",
-        Node {
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
+    commands
+        .entity(items)
+        .try_insert(sheet::named("market.items_title"));
     let open = state
         .selected
         .as_ref()
@@ -396,13 +360,7 @@ fn catalogue(
                 .try_insert((
                     Search,
                     // The clear button lies inside the field, at its right end.
-                    sheet::styled(
-                        "market.search",
-                        Node {
-                            width: percent(100.),
-                            ..default()
-                        },
-                    ),
+                    sheet::named("market.search"),
                 ))
                 .observe(typed);
             entity
@@ -418,15 +376,9 @@ fn catalogue(
         "X",
         14.,
     );
-    commands.entity(clear).try_insert(sheet::styled(
-        "market.search.clear",
-        Node {
-            position_type: PositionType::Absolute,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-    ));
+    commands
+        .entity(clear)
+        .try_insert(sheet::named("market.search.clear"));
     search
 }
 
@@ -506,11 +458,7 @@ fn filters(
         // Four equal buttons over the 160 pixels of the column.
         commands.entity(toggle).try_insert(sheet::styled_as(
             "market.toggle",
-            Node {
-                flex_basis: px(0.),
-                flex_grow: 1.,
-                ..button_node(0.)
-            },
+            Node { ..button_node(0.) },
         ));
         check(commands, toggle, checked);
         enable(commands, toggle, usable);
@@ -645,18 +593,7 @@ fn details(
     state: &State,
 ) {
     let page = commands
-        .spawn((
-            sheet::styled(
-                "market.details",
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("market.details"), ChildOf(parent)))
         .id();
     let facts = box_of_lines(commands, skin, page, "Details:", "market.details.item");
     let mut described = false;
@@ -768,17 +705,7 @@ fn box_of_lines(
     // Lines of 13 pixels, 15 from one to the next.
     let lines = commands
         .spawn((
-            sheet::styled(
-                "market.details.lines",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("market.details.lines"),
             bevy::ui_widgets::ScrollArea,
             ChildOf(field),
         ))
@@ -857,18 +784,7 @@ pub(super) fn spaced(
 }
 pub fn line(commands: &mut Commands, parent: Entity) -> Entity {
     commands
-        .spawn((
-            sheet::styled(
-                "market.line",
-                Node {
-                    width: percent(100.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("market.line"), ChildOf(parent)))
         .id()
 }
 /// The two-pixel line between the parts of a window; `margin` adds to the gap above and below.
@@ -877,9 +793,7 @@ pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
         sheet::styled(
             "market.separator",
             Node {
-                width: percent(100.),
                 margin: px(margin).vertical(),
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -891,16 +805,7 @@ pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
 }
 /// Pushes what follows in a line to its right end.
 pub(super) fn gap(commands: &mut Commands, parent: Entity) {
-    commands.spawn((
-        sheet::styled(
-            "market.gap",
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ),
-        ChildOf(parent),
-    ));
+    commands.spawn((sheet::named("market.gap"), ChildOf(parent)));
 }
 pub fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     tables::text(commands, skin, parent, term(value), None)

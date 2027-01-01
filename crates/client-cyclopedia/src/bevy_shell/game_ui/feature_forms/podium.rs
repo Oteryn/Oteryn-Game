@@ -77,14 +77,7 @@ pub(super) fn project(
                 root,
                 artwork: resolved,
             },
-            sheet::styled(
-                "podium.preview",
-                Node {
-                    align_items: AlignItems::Center,
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("podium.preview"),
             ChildOf(stage),
         ))
         .id();

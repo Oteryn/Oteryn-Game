@@ -184,11 +184,6 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             sheet::styled(
                 "action_editor.overlay",
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     display: Display::None,
                     ..default()
                 },
@@ -211,10 +206,6 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
                 "action_editor.multi",
                 Node {
                     width: px(kinds::width(EditorKind::Multi)),
-                    max_width: percent(98.),
-                    max_height: percent(98.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),
@@ -271,7 +262,6 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
                 sheet::styled(
                     "action_editor.field",
                     Node {
-                        width: percent(100.),
                         display: if index == 1 {
                             Display::None
                         } else {
@@ -295,13 +285,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
                 TabIndex(index as i32),
-                sheet::styled(
-                    "action_editor.input",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("action_editor.input"),
             ))
             .id();
         if index == 3 {
@@ -318,17 +302,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             let choices = commands
                 .spawn((
                     catalog::CatalogRoot,
-                    sheet::styled(
-                        "action_editor.spells",
-                        Node {
-                            width: percent(100.),
-                            height: px(92.),
-                            min_height: px(92.),
-                            flex_wrap: FlexWrap::Wrap,
-                            overflow: Overflow::scroll_y(),
-                            ..default()
-                        },
-                    ),
+                    sheet::named("action_editor.spells"),
                     bevy::ui_widgets::ScrollArea,
                 ))
                 .id();
@@ -338,15 +312,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             let objects = commands
                 .spawn((
                     objects::ObjectsRoot,
-                    sheet::styled(
-                        "action_editor.objects",
-                        Node {
-                            width: percent(100.),
-                            flex_wrap: FlexWrap::Wrap,
-                            overflow: Overflow::scroll_y(),
-                            ..default()
-                        },
-                    ),
+                    sheet::named("action_editor.objects"),
                     bevy::ui_widgets::ScrollArea,
                 ))
                 .id();
@@ -359,14 +325,9 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         panel,
         &[EditorKind::Multi, EditorKind::Spell, EditorKind::Action],
     );
-    commands.entity(actions).try_insert(sheet::styled(
-        "action_editor.buttons",
-        Node {
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
+    commands
+        .entity(actions)
+        .try_insert(sheet::named("action_editor.buttons"));
     let footer = kinds::spawn_footer(&mut commands, panel, &skins);
     const MULTI: &[EditorKind] = &[EditorKind::Multi];
     const SPELLS: &[EditorKind] = &[EditorKind::Multi, EditorKind::Spell];

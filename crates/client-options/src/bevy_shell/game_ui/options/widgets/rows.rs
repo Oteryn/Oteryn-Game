@@ -47,11 +47,8 @@ fn row(
             "options.row",
             Node {
                 display: Display::Grid,
-                width: percent(100.),
                 min_height: px(look.height),
-                flex_shrink: 0.,
                 grid_template_columns: columns,
-                align_items: AlignItems::Center,
                 ..default()
             },
         ))
@@ -158,10 +155,7 @@ pub(super) fn number(
             sheet::styled(
                 "options.row.travel",
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
                     right: px(STEP),
-                    height: percent(100.),
                     ..default()
                 },
             ),
@@ -175,7 +169,6 @@ pub(super) fn number(
             sheet::styled(
                 "options.row.thumb",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: percent(
                         SliderRange::new(f32::from(min), f32::from(max))
                             .thumb_position(f32::from(value))
@@ -183,7 +176,6 @@ pub(super) fn number(
                             * 100.,
                     ),
                     width: px(STEP),
-                    height: percent(100.),
                     ..default()
                 },
             ),
@@ -212,8 +204,6 @@ pub(super) fn number(
                     Node {
                         width: px(STEP),
                         height: px(STEP),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
                         ..default()
                     },
                 ),
@@ -307,7 +297,6 @@ pub(super) fn choice(
                     grid_column: GridPlacement::start(2),
                     grid_row: GridPlacement::start(2),
                     display: Display::None,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),

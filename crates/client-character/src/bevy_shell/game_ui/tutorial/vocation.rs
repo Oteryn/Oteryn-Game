@@ -124,18 +124,7 @@ fn project(
     let root = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "Choose your vocation",
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: percent(12.),
-                    left: percent(20.),
-                    max_width: percent(70.),
-                    max_height: percent(86.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("Choose your vocation"),
             GlobalZIndex(150),
         ))
         .id();
@@ -163,15 +152,7 @@ fn project(
             continue;
         };
         let spells = format!("{first} · {second}");
-        let row = commands
-            .spawn(sheet::styled(
-                "tutorial.vocation.row",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
-            .id();
+        let row = commands.spawn(sheet::named("tutorial.vocation.row")).id();
         commands.entity(list).add_child(row);
         for cell in [first_cell, second_cell] {
             let image = commands
@@ -211,17 +192,7 @@ fn project(
             .id();
         commands.entity(button).add_child(caption);
         commands.entity(row).add_child(button);
-        let about = commands
-            .spawn(sheet::styled(
-                "vocation.about",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 1.,
-                    min_width: px(0.),
-                    ..default()
-                },
-            ))
-            .id();
+        let about = commands.spawn(sheet::named("vocation.about")).id();
         commands.entity(row).add_child(about);
         let (role, trained) = role_of(id);
         for line in [role, trained, &spells] {
@@ -271,32 +242,14 @@ fn project(
 /// The list of the offers; it scrolls where the window is not high enough for all five.
 fn offers(commands: &mut Commands, root: Entity, scrolled: ScrollPosition) -> Entity {
     let body = commands
-        .spawn((
-            sheet::styled(
-                "tutorial.vocation.body",
-                Node {
-                    min_height: px(0.),
-                    ..default()
-                },
-            ),
-            ChildOf(root),
-        ))
+        .spawn((sheet::named("tutorial.vocation.body"), ChildOf(root)))
         .id();
     let list = commands
         .spawn((
             ScrollArea,
             scrolled,
             Pickable::default(),
-            sheet::styled(
-                "tutorial.vocation.list",
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ),
+            sheet::named("tutorial.vocation.list"),
             ChildOf(body),
         ))
         .id();

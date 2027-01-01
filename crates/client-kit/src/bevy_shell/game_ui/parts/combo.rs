@@ -132,15 +132,7 @@ impl Opener<'_, '_> {
                 },
                 GameModal,
                 style::MENU_LAYER,
-                sheet::styled(
-                    "Combo box menu",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("Combo box menu"),
             ))
             .observe(outside)
             .id();
@@ -149,7 +141,6 @@ impl Opener<'_, '_> {
                 sheet::styled(
                     "part.combo.menu",
                     Node {
-                        position_type: PositionType::Absolute,
                         left: px(at.x),
                         top: px(top),
                         width: px(size.x),
@@ -167,17 +158,7 @@ impl Opener<'_, '_> {
             .spawn((
                 ScrollArea,
                 ScrollPosition(Vec2::new(0., first as f32 * ENTRY)),
-                sheet::styled(
-                    "part.combo.entries",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        height: percent(100.),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
+                sheet::named("part.combo.entries"),
                 ChildOf(frame),
             ))
             .id();
@@ -192,9 +173,6 @@ impl Opener<'_, '_> {
                         "part.combo.entry",
                         Node {
                             height: px(ENTRY - 2.),
-                            flex_shrink: 0.,
-                            align_items: AlignItems::Center,
-                            overflow: Overflow::clip(),
                             ..default()
                         },
                     ),

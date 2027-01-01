@@ -14,26 +14,14 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
         commands,
         skins,
         line,
-        sheet::styled(
-            "bosstiary.legend",
-            Node {
-                justify_content: JustifyContent::SpaceBetween,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.legend", Node { ..column(0.) }),
     );
     legend(commands, skins, base);
     let base = framed(
         commands,
         skins,
         line,
-        sheet::styled(
-            "bosstiary.filter",
-            Node {
-                justify_content: JustifyContent::SpaceBetween,
-                ..column(0.)
-            },
-        ),
+        sheet::styled("bosstiary.filter", Node { ..column(0.) }),
     );
     commands
         .entity(base)
@@ -53,13 +41,7 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
         let place = node(
             commands,
             kinds,
-            sheet::styled(
-                "bosstiary.filter.type",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..row(0.)
-                },
-            ),
+            sheet::styled("bosstiary.filter.type", Node { ..row(0.) }),
         );
         filter(
             commands,
@@ -74,14 +56,7 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
     let stages = node(
         commands,
         base,
-        sheet::styled(
-            "bosstiary.filter.stages",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row(0.)
-            },
-        ),
+        sheet::styled("bosstiary.filter.stages", Node { ..row(0.) }),
     );
     for (index, text) in [
         caption("No Kills", "Brak zabójstw"),
@@ -148,11 +123,7 @@ pub fn cards(
         sheet::styled(
             "bosstiary.cards",
             Node {
-                width: percent(100.),
                 height: px(2. * otui::BOSS_CARD_H + 5. + 10.),
-                flex_wrap: FlexWrap::Wrap,
-                align_content: AlignContent::Start,
-                flex_shrink: 0.,
                 ..default()
             },
         ),
@@ -171,17 +142,7 @@ pub fn cards(
         kind: Kind::Page { forward },
     };
     let back = button(commands, skins, page.pager, ("<", 20.), turn(false));
-    let place = node(
-        commands,
-        page.pager,
-        sheet::styled(
-            "bosstiary.page",
-            Node {
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ),
-    );
+    let place = node(commands, page.pager, sheet::named("bosstiary.page"));
     let value = format!("{} / {}", gallery.page + 1, gallery.pages);
     label(commands, skins, place, value, GREY);
     let on = button(commands, skins, page.pager, (">", 20.), turn(true));
@@ -218,47 +179,11 @@ fn card(commands: &mut Commands, skins: &Skins, area: Entity, generation: u64, s
         "?".into()
     };
     heading(commands, skins, card, &title);
-    let line = node(
-        commands,
-        card,
-        sheet::styled(
-            "bosstiary.card.picture",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let line = node(commands, card, sheet::named("bosstiary.card.picture"));
     parts::picture(commands, skins, line, &boss.picture(), 64.);
-    let corner = node(
-        commands,
-        line,
-        sheet::styled(
-            "bosstiary.card.type",
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-        ),
-    );
+    let corner = node(commands, line, sheet::named("bosstiary.card.type"));
     type_icon(commands, skins, corner, boss.category);
-    let line = node(
-        commands,
-        card,
-        sheet::styled(
-            "bosstiary.card.track",
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let line = node(commands, card, sheet::named("bosstiary.card.track"));
     let kills = caption("Total Kills", "Zabójstwa");
     label(commands, skins, line, kills, GREY);
     let track = parts::check_box(

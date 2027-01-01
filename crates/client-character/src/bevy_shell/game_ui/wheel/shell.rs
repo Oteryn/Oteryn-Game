@@ -78,17 +78,7 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 order: 2,
                 modal: true,
             },
-            sheet::styled(
-                "wheel.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.overlay"),
         ))
         .id();
     let panel = commands
@@ -100,9 +90,6 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 Node {
                     width: px(super::super::otui::WHEEL[0]),
                     height: px(super::super::otui::WHEEL[1]),
-                    max_width: percent(100.),
-                    max_height: percent(100.),
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -139,10 +126,7 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
             sheet::styled(
                 "wheel.page",
                 Node {
-                    width: percent(100.),
                     height: px(MAIN.y),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll(),
                     ..default()
                 },
             ),
@@ -151,32 +135,8 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
         .id();
     let status = row(commands, "wheel.status", 17.);
     let footer = row(commands, "wheel.footer", 20.);
-    let funds = group(
-        commands,
-        footer,
-        sheet::styled(
-            "wheel.funds",
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    );
-    let buttons = group(
-        commands,
-        footer,
-        sheet::styled(
-            "wheel.buttons",
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    );
+    let funds = group(commands, footer, sheet::named("wheel.funds"));
+    let buttons = group(commands, footer, sheet::named("wheel.buttons"));
     Window {
         root,
         main,
@@ -311,7 +271,6 @@ impl Window {
                     Node {
                         width: px(MAIN.x),
                         height: px(MAIN.y),
-                        flex_shrink: 0.,
                         ..default()
                     },
                 ),
@@ -371,14 +330,7 @@ impl Window {
             // The groove above the footer goes on where the server's word ends.
             commands.spawn((
                 crate::bevy_shell::local_art::skin::Dress::Groove,
-                sheet::styled(
-                    "wheel.separator",
-                    Node {
-                        flex_grow: 1.,
-                        align_self: AlignSelf::FlexStart,
-                        ..default()
-                    },
-                ),
+                sheet::named("wheel.separator"),
                 sheet::border_color("wheel.separator"),
                 sheet::background("wheel.separator"),
                 ChildOf(line),
@@ -420,31 +372,13 @@ impl Window {
                     .spawn((
                         source::frame(skins.inset.clone(), [1.; 4]),
                         HoverText(hint.into()),
-                        sheet::styled(
-                            "wheel.fund",
-                            Node {
-                                flex_shrink: 0.,
-                                justify_content: JustifyContent::SpaceBetween,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                        ),
+                        sheet::named("wheel.fund"),
                         ChildOf(funds),
                     ))
                     .id();
                 label(commands, skins, field, name, Some(DIM));
                 // The amount ends at the right, before its picture.
-                let line = group(
-                    commands,
-                    field,
-                    sheet::styled(
-                        "wheel.fund.amount",
-                        Node {
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ),
-                );
+                let line = group(commands, field, sheet::named("wheel.fund.amount"));
                 label(
                     commands,
                     skins,
@@ -578,8 +512,6 @@ pub(super) fn boxed(
                 Node {
                     width: px(size.x),
                     height: px(size.y),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -588,68 +520,22 @@ pub(super) fn boxed(
         .id();
     let head = commands
         .spawn((
-            sheet::styled(
-                "wheel.box.title",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.box.title"),
             sheet::background("wheel.box.title"),
             ChildOf(frame),
         ))
         .id();
     label(commands, skins, head, title, None);
-    group(
-        commands,
-        frame,
-        sheet::styled(
-            "wheel.box.body",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ),
-    )
+    group(commands, frame, sheet::named("wheel.box.body"))
 }
 
 /// A column that scrolls when its text is longer than the box.
 pub(super) fn scrolling(commands: &mut Commands, parent: Entity) -> Entity {
-    let row = group(
-        commands,
-        parent,
-        sheet::styled(
-            "wheel.scroll.row",
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                ..default()
-            },
-        ),
-    );
+    let row = group(commands, parent, sheet::named("wheel.scroll.row"));
     let area = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "wheel.scroll",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("wheel.scroll"),
             ChildOf(row),
         ))
         .id();

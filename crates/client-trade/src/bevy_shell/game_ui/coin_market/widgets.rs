@@ -11,17 +11,7 @@ pub(super) fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
         .spawn((
             GameModal,
             GlobalZIndex(160),
-            sheet::styled(
-                "coin_market.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("coin_market.overlay"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
         ))
         .id();
@@ -32,15 +22,7 @@ pub(super) fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
                 order: 6,
                 modal: true,
             },
-            sheet::styled(
-                "coin_market.panel",
-                Node {
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("coin_market.panel"),
         ))
         .id();
     commands.entity(root).add_child(frame);
@@ -59,14 +41,7 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("coin_market", 0),
-            sheet::styled(
-                "coin_market.body",
-                Node {
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("coin_market.body"),
         ))
         .id();
     commands.entity(frame).add_child(body);
@@ -109,15 +84,7 @@ pub(super) fn build(
             .id();
         commands.entity(body).add_child(field);
     }
-    let buttons = commands
-        .spawn(sheet::styled(
-            "coin_market.buttons",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let buttons = commands.spawn(sheet::named("coin_market.buttons")).id();
     commands.entity(body).add_child(buttons);
     for (action, caption) in [
         "Book",

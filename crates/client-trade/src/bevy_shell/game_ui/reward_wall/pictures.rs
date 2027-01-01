@@ -38,18 +38,7 @@ pub(super) fn summary(
     streak: Option<u32>,
 ) -> Entity {
     let line = commands
-        .spawn((
-            sheet::styled(
-                "reward_wall.streak.line",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((sheet::named("reward_wall.streak.line"), ChildOf(parent)))
         .id();
     if let Some(streak) = streak {
         let file = match streak {
@@ -68,29 +57,11 @@ pub(super) fn summary(
             ))
             .try_insert((
                 TextLayout::justify(Justify::Center),
-                sheet::styled(
-                    "reward_wall.badge.number",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ),
+                sheet::named("reward_wall.badge.number"),
             ));
     }
     commands
-        .spawn((
-            sheet::styled(
-                "reward_wall.summary",
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    ..default()
-                },
-            ),
-            ChildOf(line),
-        ))
+        .spawn((sheet::named("reward_wall.summary"), ChildOf(line)))
         .id()
 }
 
@@ -106,16 +77,7 @@ pub fn day(
         .spawn((
             Pickable::IGNORE,
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "reward_wall.day_field",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("reward_wall.day_field"),
             ChildOf(column),
         ))
         .id();
@@ -275,14 +237,7 @@ pub(super) fn reward(
     let strip = commands
         .spawn((
             sheet::background("reward_wall.tile.amount"),
-            sheet::styled(
-                "reward_wall.tile.amount",
-                Node {
-                    position_type: PositionType::Absolute,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("reward_wall.tile.amount"),
             ZIndex(1),
             Pickable::IGNORE,
             ChildOf(tile),

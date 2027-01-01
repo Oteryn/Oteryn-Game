@@ -31,10 +31,8 @@ pub fn build(
             sheet::styled(
                 "npc.transcript",
                 Node {
-                    width: percent(100.),
                     // A short talk stands at the bottom of the list.
                     margin: UiRect::top(auto()),
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -43,44 +41,13 @@ pub fn build(
         .observe(menu::open)
         .id();
     commands.entity(transcript_parent).add_child(transcript);
-    let controls = commands
-        .spawn(sheet::styled(
-            "npc.controls",
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let controls = commands.spawn(sheet::named("npc.controls")).id();
     commands.entity(parent).add_child(controls);
     let row = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "npc.keywords",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_x(),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(controls),
-        ))
+        .spawn((ScrollArea, sheet::named("npc.keywords"), ChildOf(controls)))
         .id();
     let keywords = commands
-        .spawn((
-            sheet::styled(
-                "npc.keyword_list",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(row),
-        ))
+        .spawn((sheet::named("npc.keyword_list"), ChildOf(row)))
         .id();
     let repair = word_button(
         commands,
@@ -96,30 +63,12 @@ pub fn build(
     );
     // The words and the chat mode share one line at the bottom, as in the original.
     let input = commands
-        .spawn((
-            sheet::styled(
-                "npc.input",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(controls),
-        ))
+        .spawn((sheet::named("npc.input"), ChildOf(controls)))
         .id();
     let frame = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            sheet::styled(
-                "npc.words",
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named("npc.words"),
             ChildOf(input),
         ))
         .id();
@@ -135,13 +84,7 @@ pub fn build(
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            sheet::styled(
-                "npc.message",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("npc.message"),
         ))
         .id();
     commands.entity(frame).add_child(message);
@@ -172,16 +115,7 @@ pub fn build(
     // Beside the name, where the window has nothing else.
     let progress = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
-        .try_insert((
-            sheet::styled(
-                "npc.progress",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
-            ChildOf(panel),
-        ))
+        .try_insert((sheet::named("npc.progress"), ChildOf(panel)))
         .id();
     Widgets {
         transcript,
@@ -290,15 +224,9 @@ fn word_button(
     word: &str,
 ) -> Entity {
     let entity = button(commands, skin, parent, control, word, 35.);
-    commands.entity(entity).try_insert(sheet::styled(
-        "npc.word_button",
-        Node {
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-    ));
+    commands
+        .entity(entity)
+        .try_insert(sheet::named("npc.word_button"));
     entity
 }
 pub fn button(

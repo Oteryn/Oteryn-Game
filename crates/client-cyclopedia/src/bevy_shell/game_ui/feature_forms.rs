@@ -412,17 +412,7 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                 order: 3,
                 modal: true,
             },
-            sheet::styled(
-                "feature_form.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("feature_form.overlay"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
         ))
         .id();
@@ -445,8 +435,6 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                     } else {
                         Val::Auto
                     },
-                    max_width: percent(96.),
-                    max_height: percent(94.),
                     padding: if native.is_some() {
                         native::PADDING
                     } else if communication {
@@ -464,7 +452,6 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                             right: px(12.),
                         }
                     },
-                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
             ),
@@ -492,18 +479,7 @@ fn build(
 ) -> (Entity, Entity) {
     let (root, panel) = match layout.host {
         Host::TitlesTab(parent) => {
-            let panel = commands
-                .spawn(sheet::styled(
-                    "feature_form.page",
-                    Node {
-                        width: percent(100.),
-                        flex_grow: 1.,
-                        min_height: px(0.),
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ))
-                .id();
+            let panel = commands.spawn(sheet::named("feature_form.page")).id();
             commands.entity(parent).add_child(panel);
             (panel, panel)
         }
@@ -525,20 +501,7 @@ fn build(
         return (root, panel);
     }
     let content = commands
-        .spawn((
-            ScrollArea,
-            sheet::styled(
-                "feature_form.content",
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_shrink: 1.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ScrollArea, sheet::named("feature_form.content")))
         .id();
     commands.entity(panel).add_child(content);
     if layout.title == "Communication lists" {
@@ -569,17 +532,9 @@ fn build(
             source::text(text, source::font(skin.font.clone(), false)),
         ))
         .id();
-    commands.entity(summary).try_insert((
-        TextLayout::default(),
-        sheet::styled(
-            "feature_form.summary",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ),
-    ));
+    commands
+        .entity(summary)
+        .try_insert((TextLayout::default(), sheet::named("feature_form.summary")));
     commands.entity(content).add_child(summary);
     let caption = |source: &'static str| {
         if layout.title == "Communication lists" {
@@ -613,27 +568,13 @@ fn build(
                 TextColor(source::TEXT_COLOR),
                 TextLayout::default(),
                 TextCursorStyle::default(),
-                sheet::styled(
-                    "feature_form.field",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
+                sheet::named("feature_form.field"),
                 BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
             ))
             .id();
         commands.entity(content).add_child(field);
     }
-    let footer = commands
-        .spawn(sheet::styled(
-            "feature_form.buttons",
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
-        ))
-        .id();
+    let footer = commands.spawn(sheet::named("feature_form.buttons")).id();
     commands.entity(panel).add_child(footer);
     let actions = layout
         .buttons
@@ -792,13 +733,7 @@ fn hireling_preview(
             .spawn((
                 preview,
                 ImageNode::new(image),
-                sheet::styled(
-                    "hireling.outfit-preview",
-                    Node {
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
+                sheet::named("hireling.outfit-preview"),
             ))
             .id();
         commands.entity(preview.panel).add_child(entity);

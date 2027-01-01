@@ -47,17 +47,7 @@ pub(super) fn project(
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("weekly_results"),
             GlobalZIndex(160),
-            sheet::styled(
-                "weekly_results.overlay",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ),
+            sheet::named("weekly_results.overlay"),
         ))
         .id();
     let frame = commands
@@ -67,14 +57,7 @@ pub(super) fn project(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "task_board.results",
-                Node {
-                    max_width: percent(96.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
+            sheet::named("task_board.results"),
             ChildOf(root),
         ))
         .id();

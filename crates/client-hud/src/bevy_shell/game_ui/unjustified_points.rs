@@ -233,17 +233,7 @@ fn project(
         );
         frame::title(&mut commands, &skins, root, caption, owner.generation());
         let actions = commands
-            .spawn((
-                frame::Below,
-                sheet::styled(
-                    "unjustified.actions",
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ),
-            ))
+            .spawn((frame::Below, sheet::named("unjustified.actions")))
             .id();
         commands.entity(root).add_child(actions);
         let toggle = commands
@@ -271,18 +261,7 @@ fn project(
         commands.entity(content).despawn();
     }
     let content = commands
-        .spawn((
-            frame::Below,
-            sheet::styled(
-                "unjustified.body",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((frame::Below, sheet::named("unjustified.body")))
         .id();
     commands.entity(root).add_child(content);
     state.content = Some(content);
@@ -299,9 +278,6 @@ fn project(
                     } else {
                         Display::Flex
                     },
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
                     ..default()
                 },
             ),
@@ -397,14 +373,7 @@ fn project(
                 );
                 let track = commands
                     .spawn((
-                        sheet::styled(
-                            "unjustified.bar",
-                            Node {
-                                width: percent(100.),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                        ),
+                        sheet::named("unjustified.bar"),
                         sheet::background("unjustified.bar"),
                     ))
                     .id();
@@ -417,7 +386,6 @@ fn project(
                             "unjustified.bar.fill",
                             Node {
                                 width: percent((ratio * 100.) as f32),
-                                height: percent(100.),
                                 ..default()
                             },
                         ),
@@ -444,17 +412,7 @@ fn project(
 fn label(commands: &mut Commands, skins: &Skins, root: Entity, text: &str) -> Entity {
     let child = commands
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            sheet::styled(
-                "unjustified.text",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .try_insert((TextLayout::default(), sheet::named("unjustified.text")))
         .id();
     commands.entity(root).add_child(child);
     child

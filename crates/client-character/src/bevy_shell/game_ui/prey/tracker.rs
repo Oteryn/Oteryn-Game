@@ -101,17 +101,7 @@ pub(super) fn project(
     }
     let bar = title_bar(&mut commands, &skins, root);
     let column = commands
-        .spawn((
-            ChildOf(root),
-            sheet::styled(
-                "prey.tracker.rows",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((ChildOf(root), sheet::named("prey.tracker.rows")))
         .id();
     *body = Some([bar, column]);
     // A locked slot has no row, as in OTClient's tracker.
@@ -221,15 +211,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
     let value = label(commands, skins, line, &text);
     commands.entity(value).try_insert((
         Name::new(format!("prey.tracker.value.{}", slot.slot)),
-        sheet::styled_as(
-            "prey.tracker.value",
-            Node {
-                min_width: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                ..default()
-            },
-        ),
+        sheet::styled_as("prey.tracker.value", Node::default()),
     ));
     parts::icon(commands, skins, line, renewal(slot.option, cards), 6.);
 }

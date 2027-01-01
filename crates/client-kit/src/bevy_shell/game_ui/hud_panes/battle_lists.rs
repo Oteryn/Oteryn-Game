@@ -80,18 +80,7 @@ pub(super) fn body(commands: &mut Commands, body: Entity, list: usize, content: 
             node.overflow = Overflow::clip();
         });
     let filters = commands
-        .spawn((
-            BattleFilterHost(list),
-            sheet::styled(
-                "battle.filters.host",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 1.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((BattleFilterHost(list), sheet::named("battle.filters.host")))
         .id();
     let page = commands
         .spawn((
@@ -105,17 +94,11 @@ pub(super) fn body(commands: &mut Commands, body: Entity, list: usize, content: 
             sheet::styled(
                 "battle.list",
                 Node {
-                    width: percent(100.),
-                    flex_basis: px(22.),
-                    flex_grow: 1.,
-                    flex_shrink: 0.,
                     padding: UiRect {
                         top: px(super::super::otui::BATTLE_FIRST + super::super::otui::BATTLE_TOP),
                         right: px(super::super::otui::SCROLL_W),
                         ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
                     ..default()
                 },
             ),

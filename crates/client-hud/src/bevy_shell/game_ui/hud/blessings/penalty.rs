@@ -32,56 +32,22 @@ pub(super) fn spawn_promotion(commands: &mut Commands, skins: &Skins, part: Enti
 
 pub(super) fn spawn_rules(commands: &mut Commands, skins: &Skins, parent: Entity) {
     let list = commands
-        .spawn((
-            Rules,
-            sheet::styled(
-                "blessings.rules",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
+        .spawn((Rules, sheet::named("blessings.rules"), ChildOf(parent)))
         .id();
     for (index, rule) in general().into_iter().enumerate() {
         let row = commands
-            .spawn((
-                sheet::styled(
-                    "blessings.rules.row",
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
-                ),
-                ChildOf(list),
-            ))
+            .spawn((sheet::named("blessings.rules.row"), ChildOf(list)))
             .id();
         commands.spawn((
             source::text("\u{2022}", source::font(skins.font.clone(), false)),
-            sheet::styled(
-                "blessings.rules.bullet",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
+            sheet::named("blessings.rules.bullet"),
             ChildOf(row),
         ));
         commands
             .spawn((
                 Rule(index),
                 source::text(rule, source::font(skins.font.clone(), false)),
-                sheet::styled(
-                    "blessings.rules.text",
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        ..default()
-                    },
-                ),
+                sheet::named("blessings.rules.text"),
                 ChildOf(row),
             ))
             .try_insert(TextLayout::default());

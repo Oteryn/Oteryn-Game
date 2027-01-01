@@ -120,9 +120,7 @@ pub fn project(
             sheet::styled(
                 "Minimap",
                 Node {
-                    width: percent(100.),
                     height: px(VIEWPORT.y),
-                    flex_shrink: 0.,
                     // The dock already contributes two pixels on each side.
                     margin: UiRect::top(px(otui::MAP_TOP - 2.)),
                     padding: UiRect::left(px(otui::MAP_LEFT - 2.)),
@@ -145,8 +143,6 @@ pub fn project(
                     width: px(VIEWPORT.x),
                     height: px(VIEWPORT.y),
                     border: UiRect::all(px(otui::MAP_BORDER)),
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
                     ..default()
                 },
             ),
@@ -182,7 +178,6 @@ pub fn project(
             sheet::styled(
                 "minimap.map",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: percent(-CROP.x / MAP_INNER.x * 100.),
                     top: percent(-CROP.y / MAP_INNER.y * 100.),
                     width: px(SIZE.x as f32),
@@ -205,13 +200,7 @@ pub fn project(
             ClockLabel,
             UnderMouse,
             source::text("", source::font(skins.font.clone(), true)),
-            sheet::styled(
-                "Minimap clock",
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ),
+            sheet::named("Minimap clock"),
             BackgroundColor(Color::srgba(0., 0., 0., 0.7)),
         ))
         .id();
@@ -221,9 +210,6 @@ pub fn project(
             "minimap.controls",
             Node {
                 width: px(ROSE),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
                 row_gap: px(otui::ROSE_GAP),
                 ..default()
             },
@@ -251,7 +237,6 @@ pub fn project(
                 "Quest mark caption",
                 Node {
                     width: px(SIZE.x as f32),
-                    flex_shrink: 0.,
                     display: Display::None,
                     ..default()
                 },
@@ -261,19 +246,7 @@ pub fn project(
         .id();
     let area = subarea::setup(&mut commands, &skins, generation);
     let sidebar = commands
-        .spawn((
-            Panel,
-            Hovered::default(),
-            sheet::styled(
-                "minimap.panel",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-        ))
+        .spawn((Panel, Hovered::default(), sheet::named("minimap.panel")))
         .add_children(&[panel, area, caption])
         .id();
     commands.entity(regions.minimap).add_child(sidebar);
@@ -394,18 +367,7 @@ fn navigation_controls(
     let floors = strips.and_then(|s| s.floors.as_ref());
     // The rose: its eight points pan five tiles that way and its centre resumes following.
     let rose = art::fixed(commands, &skins.font, "minimap-rose", Vec2::splat(ROSE));
-    let grid = commands
-        .spawn(sheet::styled(
-            "minimap.rose.grid",
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
+    let grid = commands.spawn(sheet::named("minimap.rose.grid")).id();
     commands.entity(rose).add_child(grid);
     // The reset target sits behind the directional buttons where they overlap.
     for (name, action) in [
@@ -514,7 +476,6 @@ fn navigation_controls(
             sheet::styled_as(
                 "minimap.layer",
                 Node {
-                    position_type: PositionType::Absolute,
                     left: px(ROSE),
                     top: px(ROSE + otui::ROSE_GAP),
                     height: px(TRACK),
@@ -527,14 +488,7 @@ fn navigation_controls(
     let knob = commands
         .spawn((
             LayerKnob([0., (TRACK - 5.) / 15.]),
-            sheet::styled(
-                "minimap.layer.knob",
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
+            sheet::named("minimap.layer.knob"),
             BackgroundColor(Color::srgb(0.75, 0.75, 0.75)),
         ))
         .id();
