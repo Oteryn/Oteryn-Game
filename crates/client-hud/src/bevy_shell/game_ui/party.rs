@@ -19,6 +19,7 @@ use oteryn_session::EntityRef;
 pub mod combat;
 pub mod rename;
 mod widgets;
+pub use widgets::Answer;
 #[derive(Resource, Default)]
 struct State {
     generation: u64,

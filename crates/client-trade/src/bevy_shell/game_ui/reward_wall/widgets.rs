@@ -264,13 +264,13 @@ pub(super) fn build(
                 .id();
             pictures::reward(commands, skin, tile, day.free, day.premium);
             // Below the reward: its button while it waits, else what became of the day.
-            if today == Some(number) && collectable(panel) {
+            if today == Some(number) && waits_for_claim(panel) {
                 let claim = Control {
                     kind: Kind::Collect,
                     ..control
                 };
                 let caption = local("Claim", "Odbierz");
-                let open = !preview_only(panel, preview);
+                let open = !preview_only(panel, preview) && collectable(panel);
                 let claim = button(commands, skin, column, claim, caption, open);
                 commands
                     .entity(claim)

@@ -118,8 +118,11 @@ fn preview_only(panel: &DailyRewardPanel, preview: Option<u8>) -> bool {
     })
 }
 fn collectable(panel: &DailyRewardPanel) -> bool {
+    !panel.pending && waits_for_claim(panel)
+}
+/// Whether today's reward was not collected, also while the server is asked.
+fn waits_for_claim(panel: &DailyRewardPanel) -> bool {
     panel.selected
-        && !panel.pending
         && panel
             .wall
             .is_some_and(|wall| wall.claim_enabled && !wall.claimed)

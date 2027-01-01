@@ -12,8 +12,11 @@ pub fn request(panel: &mut Panel, request: Request) -> Option<ServerMechanicComm
     if matches!(request, Request::Permission { action: 6, .. }) {
         panel.permission_requests = None;
     }
+    // An item that is asked again stays on show until the answer.
+    if panel.last_request != Some(request) || !matches!(request, Request::Item(_)) {
+        panel.reply = None;
+    }
     panel.last_request = Some(request);
-    panel.reply = None;
     panel.pending = true;
     panel.feedback = tr!("Waiting for the server").into();
     Some(command)

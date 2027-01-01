@@ -121,7 +121,12 @@ fn an_action_of_the_player_does_not_resize_the_party_window() -> Result {
     click(&mut app, |kind| matches!(kind, Kind::Leave))?;
     app.update();
     assert!(panel(&app)?.busy());
-    assert_eq!(labels(&mut app), before);
+    assert_eq!(labels(&mut app), before - 1, "only the old answer goes");
+    let world = app.world_mut();
+    let row = world
+        .query_filtered::<&Node, With<crate::bevy_shell::game_ui::party::Answer>>()
+        .single(world)?;
+    assert_eq!(row.min_height, px(14.), "its row stays");
     let leave = control_entity(&mut app, |kind| matches!(kind, Kind::Leave))?;
     assert!(app.world().get::<InteractionDisabled>(leave).is_some());
     command(&outbox, &mut commands)?;

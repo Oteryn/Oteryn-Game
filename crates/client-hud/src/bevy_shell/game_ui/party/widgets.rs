@@ -364,17 +364,34 @@ pub(super) fn build(
     if pending && panel.state.is_none() {
         label(commands, skin, root, tr!("Waiting for the server…"));
     }
+    // The row stays without an answer, so that an action does not resize the window.
+    let answer = commands
+        .spawn((
+            Answer,
+            ChildOf(root),
+            Node {
+                width: percent(100.),
+                min_height: px(14.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
     if let Some(feedback) = panel.feedback {
-        label(commands, skin, root, feedback);
+        label(commands, skin, answer, feedback);
     }
     if let Some(feedback) = &panel.server_feedback {
-        label(commands, skin, root, feedback);
+        label(commands, skin, answer, feedback);
     }
     if let Some(feedback) = &panel.refresh_feedback {
-        label(commands, skin, root, feedback);
+        label(commands, skin, answer, feedback);
     }
     root
 }
+/// The row of the server's answer under the party.
+#[derive(Component)]
+pub struct Answer;
 pub fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(sheet::styled(

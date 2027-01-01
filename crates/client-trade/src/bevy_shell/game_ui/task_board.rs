@@ -316,17 +316,21 @@ fn project(
     let market = panel
         .weekly_market_feedback
         .filter(|_| state.tab == Tab::Weekly);
-    // The row stays without an answer, so that a question does not resize the page above it.
+    // The row lies in the gap above the footer, so that no answer resizes the page.
     let answer = commands
         .spawn((
             Answer,
             ChildOf(panes.footer),
             Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                bottom: percent(100.),
+                margin: UiRect::bottom(px(2.)),
                 min_height: px(14.),
                 flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
                 ..default()
             },
+            Pickable::IGNORE,
         ))
         .id();
     for feedback in feedback.into_iter().chain(market) {
