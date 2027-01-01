@@ -23,7 +23,17 @@ fn analyser_settings_come_back_at_the_next_login_of_the_character() -> TestResul
     *field = bevy::text::EditableText::new("800");
     click_caption(&mut app, "Set loot/h target")?;
     click_caption(&mut app, "Loot rate graph")?;
-    click_caption(&mut app, "Close")?;
+    // Other widgets have a "Close" caption, too.
+    let close = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| {
+            (!control.reset && control.tool == Tool::Loot).then_some(entity)
+        })
+        .ok_or("close button")?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
     let configured = |app: &mut App| {
         let world = app.world_mut();
         world.query::<&ConfigField>().iter(world).next().is_some()
