@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::parts::{self, LocalPicture};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::window_drag::DraggableDialog;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
@@ -27,25 +28,20 @@ pub fn build(
     let root = commands
         .spawn((
             DraggableDialog,
-            Name::new("journal.window"),
             TabGroup {
                 order: 2,
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(785.),
-                height: px(637.),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(29.),
-                    ..px(16.).all()
+            sheet::styled(
+                "journal.window",
+                Node {
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(root);
@@ -56,13 +52,15 @@ pub fn build(
         skin.font.clone(),
     );
     let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            column_gap: px(10.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "journal.content",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(root).add_child(content);
     let left = pane(commands, skin, content, ("journal.lines", "Quest Lines"));
@@ -204,20 +202,17 @@ fn pane(
 ) -> Entity {
     let pane = commands
         .spawn((
-            Name::new(name),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                padding: UiRect {
-                    top: px(22.),
-                    ..px(7.).all()
+            sheet::styled(
+                name,
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -240,29 +235,31 @@ fn option(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, kind:
 }
 fn separator(commands: &mut Commands, parent: Entity) {
     commands.spawn((
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            border: UiRect::bottom(px(1.)),
-            flex_shrink: 0.,
-            ..default()
-        },
-        BackgroundColor(Color::srgb_u8(32, 32, 32)),
-        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        sheet::styled(
+            "journal.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::background("journal.separator"),
+        sheet::border_color("journal.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(parent),
     ));
 }
 pub fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
-        .spawn(Node {
-            width: percent(100.),
-            column_gap: px(5.),
-            row_gap: px(5.),
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "journal.row",
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(row);
     row
@@ -271,29 +268,30 @@ fn scroll(commands: &mut Commands, parent: Entity, grow: bool, role: u32) -> Ent
     let scroll = commands
         .spawn((
             ScrollArea,
-            BackgroundColor(Color::srgb_u8(44, 44, 43)),
-            BorderColor::all(Color::srgb_u8(28, 28, 27)),
+            sheet::background("journal.list"),
+            sheet::border_color("journal.list"),
             crate::bevy_shell::game_ui::dialog::RememberScroll("journal", role),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_basis: if grow { px(0.) } else { Val::Auto },
-                flex_grow: if role == 2 {
-                    2.
-                } else if grow {
-                    1.
-                } else {
-                    0.
+            sheet::styled(
+                "journal.list",
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_basis: if grow { px(0.) } else { Val::Auto },
+                    flex_grow: if role == 2 {
+                        2.
+                    } else if grow {
+                        1.
+                    } else {
+                        0.
+                    },
+                    // Tibia's list of missions is 200 high however few there are.
+                    height: if grow { Val::Auto } else { px(200.) },
+                    flex_shrink: 1.,
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                padding: UiRect::axes(px(3.), px(2.)),
-                border: px(1.).all(),
-                // Tibia's list of missions is 200 high however few there are.
-                height: if grow { Val::Auto } else { px(200.) },
-                flex_shrink: 1.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(scroll);
@@ -311,15 +309,15 @@ pub fn rows(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, row
                 Button,
                 TabIndex(0),
                 Action { key, kind },
-                Node {
-                    width: percent(100.),
-                    min_height: px(16.),
-                    padding: UiRect::axes(px(2.), px(1.)),
-                    column_gap: px(2.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "journal.entry",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if row.selected {
                     Color::srgb_u8(88, 85, 75)
                 } else if index % 2 == 1 {
@@ -336,12 +334,14 @@ pub fn rows(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, row
         // The column of the check marks is there in every line.
         let mark = commands
             .spawn((
-                Node {
-                    width: px(14.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "journal.entry.mark",
+                    Node {
+                        flex_shrink: 0.,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
                 ChildOf(button),
             ))
             .id();
@@ -381,16 +381,17 @@ pub fn action(
             source::button(skin.buttons.clone(), width),
             Action { key, kind },
         ))
-        .try_insert(Node {
-            min_width: px(width),
-            max_width: percent(100.),
-            height: px(20.),
-            padding: px(6.).horizontal(),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .try_insert(sheet::styled(
+            "journal.button",
+            Node {
+                min_width: px(width),
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .observe(activate)
         .id();
     if !label.is_empty() {
@@ -416,13 +417,15 @@ fn field(
     let frame = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: px(20.),
-                ..default()
-            },
+            sheet::styled(
+                "journal.field",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let mut editable = EditableText::new(value);
@@ -437,12 +440,13 @@ fn field(
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                height: px(20.),
-                padding: UiRect::axes(px(4.), px(3.)),
-                ..default()
-            },
+            sheet::styled(
+                "journal.field.text",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(frame).add_child(entity);
