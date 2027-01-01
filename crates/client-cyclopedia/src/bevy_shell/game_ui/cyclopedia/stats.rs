@@ -2,7 +2,9 @@
 use super::{
     Control, CyclopediaCharacterPanel, Kind,
     draw::{Draw, grey, value_ink},
-    hints, purchases, rows,
+    hints,
+    live::Live,
+    purchases, rows,
     widgets::{Scene, localized, sized_button},
 };
 use crate::bevy_shell::ui::sheet;
@@ -20,6 +22,7 @@ use oteryn_client_ui::{
     cyclopedia_character as model,
     localization::{Language, current},
 };
+use std::time::{Duration, Instant};
 
 /// The most minutes of stamina and of offline training.
 const STAMINA: u64 = 2520;
@@ -41,6 +44,8 @@ pub(super) struct Facts {
     stamina_rate: Option<u32>,
     /// The lines of the running XP boosts.
     boosts: String,
+    /// The running potions.
+    pub concoctions: Vec<Concoction>,
     /// Purchases of the store summary by label and value.
     pub purchases: Vec<(String, String)>,
     /// The worn items by their slot number; the backpack has none.
@@ -62,6 +67,7 @@ impl Facts {
                 values: [None; 9],
                 stamina_rate: None,
                 boosts: String::new(),
+                concoctions: Vec::new(),
                 purchases: Vec::new(),
                 worn: Vec::new(),
             };
@@ -115,6 +121,7 @@ impl Facts {
             values: link.skill_resource_values(),
             stamina_rate: link.own_stamina_rate(),
             boosts: boosts(link),
+            concoctions: concoctions(link),
             purchases: purchases::read(link, panel),
             skills,
             worn,
@@ -131,6 +138,33 @@ impl Facts {
     }
 }
 
+/// A potion whose effect runs.
+pub(super) struct Concoction {
+    pub item: u32,
+    pub name: &'static str,
+    pub ends: Instant,
+}
+
+/// The running potions; the boosts of experience stand with the experience.
+pub(super) fn concoctions(link: &PlayLink) -> Vec<Concoction> {
+    let potions = link.potion_durations_panel();
+    let Some((snapshot, at)) = potions.snapshot.zip(potions.received_at) else {
+        return Vec::new();
+    };
+    let now = Instant::now();
+    (snapshot.active.iter())
+        .filter(|effect| effect.item_id != 0)
+        .filter_map(|effect| {
+            let ends = at.checked_add(Duration::from_millis(effect.remaining_ms))?;
+            (ends > now).then(|| Concoction {
+                item: effect.item_id,
+                name: oteryn_client_ui::potion_durations::potion_name(effect.item_id),
+                ends,
+            })
+        })
+        .collect()
+}
+
 /// The running store and daily XP boosts with their remaining time.
 fn boosts(link: &PlayLink) -> String {
     let potions = link.potion_durations_panel();
@@ -142,6 +176,36 @@ fn boosts(link: &PlayLink) -> String {
             oteryn_client_ui::daily_boost::xp_boost_lines(&snapshot.active, elapsed)
         })
         .unwrap_or_default()
+}
+
+/// The text of one of `PlayLink::skill_resource_values`.
+pub(super) fn resource(index: usize, values: &[Option<i64>; 9]) -> Option<String> {
+    let value = (*values.get(index)?)?;
+    Some(match index {
+        7 if value < 0 => localized("Unlimited", "Bez limitu").to_owned(),
+        7 => {
+            let seconds = (value + 999) / 1000;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        }
+        8 => format!("{}:{:02}", value / 60, value % 60),
+        _ => signed(value),
+    })
+}
+
+/// A line whose value keeps itself current.
+fn live_pair(
+    draw: &mut Draw,
+    column: Entity,
+    label: impl Into<String>,
+    index: usize,
+    text: String,
+) {
+    let row = draw.node(column, sheet::named("cyclopedia.pair"));
+    draw.text(row, label, super::draw::label_ink());
+    let value = draw.text(row, text, value_ink());
+    draw.commands
+        .entity(value)
+        .try_insert(Live::Resource(index));
 }
 
 fn signed(value: i64) -> String {
@@ -172,7 +236,7 @@ fn gauge(draw: &mut Draw, column: Entity, part: (u64, u64), color: Color, text: 
         .and_modify(|mut node| node.margin.top = px(2. - LINE_GAP));
 }
 
-fn half(draw: &mut Draw, columns: Entity) -> Entity {
+pub(super) fn half(draw: &mut Draw, columns: Entity) -> Entity {
     let column = draw.column(columns, Val::Auto);
     draw.commands
         .entity(column)
@@ -218,6 +282,7 @@ pub(super) fn general(
         let (label, value) = rows::card(card);
         match index {
             0 => {
+                let value = facts.level.map_or(value, |level| level.to_string());
                 draw.pair(left, label, value, value_ink());
                 if let Some(skills) = &facts.skills {
                     let part = (u64::from(skills.level_percent), 10_000);
@@ -226,7 +291,12 @@ pub(super) fn general(
                 }
             }
             1 => {
-                let value = value.parse().map_or(value, comma);
+                // What was gained since the answer counts too.
+                let gained = facts.skills.as_ref().map(|skills| skills.experience);
+                let value = match gained.or_else(|| value.parse().ok()) {
+                    Some(experience) => comma(experience),
+                    None => value,
+                };
                 draw.pair(left, label, value, value_ink());
                 experience(draw, left, control, panel, facts);
             }
@@ -237,8 +307,8 @@ pub(super) fn general(
                 } else {
                     localized("Mana", "Mana")
                 };
-                let value = facts.values[index - 1].map(signed).unwrap_or_default();
-                draw.pair(left, label, value, value_ink());
+                let value = resource(index - 1, &facts.values).unwrap_or_default();
+                live_pair(draw, left, label, index - 1, value);
                 if index == 4 {
                     resources(draw, left, facts);
                 }
@@ -252,7 +322,7 @@ pub(super) fn general(
                     .and_then(|minutes| u64::try_from(minutes).ok())
                     .unwrap_or(u64::from(stats.stamina_minutes));
                 let value = format!("{}:{:02}", minutes / 60, minutes % 60);
-                draw.pair(left, label, value, value_ink());
+                live_pair(draw, left, label, 8, value);
                 gauge(
                     draw,
                     left,
@@ -331,20 +401,9 @@ fn resources(draw: &mut Draw, left: Entity, facts: &Facts) {
         (5, localized("Capacity", "Udźwig")),
         (7, localized("Food", "Jedzenie")),
     ] {
-        let Some(value) = facts.values[index] else {
-            continue;
-        };
-        let value = if index == 7 {
-            if value < 0 {
-                localized("Unlimited", "Bez limitu").to_owned()
-            } else {
-                let seconds = (value + 999) / 1000;
-                format!("{}:{:02}", seconds / 60, seconds % 60)
-            }
-        } else {
-            signed(value)
-        };
-        draw.pair(left, label, value, value_ink());
+        if let Some(value) = resource(index, &facts.values) {
+            live_pair(draw, left, label, index, value);
+        }
     }
 }
 

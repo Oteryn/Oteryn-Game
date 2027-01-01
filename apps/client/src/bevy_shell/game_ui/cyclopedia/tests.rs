@@ -810,6 +810,8 @@ mod achievement_sort_cases;
 mod dye_cases;
 #[path = "fight_row_cases.rs"]
 mod fight_row_cases;
+#[path = "live_cases.rs"]
+mod live_cases;
 #[path = "purchase_cases.rs"]
 mod purchase_cases;
 

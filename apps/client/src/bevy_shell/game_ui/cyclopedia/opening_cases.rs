@@ -553,11 +553,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             tokio::task::yield_now().await;
         }
         app.update();
-        assert!(
-            texts(app)
-                .iter()
-                .any(|row| row.contains("Critical Chance: 12.3000%"))
-        );
+        assert!(texts(app).iter().any(|row| row.contains("Chance: + 12.3%")));
         Ok(())
     })
 }

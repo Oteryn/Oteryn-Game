@@ -24,9 +24,9 @@ fn tabs() -> impl Iterator<Item = Tab> {
 fn line(tab: Tab) -> &'static str {
     match tab {
         Tab::General => "Experience: 987,654",
-        Tab::Character(CharacterTab::Offence) => "Critical Chance: 12.3000%",
-        Tab::Character(CharacterTab::Defence) => "Armor: 37 ",
-        Tab::Character(CharacterTab::Misc) => "Momentum: 4.5600%",
+        Tab::Character(CharacterTab::Offence) => "Chance: + 12.3%",
+        Tab::Character(CharacterTab::Defence) => "Armor Value: 37",
+        Tab::Character(CharacterTab::Misc) => "Momentum: + 4.56%",
         Tab::Character(CharacterTab::RecentDeaths) => "Died at Level 41 by Dragon",
         Tab::Character(CharacterTab::RecentPvpKills) => "Fallen Rival",
         Tab::Character(CharacterTab::Achievements) => "First Discovery | Grade 1",

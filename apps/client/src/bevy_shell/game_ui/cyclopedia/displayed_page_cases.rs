@@ -33,11 +33,8 @@ fn cyclopedia_render_model_never_shows_previous_tab_rows_under_selection() -> Te
             .map_err(|e| format!("{e:?}"))?;
         response(&outbox, offence.clone());
         app.update();
-        let offence_visible = |app: &mut App| {
-            texts(app)
-                .iter()
-                .any(|row| row.contains("Critical Chance: 12.3000%"))
-        };
+        let offence_visible =
+            |app: &mut App| texts(app).iter().any(|row| row.contains("Chance: + 12.3%"));
         assert!(offence_visible(&mut app));
         click(&mut app, Kind::Refresh)?;
         command(&outbox, &mut commands)?;

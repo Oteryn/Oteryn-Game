@@ -1,14 +1,17 @@
 //! Character Cyclopedia over the retained capability-199 owner and confirmed rows.
 mod achievements;
 pub mod artwork;
+mod combat;
 mod draw;
 mod hints;
 mod holdings;
 mod inspect;
+mod live;
 mod purchases;
 mod rows;
 mod side;
 mod stats;
+mod tab;
 mod widgets;
 use super::{
     super::{
@@ -35,175 +38,6 @@ pub enum Tab {
     Badges,
     Titles,
 }
-impl Tab {
-    pub const ALL: [Self; 14] = [
-        Self::General,
-        Self::Character(CharacterTab::Offence),
-        Self::Character(CharacterTab::Defence),
-        Self::Character(CharacterTab::Misc),
-        Self::Character(CharacterTab::RecentDeaths),
-        Self::Character(CharacterTab::RecentPvpKills),
-        Self::Character(CharacterTab::Achievements),
-        Self::Items,
-        Self::Character(CharacterTab::Appearances),
-        Self::Familiars,
-        Self::Character(CharacterTab::StoreSummary),
-        Self::Character(CharacterTab::Inspection),
-        Self::Badges,
-        Self::Titles,
-    ];
-    fn intent(self) -> Option<Intent> {
-        Some(match self {
-            Self::General => Intent::SelectTab(CharacterTab::GeneralStats),
-            Self::Character(CharacterTab::Appearances) | Self::Familiars => Intent::Appearances,
-            Self::Character(CharacterTab::Inspection) => Intent::ProfileInspection,
-            Self::Character(tab) => Intent::SelectTab(tab),
-            Self::Items => Intent::Items,
-            Self::KillCredits => {
-                Intent::KillCredits(oteryn_client_ui::combat_occurrences::Page::First)
-            }
-            Self::Badges => Intent::Badges,
-            Self::Titles => return None,
-        })
-    }
-    fn feedback_tab(self) -> FeedbackTab {
-        match self {
-            Self::General => FeedbackTab::Character(CharacterTab::GeneralStats),
-            Self::Character(tab) => FeedbackTab::Character(tab),
-            Self::Items => FeedbackTab::Items,
-            Self::KillCredits => FeedbackTab::KillCredits,
-            Self::Familiars => FeedbackTab::Familiars,
-            Self::Badges => FeedbackTab::Badges,
-            Self::Titles => FeedbackTab::Titles,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
-        match self {
-            Self::General | Self::Character(CharacterTab::GeneralStats) => {
-                localized("General stats", "Statystyki ogólne")
-            }
-            Self::Character(CharacterTab::Offence) => localized("Offence", "Atak"),
-            Self::Character(CharacterTab::Defence) => localized("Defence", "Obrona"),
-            Self::Character(CharacterTab::Misc) => localized("Miscellaneous", "Pozostałe"),
-            Self::Character(CharacterTab::RecentDeaths) => {
-                localized("Recent deaths", "Ostatnie zgony")
-            }
-            Self::Character(CharacterTab::RecentPvpKills) => {
-                localized("Recent PvP kills", "Ostatnie zabójstwa PvP")
-            }
-            Self::Character(CharacterTab::Achievements) => tr!("Achievements"),
-            Self::Character(CharacterTab::Appearances) => {
-                localized("All appearances", "Wszystkie wyglądy")
-            }
-            Self::Character(CharacterTab::StoreSummary) => {
-                localized("Store summary", "Podsumowanie sklepu")
-            }
-            Self::Character(CharacterTab::Inspection) => {
-                localized("Character profile", "Profil postaci")
-            }
-            Self::Items => localized("Item summary", "Zestawienie przedmiotów"),
-            Self::KillCredits => localized("Player kill credits", "Punkty za zabójstwa graczy"),
-            Self::Familiars => localized("Familiars", "Chowańce"),
-            Self::Badges => localized("Badges", "Odznaki"),
-            Self::Titles => tr!("Titles"),
-        }
-    }
-    fn can_page(self, next: bool, panel: &CyclopediaCharacterPanel) -> bool {
-        if matches!(
-            self,
-            Self::Familiars | Self::Character(CharacterTab::Appearances)
-        ) {
-            return panel.gallery.page.as_ref().is_some_and(|page| {
-                if next {
-                    usize::from(page.offset) + page.entries.len() < usize::from(page.total)
-                } else {
-                    page.offset > 0
-                }
-            });
-        }
-        if self == Self::Items {
-            return panel.items.page.as_ref().is_some_and(|page| {
-                if next {
-                    usize::from(page.offset) + page.rows.len() < usize::from(page.total)
-                } else {
-                    page.offset > 0
-                }
-            });
-        }
-        if self == Self::KillCredits {
-            return panel.kill_credits.can_page(credit_page(next));
-        }
-        self.page(next, panel).is_some()
-    }
-    fn page(self, next: bool, panel: &CyclopediaCharacterPanel) -> Option<Intent> {
-        Some(match self {
-            Self::Character(CharacterTab::Offence) if panel.augments.open => {
-                let page = panel.augments.page.as_ref()?;
-                let intent = if next && page.has_more() {
-                    AugmentIntent::Next
-                } else if !next && page.query.page > 0 {
-                    AugmentIntent::Previous
-                } else {
-                    return None;
-                };
-                Intent::SpellAugments(intent)
-            }
-            Self::KillCredits => Intent::KillCredits(credit_page(next)),
-            Self::Character(CharacterTab::Achievements)
-                if panel.achievement_completion.is_none() =>
-            {
-                let page = panel.achievements.page.as_ref()?;
-                if next && page.has_more && page.page < u32::from(u8::MAX) {
-                    Intent::Next
-                } else if !next && page.page > 0 {
-                    Intent::Previous
-                } else {
-                    return None;
-                }
-            }
-            Self::Items => {
-                if next {
-                    Intent::ItemsNext
-                } else {
-                    Intent::ItemsPrevious
-                }
-            }
-            Self::Character(CharacterTab::Appearances) | Self::Familiars => {
-                if next {
-                    Intent::GalleryNext
-                } else {
-                    Intent::GalleryPrevious
-                }
-            }
-            Self::Character(tab @ (CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)) => {
-                let current = panel
-                    .displayed_offset
-                    .filter(|_| panel.history_tab == Some(tab))?;
-                let step = u16::from(panel.limit);
-                let offset = if next && panel.history.len() >= usize::from(panel.limit) {
-                    current.checked_add(step)?
-                } else if !next && current > 0 {
-                    current.saturating_sub(step)
-                } else {
-                    return None;
-                };
-                Intent::HistoryPage {
-                    tab,
-                    offset,
-                    forward: next,
-                }
-            }
-            _ => return None,
-        })
-    }
-}
-fn credit_page(next: bool) -> oteryn_client_ui::combat_occurrences::Page {
-    use oteryn_client_ui::combat_occurrences::Page;
-    if next { Page::Next } else { Page::Previous }
-}
-
 #[derive(Clone, Copy, Component)]
 pub struct Control {
     generation: u64,
@@ -244,30 +78,6 @@ pub enum Group {
     Appearances,
     /// None is open.
     Closed,
-}
-impl Group {
-    pub fn of(tab: Tab) -> Self {
-        match tab {
-            Tab::General
-            | Tab::Badges
-            | Tab::Character(
-                CharacterTab::GeneralStats
-                | CharacterTab::Offence
-                | CharacterTab::Defence
-                | CharacterTab::Misc,
-            ) => Self::General,
-            Tab::KillCredits
-            | Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
-                Self::Battle
-            }
-            Tab::Familiars | Tab::Character(CharacterTab::Appearances) => Self::Appearances,
-            Tab::Items
-            | Tab::Titles
-            | Tab::Character(
-                CharacterTab::Achievements | CharacterTab::StoreSummary | CharacterTab::Inspection,
-            ) => Self::Closed,
-        }
-    }
 }
 #[derive(Component)]
 pub struct HoldingsSearch;
@@ -313,6 +123,7 @@ struct State {
     projection_dirty: bool,
     language: Option<oteryn_client_ui::localization::Language>,
     snapshot: Option<CyclopediaCharacterPanel>,
+    live: Option<live::Shown>,
     holdings_input: (String, Option<Location>),
     draft: HoldingsDraft,
     pending_filter: Option<(Control, Entity)>,
@@ -382,6 +193,7 @@ pub fn install(app: &mut App) {
                 keyboard,
                 observe_holdings_editor,
                 project.in_set(Projection),
+                live::tick,
             )
                 .chain(),
         )
@@ -408,7 +220,11 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
-    (mut focus, icons): (ResMut<InputFocus>, Option<Res<super::art::LocalIcons>>),
+    (mut focus, icons, mouse): (
+        ResMut<InputFocus>,
+        Option<Res<super::art::LocalIcons>>,
+        Option<Res<ButtonInput<MouseButton>>>,
+    ),
     parents: Query<&ChildOf>,
     mut search: Query<(Entity, &mut bevy::text::EditableText), With<HoldingsSearch>>,
 ) {
@@ -506,7 +322,9 @@ fn project(
         return;
     }
     let language = oteryn_client_ui::localization::current();
+    let shown = live::Shown::read(state.tab, &play.link, &panel);
     if !state.projection_dirty
+        && !state.moved_on(&shown, mouse.as_deref())
         && state.language == Some(language)
         && state.snapshot.as_ref() == Some(&panel)
         && state.holdings_input == holdings_input
@@ -604,6 +422,7 @@ fn project(
     panel.tab = reserved_tab;
     state.language = Some(language);
     state.snapshot = Some(panel);
+    state.live = shown;
     state.displayed_tab = tab;
     state.projection_dirty = false;
     state.holdings_input = holdings_input;

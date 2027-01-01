@@ -420,26 +420,26 @@ fn page_rows(
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => {
             stats::general(draw, rows, control, panel, scene)
         }
-        Tab::Character(
-            CharacterTab::Offence
-            | CharacterTab::Defence
-            | CharacterTab::Misc
-            | CharacterTab::StoreSummary,
-        ) => {
+        Tab::Character(CharacterTab::Offence | CharacterTab::Defence | CharacterTab::Misc) => {
+            let mut answered = combat::page(draw, rows, panel, scene);
+            if tab == Tab::Character(CharacterTab::Offence) {
+                for line in rows::augments(panel) {
+                    draw.cell(rows, line, percent(100.), value_ink());
+                    answered = true;
+                }
+            }
+            answered
+        }
+        Tab::Character(CharacterTab::StoreSummary) => {
             let pairs = rows::pairs(tab, panel);
-            for (label, value, bonus) in &pairs {
+            for (label, value) in &pairs {
                 if value.is_empty() {
                     draw.cell(rows, label.as_str(), percent(100.), value_ink());
                     continue;
                 }
-                let ink = if *bonus {
-                    Color::srgb_u8(68, 173, 37)
-                } else {
-                    value_ink()
-                };
-                draw.pair(rows, label.as_str(), value.as_str(), ink);
+                draw.pair(rows, label.as_str(), value.as_str(), value_ink());
             }
-            if tab == Tab::Character(CharacterTab::StoreSummary) && !pairs.is_empty() {
+            if !pairs.is_empty() {
                 for (label, value) in &scene.facts.purchases {
                     draw.pair(rows, label.as_str(), value.as_str(), value_ink());
                 }
