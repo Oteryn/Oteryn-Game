@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 /// The bindings whose default key came after the first saved files, with their earlier default.
 /// Ctrl+A of the Animus Mastery selects text now, so it is not given back.
-const MOVED: [(&str, &str); 9] = [
+const MOVED: [(&str, &str); 10] = [
     ("0013-paced-movement-keypad-east", ""),
     ("0013-paced-movement-keypad-north", ""),
     ("0013-paced-movement-keypad-south", ""),
@@ -12,6 +12,7 @@ const MOVED: [(&str, &str); 9] = [
     ("0017-battle-toggle", "ALT+B"),
     ("0072-task-board-open", "CTRL+O"),
     ("0098-quick-loot-nearby", ""),
+    ("0148-wheel-allocation-open", ""),
     ("0151-daily-boost-open", "CTRL+B"),
     ("0168-animus-mastery-open", ""),
 ];
@@ -57,7 +58,7 @@ fn keep_bar_key(
 
 impl ReferencePreferences {
     /// Whether any key map or saved profile binds `chord` to something else than `beside`.
-    pub(super) fn uses_chord(&self, chord: &str, beside: &str) -> bool {
+    pub(in crate::play) fn uses_chord(&self, chord: &str, beside: &str) -> bool {
         let wanted = parse_action_chord(chord);
         let contexts = self
             .hotkey_contexts

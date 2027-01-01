@@ -300,7 +300,7 @@ fn personal_loot_report_replaces_unresolved_item_above_player() -> TestResult {
             oteryn_session::analyser_catalogue::ItemInfo {
                 item_type: 31829,
                 name: "silver token".into(),
-                coin_worth: 50_000,
+                coin_worth: 10_000,
             },
         ])?,
     });

@@ -9,6 +9,8 @@ const GOLD: &str = "inventory-blessings-gold";
 const GREEN: &str = "inventory-blessings-green";
 /// The server does not push the blessings, so the button asks now and then.
 const REFRESH: Duration = Duration::from_secs(60);
+/// The first read lets the ones that the player waits for at the login go before it.
+const FIRST: Duration = Duration::from_secs(10);
 
 /// Gold from five blessings on and green with all seven; Twist of Fate does not count.
 fn picture(held: &[String]) -> &'static str {
@@ -52,23 +54,25 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     time: Res<Time<Real>>,
     mut buttons: Query<(&mut ArtSlot, &mut Hint)>,
-    mut asked: Local<Option<(u64, Duration)>>,
+    mut next: Local<Option<(u64, Duration)>>,
 ) {
     let Some(play) = &owner.play else {
-        *asked = None;
+        *next = None;
         return;
     };
     let panel = play.link.blessings_panel();
     let now = time.elapsed();
-    if asked.is_none_or(|(generation, at)| {
-        generation != owner.generation() || now.saturating_sub(at) >= REFRESH
-    }) && !panel.open
+    if next.is_none_or(|(generation, _)| generation != owner.generation()) {
+        *next = Some((owner.generation(), now + FIRST));
+    }
+    if next.is_some_and(|(_, due)| now >= due)
+        && !panel.open
         && !panel.pending
         && play.link.cyclopedia_character_panel().selected
         && play.link.quiet_read()
     {
         play.link.blessings_request();
-        *asked = Some((owner.generation(), now));
+        *next = Some((owner.generation(), now + REFRESH));
     }
     for (mut slot, mut hint) in &mut buttons {
         if !slot.key.starts_with(GREY) {

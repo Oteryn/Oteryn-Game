@@ -299,23 +299,35 @@ fn build_training(body: &mut Body, page: Entity) {
     );
     body.list(dummies, 110., Cells::Rows(36.), rows(2));
     let start = body.row(page, 5.);
+    // The session that lets the player choose the skill needs no statue.
+    let choice = layout.buttons.contains(&"Compare skills");
     let offline = columns(body, page);
-    let statues = body.panel(
-        offline,
-        250.,
-        local(
-            "Offline training statue nearby",
-            "Posąg treningu offline w pobliżu",
-        ),
-    );
-    body.list(statues, 110., Cells::Rows(36.), rows(0));
+    if !choice {
+        let statues = body.panel(
+            offline,
+            250.,
+            local(
+                "Offline training statue nearby",
+                "Posąg treningu offline w pobliżu",
+            ),
+        );
+        body.list(statues, 110., Cells::Rows(36.), rows(0));
+    }
     let skills = body.panel(offline, 0., tr!("Offline training"));
-    skill_bars::build(body, skills);
-    let skills = body.row(skills, 5.);
+    if choice {
+        body.label(skills, local(
+            "While logged out, you can train one of these skills using offline training. Shielding is always trained alongside.",
+            "Po wylogowaniu możesz trenować jedną z tych umiejętności w treningu offline. Obrona trenuje się zawsze razem z nią.",
+        ));
+    }
+    let bars = skill_bars::build(body, skills, if choice { 190. } else { 112. });
+    let others = body.row(skills, 5.);
     for (action, label) in layout.buttons.iter().enumerate() {
         let place = match *label {
             "Start" | "Status" | "Stop" => start,
-            _ => skills,
+            // The window asks for the skills itself and has a button beside each of them.
+            "Offline" | "Compare skills" if choice => continue,
+            label => skill_bars::place(&bars, label).unwrap_or(others),
         };
         body.button(place, Some(action));
     }

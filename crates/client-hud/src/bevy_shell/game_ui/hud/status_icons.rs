@@ -302,6 +302,11 @@ pub fn project(
                 next.push(icon);
             }
         }
+        if let Some(own) = play.view.scene().own_identity() {
+            let skulls = play.link.party_skull_panel().icons;
+            let own = skulls.iter().find(|icon| icon.entity.identity == own);
+            next.extend(own.and_then(|icon| Icon::skull(icon.skull)));
+        }
         if rest.selected
             && rest.error.is_none()
             && let Some(status) = rest.snapshot

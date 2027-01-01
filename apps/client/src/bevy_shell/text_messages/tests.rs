@@ -336,18 +336,14 @@ fn otc_textmsg_existing_notice_controls_apply_to_screen_areas() -> TestResult {
     assert_eq!(app.world().get::<Text>(text).ok_or("text")?.0, "Danger");
     {
         let host = app.world().non_send::<HostOwner>();
-        assert!(
-            host.play.as_ref().ok_or("play")?.view.notification_input(&[
-                NormalizedInputEvent::Key {
-                    code: KeyCode::new(65)?,
-                    state: ButtonState::Pressed,
-                    modifiers: Modifiers::one(Modifier::Control)
-                        .with(Modifier::Alt)
-                        .with(Modifier::Shift),
-                    repeat: false,
-                }
-            ])
-        );
+        assert!(host.play.as_ref().ok_or("play")?.view.notification_input(&[
+            NormalizedInputEvent::Key {
+                code: KeyCode::new(26)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control),
+                repeat: false,
+            }
+        ]));
     }
     app.update();
     assert!(app.world().get::<Text>(text).ok_or("text")?.0.is_empty());

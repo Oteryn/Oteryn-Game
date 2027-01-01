@@ -347,10 +347,11 @@ pub(super) fn place(
         let least = Vec2::new(0., if placed.crest { CREST_RISE } else { 0. });
         let most = (screen - size).max(least);
         let at = (center - size / 2.).clamp(least, most).round();
-        let [left, top] = [px(at.x), px(at.y)];
-        if node.left != left || node.top != top {
-            node.left = left;
-            node.top = top;
+        // The layout rounds the size by the place, so a step of one pixel would go back and forth.
+        let near = |side: Val, at: f32| matches!(side, Val::Px(now) if (now - at).abs() < 1.5);
+        if !near(node.left, at.x) || !near(node.top, at.y) {
+            node.left = px(at.x);
+            node.top = px(at.y);
         }
     }
 }

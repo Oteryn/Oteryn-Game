@@ -249,6 +249,20 @@ const SHIELDS: [&str; 11] = [
     "shield-11",
 ];
 pub const SKULL_STRIP: Art = Art::new("images/creatures/hud/flags/playerkiller.png", 66, 11);
+/// The character's own skull among its states, smaller than the one over its name.
+const OWN_SKULL_STRIP: Art = Art::new(
+    "images/creatures/player-state-playerkiller-flags.png",
+    54,
+    9,
+);
+const OWN_SKULLS: [&str; 6] = [
+    "condition-skull-yellow",
+    "condition-skull-green",
+    "condition-skull-white",
+    "condition-skull-red",
+    "condition-skull-black",
+    "condition-skull-orange",
+];
 pub const SHIELD_STRIP: Art = Art::new("images/creatures/hud/flags/party.png", 121, 11);
 fn marks(shield: bool) -> &'static [&'static str] {
     if shield { &SHIELDS } else { &SKULLS }
@@ -744,6 +758,12 @@ pub fn fill(
             if let Some(cell) = cell {
                 icons.set(key, cell, 0);
             }
+        }
+    }
+    for (key, x) in OWN_SKULLS.iter().zip((0..).step_by(9)) {
+        let part = (OWN_SKULL_STRIP, [x, 0, 9, 9], [0, 0]);
+        if let Some(cell) = local.made(images, key, |art| art.sheet([9, 9], &[part])) {
+            icons.set(key, cell, 0);
         }
     }
     let arrows = ARROWS.map(|(key, arts, mirrored)| {

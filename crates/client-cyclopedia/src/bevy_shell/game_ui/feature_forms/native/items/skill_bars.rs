@@ -16,22 +16,35 @@ fn name(skill: usize) -> &'static str {
         .map_or("", oteryn_client_ui::localization::tr)
 }
 
-pub(super) fn build(body: &mut Body, parent: Entity) {
+/// The row of the skill that this button trains.
+pub(super) fn place(rows: &[Entity], button: &str) -> Option<Entity> {
+    let skill = button.strip_prefix("Train ")?;
+    let skill = SKILLS.iter().position(|name| *name == skill)?;
+    rows.get(skill).copied()
+}
+
+/// Gives the row of each skill, with its bar in it.
+pub(super) fn build(body: &mut Body, parent: Entity, width: f32) -> Vec<Entity> {
+    let mut rows = Vec::with_capacity(SKILLS.len());
     let sides = body.row(parent, 5.);
     for side in [[0, 1, 2], [3, 4, 5]] {
-        let column = body.column(sides, 112., 0.);
+        let column = body.column(sides, width, 0.);
         for skill in side {
+            let row = body.row(column, 5.);
+            let place = body.column(row, 112., 0.);
             let bar = parts::progress(
                 body.commands,
                 body.skin,
-                column,
+                place,
                 (0, 100),
                 name(skill),
                 Color::srgb_u8(0x9b, 0x26, 0x26),
             );
             body.commands.entity(bar).try_insert(SkillBar(skill));
+            rows.push(row);
         }
     }
+    rows
 }
 
 /// Asks for the skills once for each opening of the window and keeps the bars up to date.

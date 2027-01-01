@@ -88,6 +88,9 @@ impl crate::play::Outbox {
     pub fn bevy_pvp_initialize(&self) {
         lock(&self.0).properties.party_skull.selected = true;
     }
+    pub fn bevy_own_identity(&self, identity: [u8; 16]) {
+        self.own_identity(Some(identity));
+    }
     pub fn bevy_pvp_id_selected(&self) {
         lock(&self.0).properties.party_skull.situation_identity = true;
     }

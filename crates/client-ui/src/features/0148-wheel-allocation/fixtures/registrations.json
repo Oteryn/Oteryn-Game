@@ -92,7 +92,7 @@
     "id": "0148-wheel-allocation-open",
     "status": "supported",
     "context": "gameplay",
-    "chord": "CTRL+W",
+    "chord": "CTRL+SHIFT+W",
     "entry": "input.rs::open_key"
   },
   {

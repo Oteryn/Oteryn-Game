@@ -249,6 +249,36 @@ fn the_window_opens_with_the_level_and_the_way_of_each_skill() -> TestResult {
                     .iter(world)
                     .any(|bar| bar.text == "Sword 65" && bar.value == 25)
             })?;
+            played.reads("While logged out, you can train one of these skills")?;
+            // A button stands beside each skill, and no statue is asked for.
+            let mut trains = 0;
+            played.client.wait("six Train buttons", |app| {
+                let world = app.world_mut();
+                let words: Vec<_> = world
+                    .query::<&Text>()
+                    .iter(world)
+                    .map(|text| text.0.clone())
+                    .collect();
+                assert!(!words.iter().any(|text| text.contains("statue nearby")));
+                trains = words.iter().filter(|text| *text == "Train").count();
+                trains == 6
+            })?;
+            played.client.option_press("Train beside Sword", |app| {
+                let world = app.world_mut();
+                let bar = world
+                    .query::<(Entity, &Progress)>()
+                    .iter(world)
+                    .find_map(|(entity, bar)| bar.text.starts_with("Sword").then_some(entity))?;
+                // The bar stands in its place, and that in the row of the skill.
+                let row = world
+                    .get::<ChildOf>(world.get::<ChildOf>(bar)?.parent())?
+                    .parent();
+                let mut children = world.get::<Children>(row)?.iter();
+                children.find(|child| world.get::<bevy::ui_widgets::Button>(*child).is_some())
+            })?;
+            let chosen = played.sent(wire::COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE)?;
+            let wanted = oteryn_client_ui::training::choose(wire::OfflineTrainingSkill::ALL[3]);
+            assert_eq!(chosen, wanted.payload);
         }
         Ok(())
     })

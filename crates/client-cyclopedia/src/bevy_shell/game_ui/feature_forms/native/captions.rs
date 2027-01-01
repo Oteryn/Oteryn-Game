@@ -24,6 +24,10 @@ pub fn title(source: &str) -> &str {
 
 /// A form button's caption in the player's language.
 pub(super) fn caption(label: &'static str) -> &'static str {
+    if label.starts_with("Train ") {
+        // The button stands in the row of its skill.
+        return local("Train", "Trenuj");
+    }
     let polish = match label {
         "Refresh" => "Odśwież",
         "Close" => "Zamknij",
@@ -77,12 +81,6 @@ pub(super) fn caption(label: &'static str) -> &'static str {
         "Allow shown" => "Pokazuj mnie",
         // Training.
         "Compare skills" => "Porównaj umiejętności",
-        "Train Magic" => "Trenuj magię",
-        "Train Fist" => "Trenuj walkę wręcz",
-        "Train Club" => "Trenuj walkę obuchem",
-        "Train Sword" => "Trenuj walkę mieczem",
-        "Train Axe" => "Trenuj walkę toporem",
-        "Train Distance" => "Trenuj walkę dystansową",
         // What the server knows of a character.
         "Self" => "Moje dane",
         "Visible" => "Dane gracza",

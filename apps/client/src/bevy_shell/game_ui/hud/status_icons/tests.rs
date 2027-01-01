@@ -1,3 +1,4 @@
+use crate::bevy_shell::hints::Hint;
 use crate::bevy_shell::owner::HostOwner;
 use bevy::prelude::*;
 use oteryn_client_ui::{
@@ -720,5 +721,55 @@ fn a_long_fight_leaves_the_other_states_their_turns() -> TestResult {
     assert!(count(669) > 1, "the mechanics are read again: {asked:?}");
     // The play tick reads Battle Instinct again.
     assert_eq!(count(494), 1, "{asked:?}");
+    Ok(())
+}
+
+#[test]
+fn the_own_skull_stands_among_the_states_with_its_words() -> TestResult {
+    use oteryn_client_runtime::party_skull::PartyIcon;
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
+
+    const OWN: [u8; 16] = [7; 16];
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    outbox.bevy_pvp_initialize();
+    outbox.bevy_own_identity(OWN);
+    for (revision, (own, other, told)) in [
+        (3, 4, Some("You have attacked an unmarked player")),
+        (4, 0, Some("You have killed too many unmarked players")),
+        (0, 3, None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let revision = revision as u64;
+        let icon = |identity, skull| PartyIcon {
+            entity: EntityRef {
+                identity,
+                generation: 1,
+            },
+            shield: 0,
+            skull,
+        };
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta {
+            server_sequence: revision + 1,
+            base_revision: revision,
+            new_revision: revision + 1,
+            value: vec![icon([8; 16], other), icon(OWN, own)],
+        })]);
+        {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            play.view.tick(&play.link).map_err(|_| "tick")?;
+        }
+        app.update();
+        let world = app.world_mut();
+        let hints: Vec<_> = world
+            .query::<(&Name, &Hint)>()
+            .iter(world)
+            .filter(|(name, _)| name.as_str().starts_with("Skull "))
+            .map(|(_, hint)| hint.0.clone())
+            .collect();
+        assert_eq!(hints, told.into_iter().collect::<Vec<_>>());
+    }
     Ok(())
 }

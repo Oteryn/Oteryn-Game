@@ -24,12 +24,28 @@ impl Icon {
 
     /// Whether Tibia has a picture of this state. Its bars show no other ones.
     pub fn has_picture(&self) -> bool {
-        self.cell.is_some() || self.key == RESTING
+        self.cell.is_some() || self.key == RESTING || SKULLS.contains(&self.key.as_str())
+    }
+
+    /// The character's own skull, by its number on the wire.
+    pub fn skull(value: u8) -> Option<Self> {
+        let key = SKULLS.get(usize::from(value).checked_sub(1)?)?;
+        Some(Self::new(key, key, 1))
     }
 }
 
 /// The state with a picture outside the strip.
 const RESTING: &str = "Resting Area";
+
+/// The skulls in the order of the wire and of Tibia's strip.
+const SKULLS: [&str; 6] = [
+    "Skull yellow",
+    "Skull green",
+    "Skull white",
+    "Skull red",
+    "Skull black",
+    "Skull orange",
+];
 
 /// The cell of a condition in the Tibia `player-state-flags` strip, by its player-state bit
 /// (Poison 1 -> 0 ... Feared 1048576 -> 20; the new mana shield, Agony and Powerless sit at
@@ -114,6 +130,18 @@ pub fn state_sentence(key: &str) -> Option<&'static str> {
             "Jesteś w strefie odpoczynku",
         ),
         "Hungry" => ("You are hungry", "Dokucza ci głód"),
+        "Skull yellow" => ("You have a yellow skull", "Masz żółtą czaszkę"),
+        "Skull green" => ("You are a member of a party", "Należysz do drużyny"),
+        "Skull white" => (
+            "You have attacked an unmarked player",
+            "Zaatakowałeś(-aś) nieoznaczonego gracza",
+        ),
+        "Skull red" => (
+            "You have killed too many unmarked players",
+            "Zabiłeś(-aś) zbyt wielu nieoznaczonych graczy",
+        ),
+        "Skull black" => ("You have a black skull", "Masz czarną czaszkę"),
+        "Skull orange" => ("You have an orange skull", "Masz pomarańczową czaszkę"),
         _ => return None,
     };
     Some(crate::bevy_shell::gameplay_dialogs::popup::context_caption(
