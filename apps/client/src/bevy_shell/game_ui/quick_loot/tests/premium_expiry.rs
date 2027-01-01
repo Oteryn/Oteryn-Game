@@ -157,7 +157,7 @@ fn managed_category_picker_blocks_submission_after_premium_expires() -> TestResu
     let distribute = button_with_caption(&mut app, "Distribute items")?;
     app.world_mut().trigger(Activate { entity: distribute });
     app.update();
-    assert!(button_with_caption(&mut app, "Container #42 (10)").is_err());
+    assert!(button_with_caption(&mut app, "Container").is_err());
     assert!(commands.try_recv().is_err());
     Ok(())
 }

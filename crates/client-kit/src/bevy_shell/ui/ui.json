@@ -740,6 +740,7 @@
   "quick_loot.status": {"min_width": 0, "basis": 0, "flow": "column", "grow": 1},
   "quick_loot.target": {"min_height": 36, "align": "center", "width": "100%", "shrink": 0},
   "quick_loot.target.name": {"width": 75, "min_width": 0, "padding": [0, 2, 0, 2]},
+  "quick_loot.target.picture": {"left": 0, "top": 0, "width": 20, "height": 20, "position": "absolute"},
   "quick_loot.target.place": {"width": 82, "min_width": 0, "flow": "column", "align": "center"},
   "reasonList": {"border": [1, 1, 1, 1], "background": [99, 99, 99, 255], "border_color": [31, 31, 31, 255]},
   "returner.reward": {"width": 68, "height": 68, "justify": "center", "align": "center", "shrink": 0},
