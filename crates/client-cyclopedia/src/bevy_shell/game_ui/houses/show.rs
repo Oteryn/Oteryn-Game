@@ -6,6 +6,7 @@ use super::{
     *,
 };
 use crate::bevy_shell::game_ui::parts::{Combo, FillCell, HoverText, List, Picture, picture};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     ecs::system::SystemParam,
     ui::{Checked, InteractionDisabled},
@@ -238,12 +239,14 @@ impl HouseWindow {
 fn icons(build: &mut Build, parent: Entity, shown: [bool; 3]) {
     let row = build.node(
         parent,
-        Node {
-            margin: UiRect::left(auto()),
-            column_gap: px(3.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.icons",
+            Node {
+                margin: UiRect::left(auto()),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     for (shown, key, hint) in [
         (
@@ -396,14 +399,15 @@ pub(super) fn fill(
     };
     let column = build.node(
         event.cell,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(3.),
-            padding: UiRect::axes(px(6.), px(3.)),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.house",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     build.text(
         column,
@@ -428,13 +432,15 @@ pub(super) fn fill(
     for (label, value, width, gold) in sized.chain(rent) {
         let place = build.node(
             facts,
-            Node {
-                width: px(width),
-                flex_shrink: 0.,
-                column_gap: px(4.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.houses.fact",
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         );
         build.text(place, caption(label), LABEL, Node::default());
         build.text(place, &value, TEXT, Node::default());

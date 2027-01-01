@@ -9,6 +9,7 @@ use crate::bevy_shell::game_ui::{
     cyclopedia_navigation::Subject,
     parts::{Cells, ListSpec, Picture, check_box, combo, list, picture},
 };
+use crate::bevy_shell::ui::sheet;
 
 /// The widgets the tab changes while it is open.
 #[derive(Clone, Copy, Debug)]
@@ -192,16 +193,16 @@ pub(super) fn build(
     let mut build = Build { commands, skins };
     let bar = build.raised(
         shown.body,
-        Node {
-            border: px(1.).all(),
-            width: percent(100.),
-            height: px(52.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::SpaceBetween,
-            padding: UiRect::new(px(0.), px(0.), px(6.), px(4.)),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.bar",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            },
+        ),
     );
     let above = build.above(bar, filter);
     let row = build.row(bar, 20.);
@@ -228,40 +229,41 @@ pub(super) fn build(
 
     let columns = build.node(
         shown.body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            margin: UiRect::top(px(8.)),
-            column_gap: px(5.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.columns",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let left = build.raised(
         columns,
-        Node {
-            border: px(1.).all(),
-            width: px(250.),
-            height: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            padding: px(7.).all(),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.left",
+            Node {
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let map = build
         .commands
         .spawn((
-            Name::new("cyclopedia.houses.map"),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(188.),
-                height: px(212.),
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.houses.map",
+                Node {
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::BLACK),
             ChildOf(left),
         ))
@@ -281,27 +283,30 @@ pub(super) fn build(
     // The first button stands at the right edge, the next ones on its left.
     let acts = build.node(
         left,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::RowReverse,
-            flex_wrap: FlexWrap::WrapReverse,
-            column_gap: px(5.),
-            row_gap: px(3.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.acts",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::RowReverse,
+                flex_wrap: FlexWrap::WrapReverse,
+                ..default()
+            },
+        ),
     );
     let right = build.raised(
         columns,
-        Node {
-            border: px(1.).all(),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            height: percent(100.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.right",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let houses = build.node(
         right,
@@ -318,12 +323,14 @@ pub(super) fn build(
         houses,
         "",
         TEXT,
-        Node {
-            align_self: AlignSelf::Center,
-            margin: UiRect::vertical(px(8.)),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.empty",
+            Node {
+                align_self: AlignSelf::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let list = list(
         build.commands,
@@ -343,27 +350,31 @@ pub(super) fn build(
         .observe(row_chosen);
     let form = build.node(
         right,
-        Node {
-            display: Display::None,
-            width: percent(100.),
-            height: percent(100.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            padding: px(10.).all(),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.form",
+            Node {
+                display: Display::None,
+                width: percent(100.),
+                height: percent(100.),
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let notice = build.text(
         shown.body,
         "",
         TEXT,
-        Node {
-            display: Display::None,
-            flex_shrink: 0.,
-            align_self: AlignSelf::Center,
-            margin: UiRect::top(px(4.)),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.notice",
+            Node {
+                display: Display::None,
+                flex_shrink: 0.,
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ),
     );
     build
         .commands

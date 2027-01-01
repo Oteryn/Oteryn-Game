@@ -1,6 +1,7 @@
 //! Writes the client's state into the widgets of the open tab.
 use super::*;
 use crate::bevy_shell::game_ui::{cyclopedia_frame::comma, parts::Combo};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     ecs::system::SystemParam,
     text::LineBreak,
@@ -385,12 +386,14 @@ fn rows(commands: &mut Commands, skins: &Skins, area: Entity, lines: &[String]) 
         commands
             .spawn((
                 source::text(line.clone(), source::font(skins.font.clone(), false)),
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    padding: UiRect::axes(px(3.), px(4.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia.items.line",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 ChildOf(area),
             ))
             .try_insert(TextLayout::linebreak(LineBreak::WordOrCharacter));

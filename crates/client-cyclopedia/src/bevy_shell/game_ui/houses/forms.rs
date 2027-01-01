@@ -6,6 +6,7 @@ use super::{
     *,
 };
 use crate::bevy_shell::game_ui::parts::{SearchSpec, ask, combo, search};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::{EditableTextFilter, LineBreak, TextCursorStyle},
@@ -168,12 +169,14 @@ impl Build<'_, '_, '_> {
             form,
             "",
             TEXT,
-            Node {
-                display: Display::None,
-                margin: UiRect::left(px(95.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.houses.problem",
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         self.commands
             .entity(text)
@@ -235,14 +238,16 @@ impl Build<'_, '_, '_> {
             source::font(self.skins.font.clone(), false),
             widgets::grey(TEXT),
             source::frame(self.skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                padding: px(4.).all(),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::layout(
+                "cyclopedia.houses.members",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             ChildOf(form),
         ));
     }
@@ -302,14 +307,16 @@ pub(super) fn build(
     }
     let foot = build.node(
         form,
-        Node {
-            width: percent(100.),
-            margin: UiRect::top(auto()),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::RowReverse,
-            column_gap: px(7.),
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.form.buttons",
+            Node {
+                width: percent(100.),
+                margin: UiRect::top(auto()),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::RowReverse,
+                ..default()
+            },
+        ),
     );
     build.button(foot, Act::Back, Act::Back.button());
     if act != Act::Lists {
