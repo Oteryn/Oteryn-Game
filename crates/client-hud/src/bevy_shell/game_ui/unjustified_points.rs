@@ -124,6 +124,22 @@ pub fn timer_text(panel: &Panel, elapsed_ms: u64) -> String {
         None => format!("{name} skull: expiry unavailable"),
     }
 }
+/// The window asks again every two seconds. Neither the question nor an equal answer may draw it
+/// anew: a line that comes and goes would move everything under it.
+fn same_display(shown: Option<&Panel>, next: Option<&Panel>) -> bool {
+    let (Some(shown), Some(next)) = (shown, next) else {
+        return shown.is_none() && next.is_none();
+    };
+    if next.pending && shown.unjustified.is_some() && next.unjustified.is_some() {
+        return true;
+    }
+    let (mut shown, mut next) = (shown.clone(), next.clone());
+    for panel in [&mut shown, &mut next] {
+        panel.pending &= panel.unjustified.is_none();
+        panel.status_received_at = None;
+    }
+    shown == next
+}
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -153,7 +169,8 @@ fn project(
             text.0.clone_from(&timer);
         }
     }
-    if state.generation == owner.generation() && state.panel == panel {
+    if state.generation == owner.generation() && same_display(state.panel.as_ref(), panel.as_ref())
+    {
         return;
     }
     if (state.generation != owner.generation() || panel.is_none())
@@ -295,7 +312,7 @@ fn project(
         &mut commands,
         &skins,
         root,
-        if panel.pending {
+        if panel.pending && panel.unjustified.is_none() {
             if pl() {
                 "Oczekiwanie na serwer"
             } else {

@@ -156,6 +156,41 @@ fn task_tracker_survives_closed_board_and_refreshes_live_progress() -> TestResul
     Ok(())
 }
 #[test]
+fn a_refresh_neither_moves_nor_resizes_the_tracker() -> TestResult {
+    let (mut app, outbox, _commands) = fixture()?;
+    app.update();
+    let root = app
+        .world_mut()
+        .query_filtered::<Entity, With<Tracker>>()
+        .single(app.world())?;
+    let below = app.world_mut().spawn(Node::default()).id();
+    let dock = app.world().get::<ChildOf>(root).ok_or("dock")?.parent();
+    app.world_mut().entity_mut(dock).add_child(below);
+    let rows = text(&mut app).lines().count();
+    for (current, pending) in [(3, true), (3, false), (4, true), (4, false)] {
+        let mut panel = board(current);
+        panel.pending = pending;
+        outbox.bevy_task_board_fixture(panel);
+        app.update();
+        let shown = text(&mut app);
+        assert_eq!(shown.lines().count(), rows, "{shown}");
+        assert!(shown.contains(&format!("rat: {current}/10")), "{shown}");
+        let children = app.world().get::<Children>(dock).ok_or("children")?;
+        let place = |entity| children.iter().position(|child| child == entity);
+        assert!(place(root).is_some() && place(root) < place(below));
+    }
+    // Folding keeps the place too.
+    app.world_mut().resource_mut::<State>().fold(true);
+    app.update();
+    assert!(!text(&mut app).contains("rat:"));
+    app.world_mut().resource_mut::<State>().fold(false);
+    app.update();
+    assert!(text(&mut app).contains("rat: 4/10"));
+    let children = app.world().get::<Children>(dock).ok_or("children")?;
+    assert_eq!(children.last(), Some(&below));
+    Ok(())
+}
+#[test]
 fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResult {
     use oteryn_client_ui::prey::{CommandStatus, PreyResponse, prey};
     let (mut app, outbox, mut commands) = fixture()?;

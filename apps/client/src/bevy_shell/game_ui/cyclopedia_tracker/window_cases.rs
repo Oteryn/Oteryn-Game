@@ -217,18 +217,20 @@ fn an_empty_tracker_has_a_body_and_a_title_beside_its_buttons() -> TestResult {
         played.open("bestiary_tracker")?;
         let app = &mut played.client.app;
         let mut title = None;
-        for (text, parent) in app
-            .world_mut()
-            .query::<(&mut Text, &ChildOf)>()
-            .iter_mut(app.world_mut())
-        {
-            if text.0 == "Bestiary Tracker" {
-                title = Some((text.into_inner(), parent.parent()));
-                break;
+        let world = app.world_mut();
+        let clipped = world
+            .query_filtered::<(Entity, &Node), Without<Text>>()
+            .iter(world)
+            .filter(|(_, node)| node.overflow == Overflow::clip_x())
+            .map(|(entity, _)| entity)
+            .collect::<Vec<_>>();
+        for (mut text, parent) in world.query::<(&mut Text, &ChildOf)>().iter_mut(world) {
+            if text.0 == "Bestiary Tracker" && clipped.contains(&parent.parent()) {
+                text.0 = "A title that is much longer than its bar".into();
+                title = Some(parent.parent());
             }
         }
-        let (text, place) = title.ok_or("no title")?;
-        text.0 = "A title that is much longer than its bar".into();
+        let place = title.ok_or("no title")?;
         for _ in 0..3 {
             app.update();
         }

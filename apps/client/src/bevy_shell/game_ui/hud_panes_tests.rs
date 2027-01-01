@@ -370,15 +370,22 @@ fn module_zoom_scales_the_content_and_the_title_within_bounds() -> TestResult {
     );
     let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
     let bar = entity_with::<TitleBar>(&mut app, |bar| bar.widget == Widget::Skills)?;
+    // The title stands in a place of its own, which ends before the buttons.
     let title = app
-        .world()
-        .get::<Children>(bar)
-        .and_then(|children| {
-            children.iter().find(|&child| {
-                app.world()
-                    .get::<Text>(child)
-                    .is_some_and(|text| text.0 == Widget::Skills.title())
-            })
+        .world_mut()
+        .query_filtered::<Entity, With<Children>>()
+        .iter(app.world())
+        .filter(|place| {
+            app.world()
+                .get::<ChildOf>(*place)
+                .is_some_and(|up| up.parent() == bar)
+        })
+        .filter_map(|place| app.world().get::<Children>(place))
+        .flat_map(|children| children.iter())
+        .find(|child| {
+            app.world()
+                .get::<Text>(*child)
+                .is_some_and(|text| text.0 == Widget::Skills.title())
         })
         .ok_or("title")?;
     let base = match app.world().get::<TextFont>(title).ok_or("font")?.font_size {

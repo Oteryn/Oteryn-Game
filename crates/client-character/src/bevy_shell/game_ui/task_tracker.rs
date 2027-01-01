@@ -45,9 +45,18 @@ pub struct State {
     /// Whether this tracker or the prey tracker was open at the last look.
     watched: bool,
     pub root: Option<Entity>,
+    /// The title bar, the text and the buttons; the window itself stays in its place.
+    parts: Vec<Entity>,
+    label: Option<Entity>,
     text: String,
     collapsed: bool,
     remembered: Option<bool>,
+}
+#[cfg(any(test, feature = "test-support"))]
+impl State {
+    pub fn fold(&mut self, collapsed: bool) {
+        self.collapsed = collapsed;
+    }
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);
@@ -179,7 +188,8 @@ pub fn content(
     } else {
         rows.push(tr!("Loading tasks…").into());
     }
-    if let Some(feedback) = board.feedback() {
+    // The tracker asks by itself every few seconds; a line for that would move the whole sidebar.
+    if let Some(feedback) = board.feedback().filter(|_| !board.pending) {
         rows.push(oteryn_client_ui::localization::tr(feedback).into());
     }
     if let Some(feedback) = prey.feedback {
@@ -196,6 +206,7 @@ fn project(
     skins: Res<Skins>,
     (time, prey_tracker): (Res<Time>, Option<Res<super::PreyTracker>>),
     mut state: ResMut<State>,
+    mut texts: Query<&mut Text>,
 ) {
     #[cfg(feature = "live-ui")]
     if preview.is_some() {
@@ -258,6 +269,8 @@ fn project(
     if !visible {
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
+            state.parts.clear();
+            state.label = None;
         }
         return;
     }
@@ -274,38 +287,52 @@ fn project(
     } else {
         content(&board, &prey, &names, server_time)
     };
-    if state.root.is_some() && state.text == text {
-        return;
+    if state.root.is_some() && state.label.is_none() == state.collapsed {
+        if state.text == text {
+            return;
+        }
+        if let Some(mut shown) = state.label.and_then(|label| texts.get_mut(label).ok()) {
+            shown.0.clone_from(&text);
+            state.text = text;
+            return;
+        }
     }
-    if let Some(root) = state.root.take() {
-        commands.entity(root).despawn();
+    for part in state.parts.drain(..) {
+        commands.entity(part).try_despawn();
     }
-    let root = commands
-        .spawn((
-            Tracker(owner.generation()),
-            Button,
-            tracker::panel(&skins),
-            sheet::styled(
-                "task_tracker",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .observe(open_board)
-        .id();
-    title_bar(
+    state.label = None;
+    let root = if let Some(root) = state.root {
+        root
+    } else {
+        let root = commands
+            .spawn((
+                Tracker(owner.generation()),
+                Button,
+                tracker::panel(&skins),
+                sheet::styled(
+                    "task_tracker",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
+            ))
+            .observe(open_board)
+            .id();
+        commands.entity(sidebar.right_widgets).add_child(root);
+        state.root = Some(root);
+        root
+    };
+    let bar = title_bar(
         &mut commands,
         &skins,
         root,
         owner.generation(),
         state.collapsed,
     );
-    commands.entity(sidebar.right_widgets).add_child(root);
-    state.root = Some(root);
+    state.parts.push(bar);
     if state.collapsed {
         state.text = text;
         return;
@@ -328,11 +355,13 @@ fn project(
         ))
         .id();
     commands.entity(root).add_child(label);
+    state.label = Some(label);
+    state.parts.push(label);
     for (kind, caption) in [
         (Destination::Weekly, tr!("Open weekly tasks")),
         (Destination::Prey, tr!("Open Prey")),
     ] {
-        commands
+        let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 160.),
                 TrackerControl {
@@ -342,7 +371,9 @@ fn project(
                 ChildOf(root),
             ))
             .with_child(source::button_caption(caption, skins.font.clone()))
-            .observe(control);
+            .observe(control)
+            .id();
+        state.parts.push(button);
     }
     state.text = text;
 }
@@ -353,7 +384,7 @@ fn title_bar(
     root: Entity,
     generation: u64,
     collapsed: bool,
-) {
+) -> Entity {
     let bar = tracker::bar(
         commands,
         skins,
@@ -391,6 +422,7 @@ fn title_bar(
                 .try_insert(super::hud_panes::room::DockClose);
         }
     }
+    bar
 }
 pub fn control(
     event: On<Activate>,

@@ -90,6 +90,19 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         world.trigger(Activate { entity: toggle });
         app.update();
     }
+    // The next question of the open window leaves what it shows alone.
+    let drawn = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<Entity, With<Details>>()
+            .single(app.world())
+    };
+    let before = drawn(&mut app)?;
+    if let Some(play) = &app.world().non_send::<HostOwner>().play {
+        play.link.party_skull_request(Intent::PvpStatus);
+        assert!(play.link.party_skull_panel().pending);
+    }
+    app.update();
+    assert_eq!(drawn(&mut app)?, before);
     let labels: Vec<_> = app
         .world_mut()
         .query::<&Text>()
