@@ -192,7 +192,6 @@ mod tests {
             ("store_inbox", 620., None, [430., 300.]),
             ("task_board", 1000., Some(632.), [460., 300.]),
             ("team_finder", 753., Some(543.), [500., 300.]),
-            ("unjustified_points", 192., None, [192., 21.]),
             ("wheel", 1000., Some(645.), [550., 300.]),
         ] {
             assert_eq!(size(id), Some((width, height, min)), "{id}");
@@ -201,7 +200,7 @@ mod tests {
             let id = format!("module.container.{view}");
             assert_eq!(size(&id), Some((176., None, [176., 56.])), "{id}");
         }
-        assert_eq!(WINDOWS.len(), 33 + 16 + 3 + 3);
+        assert_eq!(WINDOWS.len(), 32 + 16 + 3 + 3);
     }
 
     #[test]

@@ -22,12 +22,12 @@ mod tests {
         REWARD_CELL REWARD_GAP REWARD_PADDING REWARD_TIER ROSE ROSE_GAP RULEVIOLATION
         SCROLL_BOTTOM SCROLL_RIGHT SCROLL_SIZE SCROLL_STEP SCROLL_TOP SCROLL_W
         SELECTOR_BUTTON_H SELECTOR_BUTTON_W SELECTOR_H SELECTOR_X SELECTOR_Y SKILLS_H SLOT_GAP
-        SLOT_SIZE SMALL STORE_H STORE_LEFT STORE_TOP STORE_W TRACK_H VALUE_W VIP_H VITAL_GAP
+        SLOT_SIZE SMALL STORE_H STORE_LEFT STORE_TOP STORE_W TRACK_H UNJUSTIFIEDPOINTS VALUE_W VIP_H VITAL_GAP
         VITAL_H VITAL_TOP
     ";
     /// Windows of other crates that still read a size here, with their id in the section `sizes`
     /// of `ui.json`.
-    const WINDOW_COPIES: [(&str, &str, [f32; 2]); 10] = [
+    const WINDOW_COPIES: [(&str, &str, [f32; 2]); 9] = [
         ("CYCLOPEDIA", "cyclopedia", super::CYCLOPEDIA),
         ("HIGHSCORES", "highscores", super::HIGHSCORES),
         ("IMBUING", "imbuing", super::IMBUING),
@@ -36,11 +36,6 @@ mod tests {
         ("PREY", "prey", super::PREY),
         ("REWARDWALL", "reward_wall", super::REWARDWALL),
         ("STORE", "store", super::STORE),
-        (
-            "UNJUSTIFIEDPOINTS",
-            "unjustified_points",
-            super::UNJUSTIFIEDPOINTS,
-        ),
         ("WHEEL", "wheel", super::WHEEL),
     ];
 

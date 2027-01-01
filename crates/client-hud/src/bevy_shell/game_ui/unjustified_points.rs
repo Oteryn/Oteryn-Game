@@ -3,7 +3,7 @@ use super::super::{
     owner::{HostOwner, Phase},
     ui::Skins,
 };
-use super::modal::ModalGuard;
+use super::{hud_panes::tracker, modal::ModalGuard};
 use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::party_skull::{Intent, Panel};
@@ -32,7 +32,6 @@ pub fn install(app: &mut App) {
                 frame::remember,
                 observe,
                 project,
-                frame::shape,
                 summary::draw,
                 summary::hint,
             )
@@ -94,6 +93,8 @@ fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
+    shape: Res<frame::Shape>,
+    sidebar: Option<Res<super::Sidebar>>,
     mut state: ResMut<State>,
 ) {
     let panel = owner
@@ -120,52 +121,15 @@ fn project(
     let root = if let Some(root) = state.root {
         root
     } else {
-        let root = commands
-            .spawn((
-                GlobalZIndex(150),
-                bevy::ui_widgets::ScrollArea,
-                bevy::input_focus::tab_navigation::TabGroup::new(5),
-                crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-                sheet::styled(
-                    "unjustified_points.window",
-                    crate::bevy_shell::ui::window_layout::window(
-                        frame::ID,
-                        Node {
-                            position_type: PositionType::Absolute,
-                            min_height: px(super::otui::UNJUSTIFIEDPOINTS[1]),
-                            max_width: percent(95.),
-                            max_height: percent(85.),
-                            overflow: Overflow::scroll_y(),
-                            // `frame::shape` changes the padding of a minimised window.
-                            padding: UiRect {
-                                top: px(22.),
-                                bottom: px(6.),
-                                left: px(6.),
-                                right: px(6.),
-                            },
-                            flex_direction: FlexDirection::Column,
-                            ..default()
-                        },
-                    )
-                    .1,
-                ),
-            ))
-            .id();
-        let caption = source::dialog_caption(
-            &mut commands,
-            root,
-            crate::bevy_shell::ui::toolbar::shortcut_label("Unjustified Points"),
-            skins.font.clone(),
-        );
-        crate::bevy_shell::game_ui::parts::caption_icon(
-            &mut commands,
-            &skins,
-            caption,
-            "images/skin/classic/icon-unjustified-points-widget.png",
-        );
-        frame::title(&mut commands, &skins, root, caption, owner.generation());
+        let root = frame::window(&mut commands, &skins, owner.generation());
+        if shape.minimised {
+            commands.entity(root).try_insert(tracker::Folded);
+        }
+        // The widget stands in the right sidebar, as the trackers do.
+        if let Some(sidebar) = &sidebar {
+            commands.entity(sidebar.right_widgets).add_child(root);
+        }
         let summary = summary::spawn(&mut commands, &skins);
-        commands.entity(summary).try_insert(frame::Below);
         commands.entity(root).add_child(summary);
         state.root = Some(root);
         root
@@ -173,9 +137,7 @@ fn project(
     if let Some(content) = state.content.take() {
         commands.entity(content).despawn();
     }
-    let content = commands
-        .spawn((frame::Below, sheet::named("unjustified.body")))
-        .id();
+    let content = commands.spawn(sheet::named("unjustified.body")).id();
     commands.entity(root).add_child(content);
     state.content = Some(content);
     let answered = panel.selected && panel.unjustified.is_some();

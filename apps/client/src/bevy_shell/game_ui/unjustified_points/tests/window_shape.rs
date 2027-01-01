@@ -1,41 +1,39 @@
-//! The title bar of the window under the pointer: move, minimise, lock and open again.
+//! The widget under the pointer: it stands in the right sidebar, folds, closes and opens again.
 use super::{batch11_points::toolbar_button, *};
 use crate::bevy_shell::{
     click_harness::{Client, TestResult, options_page::named, scenario},
-    game_ui::live_client_tests::layout::SCREENS,
+    game_ui::{Sidebar, hud_panes::tracker::Fold, live_client_tests::layout::SCREENS},
 };
-use bevy::input::ButtonState;
-use frame::Tool;
 
 const WINDOW: &str = "unjustified_points.window";
 
-fn place(client: &mut Client) -> TestResult<Rect> {
-    Ok(client.shown("the window", |app| named(app, WINDOW))?.1)
-}
-
-/// Drags the window by its title.
-fn drag(client: &mut Client, by: Vec2) -> TestResult {
-    let from = place(client)?.min + Vec2::new(90., 8.);
-    client.move_to(from)?;
-    client.button(ButtonState::Pressed)?;
-    for step in 1..=4_u8 {
-        client.move_to(from + by * f32::from(step) / 4.)?;
-    }
-    client.button(ButtonState::Released)
-}
-
-fn press(client: &mut Client, tool: Tool) -> TestResult {
-    client.click("the button of the title", |app| {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &Tool)>()
-            .iter(world)
-            .find_map(|(entity, found)| (*found == tool).then_some(entity))
+/// A button of the widget.
+fn part<C: Component>(app: &mut App) -> Option<Entity> {
+    let window = named(app, WINDOW)?;
+    let world = app.world_mut();
+    let found: Vec<Entity> = world
+        .query_filtered::<Entity, With<C>>()
+        .iter(world)
+        .collect();
+    let world = app.world();
+    found.into_iter().find(|entity| {
+        std::iter::successors(Some(*entity), |at| {
+            world.get::<ChildOf>(*at).map(ChildOf::parent)
+        })
+        .any(|at| at == window)
     })
 }
 
+fn summary_shows(app: &mut App, shown: Display) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Node, With<summary::Summary>>()
+        .iter(world)
+        .any(|node| node.display == shown)
+}
+
 #[test]
-fn the_window_keeps_its_place_and_shape_and_a_locked_one_does_not_move() -> TestResult {
+fn the_widget_stands_in_the_sidebar_and_keeps_its_shape() -> TestResult {
     scenario(|| {
         for size in SCREENS {
             let mut client = Client::new(size, |owner, outbox| {
@@ -44,50 +42,33 @@ fn the_window_keeps_its_place_and_shape_and_a_locked_one_does_not_move() -> Test
                 Ok(())
             })?;
             client.click("Unjustified Points", toolbar_button)?;
-            let first = place(&mut client)?;
-            let by = Vec2::new(200., 120.);
-            drag(&mut client, by)?;
-            let moved = place(&mut client)?;
-            assert_eq!(moved.min - first.min, by);
+            let (window, whole) = client.shown("the widget", |app| named(app, WINDOW))?;
+            let world = client.app.world();
+            let pane = world
+                .get_resource::<Sidebar>()
+                .ok_or("sidebar")?
+                .right_widgets;
+            assert_eq!(
+                world.get::<ChildOf>(window).map(ChildOf::parent),
+                Some(pane)
+            );
 
-            press(&mut client, Tool::Minimise)?;
-            client.wait("the title alone", |app| {
-                let world = app.world_mut();
-                world
-                    .query_filtered::<&Node, With<frame::Below>>()
-                    .iter(world)
-                    .all(|node| node.display == Display::None)
-            })?;
-            let folded = place(&mut client)?;
-            assert_eq!((folded.min, folded.height()), (moved.min, frame::MINIMISED));
-
-            press(&mut client, Tool::Lock)?;
-            client.wait("the red line of a locked window", |app| {
+            client.click("Minimise", part::<Fold>)?;
+            client.wait("the title alone", |app| summary_shows(app, Display::None))?;
+            client.wait("a lower widget", |app| {
                 named(app, WINDOW)
-                    .is_some_and(|window| app.world().get::<Outline>(window).is_some())
+                    .and_then(|window| app.world().get::<ComputedNode>(window))
+                    .is_some_and(|node| node.size().y * node.inverse_scale_factor < whole.height())
             })?;
-            drag(&mut client, by)?;
-            assert_eq!(place(&mut client)?, folded);
 
-            client.click("Close", |app| {
-                let world = app.world_mut();
-                world
-                    .query_filtered::<Entity, With<Control>>()
-                    .iter(world)
-                    .next()
-            })?;
-            client.wait("the closed window", |app| named(app, WINDOW).is_none())?;
+            client.click("Close", part::<Control>)?;
+            client.wait("the closed widget", |app| named(app, WINDOW).is_none())?;
             client.click("Unjustified Points", toolbar_button)?;
-            assert_eq!(place(&mut client)?, folded);
-            press(&mut client, Tool::Minimise)?;
-            client.wait("the whole window", |app| {
-                let world = app.world_mut();
-                world
-                    .query_filtered::<&Node, With<summary::Summary>>()
-                    .iter(world)
-                    .any(|node| node.display == Display::Flex)
+            client.wait("the title alone again", |app| {
+                named(app, WINDOW).is_some() && summary_shows(app, Display::None)
             })?;
-            assert_eq!(place(&mut client)?.min, moved.min);
+            client.click("Maximise", part::<Fold>)?;
+            client.wait("the whole widget", |app| summary_shows(app, Display::Flex))?;
         }
         Ok(())
     })

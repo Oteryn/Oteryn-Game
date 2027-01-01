@@ -53,7 +53,6 @@
   "store_inbox": {"width": 620, "min": [430, 300]},
   "task_board": {"width": 1000, "height": 632, "min": [460, 300]},
   "team_finder": {"width": 753, "height": 543, "min": [500, 300]},
-  "unjustified_points": {"width": 192, "min": [192, 21]},
   "wheel": {"width": 1000, "height": 645, "min": [550, 300]}
 },
 
@@ -1083,11 +1082,6 @@
   "widget.title.float": {"width": 12, "height": 12},
   "widget.title.icon": {"width": 12, "height": 12},
   "widget.title.minimise": {"width": 12, "height": 12, "margin": [0, 0, 0, 4]},
-  "unjustified.title": {"left": 10, "top": 0, "right": 48, "height": 17, "padding": [0, 0, 0, 10], "overflow": "clip_x", "justify": "flex_start", "position": "absolute", "align": "center"},
-  "unjustified.title.buttons": {"top": 2, "right": 4, "column_gap": 2, "position": "absolute", "align": "center"},
-  "unjustified.title.close": {"width": 12, "height": 12},
-  "unjustified.title.lock": {"width": 8, "height": 12},
-  "unjustified.title.minimise": {"width": 12, "height": 12},
   "unjustified.body": {"row_gap": 4, "flow": "column", "width": "100%", "shrink": 0},
   "unjustified.details": {"row_gap": 4, "flow": "column", "width": "100%", "shrink": 0},
   "unjustified.period": {"column_gap": 3, "width": "100%", "align": "center"},
@@ -1097,7 +1091,7 @@
   "unjustified.summary": {"column_gap": 8, "width": "100%", "shrink": 0},
   "unjustified.summary.left": {"width": 62, "row_gap": 5, "flow": "column", "shrink": 0, "align": "flex_start"},
   "unjustified.summary.right": {"row_gap": 4, "flow": "column", "grow": 1},
-  "unjustified_points.window": {"left": 8, "top": 70, "row_gap": 4},
+  "unjustified_points.window": {"padding": [0, 4, 4, 4], "row_gap": 4, "flow": "column", "width": "100%", "shrink": 0},
   "analyser.report": {"width": 174, "border": [1, 1, 1, 1], "background": [65, 65, 65, 255], "border_color": [29, 29, 29, 255], "flow": "column", "shrink": 0, "max_width": "100%"},
   "analyser.report.button": {"width": 12, "height": 12},
   "analyser.report.caption": {"min_width": 0, "text_rgb": [185, 185, 185], "overflow": "clip", "grow": 1},

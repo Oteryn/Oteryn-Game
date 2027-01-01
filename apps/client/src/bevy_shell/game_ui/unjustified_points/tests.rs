@@ -60,15 +60,11 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     app.update();
     let root = app.world().resource::<State>().root;
     let window = root.ok_or("missing PvP panel")?;
-    let node = app.world().get::<Node>(window).ok_or("PvP layout")?;
-    assert_eq!(node.width, px(192.));
-    assert_eq!(node.min_height, px(80.));
-    assert_eq!(
+    assert!(
         app.world()
-            .get::<GlobalZIndex>(window)
-            .ok_or("PvP z-index")?
-            .0,
-        150
+            .get::<super::super::hud_panes::tracker::Panel>(window)
+            .is_some(),
+        "a widget of the sidebar"
     );
     // `unjustifiedpoints.otui` has the small view alone: no button and no technical lines.
     let world = app.world_mut();
