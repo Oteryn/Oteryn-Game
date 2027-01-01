@@ -25,7 +25,7 @@ python build_support/import_otui.py $env:OTERYN_OTUI_ROOT --out "$env:TEMP/otui-
 
 ## Window sizes and the look sheet
 
-Window sizes come from `window_layout/window_sizes.json` and other numbers and colours from `toolbar/widget_defaults.json`, both below `crates/client-kit/src/bevy_shell/ui/`. An imported OTUI tree no longer changes the compiled window sizes. See *Edit window sizes, spacing and colours while the client runs* in `../HUD_PREVIEW.md`.
+Window sizes come from `window_layout/window_sizes.json` and other numbers and colours from `toolbar/widget_defaults.json`, both below `crates/client-kit/src/bevy_shell/ui/`. An imported OTUI tree no longer changes the compiled window sizes. The structure of some windows comes from `window_tree/windows.json` in the same folder; an imported OTUI tree does not change it. See *Edit window sizes, spacing and colours while the client runs* in `../HUD_PREVIEW.md`.
 
 ## Live window preview
 
