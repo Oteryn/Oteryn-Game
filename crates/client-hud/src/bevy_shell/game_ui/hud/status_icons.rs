@@ -454,13 +454,15 @@ fn render_icons(
                 .entity(container)
                 .try_insert((shrink, shrink.scale()));
         }
+        commands
+            .entity(container)
+            .try_insert((Hovered::default(), Hint(state_hint(icon))));
         if hud {
             // These icons lie over the map, so its clicks go through them.
-            commands.entity(container).try_insert(Pickable::IGNORE);
-        } else {
-            commands
-                .entity(container)
-                .try_insert((Hovered::default(), Hint(state_hint(icon))));
+            commands.entity(container).try_insert(Pickable {
+                should_block_lower: false,
+                is_hoverable: true,
+            });
         }
         let fallback: String = icon.label.chars().take(2).collect();
         let slot = super::super::art::spawn(

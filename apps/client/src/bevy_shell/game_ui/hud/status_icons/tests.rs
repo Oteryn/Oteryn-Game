@@ -665,6 +665,47 @@ fn a_state_icon_tells_its_name_beside_the_pointer() -> TestResult {
     })
 }
 
+/// The icons over the map tell their name too, and a click on them still reaches the map.
+#[test]
+fn a_state_icon_over_the_map_tells_its_name_and_lets_clicks_through() -> TestResult {
+    use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            let mut preferences = owner.settings.preferences.clone();
+            preferences.tooltips_enabled = true;
+            preferences.player_hud_enabled = true;
+            preferences.conditions_hud_enabled = true;
+            preferences.resource_hud.conditions = true;
+            owner.settings.apply(preferences.clone());
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view
+                .set_preferences(preferences)
+                .map_err(|_| "the settings are refused")?;
+            Ok(())
+        })?;
+        client
+            .link()?
+            .bevy_status_fixture(conditions(&[(1, 0)]), default(), default(), default());
+        let icon = |app: &mut App| {
+            let strip = app
+                .world_mut()
+                .query_filtered::<Entity, With<super::HudConditions>>()
+                .iter(app.world())
+                .next()?;
+            app.world().get::<Children>(strip)?.iter().next()
+        };
+        client.wait("the icon over the map", |app| icon(app).is_some())?;
+        assert_eq!(
+            client.tooltip_of("the icon over the map", icon)?,
+            "You are poisoned"
+        );
+        let entity = icon(&mut client.app).ok_or("the icon")?;
+        let pickable = client.app.world().get::<Pickable>(entity);
+        assert!(pickable.is_some_and(|pickable| !pickable.should_block_lower));
+        Ok(())
+    })
+}
+
 /// Lost health asks for the conditions again. That took the turns of all the other states.
 #[test]
 fn a_long_fight_leaves_the_other_states_their_turns() -> TestResult {
