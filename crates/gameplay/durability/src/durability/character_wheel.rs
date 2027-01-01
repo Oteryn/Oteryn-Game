@@ -617,11 +617,7 @@ impl DurabilityRoot {
                     {
                         return refuse(tx, WheelRefusal::RulesetNotCurrent).await;
                     }
-                    let WheelPointBudget {
-                        available,
-                        unlock_points,
-                        ..
-                    } = presentation::read_budget(
+                    let budget = presentation::read_budget(
                         &mut tx,
                         fence.character_id,
                         level,
@@ -630,6 +626,9 @@ impl DurabilityRoot {
                         pilgrimage_points,
                     )
                     .await?;
+                    // Grade IV points increase spendable points without unlocking new rings.
+                    let available = budget.available;
+                    let unlock_points = budget.unlock_points;
                     if let Err(refusal) = ruleset.validate_with_unlock_points(
                         &before,
                         &slots,
