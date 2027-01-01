@@ -8,6 +8,8 @@ pub mod gameplay_dialogs;
 pub mod hints;
 pub mod input;
 pub mod live_assets;
+#[cfg(any(test, feature = "live-ui"))]
+pub mod live_shaders;
 pub mod local_art;
 pub mod login_state;
 pub mod owner;

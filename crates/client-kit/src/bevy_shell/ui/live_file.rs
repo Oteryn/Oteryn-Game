@@ -10,7 +10,7 @@ use std::{
 
 const MAX_BYTES: u64 = 4 << 20;
 #[cfg(feature = "live-ui")]
-const POLL: std::time::Duration = std::time::Duration::from_millis(250);
+pub const POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The last valid content that the client has not taken yet.
 #[derive(Resource)]
@@ -151,18 +151,21 @@ impl<T> Reader<T> {
 /// that exists is never touched.
 fn in_folder(folder: &Path) -> PathBuf {
     let path = folder.join(one_file::NAME);
-    if let Err(error) = provide(folder, &path) {
+    if let Err(error) = provide(&path, || one_file::compose(folder)) {
         warn!("Cannot write {}: {error}", path.display());
     }
     path
 }
 
-fn provide(folder: &Path, path: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(folder)?;
+/// Writes a file that is missing, and its folder; one that exists is never touched.
+pub fn provide(path: &Path, text: impl FnOnce() -> String) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
     if path.try_exists()? {
         return Ok(());
     }
-    let text = one_file::compose(folder);
+    let text = text();
     let mut file = match std::fs::File::create_new(path) {
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
         file => file?,

@@ -29,11 +29,13 @@ pub struct OutlineMaterial {
     pub shape: Option<Handle<Image>>,
 }
 
+pub(in crate::bevy_shell) fn shader_path() -> AssetPath<'static> {
+    AssetPath::from_path_buf(embedded_path!("outline.wgsl")).with_source("embedded")
+}
+
 impl Material2d for OutlineMaterial {
     fn fragment_shader() -> ShaderRef {
-        ShaderRef::Path(
-            AssetPath::from_path_buf(embedded_path!("outline.wgsl")).with_source("embedded"),
-        )
+        ShaderRef::Path(shader_path())
     }
 
     fn alpha_mode(&self) -> AlphaMode2d {
