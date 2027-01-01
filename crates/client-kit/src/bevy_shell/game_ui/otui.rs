@@ -25,7 +25,8 @@ mod tests {
         SLOT_SIZE SMALL STORE_H STORE_LEFT STORE_TOP STORE_W TRACK_H VALUE_W VIP_H VITAL_GAP
         VITAL_H VITAL_TOP
     ";
-    /// Windows of other crates that still read a size here, with their id in the section `sizes` of `ui.json`.
+    /// Windows of other crates that still read a size here, with their id in the section `sizes`
+    /// of `ui.json`.
     const WINDOW_COPIES: [(&str, &str, [f32; 2]); 10] = [
         ("CYCLOPEDIA", "cyclopedia", super::CYCLOPEDIA),
         ("HIGHSCORES", "highscores", super::HIGHSCORES),
