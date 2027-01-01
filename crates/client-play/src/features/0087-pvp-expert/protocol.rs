@@ -95,7 +95,8 @@ fn apply_for_session(
                     )
                 }
                 Ok(Disposition::Ok) if detail.is_none() && accepted(result) =>
-                    tr!("Request accepted; confirmed modes follow the server state"),
+                    // The buttons show the new modes themselves; the battle list needs no line for it.
+                    "",
                 Ok(disposition) if detail.is_none() && accepted(result) =>
                     CombatReport::Modes(disposition).text().map(tr)
                         .unwrap_or(tr!("The server refused the expert mode request")),

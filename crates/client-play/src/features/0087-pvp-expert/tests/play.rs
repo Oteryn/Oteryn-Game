@@ -178,6 +178,8 @@ fn pc01_pvp_expert_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert_eq!(link.pvp_expert_panel().confirmed, Some(initial));
+                    // The battle list shows this line; a change that went through needs none.
+                    assert_eq!(link.pvp_expert_panel().feedback, "");
                     // Optional PvP can override Red Fist to Dove. Confirm only the pushed tuple.
                     let confirmed = wire::ExpertFightModes {
                         expert: wire::ExpertMode::Dove,
