@@ -1,6 +1,7 @@
 use super::super::otui;
 use super::{Handle, HostOwner, ModalGuard, Widget};
 use crate::bevy_shell::local_art::skin::Dress;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     picking::{events::PointerPress, hover::Hovered, pointer::PointerButton},
     prelude::*,
@@ -34,23 +35,24 @@ pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, tar
     use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
     let track = commands
         .spawn((
-            Name::new("Sidebar scrollbar"),
             Scrollbar {
                 target,
                 orientation: ControlOrientation::Vertical,
                 min_thumb_length: otui::SCROLL_W,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(otui::SCROLL_W),
-                top: px(top + otui::SCROLL_W),
-                right: px(right),
-                bottom: px(bottom + otui::SCROLL_W),
-                border: UiRect::all(px(1.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(40, 40, 40)),
-            BorderColor::all(Color::srgb_u8(19, 19, 19)),
+            sheet::styled(
+                "Sidebar scrollbar",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(otui::SCROLL_W),
+                    top: px(top + otui::SCROLL_W),
+                    right: px(right),
+                    bottom: px(bottom + otui::SCROLL_W),
+                    ..default()
+                },
+            ),
+            sheet::background("Sidebar scrollbar"),
+            sheet::border_color("Sidebar scrollbar"),
         ))
         .with_child((
             ScrollbarThumb {

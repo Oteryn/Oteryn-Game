@@ -13,6 +13,7 @@ use super::{
     art,
     modal::ModalGuard,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     picking::{
         events::{PointerCancel, PointerDrag, PointerDragEnd, PointerDragStart},
@@ -349,21 +350,22 @@ pub fn frame(
         .id();
     let bar = commands
         .spawn((
-            BorderColor::all(Color::srgb_u8(25, 25, 24)),
+            sheet::border_color("widget.title_bar"),
             TitleBar {
                 widget,
                 pointer: None,
             },
-            Node {
-                width: percent(100.),
-                height: px(HEADER),
-                // Two rows of frame edge, twelve of buttons, one dividing line.
-                padding: UiRect::top(px(2.)),
-                border: UiRect::bottom(px(1.)),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            // Two rows of frame edge, twelve of buttons, one dividing line.
+            sheet::styled(
+                "widget.title_bar",
+                Node {
+                    width: percent(100.),
+                    height: px(HEADER),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(move_start)
         .observe(carry::follow)
@@ -392,14 +394,15 @@ pub fn frame(
     let title = commands
         .spawn((
             source::text(oteryn_client_ui::localization::tr(widget.title()), font),
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                // The line is a row taller than the buttons: capitals keep two rows above them.
-                margin: UiRect::new(px(4.), px(2.), px(-1.), px(0.)),
-                overflow: Overflow::clip_x(),
-                ..default()
-            },
+            // The line is a row taller than the buttons: capitals keep two rows above them.
+            sheet::styled(
+                "widget.title",
+                Node {
+                    flex_grow: 1.,
+                    overflow: Overflow::clip_x(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(title).try_insert((
@@ -563,14 +566,16 @@ pub fn frame(
 /// The arrow pair on one side of the game window.
 pub fn arrows(commands: &mut Commands, skins: &Skins, side: Side) -> Entity {
     let strip = commands
-        .spawn(Node {
-            width: px(ARROW.x),
-            height: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "sidebar.arrows",
+            Node {
+                width: px(ARROW.x),
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     for add in [true, false] {
         let key = if add == (side == Side::Left) {

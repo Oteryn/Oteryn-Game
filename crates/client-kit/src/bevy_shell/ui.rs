@@ -205,6 +205,7 @@ pub enum Control {
 pub mod live_file;
 pub mod toolbar;
 pub mod window_layout;
+pub use toolbar::widget_styles as sheet;
 use toolbar::{TOOLBAR, open_toolbar};
 pub use toolbar::{project_manager, project_toolbar};
 impl Control {

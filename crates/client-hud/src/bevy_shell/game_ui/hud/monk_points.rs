@@ -2,6 +2,7 @@
 //! own pictures in the place of the symbol with a number.
 use super::{HarmonyIcon, HostOwner, MonkLabel, MonkRow, SereneIcon};
 use crate::bevy_shell::local_art::{Art, LocalArt};
+use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 
 pub const POINT: [Art; 2] = [
@@ -58,10 +59,7 @@ pub fn attach(
         let holder = commands
             .spawn((
                 Pickable::IGNORE,
-                Node {
-                    column_gap: px(2.),
-                    ..default()
-                },
+                sheet::styled("monk.points", Node::default()),
                 ChildOf(row),
             ))
             .id();

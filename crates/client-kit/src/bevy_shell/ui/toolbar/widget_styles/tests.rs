@@ -123,12 +123,17 @@ fn values_out_of_range_name_their_rule() {
 #[test]
 fn a_spawned_node_already_has_the_look_of_its_rule() -> TestResult {
     let mut app = App::new();
-    let (name, node) = styled("quick_loot.right", Node::default());
+    let (name, node, mark) = styled("quick_loot.right", Node::default());
     assert_eq!((node.width, node.row_gap), (px(265.), px(5.)));
     install_defaults(&mut app);
-    let id = app.world_mut().spawn((name, node.clone())).id();
+    // What the game sets before the first visit of the sheet stays.
+    let moved = Node {
+        width: px(70.),
+        ..node
+    };
+    let id = app.world_mut().spawn((name, moved.clone(), mark)).id();
     app.update();
-    assert_eq!(app.world().get::<Node>(id), Some(&node));
+    assert_eq!(app.world().get::<Node>(id), Some(&moved));
     assert_eq!(styled("no such rule", Node::default()).1, Node::default());
     Ok(())
 }
@@ -213,5 +218,59 @@ fn a_rule_sets_the_full_size_of_zoomed_nodes_and_text() -> TestResult {
     assert_eq!(font(&app), Some(FontSize::Px(14.)));
     live(&mut app, "{}")?;
     assert_eq!(font(&app), Some(FontSize::Px(11.)));
+    Ok(())
+}
+
+/// The names that the window code passes as a literal to a function of this module.
+fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet<String>> {
+    let call = format!("sheet::{function}(");
+    let mut names = std::collections::BTreeSet::new();
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut folders: Vec<_> = std::fs::read_dir(crates)?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("client-"))
+        .map(|entry| entry.path().join("src"))
+        .filter(|path| path.is_dir())
+        .collect();
+    while let Some(folder) = folders.pop() {
+        for path in std::fs::read_dir(folder)?
+            .flatten()
+            .map(|entry| entry.path())
+        {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                let code = std::fs::read_to_string(path)?;
+                names.extend(code.split(&call).skip(1).filter_map(|rest| {
+                    let name = rest.trim_start().strip_prefix('"')?;
+                    Some(name.split_once('"')?.0.to_owned())
+                }));
+            }
+        }
+    }
+    Ok(names)
+}
+
+#[test]
+fn code_and_sheet_name_the_same_colours() -> std::io::Result<()> {
+    let styled = names_passed_to("styled")?;
+    type Has = fn(&Style) -> bool;
+    let kinds: [(&str, Has); 3] = [
+        ("background", |style| style.background.is_some()),
+        ("border_color", |style| style.border_color.is_some()),
+        ("text_color", |style| style.text_rgb.is_some()),
+    ];
+    for (function, has) in kinds {
+        let read = names_passed_to(function)?;
+        for name in &read {
+            assert!(DEFAULTS.get(name).is_some_and(has), "{function}: {name}");
+        }
+        for (name, _) in DEFAULTS
+            .iter()
+            .filter(|(name, style)| has(style) && styled.contains(*name))
+        {
+            assert!(read.contains(name), "{name} never reads its {function}");
+        }
+    }
     Ok(())
 }

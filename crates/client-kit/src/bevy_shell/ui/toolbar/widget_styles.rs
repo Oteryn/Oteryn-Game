@@ -164,11 +164,16 @@ fn rgb([r, g, b]: [u8; 3]) -> Color {
     Color::srgb_u8(r, g, b)
 }
 
+/// Marks a node that got the look of its compiled rule when it was spawned, its colours from the
+/// functions below, so the first visit writes nothing over what the game set since.
+#[derive(Component, Clone, Copy)]
+pub struct Styled;
+
 /// The name of a node and `node` with the sizes and spacing of that name's rule.
-pub fn styled(name: impl Into<Cow<'static, str>>, node: Node) -> (Name, Node) {
+pub fn styled(name: impl Into<Cow<'static, str>>, node: Node) -> (Name, Node, Styled) {
     let name = Name::new(name);
     let node = layout(name.as_str(), node);
-    (name, node)
+    (name, node, Styled)
 }
 /// `node` with the sizes and spacing of the rule for `name`, for a node named elsewhere.
 pub fn layout(name: &str, mut node: Node) -> Node {
@@ -183,6 +188,15 @@ pub fn layout(name: &str, mut node: Node) -> Node {
         }
     }
     node
+}
+/// The 100% size of the rule for `name`, for a node that follows the zoom of its window.
+pub fn scaled(name: &str) -> window_layout::Scaled {
+    let rule = DEFAULTS.get(name);
+    window_layout::Scaled {
+        width: rule.and_then(|rule| rule.width).map(f32::from),
+        height: rule.and_then(|rule| rule.height).map(f32::from),
+        min_height: None,
+    }
 }
 /// The background of the rule for `name`; without one the node stays clear.
 pub fn background(name: &str) -> BackgroundColor {
@@ -307,7 +321,12 @@ type Widget = (
         Option<&'static mut BorderColor>,
     ),
     Option<&'static Base>,
-    (Has<Frame>, Option<&'static FrameFill>, Has<DockHeight>),
+    (
+        Has<Frame>,
+        Option<&'static FrameFill>,
+        Has<DockHeight>,
+        Has<Styled>,
+    ),
 );
 
 /// Visits every named node when the sheet changed, otherwise only the nodes with a new name.
@@ -367,7 +386,7 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         (font, zoomed, tagged),
         (text, background, border),
         saved,
-        (frame, fill, dock),
+        (frame, fill, dock, styled),
     ) = widget;
     let rule = sheet.get(name.as_str());
     if saved.is_none() && rule.is_none() {
@@ -389,7 +408,19 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         background: background.as_deref().map(|v| v.0),
         border: border.as_deref().copied(),
         fill: fill.copied(),
-        applied: Style::default(),
+        applied: DEFAULTS
+            .get(name.as_str())
+            .filter(|_| styled)
+            .map(|rule| Style {
+                // A zoomed node keeps its size in another component.
+                width: rule.width.filter(|_| window.is_none() && module.is_none()),
+                height: rule.height.filter(|_| window.is_none() && module.is_none()),
+                // A frame shows the background in its centre piece, which only the sheet sets.
+                background: rule.background.filter(|_| !frame),
+                font_size: None,
+                ..rule.clone()
+            })
+            .unwrap_or_default(),
     });
     let now = rule.cloned().unwrap_or_default();
     let was = std::mem::replace(&mut base.applied, now.clone());

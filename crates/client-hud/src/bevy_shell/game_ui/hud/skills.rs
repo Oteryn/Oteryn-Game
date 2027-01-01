@@ -1,5 +1,6 @@
 //! SkillWidgetEntry.qml: right-aligned values and a five-pixel progress line.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::hover::Hovered;
 #[path = "skills_interaction.rs"]
 mod interaction;
@@ -137,19 +138,15 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
     font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
     // The title bar already supplies the upper inset.
     let root = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            padding: UiRect {
-                left: px(5.),
-                right: px(5.),
-                top: px(2.),
-                bottom: px(2.),
+        .spawn(sheet::styled(
+            "skills.content",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
             },
-            row_gap: px(0.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        ))
         .id();
     // The level and experience rows; hovering them shows the XP estimate tooltip.
     let header = commands
@@ -364,29 +361,32 @@ fn fit_columns(
 /// SkillWidgetEntry.qml: one 15 px label/value line.
 fn row_line(commands: &mut Commands) -> Entity {
     commands
-        .spawn(Node {
-            width: percent(100.),
-            height: px(ROW_HEIGHT),
-            column_gap: px(5.),
-            justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "skills.row",
+            Node {
+                width: percent(100.),
+                height: px(ROW_HEIGHT),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
         .id()
 }
 /// The five-pixel progress line under a row and its fill.
 pub fn progress(commands: &mut Commands) -> (Entity, Entity) {
     let track = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: px(5.),
-                border: UiRect::all(px(1.)),
-                margin: UiRect::bottom(px(1.)),
-                ..default()
-            },
-            BorderColor::all(Color::BLACK),
+            sheet::styled(
+                "skills.progress",
+                Node {
+                    width: percent(100.),
+                    margin: UiRect::bottom(px(1.)),
+                    ..default()
+                },
+            ),
+            sheet::border_color("skills.progress"),
             Pickable::IGNORE,
         ))
         .id();

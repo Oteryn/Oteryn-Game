@@ -1,6 +1,7 @@
 //! HUD widget setup and the combat control column.
 use super::*;
 use crate::bevy_shell::local_art::{Art, skin::Dress};
+use crate::bevy_shell::ui::sheet;
 
 /// The player's own pictures of the health and mana bars, empty and full.
 const VITAL_TRACK: Art = Art::new("images/hitpoints-manapoints-bar-border.png", 94, 11);
@@ -32,19 +33,18 @@ pub fn setup(
     hierarchy: Query<&ChildOf>,
     children: Query<&Children>,
 ) {
-    commands.entity(regions.vitals).try_insert(Node {
-        width: percent(100.),
-        flex_shrink: 0.,
-        flex_direction: FlexDirection::Column,
-        row_gap: px(1.),
-        padding: UiRect::axes(px(3.), px(1.)),
-        border: UiRect::vertical(px(1.)),
-        ..default()
-    });
-    commands.entity(regions.vitals).try_insert((
-        BackgroundColor(Color::srgb_u8(35, 35, 35)),
-        BorderColor::all(Color::srgb_u8(78, 78, 78)),
+    commands.entity(regions.vitals).try_insert(sheet::styled(
+        "vitals",
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
     ));
+    commands
+        .entity(regions.vitals)
+        .try_insert((sheet::background("vitals"), sheet::border_color("vitals")));
     let font = source::font(skins.font.clone(), false);
     let row = |commands: &mut Commands| {
         commands
@@ -113,24 +113,25 @@ pub fn setup(
         let icon = super::super::art::fixed(&mut commands, &skins.font, key, STATUS_ICON);
         let track = commands
             .spawn((
-                Node {
-                    width: px(STATUS_BAR.x),
-                    height: px(STATUS_BAR.y),
-                    border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
-                    margin: UiRect {
-                        left: px(otui::BAR_LEFT),
-                        right: px(otui::BAR_RIGHT),
+                sheet::styled(
+                    "vitals.bar",
+                    Node {
+                        width: px(STATUS_BAR.x),
+                        height: px(STATUS_BAR.y),
+                        border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
+                        margin: UiRect {
+                            left: px(otui::BAR_LEFT),
+                            right: px(otui::BAR_RIGHT),
+                            ..default()
+                        },
+                        flex_grow: 1.,
+                        flex_shrink: 1.,
+                        overflow: Overflow::clip(),
                         ..default()
                     },
-                    flex_grow: 1.,
-                    border: UiRect::all(px(1.)),
-                    min_width: px(0.),
-                    flex_shrink: 1.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                ),
                 vital_ramp([[37, 67, 133], [65, 81, 115], [92, 95, 101], [82, 83, 87]]),
-                BorderColor::all(Color::srgb_u8(41, 41, 41)),
+                sheet::border_color("vitals.bar"),
                 Dress::Back(VITAL_TRACK),
             ))
             .id();
@@ -174,17 +175,18 @@ pub fn setup(
     let resources = commands
         .spawn((
             ResourceLine,
-            BackgroundColor(Color::srgb_u8(24, 24, 24)),
+            sheet::background("vitals.resources"),
             source::text("", font.clone()),
-            Node {
-                display: Display::None,
-                padding: UiRect::axes(px(3.), px(2.)),
-                width: percent(100.),
-                min_width: px(0.),
-                overflow: Overflow::clip(),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "vitals.resources",
+                Node {
+                    display: Display::None,
+                    width: percent(100.),
+                    overflow: Overflow::clip(),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::no_wrap())
         .id();
@@ -232,13 +234,13 @@ pub fn setup(
             .spawn((
                 InfoText::Status,
                 source::text("", font.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(4.),
-                    top: px(4.),
-                    right: px(4.),
-                    ..default()
-                },
+                sheet::styled(
+                    "hud.status_text",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
                 GlobalZIndex(5),
             ))
             .try_insert((TextColor(Color::srgb(1., 1., 0.6)), TextLayout::default()))
@@ -254,19 +256,21 @@ pub fn setup(
         otui,
     };
     let tools = commands
-        .spawn(Node {
-            width: percent(100.),
-            max_width: px(otui::SELECTOR_BUTTON_W + otui::SELECTOR_X - BORDER),
-            padding: UiRect {
-                top: px(otui::SELECTOR_Y - HEADER),
-                left: px(otui::SELECTOR_X - BORDER),
+        .spawn(sheet::styled(
+            "analytics.tools",
+            Node {
+                width: percent(100.),
+                max_width: px(otui::SELECTOR_BUTTON_W + otui::SELECTOR_X - BORDER),
+                padding: UiRect {
+                    top: px(otui::SELECTOR_Y - HEADER),
+                    left: px(otui::SELECTOR_X - BORDER),
+                    ..default()
+                },
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
                 ..default()
             },
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            row_gap: px(2.),
-            ..default()
-        })
+        ))
         .id();
     for (index, tool) in selector_tools().into_iter().enumerate() {
         let selector = button(

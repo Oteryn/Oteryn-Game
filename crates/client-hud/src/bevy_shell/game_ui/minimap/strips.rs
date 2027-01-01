@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 #[derive(Component)]
 pub enum Strip {
     Day(bool),
@@ -75,18 +76,15 @@ pub fn layers(
     // The scale of the floors at the right of the strip, and the pointer on the shown one.
     let scale = commands
         .spawn((
-            Name::new("Minimap floor scale"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(38.),
-                top: px(47.),
-                width: px(2.),
-                height: px(61.),
-                border: UiRect::left(px(1.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(117, 117, 117)),
-            BorderColor::all(Color::srgb_u8(43, 43, 43)),
+            sheet::styled(
+                "Minimap floor scale",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
+            sheet::background("Minimap floor scale"),
+            sheet::border_color("Minimap floor scale"),
             Pickable::IGNORE,
         ))
         .id();

@@ -1,6 +1,7 @@
 //! Store and collapse handle above a configurable five-column toolbar.
 //! The fixed right column keeps options, logout and the shortcut manager available.
 use super::{Control, HostOwner, TOOLBAR, open_toolbar};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{
         art,
@@ -180,16 +181,19 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         ))
         .id();
     let header = commands
-        .spawn(Node {
-            width: percent(100.),
-            padding: UiRect::horizontal(px(SIDE_INSET)),
-            margin: UiRect::top(px(STORE_TOP)),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::SpaceBetween,
-            height: px(HEADER_HEIGHT),
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "control_buttons.header",
+            Node {
+                width: percent(100.),
+                padding: UiRect::horizontal(px(SIDE_INSET)),
+                margin: UiRect::top(px(STORE_TOP)),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::SpaceBetween,
+                height: px(HEADER_HEIGHT),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     let store = fixed(
         commands,
@@ -278,21 +282,27 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
         commands.entity(grid).add_child(button);
     }
     let right = commands
-        .spawn(Node {
-            width: px(RIGHT_WIDTH),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(PITCH - BUTTON),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "control_buttons.side",
+            Node {
+                width: px(RIGHT_WIDTH),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(PITCH - BUTTON),
+                ..default()
+            },
+        ))
         .id();
     let pair = commands
-        .spawn(Node {
-            justify_content: JustifyContent::Center,
-            column_gap: px(PITCH - BUTTON),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "control_buttons.pair",
+            Node {
+                justify_content: JustifyContent::Center,
+                column_gap: px(PITCH - BUTTON),
+                ..default()
+            },
+        ))
         .id();
     for (button, key, text) in [
         (ControlButton::Options, "control-options", "Op"),
@@ -312,16 +322,16 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, region: Entity) {
     commands.entity(right).add_children(&[pair, manage]);
     let divider = commands
         .spawn((
-            Name::new("Toolbar separator"),
-            Node {
-                width: px(2.),
-                flex_shrink: 0.,
-                align_self: AlignSelf::Stretch,
-                border: UiRect::right(px(1.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(33, 33, 32)),
-            BorderColor::all(Color::srgb_u8(95, 95, 93)),
+            sheet::styled(
+                "Toolbar separator",
+                Node {
+                    flex_shrink: 0.,
+                    align_self: AlignSelf::Stretch,
+                    ..default()
+                },
+            ),
+            sheet::background("Toolbar separator"),
+            sheet::border_color("Toolbar separator"),
             Pickable::IGNORE,
         ))
         .id();

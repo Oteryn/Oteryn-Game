@@ -3,6 +3,7 @@
 //! lower half to the shield. The large bar writes the shield there; the small one writes it
 //! after the mana.
 use super::{HostOwner, Skins, source, top_bar::VITAL_HEIGHT};
+use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 
 const MANA_SHIELD: crate::bevy_shell::local_art::Art =
@@ -67,19 +68,18 @@ pub fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
     commands
         .spawn((
             Shield,
-            Name::new("Status bar mana shield"),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(0.),
-                bottom: px(0.),
-                height: percent(50.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            sheet::styled(
+                "Status bar mana shield",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    height: percent(50.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("Status bar mana shield"),
             Pickable::IGNORE,
         ))
         .add_children(&[fill, text])

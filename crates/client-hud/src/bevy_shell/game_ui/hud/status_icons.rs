@@ -5,6 +5,7 @@ use super::{
     HostOwner, Skins, source,
 };
 use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
 use crate::play::PlayLink;
 use bevy::{picking::hover::Hovered, prelude::*};
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key, localization::tr};
@@ -83,18 +84,19 @@ pub fn setup(commands: &mut Commands, skins: &Skins, vitals: Entity, world: Enti
     commands.entity(vitals).add_child(bar);
     let hud = commands
         .spawn((
-            Name::new("HUD condition icons"),
             StatusRow::default(),
             HudConditions,
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(50.),
-                top: percent(50.),
-                margin: UiRect::left(px(-50.)),
-                flex_direction: FlexDirection::Column,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "HUD condition icons",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(50.),
+                    top: percent(50.),
+                    flex_direction: FlexDirection::Column,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

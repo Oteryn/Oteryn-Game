@@ -15,6 +15,7 @@ use super::{
     shared::{MINIMAP_SIZE as SIZE, MINIMAP_TARGET_SIZE as TARGET_SIZE},
 };
 use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
 use crate::scene::Scene;
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
@@ -194,29 +195,32 @@ pub fn project(
     commands.entity(viewport).add_child(image);
     let clock = commands
         .spawn((
-            Name::new("Minimap clock"),
             ClockLabel,
             UnderMouse,
             source::text("", source::font(skins.font.clone(), true)),
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(0.),
-                right: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "Minimap clock",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.7)),
         ))
         .id();
     commands.entity(viewport).add_child(clock);
     let controls = commands
-        .spawn(Node {
-            width: px(ROSE),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(otui::ROSE_GAP),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "minimap.controls",
+            Node {
+                width: px(ROSE),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(otui::ROSE_GAP),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_children(&[viewport, controls]);
     navigation_controls(
@@ -389,30 +393,28 @@ fn navigation_controls(
         .id();
     commands.entity(rose).add_child(grid);
     // The reset target sits behind the directional buttons where they overlap.
-    for (name, action, x, y, w, h) in [
-        ("Rose centre", Nav::Centre, 6., 6., 31., 31.),
-        ("Rose N", Nav::Pan(0, -5), 14., 0., 15., 8.),
-        ("Rose NE", Nav::Pan(5, -5), 28., 0., 15., 15.),
-        ("Rose E", Nav::Pan(5, 0), 35., 14., 8., 15.),
-        ("Rose SE", Nav::Pan(5, 5), 28., 28., 15., 15.),
-        ("Rose S", Nav::Pan(0, 5), 14., 35., 15., 8.),
-        ("Rose SW", Nav::Pan(-5, 5), 0., 28., 15., 15.),
-        ("Rose W", Nav::Pan(-5, 0), 0., 14., 8., 15.),
-        ("Rose NW", Nav::Pan(-5, -5), 0., 0., 15., 15.),
+    for (name, action) in [
+        ("Rose centre", Nav::Centre),
+        ("Rose N", Nav::Pan(0, -5)),
+        ("Rose NE", Nav::Pan(5, -5)),
+        ("Rose E", Nav::Pan(5, 0)),
+        ("Rose SE", Nav::Pan(5, 5)),
+        ("Rose S", Nav::Pan(0, 5)),
+        ("Rose SW", Nav::Pan(-5, 5)),
+        ("Rose W", Nav::Pan(-5, 0)),
+        ("Rose NW", Nav::Pan(-5, -5)),
     ] {
         let point = commands
             .spawn((
-                Name::new(name),
+                sheet::styled(
+                    name,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
                 NavigationControl { generation, action },
                 bevy::ui_widgets::Button,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(x),
-                    top: px(y),
-                    width: px(w),
-                    height: px(h),
-                    ..default()
-                },
             ))
             .observe(navigate)
             .id();
@@ -420,19 +422,23 @@ fn navigation_controls(
     }
     commands.entity(panel).add_child(rose);
     let buttons = commands
-        .spawn(Node {
-            width: px(ROSE),
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::px(if floors.is_some() { 1 } else { 2 }, 20.),
-            column_gap: px(2.),
-            margin: UiRect::top(px(3.)),
-            justify_content: if floors.is_some() {
-                JustifyContent::Start
-            } else {
-                JustifyContent::Center
+        .spawn(sheet::styled(
+            "minimap.buttons",
+            Node {
+                width: px(ROSE),
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::px(
+                    if floors.is_some() { 1 } else { 2 },
+                    20.,
+                ),
+                justify_content: if floors.is_some() {
+                    JustifyContent::Start
+                } else {
+                    JustifyContent::Center
+                },
+                ..default()
             },
-            ..default()
-        })
+        ))
         .id();
     commands.entity(panel).add_child(buttons);
     let float = art::fixed(commands, &skins.font, "minimap-float", Vec2::splat(20.));
