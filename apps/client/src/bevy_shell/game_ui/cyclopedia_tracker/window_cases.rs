@@ -168,9 +168,13 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                     heights(app).is_some_and(|[.., window]| window < 20.)
                 })?;
                 played.client.click("the fold button", fold)?;
-                played.wait("the open tracker", |app| {
-                    heights(app).is_some_and(|[.., window]| (window - open).abs() < 1.)
-                })?;
+                played
+                    .wait("the open tracker", |app| {
+                        heights(app).is_some_and(|[.., window]| (window - open).abs() < 1.)
+                    })
+                    .map_err(|error| {
+                        format!("{error}, {open}: {:?}", heights(&mut played.client.app))
+                    })?;
                 order(&mut played, ["Wolf", "Bear", "Rat"])?;
                 Ok(())
             })?;

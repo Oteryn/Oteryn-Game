@@ -29,7 +29,7 @@ fn answer(kills: u32) -> Option<Vec<u8>> {
 }
 
 fn rows(app: &mut App) -> Vec<String> {
-    let Some(entity) = text_where(app, |text| text.starts_with("Task tracker")) else {
+    let Some(entity) = text_where(app, |text| text.contains("Bounty · ")) else {
         return Vec::new();
     };
     app.world()

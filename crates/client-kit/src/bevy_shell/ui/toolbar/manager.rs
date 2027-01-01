@@ -277,7 +277,6 @@ fn row(
             crate::bevy_shell::ui::toolbar::shortcut_label(caption),
             source::font(skins.font.clone(), false),
         ),
-        Pickable::IGNORE,
         ChildOf(row),
     ));
 }

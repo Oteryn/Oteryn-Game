@@ -317,6 +317,8 @@ fn tracker_automation(remove: bool) -> Result {
             .iter(app.world())
             .any(|text| text.0 == label)
     };
+    // The menu closed with the choice; opened again it shows the new state.
+    open_tracker_menu(&mut app)?;
     assert!(shows(&mut app, &format!("{option}: On")));
     assert_eq!(next_query()?, QuestLogQuery::ListOnly);
     outbox.bevy_journal_quest_result(&result(reply));
