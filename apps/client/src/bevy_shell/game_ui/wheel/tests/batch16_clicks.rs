@@ -101,7 +101,8 @@ fn a_pointed_slice_tells_what_it_gives() -> TestResult {
     scenario(|| {
         let mut live = open(SIZES[0])?;
         slice_says(&mut live, 34, "0 / 150", "Life Leech")?;
-        reads(&mut live, "Mitigation multiplier: +0.03 percentage points")?;
+        reads(&mut live, "+0% Mitigation Multiplier")?;
+        reads(&mut live, "Each point: +0.03% Mitigation Multiplier")?;
         reads(&mut live, "+0.75% life leech")
     })
 }
@@ -338,7 +339,7 @@ fn points_are_added_to_the_chosen_slice_taken_back_and_applied() -> TestResult {
             let mut live = open(size)?;
             let point = slice_point(&mut live.client, MASTERY)?;
             live.client.player_click_at(point)?;
-            live.shows("Each point: ")?;
+            live.shows("Dedication Perk")?;
             for points in [1, 2] {
                 step(&mut live.client, WheelChange::Add(1))?;
                 previewed(&mut live, 7, spread(points))?;

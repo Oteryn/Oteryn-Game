@@ -79,7 +79,7 @@ fn bounty_card(
     if !rarity.is_empty() {
         lines.push(tr!("Rarity bonus").into());
     }
-    lines.push(lfmt!("Reward: {} XP", offer.experience).into());
+    lines.push(lfmt!("Reward: {} XP", grouped(offer.experience)).into());
     let points = lfmt!("Bounty points: {}", offer.points);
     lines.push(Line::marked(points, Mark::after(pictures::BOUNTY_POINTS)));
     if offer.dust > 0 {
@@ -87,14 +87,13 @@ fn bounty_card(
         lines.push(Line::marked(dust, Mark::after(pictures::DUST)));
     }
     Card {
-        title: model::creature_name(&offer.race),
+        title: race_name(&offer.race),
         picture: Picture::Creature(offer.race.clone()),
         lines,
         button,
         rarity: Some((offer.grade, !rarity.is_empty())),
         known: !bestiary.is_empty(),
-        reward: None,
-        talisman: false,
+        ..default()
     }
 }
 
@@ -118,6 +117,9 @@ fn bounty_setup(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
     let tokens = lfmt!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP);
     setup(rows, tokens, None, false);
     mark(rows, Mark::after(pictures::REROLLS));
+    if b.rerolls >= model::REROLL_TOKEN_CAP {
+        hover(rows, help::token_limit());
+    }
     daily_claim(rows, panel);
     if unopened(b) {
         setup(rows, tr!("Open bounty"), Some(Kind::OpenBounty), false);
@@ -131,8 +133,10 @@ fn bounty_setup(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
         Some(Kind::Open(Choices::Difficulty)),
         true,
     );
+    hover(rows, help::difficulty(b.difficulty));
     for (level, (name, _)) in (0..).zip(model::DIFFICULTIES) {
         setup(rows, tr(name), Some(Kind::Difficulty(level)), false);
+        hover(rows, help::difficulty(level));
     }
     if confirm {
         setup(rows, tr!("Reroll these tasks for 1 token?"), None, false);
@@ -143,6 +147,10 @@ fn bounty_setup(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
         let reroll = (b.rerolls > 0).then_some(Kind::Reroll);
         setup(rows, tr!("Reroll (1 token)"), reroll, true);
     }
+    let lists = context_caption("Preferred List", "Preferowane");
+    setup(rows, lists, Some(Kind::Tab(Tab::Preferences)), false);
+    place(rows, Place::Help, "", None);
+    hover(rows, help::bounties());
 }
 
 fn bounty_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
@@ -217,6 +225,18 @@ fn bounty_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) 
     }
 }
 
+/// The three places of a weekly panel that the Store unlocks.
+fn locked_slots(rows: &mut Vec<Entry>) {
+    let title = context_caption("3 locked slots", "3 zablokowane miejsca");
+    let card = Card {
+        title: title.into(),
+        lines: vec![Line::marked("", Mark::before(pictures::STORE))],
+        button: Some(context_caption("Unlock permanently", "Odblokuj na stałe").into()),
+        ..default()
+    };
+    place(rows, Place::Card(card), title, Some(Kind::Store));
+}
+
 fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
     let Some(r) = &panel.weekly else {
         return;
@@ -224,11 +244,19 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
     let w = &r.weekly;
     // The board asks for the difficulty first.
     if !w.started {
+        let select = context_caption(
+            "Select the difficulty for your next tasks.",
+            "Wybierz trudność następnych zadań.",
+        );
+        entry(rows, select, None);
         for (level, (name, _)) in (0..).zip(model::DIFFICULTIES) {
             let text = lfmt!("Start weekly: {}", tr(name));
-            place(rows, Place::Choice, text, Some(Kind::Start(level)));
+            let start = Kind::Extra(extras::Action::Start(level));
+            place(rows, Place::Choice, text, Some(start));
+            hover(rows, help::difficulty(level));
         }
     }
+    let locked = w.started && !w.expanded;
     if !w.kills.is_empty() {
         place(rows, Place::Heading, tr!("Kill Tasks"), None);
     }
@@ -251,7 +279,11 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
             lines.push(tr!("Bestiary complete").into());
         }
         let card = Card {
-            title: name.clone(),
+            title: if any {
+                name.clone()
+            } else {
+                race_name(&task.race)
+            },
             picture: if any {
                 Picture::Local(pictures::ANY_CREATURE, Box::new(Picture::Unknown))
             } else {
@@ -263,6 +295,9 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
         };
         let text = format!("{name}: {}/{}{bestiary}", task.current, task.required);
         place(rows, Place::Card(card), text, None);
+    }
+    if locked && !w.kills.is_empty() {
+        locked_slots(rows);
     }
     if !w.deliveries.is_empty() {
         place(rows, Place::Heading, tr!("Delivery Tasks"), None);
@@ -311,22 +346,34 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
                 (panel.daily_bounty_selected && task.item != 0).then_some(task.item);
         }
     }
+    if locked && !w.deliveries.is_empty() {
+        locked_slots(rows);
+    }
+    if w.started {
+        place(rows, Place::Progress(help::done(w).iter().sum()), "", None);
+        hover(rows, help::progress(w));
+    }
     // What the week has earned stands below its tasks.
     let head = lfmt!(
         "Week {} | Difficulty {} | Multiplier {}",
         r.period,
-        w.difficulty,
+        tr(model::difficulty_name(w.difficulty)),
         w.multiplier
     );
     place(rows, Place::Setup, head, None);
     let rewards = lfmt!(
         "Kill XP: {} | Delivery XP: {} | Pending points: {} | Soulseals: {}",
-        w.kill_experience,
-        w.delivery_experience,
-        w.pending_points,
-        w.pending_soulseals
+        grouped(w.kill_experience),
+        grouped(w.delivery_experience),
+        grouped(w.pending_points),
+        grouped(w.pending_soulseals)
     );
     place(rows, Place::Setup, rewards, None);
+    if w.started {
+        hover(rows, help::points(w));
+    }
+    place(rows, Place::Help, "", None);
+    hover(rows, help::soulseals());
     if let Some(results) = &r.weekly_results {
         entry(rows, weekly_results::summary(results), None);
     }
@@ -336,9 +383,11 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
     place(rows, Place::Talisman, tr!("Bounty Talisman"), None);
     let seller = tr!("Jewellers sell Bounty Talismans for 5,000 gold.");
     place(rows, Place::Talisman, seller, None);
-    let points = lfmt!("Bounty points: {}", r.bounty_points);
+    let points = lfmt!("Bounty points: {}", grouped(r.bounty_points));
     place(rows, Place::Talisman, points, None);
     mark(rows, Mark::after(pictures::BOUNTY_POINTS));
+    place(rows, Place::TalismanHelp, "", None);
+    hover(rows, help::talisman());
     let names = [
         ("Damage", tr!("Damage")),
         ("Life leech", tr!("Life leech")),
@@ -348,7 +397,8 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
     let paths = r.talisman.iter().zip(names).zip(pictures::TALISMAN);
     for (path, ((value, (name, title)), symbol)) in (0..).zip(paths) {
         // The reply carries hundredths of one percent (300 is 3.00%).
-        let bonus = format!("{}.{:02}%", value.bonus / 100, value.bonus % 100);
+        let percent = |bonus: u16| format!("{}.{:02}%", bonus / 100, bonus % 100);
+        let bonus = percent(value.bonus);
         let open = value.level < model::talisman::MAX_LEVEL;
         let card = Card {
             title: title.into(),
@@ -357,7 +407,14 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
                 lfmt!("Level {}", value.level).into(),
                 lfmt!("Bonus: {}", bonus).into(),
             ],
-            button: open.then(|| lfmt!("Upgrade ({} bounty points)", value.next_cost)),
+            button: Some(if open {
+                let next = model::talisman::bonus(path, value.level + 1);
+                let upgrade = context_caption("Upgrade to", "Ulepsz do");
+                format!("{upgrade} {}", percent(next))
+            } else {
+                "MAX".into()
+            }),
+            cost: open.then(|| grouped(value.next_cost.into())),
             talisman: true,
             ..default()
         };
@@ -367,7 +424,8 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
             value.level,
             value.next_cost
         );
-        let action = open.then_some(Kind::UpgradeTalisman(path));
+        let payable = open && r.bounty_points >= u64::from(value.next_cost);
+        let action = payable.then_some(Kind::UpgradeTalisman(path));
         place(rows, Place::Card(card), text, action);
     }
 }
@@ -375,21 +433,21 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
 fn shop_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
     let balance = lfmt!(
         "Points: {} | Bounty points: {} | Soulseals: {}",
-        r.points,
-        r.bounty_points,
-        r.soulseals
+        grouped(r.points),
+        grouped(r.bounty_points),
+        grouped(r.soulseals)
     );
     entry(rows, balance, None);
     for offer in &r.shop {
         let price = u64::from(offer.price);
         let affordable = r.points >= price;
-        let cost = lfmt!("{} task points", price);
+        let cost = lfmt!("{} task points", grouped(price));
         let mut lines = vec![Line::marked(cost, Mark::after(pictures::TASK_POINTS))];
         if offer.bought {
             let check = Mark::before(pictures::CHECK);
             lines.push(Line::marked(tr!("Already owned"), check));
         } else if !affordable {
-            lines.push(lfmt!("{} points short", price - r.points).into());
+            lines.push(lfmt!("{} points short", grouped(price - r.points)).into());
         }
         let card = Card {
             title: model::shop_offer_name(offer),

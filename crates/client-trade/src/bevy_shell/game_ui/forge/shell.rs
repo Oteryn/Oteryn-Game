@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::bevy_shell::local_art::controls::{BuiltIn, Sign};
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{game_ui::projection::ItemWorth, ui::sheet};
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -723,9 +723,16 @@ pub fn place(
             .observe(activate);
     }
     if let Some(slot) = slot {
+        valued(commands, entity, slot.worth);
         tier(commands, skins, entity, slot.tier);
     }
     entity
+}
+/// Lets the frame of loot values show what the item in this tile is worth.
+pub(super) fn valued(commands: &mut Commands, tile: Entity, worth: u32) {
+    if worth != 0 {
+        commands.entity(tile).try_insert(ItemWorth(worth));
+    }
 }
 pub(super) fn hover(slot: &Slot) -> String {
     if slot.tier > 0 {

@@ -176,8 +176,7 @@ fn a_creature_that_is_not_on_the_board_is_chosen_by_its_name() -> TestResult {
         .insert(bevy::text::EditableText::new("Mooh'Tah Warrior"));
     app.update();
     app.update();
-    click_caption(&mut app, "Unwanted by exact name: mooh tah warrior")?;
-    click_caption(&mut app, "Confirm")?;
+    click_caption(&mut app, "Unwanted by exact name: Mooh'Tah Warrior")?;
     let PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("preference command".into());
     };
@@ -289,7 +288,7 @@ fn an_answer_keeps_the_board_and_an_equal_one_its_buttons() -> TestResult {
     value.weekly.as_mut().ok_or("reply")?.points = 4321;
     outbox.bevy_task_board_fixture(value);
     app.update();
-    assert!(texts(&mut app).iter().any(|text| text.contains("4321")));
+    assert!(texts(&mut app).iter().any(|text| text.contains("4,321")));
     assert_ne!(refresh(&mut app)?.0, button);
     assert_eq!(named(&mut app, "task_board.overlay")?, overlay);
     assert_eq!(named(&mut app, "task_board.window")?, window);

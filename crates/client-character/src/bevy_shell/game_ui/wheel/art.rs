@@ -47,6 +47,9 @@ pub(super) const CIRCLES: [LocalPicture; 4] = [
     LocalPicture::whole("images/skillwheel/backdrop_grades_circle_top.png", 54, 54),
 ];
 
+/// The colours of the grades I to IV behind a mod.
+const MOD_GRADES: Art = Art::new("images/skillwheel/backdrop_modgrades.png", 450, 50);
+
 /// The revelation perks in the order of their strip.
 const REVELATIONS: [&str; 16] = [
     "Gift of Life",
@@ -121,6 +124,20 @@ fn cell(strip: Art, index: usize) -> Option<LocalPicture> {
         art: strip,
         cell: Some([x, 0, side, side]),
     })
+}
+/// The perk whose name has the letters of this key of the server.
+pub(super) fn perk_named(key: &str) -> Option<&'static str> {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|letter| letter.to_ascii_lowercase())
+            .collect()
+    };
+    let key = plain(key);
+    REVELATIONS
+        .into_iter()
+        .chain(CONVICTIONS)
+        .find(|name| plain(name) == key)
 }
 fn place(names: &[&str], name: &str) -> Option<usize> {
     names.iter().position(|known| *known == name)
@@ -221,6 +238,25 @@ pub(super) fn put(
             node.top = px(top);
         });
 }
+
+/// The picture of a mod on the colour of its grade.
+pub fn graded(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    icon: LocalPicture,
+    grade: u8,
+) -> Entity {
+    let ground = cell(MOD_GRADES, usize::from(grade)).map_or(Picture::None, optional);
+    let ground = parts::picture(commands, skins, parent, &ground, GROUND);
+    let [_, _, side, _] = icon.cell.unwrap_or_default();
+    let side = side as f32;
+    let at = ((GROUND - side) / 2.).floor();
+    put(commands, skins, ground, icon, [at, at, side]);
+    ground
+}
+/// The side of the colour behind a mod.
+pub(super) const GROUND: f32 = 50.;
 
 /// The icons of a slice: the conviction perk in its middle and what a point gives beside it.
 pub fn slice(

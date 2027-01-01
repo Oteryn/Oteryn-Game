@@ -113,10 +113,10 @@ fn the_fourth_monster_of_slot_two_is_chosen_and_then_hunted() -> TestResult {
             live.client
                 .click_scrolled("the troll", |app| named(app, "prey.candidate.2.4"))?;
             // The choice only marks the creature; another one can still be clicked.
-            live.shows("Slot 2 · troll")?;
+            live.shows("Slot 2 · Troll")?;
             live.client
                 .click_scrolled("the rat", |app| named(app, "prey.candidate.2.1"))?;
-            live.shows("Slot 2 · rat")?;
+            live.shows("Slot 2 · Rat")?;
             live.client
                 .click_scrolled("the troll", |app| named(app, "prey.candidate.2.4"))?;
             live.client
@@ -130,7 +130,7 @@ fn the_fourth_monster_of_slot_two_is_chosen_and_then_hunted() -> TestResult {
             live.server.accept(id, &encoded(&hunted)?)?;
             reads_again(&mut live, &hunted)?;
             live.shows("Slot 2 · Active")?;
-            live.shows("troll · Defense +14% · 2/10 · 02:00")?;
+            live.shows("Troll · Defense +14% · 2/10 · 02:00")?;
         }
         Ok(())
     })
@@ -213,7 +213,7 @@ fn slot_two_rerolls_its_bonus_and_list_and_switches_auto_and_lock() -> TestResul
         let slot = rolled.slots.get_mut(1).ok_or("slot 2")?;
         (slot.bonus, slot.grade, slot.percent) = (3, 3, 16);
         answer(&mut live, id, &rolled)?;
-        live.shows("troll · Experience +16% · 3/10 · 02:00")?;
+        live.shows("Troll · Experience +16% · 3/10 · 02:00")?;
         live.shows("Prey Wildcards: 8 / 52")?;
 
         for (option, name, cost) in [(1, "automatic bonus reroll", 1), (2, "locked bonus", 5)] {
@@ -304,10 +304,16 @@ fn the_box_explains_what_the_pointer_is_on() -> TestResult {
             let mut live = open(size, &offering()?)?;
             live.client
                 .reach("the troll", |app| named(app, "prey.candidate.2.4"))?;
-            live.shows("Select · troll")?;
+            live.shows("Select · Troll")?;
             live.client
                 .reach("any creature", |app| named(app, "prey.wildcard.choose.2"))?;
             live.shows("Lets you choose from all creatures.")?;
+            live.client
+                .reach("the bonus", |app| named(app, "prey.bonus.1"))?;
+            live.shows("You deal +19% extra damage against your prey creature.")?;
+            live.client
+                .reach("the locked slot", |app| named(app, "prey.nobonus"))?;
+            live.shows("This prey is not available for your character yet.")?;
             live.measures("prey.details", 666., 101.)?;
             live.texts_fit("prey.details")?;
         }

@@ -2,6 +2,10 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+
+/// The client id of the sleeping obelisk of the Soulpit (`content/encounters/soulpit-obelisk.json`).
+pub(in crate::play) const OBELISK: u16 = 47_367;
+
 impl PlayLink {
     pub fn task_board_set_open(&self, open: bool) {
         if open {

@@ -85,6 +85,8 @@ fn the_folder_dresses_the_perks_the_stars_and_the_banner() -> Result {
         // Life leech and the critical hit chance of fire, twice as large as they are.
         (320., 32., px(64.)),
         (32., 32., px(64.)),
+        // The attack range.
+        (576., 32., px(64.)),
         // The edge of the picked perk, a lock and a star of a level, the banner and a tiny star.
         (0., 38., px(76.)),
         (0., 9., px(9.)),
@@ -96,8 +98,8 @@ fn the_folder_dresses_the_perks_the_stars_and_the_banner() -> Result {
     // The lock stands in the lower field alone, not on the perks of the level.
     assert!(!shown.contains(&(0., 9., px(18.))));
     assert!(!drawn(&mut app, "HP") && !drawn(&mut app, "CRT"));
-    // A perk without a certain picture and one whose strip is absent keep their letters.
-    assert!(drawn(&mut app, "RNG") && drawn(&mut app, "SKL"));
+    // A perk whose strip is absent keeps its letters.
+    assert!(!drawn(&mut app, "RNG") && drawn(&mut app, "SKL"));
     Ok(())
 }
 
@@ -135,7 +137,8 @@ fn a_perk_is_shown_by_the_cell_of_its_strip() {
             "bestiary class damage (bestiary class name: Extra Dimensional, value: 1/50)",
             Some((672, 19)),
         ),
-        ("damage at range (range: 3, value: 2)", None),
+        ("damage at range (range: 3, value: 2)", Some((704, 16))),
+        ("attack range (value: 1)", Some((704, 18))),
         ("Damage +3%", None),
     ] {
         assert_eq!(cell(text), wanted, "{text}");

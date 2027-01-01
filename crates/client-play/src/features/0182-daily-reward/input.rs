@@ -59,6 +59,13 @@ impl PlayLink {
         true
     }
 }
+/// The client ids of the reward shrines, as `shrine_source_ids` of
+/// `content/interactions/daily-rewards.json` lists them.
+const SHRINES: [u16; 6] = [25_720, 25_721, 25_722, 25_723, 25_802, 25_803];
+
+pub(in crate::play) fn is_reward_shrine(appearance_id: u16) -> bool {
+    SHRINES.contains(&appearance_id)
+}
 pub(in crate::play) fn enqueue(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
@@ -108,7 +115,9 @@ pub(in crate::play) fn enqueue_returner(
     if mailbox.world_input_blocked() {
         return;
     }
-    if let Some(request) = super::protocol::returner_exchange::ReturnerExchange::prepare(mailbox, claim, false) {
+    if let Some(request) =
+        super::protocol::returner_exchange::ReturnerExchange::prepare(mailbox, claim, false)
+    {
         mailbox.register_fifo_exchange(commands, request);
     }
 }

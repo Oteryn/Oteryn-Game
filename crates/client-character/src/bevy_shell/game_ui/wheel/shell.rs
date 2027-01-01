@@ -479,6 +479,15 @@ pub fn button(
     entity
 }
 
+/// Shows `help` beside the pointer while it rests on the node; no help, no change.
+pub(super) fn explained(commands: &mut Commands, entity: Entity, help: &str) {
+    if !help.is_empty() {
+        commands
+            .entity(entity)
+            .try_insert((HoverText(help.to_owned()), Pickable::default()));
+    }
+}
+
 /// OTClient's MiniPanel: a framed box with its title on top. Returns the inner column.
 pub(super) fn boxed(
     commands: &mut Commands,
@@ -486,6 +495,18 @@ pub(super) fn boxed(
     parent: Entity,
     title: &str,
     size: Vec2,
+) -> Entity {
+    explained_box(commands, skins, parent, title, size, "")
+}
+
+/// A box whose title tells what it holds while the pointer rests on it.
+pub(super) fn explained_box(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    title: &str,
+    size: Vec2,
+    help: &str,
 ) -> Entity {
     let frame = commands
         .spawn((
@@ -509,6 +530,7 @@ pub(super) fn boxed(
         ))
         .id();
     label(commands, skins, head, title, None);
+    explained(commands, head, help);
     group(commands, frame, sheet::named("wheel.box.body"))
 }
 

@@ -7,7 +7,7 @@ use super::{
     shell::{DIM, SHORT, boxed, button, group, label, scrolling},
     *,
 };
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{gameplay_dialogs::popup::context_caption as words, ui::sheet};
 use bevy::{input_focus::tab_navigation::TabIndex, ui_widgets::ValueChange};
 
 /// One gem of the grid.
@@ -17,6 +17,7 @@ struct Entry {
     quality: u8,
     locked: bool,
     vessel: bool,
+    /// The names of its mods with their grades and values.
     modifiers: Vec<String>,
 }
 /// The height of the boxes below the vessels and the width of the two at the sides.
@@ -31,6 +32,7 @@ const NARROW: f32 = 120.;
 type ShownKind = (Option<u64>, Option<u64>, bool, Vec<String>);
 #[derive(PartialEq)]
 struct Unrevealed {
+    names: [String; 3],
     kinds: Vec<ShownKind>,
     ready: bool,
     /// Whether the last answer of the server found the player outside a temple.
@@ -48,6 +50,7 @@ struct Line {
 struct Details {
     id: Gem,
     quality: u8,
+    name: String,
     locked: bool,
     /// The vessel that holds the gem, and the one it can go to.
     held: Option<u8>,
@@ -66,6 +69,8 @@ pub struct View {
     list: Entity,
     entries: Vec<Entry>,
     empty: Region<bool>,
+    /// How many gems are shown.
+    count: Region<(usize, usize)>,
 }
 
 /// The gems that pass the search and the filters, in the server's order.
@@ -91,7 +96,7 @@ fn matches(panel: &WheelPanel, gem: &model::atelier::GemView, words: &str) -> bo
         wording::modifier_name(panel, modifier)
             .to_lowercase()
             .contains(words)
-            || wording::effects(panel, modifier, 0)
+            || wording::effects(panel, modifier, wording::active_grade(panel, modifier))
                 .iter()
                 .any(|line| line.to_lowercase().contains(words))
     })
@@ -155,7 +160,7 @@ fn entries(draw: &Draw) -> Vec<Entry> {
             vessel: gem.vessel,
             modifiers: wording::modifiers(gem)
                 .into_iter()
-                .map(|modifier| wording::modifier_name(draw.panel, modifier))
+                .map(|modifier| wording::told(draw.panel, modifier))
                 .collect(),
         })
         .collect()
@@ -195,6 +200,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         text: &filter.search,
         width: px(155.),
         max: 50,
+        clear: true,
         ..default()
     };
     let field = search(commands, skins, bar, spec);
@@ -210,6 +216,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     commands.entity(field).observe(quality);
     let field = check_box(commands, skins, bar, tr!("Locked only"), filter.locked);
     commands.entity(field).observe(locked);
+    let count = group(commands, bar, sheet::named("wheel.atelier.count"));
     let holder = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
@@ -237,6 +244,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         list,
         entries,
         empty: Region::new(empty),
+        count: Region::new(count),
     }
 }
 
@@ -276,6 +284,7 @@ fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
     Some(Details {
         id: gem.id,
         quality: gem.quality,
+        name: wording::gem_name(panel, gem.quality),
         locked: gem.locked,
         held,
         target: slot(target),
@@ -344,6 +353,7 @@ impl View {
         });
         let owned = panel.confirmed_resources;
         let next = Unrevealed {
+            names: [0, 1, 2].map(|quality| wording::gem_name(panel, quality)),
             kinds: (0..3)
                 .map(|quality| {
                     let count = owned.map(|owned| match quality {
@@ -394,6 +404,28 @@ impl View {
                 list.select(selected);
             }
         }
+        let all = panel
+            .confirmed_atelier
+            .as_ref()
+            .map_or(0, |atelier| atelier.gems.len());
+        let holder = self.count.entity;
+        self.count.show(
+            commands,
+            (self.entries.len(), all),
+            |commands, (count, all)| {
+                let text = if count == all {
+                    format!("{all} / {MOST_GEMS}")
+                } else {
+                    format!("{count} ({all} / {MOST_GEMS})")
+                };
+                let line = label(commands, skins, holder, text, Some(DIM));
+                let hint = words(
+                    "The number of your revealed gems. You can carry a maximum of 225.",
+                    "Liczba twoich odkrytych klejnotów. Możesz mieć ich najwyżej 225.",
+                );
+                commands.entity(line).try_insert(HoverText(hint.to_owned()));
+            },
+        );
         let holder = self.empty.entity;
         self.empty
             .show(commands, self.entries.is_empty(), |commands, empty| {
@@ -455,7 +487,10 @@ fn reveal(
         commands,
         skins,
         block,
-        format!("{} (x {count_text})", wording::gem_name(quality)),
+        format!(
+            "{} (x {count_text})",
+            wording::gem_name(draw.panel, quality)
+        ),
         None,
     );
     commands
@@ -548,13 +583,12 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
         );
         commands.entity(entity).try_insert(HoverText(hint));
     }
-    centred(
-        commands,
-        skins,
-        holder,
-        wording::gem_name(gem.quality),
-        None,
-    );
+    let big = picture(commands, skins, holder, &draw.gem(gem.quality), 64.);
+    commands.entity(big).entry::<Node>().and_modify(|mut node| {
+        node.align_self = AlignSelf::Center;
+        node.flex_shrink = 0.;
+    });
+    centred(commands, skins, holder, gem.name.clone(), None);
     if let Some(slot) = gem.held {
         let text = lfmt!("In vessel {}", slot + 1);
         centred(commands, skins, holder, text, Some(DIM));
@@ -730,15 +764,15 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         .collect();
     // The pictures of the mods stand for their names where every mod has one.
     let icons: Option<Vec<_>> = modifiers
-        .into_iter()
-        .map(art::modifier)
+        .iter()
+        .map(|modifier| art::modifier(*modifier))
         .collect::<Option<Vec<_>>>()
         .filter(|_| state.faces.is_some());
-    let hint = if let Some(icons) = icons {
-        for icon in icons {
-            picture(&mut commands, &skins, row, &art::optional(icon), 35.);
+    if let Some(icons) = icons {
+        for (icon, modifier) in icons.into_iter().zip(&modifiers) {
+            let grade = wording::active_grade(panel, *modifier);
+            art::graded(&mut commands, &skins, row, icon, grade);
         }
-        names.join("\n")
     } else {
         let line = label(&mut commands, &skins, row, names.join("\n"), None);
         commands
@@ -746,9 +780,14 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
             .try_insert((Pickable::IGNORE, TextLayout::justify(Justify::Center)))
             .entry::<Node>()
             .and_modify(|mut node| node.max_width = percent(100.));
-        String::new()
-    };
-    commands.entity(event.cell).try_insert(HoverText(hint));
+    }
+    let hint: Vec<String> = modifiers
+        .iter()
+        .map(|modifier| wording::told(panel, *modifier))
+        .collect();
+    commands
+        .entity(event.cell)
+        .try_insert(HoverText(hint.join("\n")));
 }
 
 fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {

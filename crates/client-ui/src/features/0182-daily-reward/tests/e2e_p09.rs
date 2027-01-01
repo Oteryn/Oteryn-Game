@@ -54,7 +54,7 @@ fn claim_feedback(disposition: u8) -> &'static str {
         1 => "Daily reward claimed",
         2 => "Daily reward already claimed",
         3 => "Daily reward request was invalid",
-        4 => "Open the daily reward shrine within reach, then refresh",
+        4 => "Use a reward shrine to collect your daily reward",
         5 => "Daily reward content is unavailable",
         6 => "Daily reward content changed; refresh before claiming",
         _ => "Daily reward claim was refused",

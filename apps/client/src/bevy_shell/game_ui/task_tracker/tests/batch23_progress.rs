@@ -28,14 +28,12 @@ fn answer(kills: u32) -> Option<Vec<u8>> {
     encode_reply(&reply).ok()
 }
 
+/// The rows of the open tracker: "Dragon: 3/10".
 fn rows(app: &mut App) -> Vec<String> {
-    let Some(entity) = text_where(app, |text| text.contains("Bounty · ")) else {
+    if text_where(app, |text| text == "Weekly Tasks").is_none() {
         return Vec::new();
-    };
-    app.world()
-        .get::<Text>(entity)
-        .map(|text| text.0.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+    }
+    super::text(app).lines().map(str::to_owned).collect()
 }
 
 #[test]
@@ -54,11 +52,11 @@ fn a_kill_of_the_server_moves_the_counts_of_the_task_tracker() -> TestResult {
         live.client.click("the task tracker button", |app| {
             toolbar(app, "tibia.task_tracker")
         })?;
-        for (killed, end) in [(3, "3/10"), (4, "4/10"), (10, "10/10 (complete)")] {
+        for (killed, end) in [(3, "3/10"), (4, "4/10"), (10, "10/10")] {
             kills.store(killed, Ordering::Relaxed);
             live.until(end, |app| {
                 let rows = rows(app);
-                ["Bounty · dragon", "rat"]
+                ["Dragon", "Rat"]
                     .iter()
                     .all(|name| rows.contains(&format!("{name}: {end}")))
             })

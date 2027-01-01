@@ -47,6 +47,9 @@ pub(super) fn summary(
             25.. => "images/dailyreward/icon-rewardstreak-bronze.png",
             _ => "images/dailyreward/icon-rewardstreak-default.png",
         };
+        commands
+            .entity(line)
+            .try_insert(parts::HoverText(super::widgets::words::streak()));
         let badge = parts::exact(commands, skin, line, LocalPicture::whole(file, 66, 44));
         // The number is hidden with the badge: the text beside it says it as well.
         commands
@@ -65,6 +68,45 @@ pub(super) fn summary(
         .id()
 }
 
+/// A number the player has, with its picture before it.
+pub(super) fn resource(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    (file, text): (&'static str, &str),
+    explained: String,
+) {
+    let line = commands
+        .spawn((
+            parts::HoverText(explained),
+            sheet::named("reward_wall.resource"),
+            ChildOf(parent),
+        ))
+        .id();
+    parts::icon(commands, skin, line, LocalPicture::whole(file, 11, 11), 11.);
+    commands.spawn((
+        source::text(text, source::font(skin.font.clone(), false)),
+        ChildOf(line),
+    ));
+}
+
+/// The time to the next daily reward; `update_clock` fills it.
+pub(super) fn reset_bar(commands: &mut Commands, skin: &Skins, parent: Entity) {
+    let orange = Color::srgb_u8(255, 128, 26);
+    let bar = parts::progress(commands, skin, parent, (0, CYCLE), "", orange);
+    commands
+        .entity(bar)
+        .try_insert((
+            ResetBar,
+            parts::HoverText(super::widgets::words::time_left()),
+        ))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.margin.top = px(2.);
+            node.display = Display::None;
+        });
+}
+
 /// The field below a reward with the name of its day; a mark says what became of the day.
 pub fn day(
     commands: &mut Commands,
@@ -72,7 +114,7 @@ pub fn day(
     column: Entity,
     caption: &str,
     (stage, today): (Option<Stage>, bool),
-) {
+) -> Entity {
     let field = commands
         .spawn((
             Pickable::IGNORE,
@@ -101,6 +143,7 @@ pub fn day(
         let check = LocalPicture::whole("images/dailyreward/icon-checkmark.png", 26, 13);
         parts::over(commands, field, check, text, 26.);
     }
+    field
 }
 
 /// The arrow from a day to the next one, in the gap between their rewards.

@@ -289,6 +289,11 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
             ..default()
         },
     );
+    commands
+        .entity(frame)
+        .try_insert(crate::bevy_shell::game_ui::projection::ItemWorth(
+            entry.definition,
+        ));
     let stars = commands
         .spawn((
             sheet::named("proficiency.cell.stars"),

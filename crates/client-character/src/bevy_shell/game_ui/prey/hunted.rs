@@ -1,10 +1,38 @@
 //! What an active slot shows: the hunted creature, its bonus beside it and the time left below.
 use super::*;
 use crate::bevy_shell::ui::sheet;
-use oteryn_client_ui::prey::prey::Slot;
+use oteryn_client_ui::{prey::prey::Slot, tr};
 
 /// A hunt lasts two hours.
-const HUNT: u64 = 7200;
+pub(super) const HUNT: u64 = 7200;
+
+/// The hours and minutes of this time.
+pub(super) fn time_left(seconds: u32) -> String {
+    format!("{:02}:{:02}", seconds / 3600, (seconds / 60) % 60)
+}
+
+/// Ten stars, of which as many shine as the bonus has grades.
+fn stars(commands: &mut Commands, skin: &Skins, bonus: Entity, slot: &Slot) {
+    let row = commands
+        .spawn((
+            Name::new(format!("prey.grade.{}", slot.slot)),
+            Grade(slot.grade),
+            ChildOf(bonus),
+        ))
+        .try_insert(sheet::styled_as("prey.stars", Node::default()))
+        .id();
+    for star in 1..=10 {
+        let file = if star <= slot.grade {
+            "images/icon-star-active.png"
+        } else {
+            "images/icon-star-inactive.png"
+        };
+        parts::exact(commands, skin, row, LocalPicture::whole(file, 9, 10));
+    }
+}
+/// How many stars of a slot shine.
+#[derive(Component)]
+pub struct Grade(pub u8);
 
 /// A frame of this width that centres what it holds.
 fn framed(commands: &mut Commands, row: Entity, name: String, width: f32) -> Entity {
@@ -37,6 +65,12 @@ pub(super) fn locked(commands: &mut Commands, skin: &Skins, face: Entity) {
     picture(commands, skin, creature, &card, 91.);
     let bonus = framed(commands, row, "prey.nobonus".to_owned(), 66.);
     parts::exact(commands, skin, bonus, bonus_banner(0));
+    let why = tr!(
+        "This prey is not available for your character yet.\nCheck the large blue button(s) to learn how to unlock this prey slot."
+    );
+    commands
+        .entity(bonus)
+        .try_insert(describe::Describes(why.to_owned()));
     let grey = Color::srgb_u8(59, 59, 59);
     let bar = parts::progress(commands, skin, face, (0, HUNT), "", grey);
     commands
@@ -58,14 +92,13 @@ pub(super) fn show(commands: &mut Commands, skin: &Skins, face: Entity, slot: &S
     portraits::attach_sized(commands, creature, &slot.selected, 128.);
     let bonus = framed(commands, row, format!("prey.bonus.{}", slot.slot), 66.);
     parts::exact(commands, skin, bonus, bonus_banner(slot.bonus));
-    for text in [
-        format!("+{}%", slot.percent),
-        format!("{} / 10", slot.grade),
-    ] {
-        label(commands, skin, bonus, &text);
-    }
+    label(commands, skin, bonus, &format!("+{}%", slot.percent));
+    stars(commands, skin, bonus, slot);
+    commands
+        .entity(bonus)
+        .try_insert(describe::Describes(describe::hunt(slot)));
     let seconds = u64::from(slot.hunting_seconds);
-    let time = format!("{:02}:{:02}", seconds / 3600, (seconds / 60) % 60);
+    let time = time_left(slot.hunting_seconds);
     let gold = Color::srgb_u8(212, 164, 58);
     let bar = parts::progress(commands, skin, face, (seconds, HUNT), &time, gold);
     commands
@@ -79,7 +112,7 @@ pub(super) fn show(commands: &mut Commands, skin: &Skins, face: Entity, slot: &S
         face,
         &format!(
             "{} · {} +{}% · {}/10 · {time}",
-            creature_label(&slot.selected),
+            race_name(&slot.selected),
             bonus_name(slot.bonus),
             slot.percent,
             slot.grade,

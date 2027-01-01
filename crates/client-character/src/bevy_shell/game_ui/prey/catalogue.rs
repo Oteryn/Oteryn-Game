@@ -8,6 +8,8 @@ use crate::bevy_shell::game_ui::{
 use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::Button;
 
+/// The room of a name in the list.
+const ROOM: f32 = 180.;
 const MARK: Color = Color::srgb(0.345, 0.345, 0.345);
 #[derive(Component)]
 pub(super) struct Results {
@@ -17,6 +19,9 @@ pub(super) struct Results {
 }
 #[derive(Component)]
 pub struct Row(pub &'static str);
+/// The colour of a row that is not chosen; every second one is darker.
+#[derive(Component)]
+pub(super) struct Shade(Color);
 /// What shows the chosen creature: the slot's title, its picture and the button that sends it.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shown {
@@ -86,17 +91,28 @@ pub(super) fn project(
         }
         scroll.0 = Vec2::ZERO;
         commands.entity(root).despawn_children();
-        for species in SPECIES
+        for (index, species) in SPECIES
             .iter()
             .filter(|s| s.name.to_lowercase().contains(&query))
+            .enumerate()
         {
+            let shade = sheet::background(if index.is_multiple_of(2) {
+                "prey.catalogue.light"
+            } else {
+                "prey.catalogue.dark"
+            });
             let row = commands
                 .spawn((
                     Button,
                     Row(species.key),
                     Name::new(format!("prey.catalogue.{}", species.key)),
-                    source::text(species.name, source::font(skin.font.clone(), false)),
-                    BackgroundColor(Color::NONE),
+                    source::text(
+                        names::fitted(species.name, ROOM),
+                        source::font(skin.font.clone(), false),
+                    ),
+                    Shade(shade.0),
+                    shade,
+                    parts::HoverText(species.name.to_owned()),
                 ))
                 .try_insert((
                     Pickable::default(),
@@ -131,18 +147,18 @@ fn choose(
 pub(super) fn mark(
     mut commands: Commands,
     state: Res<State>,
-    mut rows: Query<(&Row, &mut BackgroundColor)>,
+    mut rows: Query<(&Row, &Shade, &mut BackgroundColor)>,
     shown: Query<(Entity, Ref<Shown>)>,
     mut texts: Query<&mut Text>,
     mut last: Local<Option<&'static str>>,
 ) {
     let changed = *last != state.picked;
     *last = state.picked;
-    for (row, mut background) in &mut rows {
+    for (row, shade, mut background) in &mut rows {
         let colour = if Some(row.0) == state.picked {
             MARK
         } else {
-            Color::NONE
+            shade.0
         };
         if background.0 != colour {
             background.0 = colour;

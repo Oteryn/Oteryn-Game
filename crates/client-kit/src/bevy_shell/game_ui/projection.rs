@@ -22,6 +22,10 @@ pub struct ItemArtwork {
     pub show_count: bool,
 }
 
+/// The item whose value the frame of loot shows, on the parent of an [`ItemArtwork`].
+#[derive(Clone, Component, Copy, Debug, PartialEq, Eq)]
+pub struct ItemWorth(pub u32);
+
 /// The item definition of an [`ItemArtwork`] that gets the frame of its value.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub struct ItemValue(pub u32);
@@ -54,18 +58,26 @@ pub fn prepare_item_appearances(
     }
 }
 
+type DrawnIcons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        IconSources<'static>,
+        &'static mut ImageNode,
+        Option<&'static RenderedItem>,
+        Option<&'static ChildOf>,
+        Option<&'static ItemValue>,
+    ),
+>;
+
 pub fn item_appearances(
     mut commands: Commands,
     skins: Res<Skins>,
     owner: Option<NonSend<HostOwner>>,
     cache: Option<Res<super::super::scene::SceneCache>>,
-    mut icons: Query<(
-        Entity,
-        IconSources,
-        &mut ImageNode,
-        Option<&RenderedItem>,
-        Option<&ItemValue>,
-    )>,
+    mut icons: DrawnIcons,
+    worth: Query<&ItemWorth>,
 ) {
     let scene = owner
         .as_ref()
@@ -80,7 +92,7 @@ pub fn item_appearances(
             .filter(|_| style != 0)
             .map(|play| (style, play.link.loot_prices()))
     });
-    for (entity, (item, artwork), mut image, previous, valued) in &mut icons {
+    for (entity, (item, artwork), mut image, previous, parent, valued) in &mut icons {
         let artwork = match (item, artwork) {
             (Some(item), _) => ItemArtwork {
                 key: (item.0.appearance_id, item.0.count.get(), item.0.sub_type),
@@ -91,9 +103,13 @@ pub fn item_appearances(
         };
         let (appearance_id, count, _) = artwork.key;
         let loot_border = loot.as_ref().and_then(|(style, prices)| {
-            let definition = item
-                .map(|item| item.0.item_definition_ref.get())
-                .or(valued.map(|item| item.0))?;
+            let definition = match item {
+                Some(item) => item.0.item_definition_ref.get(),
+                None => match valued {
+                    Some(valued) => valued.0,
+                    None => worth.get(parent?.parent()).ok()?.0,
+                },
+            };
             let value = prices.get(&definition)?;
             let rgb = match value {
                 1_000_000.. => [255, 255, 0],

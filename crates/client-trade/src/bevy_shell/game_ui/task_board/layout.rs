@@ -1,11 +1,8 @@
 //! The parts of the Task Board window after OTClient's `main_taskboard.html`: a strip of tabs,
 //! one scrolled page of framed cards, and a footer.
 use super::*;
+use crate::bevy_shell::game_ui::parts::{HoverText, exact, progress};
 use crate::bevy_shell::ui::sheet;
-use crate::bevy_shell::{
-    game_ui::parts::{HoverText, exact},
-    gameplay_dialogs::popup::context_caption,
-};
 use bevy::ui::{Checked, InteractionDisabled};
 
 /// One framed offer, task or reward; its `Entry` keeps the action of the button.
@@ -22,8 +19,16 @@ pub struct Card {
     pub known: bool,
     /// The kind of a shop reward.
     pub reward: Option<u8>,
+    /// What the button costs in bounty points.
+    pub cost: Option<String>,
     /// A path of the talisman, which has its own panel under the bounties.
     pub talisman: bool,
+}
+/// A creature of the Soulpit with what its fight asks for.
+pub struct FightRow {
+    pub picture: Picture,
+    pub difficulty: &'static str,
+    pub cost: u16,
 }
 /// One line of a card.
 pub struct Line {
@@ -63,6 +68,16 @@ pub enum Place {
     Heading,
     /// A text over the paths of the talisman.
     Talisman,
+    /// The sign that explains the settings of the board.
+    Help,
+    /// The sign that explains the talisman.
+    TalismanHelp,
+    /// The done tasks of the week on the way to the next multiplier.
+    Progress(usize),
+    /// A choice with the picture of its creature.
+    Creature(Picture),
+    /// A fight of the Soulpit over the whole width.
+    Fight(FightRow),
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
@@ -79,13 +94,13 @@ enum Group {
 impl Place {
     fn group(&self, tab: Tab) -> Option<Group> {
         match self {
-            Self::Line | Self::Heading => None,
-            Self::Setup => Some(Group::Setup),
-            Self::Talisman => Some(Group::TalismanTexts),
+            Self::Line | Self::Heading | Self::Progress(_) | Self::Fight(_) => None,
+            Self::Setup | Self::Help => Some(Group::Setup),
+            Self::Talisman | Self::TalismanHelp => Some(Group::TalismanTexts),
             Self::Card(card) if card.talisman => Some(Group::TalismanPaths),
             Self::Card(_) if tab == Tab::Bounty => Some(Group::Offers),
             Self::Card(_) if tab == Tab::Weekly => Some(Group::Tasks),
-            Self::Choice | Self::Card(_) => Some(Group::Grid),
+            Self::Choice | Self::Creature(_) | Self::Card(_) => Some(Group::Grid),
         }
     }
 }
@@ -246,7 +261,7 @@ pub fn footer(
                     ChildOf(bar),
                 ))
                 .id();
-            widget(commands, skins, field, state, &amount.to_string(), None);
+            widget(commands, skins, field, state, &grouped(amount), None);
             exact(commands, skins, field, picture);
         }
     }
@@ -432,13 +447,123 @@ fn path_card(
     if let Some(caption) = &card.button {
         let enabled = action.is_some();
         let action = action.unwrap_or(Kind::Cancel);
-        let button = widget(commands, skins, entity, state, caption, Some(action));
+        let row = offer_line(commands, entity);
+        let button = widget(commands, skins, row, state, caption, Some(action));
         low(commands, button, 108.);
         if !enabled {
             disable(commands, button);
         }
+        if let Some(cost) = &card.cost {
+            let cost = Line::marked(cost, Mark::after(pictures::BOUNTY_POINTS));
+            card_line(commands, skins, row, state, &cost);
+        }
     }
     entity
+}
+
+/// The multipliers of the week and the done tasks that each of them asks for.
+const STEPS: [(usize, &str); 5] = [(0, "x1"), (4, "x2"), (8, "x3"), (12, "x5"), (16, "x8")];
+/// All tasks of a week with the unlocked ones.
+const WEEK: usize = 18;
+
+/// The bar of the week in hundredths of a step; the steps are equally wide.
+pub fn week_share(done: usize) -> u64 {
+    let ends = STEPS.iter().skip(1).map(|step| step.0).chain([WEEK]);
+    let share = STEPS.iter().zip(ends).map(|((start, _), end)| {
+        let reached = done.clamp(*start, end) - start;
+        reached * 100 / (end - start)
+    });
+    u64::try_from(share.sum::<usize>()).unwrap_or_default()
+}
+
+/// The bar between the multipliers above it and the numbers of done tasks below it.
+fn week_progress(
+    commands: &mut Commands,
+    skins: &Skins,
+    page: Entity,
+    state: &State,
+    done: usize,
+) -> Entity {
+    let panel = commands
+        .spawn((
+            Name::new("task_board.progress"),
+            sheet::named("task_board.progress"),
+            ChildOf(page),
+        ))
+        .id();
+    let line = |commands: &mut Commands, name: &'static str| {
+        commands.spawn((sheet::named(name), ChildOf(panel))).id()
+    };
+    let above = line(commands, "task_board.progress.steps");
+    for (_, multiplier) in STEPS {
+        let step = commands
+            .spawn((sheet::named("task_board.progress.step"), ChildOf(above)))
+            .id();
+        widget(commands, skins, step, state, multiplier, None);
+    }
+    let caption = context_caption("Completed Tasks", "Wykonane zadania");
+    let all = (week_share(done), STEPS.len() as u64 * 100);
+    let green = Color::srgb(0.1, 1., 0.1);
+    progress(
+        commands,
+        skins,
+        panel,
+        all,
+        &format!("{caption}: {done}"),
+        green,
+    );
+    let below = line(commands, "task_board.progress.marks");
+    for tasks in STEPS.iter().map(|step| step.0).chain([WEEK]) {
+        widget(commands, skins, below, state, &tasks.to_string(), None);
+    }
+    panel
+}
+
+/// Puts the picture of a creature before the caption of its button.
+fn portrait(
+    commands: &mut Commands,
+    skins: &Skins,
+    button: Entity,
+    shown: &Picture,
+    rule: &'static str,
+) {
+    commands.entity(button).try_insert(sheet::named(rule));
+    let icon = picture(commands, skins, button, shown, 32.);
+    commands.entity(button).insert_children(0, &[icon]);
+}
+
+/// One fight: the creature, its difficulty and the Soulseals it costs.
+fn fight_row(
+    commands: &mut Commands,
+    skins: &Skins,
+    page: Entity,
+    state: &State,
+    (name, fight, action): (&str, &FightRow, Option<Kind>),
+) -> Entity {
+    let enabled = action.is_some();
+    let action = action.unwrap_or(Kind::Cancel);
+    let button = widget(commands, skins, page, state, name, Some(action));
+    portrait(commands, skins, button, &fight.picture, "task_board.fight");
+    commands.spawn((sheet::named("task_board.gap"), ChildOf(button)));
+    for (rule, text, mark) in [
+        (
+            "task_board.fight.difficulty",
+            tr(fight.difficulty).to_owned(),
+            None,
+        ),
+        (
+            "task_board.fight.cost",
+            fight.cost.to_string(),
+            Some(Mark::after(pictures::SOULSEALS)),
+        ),
+    ] {
+        let cell = commands.spawn((sheet::named(rule), ChildOf(button))).id();
+        card_line(commands, skins, cell, state, &Line { text, mark });
+    }
+    if !enabled {
+        disable(commands, button);
+    }
+    button
 }
 
 /// The line that holds the weekly panels beside each other.
@@ -532,6 +657,12 @@ pub fn rows(
                 commands.entity(entity).try_insert(Name::new(row.text));
                 entity
             }
+            Place::Help | Place::TalismanHelp => exact(commands, skins, parent, pictures::HELP),
+            Place::Progress(done) => week_progress(commands, skins, parent, state, *done),
+            Place::Fight(fight) => {
+                let shown = (row.text.as_str(), fight, action);
+                fight_row(commands, skins, parent, state, shown)
+            }
             _ if row.button => {
                 // A button that waits keeps its place, and presses nothing.
                 let action = action.unwrap_or(Kind::Cancel);
@@ -548,6 +679,9 @@ pub fn rows(
                         }
                         button
                     });
+                if let Place::Creature(shown) = &row.place {
+                    portrait(commands, skins, entity, shown, "task_board.creature");
+                }
                 if matches!(row.place, Place::Choice) {
                     commands
                         .entity(entity)
@@ -565,6 +699,9 @@ pub fn rows(
                 widget(commands, skins, parent, state, &row.text, None)
             }),
         };
+        if !row.hover.is_empty() {
+            commands.entity(entity).try_insert(HoverText(row.hover));
+        }
         delivery_market::attach(commands, entity, state, row.delivery_market, panel);
     }
 }

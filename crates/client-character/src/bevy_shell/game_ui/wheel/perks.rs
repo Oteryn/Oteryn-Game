@@ -1,9 +1,10 @@
 //! The tab with the round picture: the chosen slice, information and presets at the left, the
 //! perks the build gives at the right.
 mod facts;
+mod words;
 use super::{
     parts::{Cells, HoverText, ListSpec, LocalPicture, list, progress},
-    shell::{DIM, FOLD, boxed, button, group, label, scrolling},
+    shell::{DIM, FOLD, boxed, button, explained, explained_box, group, label, scrolling},
     *,
 };
 use crate::bevy_shell::ui::sheet;
@@ -18,6 +19,7 @@ use bevy::{
 pub use facts::presets_of;
 use facts::{Book, Chosen, Gains, Information, Steps, chosen, gains, information, stage, steps};
 use oteryn_client_ui_bevy as source;
+pub use words::{AUGMENTS, about, stage_effects};
 
 /// The lines of an active and of an inactive perk.
 pub(super) const ACTIVE: Color = source::TEXT_COLOR;
@@ -35,6 +37,8 @@ struct Holders {
     vessels: Vec<(Option<u8>, bool, bool, String)>,
     /// The quality of the gem in each vessel.
     gems: Vec<Option<u8>>,
+    /// What the vessels and their gems give together.
+    sums: Vec<String>,
 }
 
 /// Whether the corners have pictures, and the stage, choice and name of each.
@@ -252,18 +256,24 @@ impl View {
                     Some(gem.quality)
                 })
                 .collect(),
+            sums: facts::vessels(panel),
         };
         let column = self.vessels.entity;
         self.vessels.show(commands, next, |commands, shown| {
             if !shown.summary {
-                let holder = boxed(
+                let holder = explained_box(
                     commands,
                     skins,
                     column,
                     tr!("Vessels"),
                     Vec2::new(213., VESSELS),
+                    words::vessel_help(),
                 );
                 vessels::tiles(commands, draw, holder, &shown.vessels, &shown.gems);
+                let area = scrolling(commands, holder);
+                for line in &shown.sums {
+                    label(commands, skins, area, line.clone(), None);
+                }
             }
         });
     }
@@ -408,7 +418,9 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             points,
             capacity,
             dedication,
+            each,
             conviction,
+            about,
             details,
         } => {
             progress(
@@ -421,19 +433,20 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             );
             let area = scrolling(commands, column);
             let given = if *points > 0 { ACTIVE } else { DIM };
-            label(commands, skins, area, tr!("Dedication Perk"), None);
-            label(
-                commands,
-                skins,
-                area,
-                lfmt!("Each point: {}", dedication.join(", ")),
-                Some(given),
-            );
+            let head = label(commands, skins, area, tr!("Dedication Perk"), None);
+            explained(commands, head, words::dedication_help());
+            for line in dedication {
+                let line = label(commands, skins, area, line.clone(), Some(given));
+                explained(commands, line, each);
+            }
             let full = if points == capacity { ACTIVE } else { DIM };
-            label(commands, skins, area, tr!("Conviction Perk"), None);
-            label(commands, skins, area, conviction.clone(), Some(full));
-            for line in details {
-                label(commands, skins, area, line.clone(), Some(full));
+            let head = label(commands, skins, area, tr!("Conviction Perk"), None);
+            explained(commands, head, words::conviction_help());
+            let name = label(commands, skins, area, conviction.clone(), Some(full));
+            explained(commands, name, about);
+            for (reached, line) in details {
+                let color = if *reached { ACTIVE } else { DIM };
+                label(commands, skins, area, line.clone(), Some(color));
             }
         }
         Chosen::Vessel {
@@ -464,11 +477,13 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
         }
         Chosen::Perk {
             name,
+            about,
             points,
             maximum,
             stages,
         } => {
-            label(commands, skins, column, tr!("Revelation Perk"), None);
+            let head = label(commands, skins, column, tr!("Revelation Perk"), None);
+            explained(commands, head, words::revelation_help());
             progress(
                 commands,
                 skins,
@@ -479,6 +494,9 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             );
             label(commands, skins, column, name.clone(), None);
             let area = scrolling(commands, column);
+            if !about.is_empty() {
+                label(commands, skins, area, *about, None);
+            }
             if !stages.iter().any(|(reached, ..)| *reached) {
                 label(commands, skins, area, tr!("Locked"), Some(DIM));
             }
@@ -526,6 +544,9 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
                 });
             if !enabled {
                 commands.entity(entity).try_insert(InteractionDisabled);
+            }
+            if matches!(change, WheelChange::Empty | WheelChange::Remove(_)) {
+                explained(commands, entity, steps.kept);
             }
             commands.spawn((
                 source::button_caption(caption, skins.font.clone()),
@@ -589,6 +610,7 @@ fn show_information(commands: &mut Commands, skins: &Skins, column: Entity, show
             tr!("Fill or empty a slice with a\nright-click."),
             Some(DIM),
         );
+        label(commands, skins, text, words::keys(), Some(DIM));
     }
     button(
         commands,
@@ -699,48 +721,90 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
             text.to_vec()
         }
     };
-    let revelations: Vec<String> = gains
-        .revelations
-        .iter()
-        .map(|(name, points, wanted, stage)| {
-            if *stage == 0 {
-                lfmt!(
-                    "{name}: Locked ({points} / {wanted})",
-                    name = name,
-                    points = points,
-                    wanted = wanted
-                )
-            } else {
-                lfmt!(
-                    "{name}: Stage {stage} ({points} / {wanted})",
-                    name = name,
-                    stage = stage,
-                    points = points,
-                    wanted = wanted
-                )
-            }
-        })
-        .collect();
+    let plain = |text: &[String]| -> Vec<(String, String)> {
+        none(text)
+            .into_iter()
+            .map(|line| (line, String::new()))
+            .collect()
+    };
+    let conviction = if gains.conviction.is_empty() {
+        plain(&[])
+    } else {
+        gains.conviction.clone()
+    };
+    let mut revelations = Vec::new();
+    if gains.damage > 0 {
+        revelations.push((words::damage_and_healing(gains.damage), String::new()));
+    }
+    for (name, points, wanted, stage) in &gains.revelations {
+        let line = if *stage == 0 {
+            lfmt!(
+                "{name}: Locked ({points} / {wanted})",
+                name = name,
+                points = points,
+                wanted = wanted
+            )
+        } else {
+            lfmt!(
+                "{name}: Stage {stage} ({points} / {wanted})",
+                name = name,
+                stage = stage,
+                points = points,
+                wanted = wanted
+            )
+        };
+        revelations.push((line, words::about(name).to_owned()));
+    }
+    if revelations.is_empty() {
+        revelations = plain(&[]);
+    }
     let boxes = if gains.summary {
-        let mut all = vec![tr!("Dedication Perks").to_owned()];
-        all.extend(none(&gains.dedication));
-        all.extend([String::new(), tr!("Conviction Perks").to_owned()]);
-        all.extend(none(&gains.conviction));
-        all.extend([String::new(), tr!("Revelation Perks").to_owned()]);
-        all.extend(none(&revelations));
-        vec![(tr!("Summary"), 522., all)]
+        let heading = |text: &str, help: &str| (text.to_owned(), help.to_owned());
+        let gap = || (String::new(), String::new());
+        let mut all = vec![heading(tr!("Dedication Perks"), words::dedication_help())];
+        all.extend(plain(&gains.dedication));
+        all.extend([
+            gap(),
+            heading(tr!("Conviction Perks"), words::conviction_help()),
+        ]);
+        all.extend(conviction);
+        all.extend([gap(), heading(tr!("Vessels"), words::vessel_help())]);
+        all.extend(plain(&gains.vessels));
+        all.extend([
+            gap(),
+            heading(tr!("Revelation Perks"), words::revelation_help()),
+        ]);
+        all.extend(revelations);
+        vec![(tr!("Summary"), 522., "", all)]
     } else {
         vec![
-            (tr!("Dedication Perks"), DEDICATION, none(&gains.dedication)),
-            (tr!("Conviction Perks"), CONVICTION, none(&gains.conviction)),
-            (tr!("Revelation Perks"), REVELATION, none(&revelations)),
+            (
+                tr!("Dedication Perks"),
+                DEDICATION,
+                words::dedication_help(),
+                plain(&gains.dedication),
+            ),
+            (
+                tr!("Conviction Perks"),
+                CONVICTION,
+                words::conviction_help(),
+                conviction,
+            ),
+            (
+                tr!("Revelation Perks"),
+                REVELATION,
+                words::revelation_help(),
+                revelations,
+            ),
         ]
     };
-    for (index, (title, height, lines)) in boxes.into_iter().enumerate() {
-        let holder = boxed(commands, skins, column, title, Vec2::new(213., height));
+    for (index, (title, height, help, lines)) in boxes.into_iter().enumerate() {
+        let size = Vec2::new(213., height);
+        let holder = explained_box(commands, skins, column, title, size, help);
         let area = scrolling(commands, holder);
-        for line in lines {
-            label(commands, skins, area, line, None);
+        for (line, about) in lines {
+            let line = label(commands, skins, area, line, None);
+            explained(commands, line, &about);
         }
         if index == 1 {
             let room = sheet::styled(

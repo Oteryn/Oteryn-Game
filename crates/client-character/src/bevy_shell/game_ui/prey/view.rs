@@ -1,6 +1,7 @@
 use super::*;
 use crate::bevy_shell::game_ui::window_focus::DefaultButton;
 use crate::bevy_shell::ui::sheet;
+use oteryn_client_ui::tr;
 
 /// The overlay and the window with its caption, which stay while the content is drawn again.
 fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
@@ -81,6 +82,11 @@ pub(super) fn project(
     let reroll_price = state.confirmation.and_then(|slot| {
         play.map(|play| RerollPrice::for_slot(&panel, slot, &play.link, server_time))
     });
+    let purse = Purse::new(state.gold, |slot| {
+        let play = play?;
+        panel.slot(slot).filter(|slot| slot.state != 0)?;
+        Some(RerollPrice::for_slot(&panel, slot, &play.link, server_time))
+    });
     let seen = (
         generation,
         panel.clone(),
@@ -90,6 +96,7 @@ pub(super) fn project(
         reroll_price,
         polish(),
         state.picker,
+        purse,
     );
     state.live = Some(live);
     if state.seen.as_ref() == Some(&seen) {
@@ -135,6 +142,7 @@ pub(super) fn project(
     describe::line(&mut commands, &skin, details);
     if let Some(reply) = &panel.confirmed {
         describe::balance(&mut commands, &skin, footer, reply.wildcard_balance);
+        purse.show(&mut commands, &skin, footer);
     }
     #[cfg(feature = "live-ui")]
     let offline = preview.is_some();
@@ -199,12 +207,7 @@ pub(super) fn project(
     }
     // The slots stay while the server is asked; their buttons wait.
     if panel.pending.is_some() && panel.confirmed.is_none() {
-        label(
-            &mut commands,
-            &skin,
-            root,
-            oteryn_client_ui::tr!("Waiting for the server…"),
-        );
+        label(&mut commands, &skin, root, tr!("Waiting for the server…"));
     } else if panel.selected {
         button(
             &mut commands,
@@ -220,14 +223,14 @@ pub(super) fn project(
                 format!(
                     "Zapłacić {} szt. złota za ponowny wybór {} na miejscu {}?",
                     quote.price_gold,
-                    creature_label(&quote.creature),
+                    race_name(&quote.creature),
                     quote.slot
                 )
             } else {
                 format!(
                     "Pay {} gold to pick {} again in slot {}?",
                     quote.price_gold,
-                    creature_label(&quote.creature),
+                    race_name(&quote.creature),
                     quote.slot
                 )
             };
@@ -383,7 +386,7 @@ pub(super) fn project(
                     .map(|(_, index)| index);
                 let chosen_name = chosen
                     .and_then(|index| slot.creatures.get(usize::from(index).checked_sub(1)?))
-                    .map(|key| creature_label(key));
+                    .map(|key| race_name(key));
                 let title = label(
                     &mut commands,
                     &skin,
@@ -463,12 +466,11 @@ pub(super) fn project(
                     hunted::locked(&mut commands, &skin, face);
                 }
                 if slot.state == 0 && id >= 2 {
-                    let unlock = button(
+                    let permanent = unlock(
                         &mut commands,
                         &skin,
                         root,
-                        generation,
-                        &panel,
+                        (generation, &panel),
                         Kind::Store,
                         &if polish() {
                             format!("Odblokuj w sklepie · {id}")
@@ -477,18 +479,25 @@ pub(super) fn project(
                         },
                     );
                     commands
-                        .entity(unlock)
-                        .entry::<Node>()
-                        .and_modify(|mut node| node.min_height = px(67.));
-                    commands.entity(unlock).try_insert(Symbol {
-                        pictures: [Art::new("images/prey-unlock-permanently.png", 154, 16); 2],
-                        size: [204., 67.],
-                        hover: local(
-                            "Unlock permanently in the Store",
-                            "Odblokuj na stałe w sklepie",
-                        )
-                        .to_owned(),
-                    });
+                        .entity(permanent)
+                        .try_insert(Name::new(format!("prey.unlock.store.{id}")));
+                    // Premium opens the second slot only.
+                    if id == 2 {
+                        let premium = unlock(
+                            &mut commands,
+                            &skin,
+                            root,
+                            (generation, &panel),
+                            Kind::Premium,
+                            local(
+                                "Unlock slot 2 with Premium",
+                                "Odblokuj z kontem Premium · 2",
+                            ),
+                        );
+                        commands
+                            .entity(premium)
+                            .try_insert(Name::new("prey.unlock.premium.2"));
+                    }
                     label(
                         &mut commands,
                         &skin,
@@ -564,10 +573,11 @@ pub(super) fn project(
                     commands.entity(face).add_child(grid);
                     for (index, creature) in slot.creatures.iter().enumerate() {
                         if let Ok(index) = u8::try_from(index + 1) {
-                            let name = creature_label(creature);
+                            let name = race_name(creature);
                             let candidate = commands
                                 .spawn((
                                     Name::new(format!("prey.candidate.{id}.{index}")),
+                                    parts::HoverText(name.clone()),
                                     describe::Describes(describe::creature(slot, &name)),
                                     source::button(skin.buttons.clone(), 66.),
                                     Action {
@@ -588,11 +598,7 @@ pub(super) fn project(
                                 ));
                             }
                             portraits::attach_sized(&mut commands, candidate, creature, 50.);
-                            let short = if name.chars().count() > 7 {
-                                format!("{}…", name.chars().take(6).collect::<String>())
-                            } else {
-                                name
-                            };
+                            let short = names::fitted(&name, 62.);
                             let caption = label(&mut commands, &skin, candidate, &short);
                             commands.entity(caption).try_insert((
                                 Pickable::IGNORE,
@@ -647,7 +653,14 @@ pub(super) fn project(
                         _ => None,
                     };
                     let place = if price.is_some() { choices } else { root };
+                    let short = matches!(kind, Kind::Reroll(_)) && purse.poor(id);
+                    let explained = short
+                        .then(|| describe::action(&kind, &panel, &text))
+                        .flatten();
                     let sent = button(&mut commands, &skin, place, generation, &panel, kind, &text);
+                    if short {
+                        describe::poor(&mut commands, sent, explained);
+                    }
                     if let Some(price) = price {
                         describe::priced(&mut commands, &skin, choices, sent, price);
                     }
@@ -752,6 +765,49 @@ pub(super) fn project(
     state.seen = Some(seen);
 }
 
+/// A large blue button of a locked slot: for good from the Store, or while the account is Premium.
+fn unlock(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    (generation, panel): (u64, &PreyPanel),
+    kind: Kind,
+    text: &str,
+) -> Entity {
+    let (art, hover, explained) = if kind == Kind::Premium {
+        (
+            Art::new("images/prey-unlock-temporarily.png", 148, 16),
+            local("Unlock with Premium", "Odblokuj z kontem Premium"),
+            tr!("You can activate this prey whenever your account has Premium Status."),
+        )
+    } else {
+        (
+            Art::new("images/prey-unlock-permanently.png", 154, 16),
+            local(
+                "Unlock permanently in the Store",
+                "Odblokuj na stałe w sklepie",
+            ),
+            tr!(
+                "Go to the Store to purchase the Permanent Prey Slot. Once you have completed the purchase, you can activate a prey here, no matter if your character is on a free or a Premium account."
+            ),
+        )
+    };
+    let button = button(commands, skin, root, generation, panel, kind, text);
+    commands
+        .entity(button)
+        .try_insert((
+            Symbol {
+                pictures: [art; 2],
+                size: [204., 64.],
+                hover: hover.to_owned(),
+            },
+            describe::Describes(explained.to_owned()),
+        ))
+        .entry::<Node>()
+        .and_modify(|mut node| node.min_height = px(64.));
+    button
+}
+
 fn offered_today(
     commands: &mut Commands,
     skin: &Skins,
@@ -792,7 +848,7 @@ fn offered_today(
         return;
     }
     for (index, offer) in panel.offered_today.iter().enumerate() {
-        let creature = creature_label(&offer.creature);
+        let creature = race_name(&offer.creature);
         if offer.occupied_slot == 0 || offer.occupied_slot == slot {
             button(
                 commands,

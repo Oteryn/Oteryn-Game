@@ -36,6 +36,20 @@ impl PlayLink {
         });
     }
 
+    /// Opens the Store at the Prey slot and the wildcards. While it cannot be asked for them it
+    /// opens as it is.
+    #[cfg(bevy_shell)]
+    pub fn store_open_prey_offers(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.prey.open = false;
+        if self
+            .open_product_offers(&mut mailbox.store, "Prey")
+            .is_err()
+        {
+            self.store_change_open_locked(&mut mailbox, true);
+        }
+    }
+
     #[cfg(bevy_shell)]
     pub fn store_open_history(&self) {
         {

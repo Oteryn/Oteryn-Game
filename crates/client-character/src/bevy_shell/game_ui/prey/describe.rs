@@ -3,7 +3,7 @@
 use super::*;
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::parts::HoverText, gameplay_dialogs::popup::context_caption};
-use oteryn_client_ui::prey::prey::Slot;
+use oteryn_client_ui::{lfmt, prey::prey::Slot, tr};
 
 /// What the box says while the pointer is on this node.
 #[derive(Component)]
@@ -140,6 +140,69 @@ pub fn action(kind: &Kind, panel: &PreyPanel, caption: &str) -> Option<String> {
         );
     }
     Some(lines.join("\n"))
+}
+
+/// What an active slot gives: the creature, the time left and the bonus in words.
+pub fn hunt(slot: &Slot) -> String {
+    let (kind, does) = match slot.bonus {
+        1 => (
+            tr!("Damage Boost"),
+            lfmt!(
+                "You deal +{}% extra damage against your prey creature.",
+                slot.percent
+            ),
+        ),
+        2 => (
+            tr!("Damage Reduction"),
+            lfmt!(
+                "You take {}% less damage from your prey creature.",
+                slot.percent
+            ),
+        ),
+        3 => (
+            tr!("XP Bonus"),
+            lfmt!(
+                "Killing your prey creature rewards +{}% extra XP.",
+                slot.percent
+            ),
+        ),
+        4 => (
+            tr!("Improved Loot"),
+            lfmt!(
+                "Your creature has a +{}% chance to drop additional loot.",
+                slot.percent
+            ),
+        ),
+        _ => (bonus_name(slot.bonus), String::new()),
+    };
+    lfmt!(
+        "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}",
+        race_name(&slot.selected),
+        hunted::time_left(slot.hunting_seconds),
+        slot.grade,
+        kind,
+        does
+    )
+}
+
+/// The hover text of a row of the prey tracker.
+pub fn tracked(slot: &Slot) -> String {
+    let open = tr!("Click in this window to open the prey dialog.");
+    let prey = if slot.state == 2 {
+        hunt(slot)
+    } else {
+        tr!("Inactive Prey.").to_owned()
+    };
+    format!("{}\n\n{open}", prey.trim_end())
+}
+
+/// Says under the explanation of a button that the gold is too little for it.
+pub(super) fn poor(commands: &mut Commands, button: Entity, explained: Option<String>) {
+    let short = tr!("You do not have enough gold.");
+    let text = explained.map_or_else(|| short.to_owned(), |text| format!("{text}\n{short}"));
+    commands
+        .entity(button)
+        .try_insert((InteractionDisabled, Describes(text)));
 }
 
 /// What a click on an offered creature leads to.

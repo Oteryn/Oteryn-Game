@@ -13,15 +13,18 @@ use bevy::{
     ui::InteractionDisabled,
     ui_widgets::{Activate, TextInput},
 };
-use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
+use oteryn_client_ui::prey::{Intent, PreyPanel};
 use oteryn_client_ui_bevy as source;
 use std::time::{Duration, Instant};
 mod catalogue;
 pub mod describe;
 pub mod hunted;
+pub mod names;
+mod purse;
 pub mod tracker;
-use super::{portraits, shared::PreyTracker};
+use super::{portraits, shared::PreyTracker, species::race_name};
 pub mod view;
+use purse::Purse;
 use view::project;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -29,6 +32,8 @@ pub enum Kind {
     Refresh,
     ToggleTracker,
     Store,
+    /// Opens the Store, where the account gets Premium.
+    Premium,
     Reroll(u8),
     Confirm,
     Cancel,
@@ -73,6 +78,10 @@ impl RerollPrice {
             None => Self::Unknown,
         }
     }
+    /// Whether this gold is known to be too little. While either is unknown the server decides.
+    fn exceeds(self, gold: Option<u64>) -> bool {
+        matches!((self, gold), (Self::Paid(level), Some(gold)) if gold < u64::from(level) * 200)
+    }
 }
 
 #[derive(Resource)]
@@ -99,6 +108,7 @@ type Seen = (
     Option<RerollPrice>,
     bool,
     Option<u8>,
+    Purse,
 );
 #[derive(Resource, Default)]
 pub struct State {
@@ -116,8 +126,21 @@ pub struct State {
     picker: Option<u8>,
     picked: Option<&'static str>,
     pub search: String,
+    /// The carried and banked gold, once the server told it.
+    gold: Option<u64>,
 }
 impl State {
+    /// The list of this slot costs more gold than the character has.
+    fn poor(&self, slot: u8) -> bool {
+        self.seen.as_ref().is_some_and(|seen| seen.8.poor(slot))
+    }
+    /// A question or a list of creatures is open in the window.
+    pub fn choosing(&self) -> bool {
+        self.confirmation.is_some()
+            || self.wildcard.is_some()
+            || self.candidate.is_some()
+            || self.picker.is_some()
+    }
     fn close_picker(&mut self) -> bool {
         self.picked = None;
         self.search.clear();
@@ -139,6 +162,7 @@ pub fn install(app: &mut App) {
             Update,
             (
                 escape.after(crate::bevy_shell::input::RouteInput),
+                purse::count,
                 project,
                 follow,
                 wait,
@@ -154,8 +178,13 @@ pub fn install(app: &mut App) {
 /// already there; `wait` stops the buttons.
 fn displayed(panel: &PreyPanel) -> PreyPanel {
     let mut shown = panel.clone();
-    if shown.confirmed.is_some() {
+    shown.quiet = false;
+    if let Some(reply) = &mut shown.confirmed {
         shown.pending = None;
+        // The window shows whole minutes, so a running hunt draws it again once a minute.
+        for slot in &mut reply.slots {
+            slot.hunting_seconds -= slot.hunting_seconds % 60;
+        }
     }
     shown
 }
@@ -181,7 +210,7 @@ fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
 fn waits(kind: &Kind) -> bool {
     !matches!(
         kind,
-        Kind::ToggleTracker | Kind::Store | Kind::Close | Kind::Cancel
+        Kind::ToggleTracker | Kind::Store | Kind::Premium | Kind::Close | Kind::Cancel
     )
 }
 fn escape(
@@ -216,7 +245,7 @@ fn polish() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
-fn bonus_name(bonus: u8) -> &'static str {
+pub(super) fn bonus_name(bonus: u8) -> &'static str {
     [
         local("None", "Brak"),
         local("Damage", "Obrażenia"),
@@ -431,6 +460,14 @@ pub fn activate(
     {
         return;
     }
+    let drawn_again = match action.kind {
+        Kind::Reroll(slot) => Some(slot),
+        Kind::Confirm => state.confirmation,
+        _ => None,
+    };
+    if drawn_again.is_some_and(|slot| state.poor(slot)) {
+        return;
+    }
     match action.kind {
         Kind::ToggleTracker => {
             tracker.toggle(owner.generation());
@@ -498,6 +535,10 @@ pub fn activate(
         Kind::Offer(row) => play.link.prey_confirm_offer(row),
         Kind::Store => {
             state.confirmation = None;
+            play.link.store_open_prey_offers();
+        }
+        Kind::Premium => {
+            state.confirmation = None;
             play.link.store_open_from_prey();
         }
         Kind::Select(slot, index) => {
@@ -559,7 +600,8 @@ pub fn button(
         Kind::ToggleTracker | Kind::Store | Kind::Refresh | Kind::Close
     );
     let width = match &kind {
-        Kind::ToggleTracker | Kind::Store => 178.,
+        Kind::ToggleTracker => 150.,
+        Kind::Store => 178.,
         Kind::Refresh => 84.,
         Kind::Close => {
             if polish() {
@@ -580,7 +622,7 @@ pub fn button(
         symbol.hover.clear();
     }
     let color = match &kind {
-        Kind::Store => Some(ButtonColor::Blue),
+        Kind::Store | Kind::Premium => Some(ButtonColor::Blue),
         kind if wildcards(kind) > 0 => Some(ButtonColor::Gold),
         _ => None,
     };

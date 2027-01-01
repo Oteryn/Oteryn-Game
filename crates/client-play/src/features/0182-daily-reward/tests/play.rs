@@ -200,3 +200,6 @@ mod details;
 
 #[path = "returner.rs"]
 mod returner;
+
+#[path = "shrine.rs"]
+mod shrine;

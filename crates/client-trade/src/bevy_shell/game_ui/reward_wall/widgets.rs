@@ -1,6 +1,6 @@
 use super::super::{
     otui,
-    parts::{Picture, picture},
+    parts::{self, Picture, picture},
 };
 use super::*;
 use crate::bevy_shell::local_art::skin::ButtonColor;
@@ -28,6 +28,7 @@ pub(super) fn local(en: &'static str, pl: &'static str) -> &'static str {
 
 mod history;
 mod panels;
+pub(super) mod words;
 use panels::{PANEL, lower_part, state_lines, streak_panel, streak_steps};
 
 fn bonus(streak: u32) -> String {
@@ -90,7 +91,7 @@ pub(super) fn build(
     window: Entity,
     panel: &DailyRewardPanel,
     (history, help): (bool, Option<Help>),
-    (preview, asking): (Option<u8>, bool),
+    (preview, asking, premium): (Option<u8>, bool, Option<bool>),
     control: Control,
 ) {
     let scroll = commands
@@ -135,10 +136,9 @@ pub(super) fn build(
             skin,
             summary,
             &localized_format!(
-                "Streak: {}    Jokers: {}    Day {} of {}{}",
-                "Seria: {}    Jokery: {}    Dzień {} z {}{}",
+                "Streak: {}    Day {} of {}{}",
+                "Seria: {}    Dzień {} z {}{}",
                 wall.streak,
-                wall.jokers,
                 cycle_day(wall.lane_day),
                 CYCLE_DAYS,
                 if wall.claimed {
@@ -152,12 +152,17 @@ pub(super) fn build(
     let clock = commands
         .spawn((
             ResetClock,
+            parts::HoverText(words::time_left()),
             source::text("", source::font(skin.font.clone(), false)),
         ))
         .try_insert(TextLayout::default())
         .id();
     commands.entity(summary).add_child(clock);
+    pictures::reset_bar(commands, skin, summary);
     if let Some(wall) = panel.wall {
+        let jokers = localized_format!("Jokers: {}", "Jokery: {}", wall.jokers);
+        let file = "images/icon-daily-reward-joker.png";
+        pictures::resource(commands, skin, streak, (file, &jokers), words::jokers());
         streak_steps(commands, skin, streak, wall.streak);
     }
     state_lines(commands, skin, streak, panel);
@@ -224,9 +229,14 @@ pub(super) fn build(
                     }),
                     ChildOf(column),
                 ))
+                .try_insert(parts::HoverText(words::reward(day.free, day.premium)))
                 .observe(activate)
                 .id();
             pictures::reward(commands, skin, tile, day.free, day.premium);
+            let stage = panel
+                .wall
+                .map(|wall| pictures::Stage::of(number, cycle_day(wall.lane_day), wall.claimed));
+            let explained = stage.map(|stage| words::stage(stage, panel));
             // Below the reward: its button while it waits, else what became of the day.
             if today == Some(number) && waits_for_claim(panel) {
                 let claim = Control {
@@ -238,7 +248,10 @@ pub(super) fn build(
                 let claim = button(commands, skin, column, claim, caption, open);
                 commands
                     .entity(claim)
-                    .try_insert(Name::new("reward_wall.claim"))
+                    .try_insert((
+                        Name::new("reward_wall.claim"),
+                        parts::HoverText(explained.unwrap_or_default()),
+                    ))
                     .entry::<Node>()
                     .and_modify(|mut node| {
                         node.width = px(otui::REWARD_CELL);
@@ -246,16 +259,22 @@ pub(super) fn build(
                     });
             } else {
                 let caption = localized_format!("Day {}", "Dzień {}", number);
-                let stage = panel.wall.map(|wall| {
-                    pictures::Stage::of(number, cycle_day(wall.lane_day), wall.claimed)
-                });
-                pictures::day(
+                let field = pictures::day(
                     commands,
                     skin,
                     column,
                     &caption,
                     (stage, today == Some(number)),
                 );
+                if let Some(explained) = explained {
+                    commands
+                        .entity(field)
+                        .try_insert((Pickable::default(), parts::HoverText(explained)));
+                }
+                // The collected reward of today waits for the next one.
+                if today == Some(number) && stage == Some(pictures::Stage::Collected) {
+                    pictures::reset_bar(commands, skin, column);
+                }
             }
             if number < CYCLE_DAYS {
                 let passed = panel.wall.is_some_and(|wall| {
@@ -267,7 +286,7 @@ pub(super) fn build(
         }
         let again = today == Some(1) && panel.wall.is_some_and(|wall| wall.streak != 0);
         pictures::again(commands, skin, body, again);
-        let detail = lower_part(commands, skin, body, panel, control);
+        let detail = lower_part(commands, skin, body, (panel.selected, premium), control);
         if let Some(day) = details.days.get(usize::from(selected.saturating_sub(1))) {
             reward_pictures(commands, skin, detail, day.premium);
             let status = if today == Some(selected) {
@@ -285,18 +304,22 @@ pub(super) fn build(
                 detail,
                 &localized_format!("Day {}{}", "Dzień {}{}", selected, status),
             );
-            label(
-                commands,
-                skin,
-                detail,
-                &localized_format!("Free: {}", "Darmowe: {}", tier_text(day.free)),
-            );
-            label(
-                commands,
-                skin,
-                detail,
-                &format!("Premium: {}", tier_text(day.premium)),
-            );
+            let tiers = [
+                localized_format!("Free: {}", "Darmowe: {}", tier_text(day.free)),
+                format!("Premium: {}", tier_text(day.premium)),
+            ];
+            // The rewards of the other kind of account are grey.
+            for (text, own) in tiers.iter().zip([Some(false), Some(true)]) {
+                let line = label(commands, skin, detail, text);
+                if premium.is_some() {
+                    let look = if premium == own {
+                        "reward_wall.own_tier"
+                    } else {
+                        "reward_wall.other_tier"
+                    };
+                    commands.entity(line).try_insert(sheet::text_color(look));
+                }
+            }
         }
     } else {
         label(
@@ -518,8 +541,8 @@ fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
                     "Kapliczka jest dostępna. Kliknij „Odbierz”.",
                 ),
                 _ => local(
-                    "Shrine access is not ready. Open a reward shrine, then use Refresh.",
-                    "Otwórz kapliczkę nagród i kliknij „Odśwież”.",
+                    "Shrine access is not ready. Use a reward shrine.",
+                    "Użyj kapliczki nagród.",
                 ),
             };
             let remote = if panel.remote_claim_available() {
@@ -539,8 +562,8 @@ fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
                 )
             };
             localized_format!(
-                "To collect at a shrine, stand within reach of a reward shrine, open it, and stay nearby. You can browse rewards and history from anywhere.\n{status}\n{remote}",
-                "Podejdź do kapliczki nagród, otwórz ją i pozostań w pobliżu. Nagrody i historię możesz przeglądać z dowolnego miejsca.\n{status}\n{remote}"
+                "To collect at a shrine, stand within reach of a reward shrine, use it, and stay nearby. You can browse rewards and history from anywhere.\n{status}\n{remote}",
+                "Podejdź do kapliczki nagród, użyj jej i pozostań w pobliżu. Nagrody i historię możesz przeglądać z dowolnego miejsca.\n{status}\n{remote}"
             )
         }
     }
@@ -649,12 +672,13 @@ fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, g
     let id = child.id();
     commands.entity(parent).add_child(id);
 }
-fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
+fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
         .try_insert((TextLayout::default(), sheet::named("reward_wall.text")))
         .id();
     commands.entity(parent).add_child(entity);
+    entity
 }
 fn button_width(kind: Kind) -> f32 {
     match kind {

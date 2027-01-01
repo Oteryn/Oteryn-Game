@@ -115,9 +115,11 @@ async fn play_entry_queries_returner_entitlement_without_opening_daily_wall() ->
         1
     );
     #[cfg(bevy_shell)]
-    assert!(link.take_window_notices().iter().any(|notice| {
-        notice.text == "Returner reward available"
-    }));
+    assert!(
+        link.take_window_notices()
+            .iter()
+            .any(|notice| { notice.text == "Returner reward available" })
+    );
     drop(link);
     tokio::time::timeout(Duration::from_secs(2), task).await??;
     Ok(())

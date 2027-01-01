@@ -20,7 +20,7 @@ mod weekly_controls;
 pub use oteryn_client_runtime::task_board::{
     CommandStatus, TaskBoardCommand, TaskBoardResponse, task_board,
 };
-pub use protocol::{FullIntent, apply_full_result, full_request};
+pub use protocol::{FullIntent, apply_full_result, full_request, quiet_request};
 #[path = "state/status.rs"]
 mod status;
 pub use status::{DailyBountyClaim, TaskBoardStatus};
@@ -28,7 +28,7 @@ pub use view::{
     DIFFICULTIES, REROLL_TOKEN_CAP, difficulty_name, difficulty_tooltip, displayed_bounty_elite,
     rarity_name, shop_offer_choice, shop_offer_name, shop_offer_text,
 };
-pub use weekly_controls::{WeeklyDeliveryConfirmation, weekly_start_click};
+pub use weekly_controls::{WEEKLY_LEVELS, WeeklyDeliveryConfirmation, weekly_start_click};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
@@ -55,6 +55,8 @@ pub struct TaskBoardPanel {
     pub weekly_results_open: bool,
     pub weekly_results_seen: Option<u64>,
     pub pending: bool,
+    /// The pending question is the open window's own read, which the player did not ask for.
+    pub quiet: bool,
     pub state: Option<task_board::TaskBoardReply>,
     pub status: TaskBoardStatus,
     pub weekly: Option<task_board::full::Reply>,

@@ -497,5 +497,10 @@
  "Screenshot saved: {}",
  "Saved {} screenshot(s)",
   "You have unlocked '{}'",
-  "You have unlocked '{} (Addon {})'"
+  "You have unlocked '{} (Addon {})'",
+ "You deal +{}% extra damage against your prey creature.",
+ "You take {}% less damage from your prey creature.",
+ "Killing your prey creature rewards +{}% extra XP.",
+ "Your creature has a +{}% chance to drop additional loot.",
+ "Creature: {}\nDuration: {}\nValue: {}/10\nType: {}\n{}"
 ]

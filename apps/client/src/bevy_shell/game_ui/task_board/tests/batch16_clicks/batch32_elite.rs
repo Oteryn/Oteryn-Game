@@ -110,7 +110,7 @@ fn elite_is_switched_until_a_bounty_is_chosen() -> TestResult {
                 card_reads(
                     app,
                     active,
-                    &["cyclops", "0/75 kills", "Elite", "In progress"],
+                    &["Cyclops", "0/75 kills", "Elite", "In progress"],
                 )
             })?;
             shows(&mut played, "Elite: On")?;
