@@ -579,6 +579,7 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
                 bonus: 3,
                 resources: None,
             },
+            Some("2026-12-01 09:05:07".into()),
         ),
         (
             7,
@@ -590,6 +591,7 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
                 bonus: 0,
                 resources: None,
             },
+            None,
         ),
     ]));
     let (mut app, _, _) = fixture(p)?;
@@ -601,6 +603,8 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
         .map(|text| text.0.as_str())
         .collect();
     assert!(lines.iter().any(|text| text.contains("History #8")));
+    let date = "2026-12-01 09:05:07 UTC";
+    assert!(lines.iter().any(|text| text.contains(date)));
     assert!(lines.iter().any(|text| text.contains("No gold consumed")));
     assert!(lines.iter().any(|text| text.contains("History #7")));
     Ok(())
@@ -655,7 +659,7 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
     p.decoded = Some(Reply::History(
         (1..=11)
             .rev()
-            .map(|index| (index, receipt.clone()))
+            .map(|index| (index, receipt.clone(), None))
             .collect(),
     ));
     let (mut app, _, outbox) = fixture(p.clone())?;
