@@ -48,6 +48,8 @@ const STALE_PICTURE: Duration = Duration::from_millis(100);
 const REFUSED_STEP_LOCK: Duration = Duration::from_millis(250);
 /// How long it sends none after stairs or a teleport.
 const RELOCATED_LOCK: Duration = Duration::from_millis(50);
+/// How long the old floor stays in view after stairs when the map of the new one does not come.
+const ARRIVAL_WAIT: Duration = Duration::from_millis(500);
 /// How long it sends none after the arrow of a turn goes up.
 const TURN_KEY_LOCK: Duration = Duration::from_millis(200);
 
@@ -139,6 +141,37 @@ impl PlayView {
         }
     }
 
+    /// Stairs answered before the map of the new floor is here: the step is drawn on over the old
+    /// floor, or the picture would be empty for a moment.
+    fn waits_for_the_floor(&mut self, outcome: &StepOutcome, now: Instant) -> bool {
+        let Some(delta) = &outcome.world_spatial_delta else {
+            return false;
+        };
+        let position = delta.value.actor_position;
+        if !self.live_map || self.map_floor != Some(self.floor) || position.floor == self.floor {
+            return false;
+        }
+        self.steps.wanted = None;
+        self.steps.arriving = now.checked_add(ARRIVAL_WAIT).map(|until| (position, until));
+        self.steps.arriving.is_some()
+    }
+
+    /// Ends the wait on the stairs: the map of the new floor came, or it takes too long.
+    pub(in crate::play) fn arrive_on_the_floor(
+        &mut self,
+        now: Instant,
+    ) -> Result<(), BatchError> {
+        let late = |(_, until): &mut (oteryn_session::ActorPosition, Instant)| now >= *until;
+        let Some((position, _)) = self.steps.arriving.take_if(late) else {
+            return Ok(());
+        };
+        let before = (self.own, self.floor);
+        self.prewalk = None;
+        self.place(position);
+        self.hold_after_relocation(before);
+        self.rebuild()
+    }
+
     /// A refused step ends the walk for a moment and turns the player back to where the server
     /// has it looking.
     fn refuse_step(&mut self, now: Instant) {
@@ -167,6 +200,12 @@ impl PlayView {
         let now = Instant::now();
         let moved = outcome.disposition == StepDisposition::Moved;
         let previous = self.walk;
+        if moved && self.waits_for_the_floor(outcome, now) {
+            if let Some(delta) = &outcome.world_object_overlay_delta {
+                self.set_marker(&delta.value);
+            }
+            return self.rebuild();
+        }
         let prediction = self.prewalk.take();
         if !moved && let Some((origin, _)) = prediction {
             self.place(origin);

@@ -282,7 +282,15 @@ impl PlayView {
         if pushed.motion_reset || pushed.scope_changed {
             self.walk = None;
             self.prewalk = None;
+            self.steps.arriving = None;
             self.scene.reset_actor_animation();
+        }
+        // The map of the floor the stairs led to ends the step drawn on the old one.
+        if let Some(map) = &pushed.map
+            && map.header.origin.floor != self.floor
+            && self.steps.arriving.take().is_some()
+        {
+            self.prewalk = None;
         }
         if pushed.scope_changed {
             self.server_messages.clear();

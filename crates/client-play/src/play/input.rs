@@ -41,6 +41,8 @@ pub(super) struct StepInput {
     pub long_walk: Option<super::feature_0064_target_move::state::LongWalk>,
     /// A new world was entered and its first own position has not arrived.
     pub entering: bool,
+    /// Where stairs led, and until when the player waits for the map of that floor.
+    pub arriving: Option<(oteryn_session::ActorPosition, Instant)>,
 }
 
 impl StepInput {
@@ -50,7 +52,7 @@ impl StepInput {
     }
 
     pub fn locked(&self, now: Instant) -> bool {
-        self.locked_until.is_some_and(|until| now < until)
+        self.arriving.is_some() || self.locked_until.is_some_and(|until| now < until)
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -97,6 +97,8 @@ impl PlayView {
                 }
             }
         }
+        self.arrive_on_the_floor(std::time::Instant::now())
+            .map_err(|_| TickError::Render)?;
         if link.logout_pending() {
             self.inputs.clear();
             self.steps.long_walk = None;

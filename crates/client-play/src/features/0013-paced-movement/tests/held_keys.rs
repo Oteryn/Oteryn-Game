@@ -132,9 +132,47 @@ fn stairs_hold_the_next_step_for_a_moment() -> TestResult {
     view.apply(&moved_to(100, 201, 8))?;
     view.arrow(StepDir::West);
     assert_eq!(view.next_step(), None);
+    view.apply_pushed(&pushed(at(100, 201, 8), 1, &[]))?;
+    view.arrow(StepDir::West);
+    assert_eq!(view.next_step(), None);
     std::thread::sleep(std::time::Duration::from_millis(60));
     view.arrow(StepDir::West);
     assert_eq!(view.next_step(), Some(StepDir::West));
+    Ok(())
+}
+
+/// The answer of a step on stairs may come before the map of the other floor. Until then the step
+/// goes on over the old floor; an empty picture would flash.
+#[test]
+fn stairs_keep_the_old_floor_in_view_until_the_new_one_is_here() -> TestResult {
+    let mut view = standing([300; 8], &[])?;
+    view.arrow(StepDir::South);
+    assert_eq!(view.send_step()?, Some(StepDir::South));
+    view.apply(&moved_to(100, 202, 8))?;
+    assert_eq!((view.own(), view.floor()), (TileCoord::new(100, 201), 7));
+    assert_eq!(view.map_floor, Some(7));
+    assert!(view.walk_started().is_some(), "the step is drawn on");
+
+    view.apply_pushed(&pushed(at(100, 202, 8), 1, &[]))?;
+    assert_eq!((view.own(), view.floor()), (TileCoord::new(100, 202), 8));
+    assert_eq!(view.map_floor, Some(8));
+    assert!(view.walk_started().is_none(), "the camera jumps");
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    view.arrow(StepDir::South);
+    assert_eq!(view.send_step()?, Some(StepDir::South));
+    Ok(())
+}
+
+/// A map that never comes does not hold the player on the stairs.
+#[test]
+fn a_late_floor_does_not_hold_the_player() -> TestResult {
+    let mut view = standing([300; 8], &[])?;
+    view.apply(&moved_to(100, 201, 8))?;
+    let now = Instant::now();
+    view.arrive_on_the_floor(now)?;
+    assert_eq!(view.floor(), 7);
+    view.arrive_on_the_floor(now + std::time::Duration::from_millis(600))?;
+    assert_eq!((view.own(), view.floor()), (TileCoord::new(100, 201), 8));
     Ok(())
 }
 
