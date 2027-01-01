@@ -118,6 +118,35 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 .await
             }
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
+                if payload.first() == Some(&wire::guide::SELECTOR) {
+                    let caps = admitted.continuity.selected_capabilities;
+                    if !caps.contains(wire::guide::CAPABILITY_GUIDE_PROGRESS_V1) {
+                        return Err(());
+                    }
+                    let mark = wire::guide::decode_request(payload).ok_or(())?;
+                    // Basic topics, calendar and support are independent of gameplay capabilities.
+                    let mut unlocked = wire::guide::TOPICS | (1 << 6) | (1 << 7);
+                    for (bit, capability) in
+                        [(4, 182), (5, 25), (8, 195), (9, 6), (10, 154), (11, 76)]
+                    {
+                        if caps.contains(capability) {
+                            unlocked |= 1 << bit;
+                        }
+                    }
+                    return self
+                        .root
+                        .character_guide_progress(
+                            self.character,
+                            self.holder,
+                            fence,
+                            unlocked,
+                            mark,
+                        )
+                        .await
+                        .map_err(unread)?
+                        .encode()
+                        .ok_or(());
+                }
                 if payload.first() == Some(&wire::blessings_dialog::SELECTOR) {
                     if payload != [wire::blessings_dialog::SELECTOR]
                         || !admitted

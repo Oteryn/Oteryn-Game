@@ -26,6 +26,7 @@ mod browse;
 pub mod container;
 mod row_actions;
 mod stow;
+mod withdrawal;
 pub use browse::{StashBrowseCatalogue, StashCatalogueEntry};
 pub use row_actions::StashRowRequest;
 
@@ -424,6 +425,30 @@ impl StashWriter<'_> {
         batch_ordinal: i16,
         container_ordinal: i16,
     ) -> Result<StashReceipt, DurabilityError> {
+        if planned
+            .as_ref()
+            .is_ok_and(|plan| plan.lines.len() > withdrawal::CHUNK_SIZE as usize)
+        {
+            let plan = planned.map_err(|_| DurabilityError::InvalidStoredState)?;
+            if !matches!(self.request.intent.action, StashAction::Withdraw { .. })
+                || batch_ordinal != 0
+                || container_ordinal != 0
+            {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            withdrawal::commit(tx, self, plan).await
+        } else {
+            self.write_chunk(tx, planned, batch_ordinal, container_ordinal)
+                .await
+        }
+    }
+    async fn write_chunk(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        planned: Result<Plan, StashOutcome>,
+        batch_ordinal: i16,
+        container_ordinal: i16,
+    ) -> Result<StashReceipt, DurabilityError> {
         let fence = self.fence;
         let (transaction,event,occurred):(String,String,i64)=sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;
         let outcome = match &planned { Ok(_) => StashOutcome::Committed, Err(outcome) => *outcome };
@@ -576,6 +601,7 @@ async fn plan<C: ItemLoopContent>(
     if (stow && amount > maximum) || (!stow && amount > MAX_STASH_OUTPUTS * maximum) {
         refuse!(AmountLimit);
     }
+    let mut destinations = Vec::new();
     let outputs = if stow { 0 } else { amount.div_ceil(maximum) };
     if !stow {
         let bag_definition = TypedDefinitionRef {
@@ -588,11 +614,19 @@ async fn plan<C: ItemLoopContent>(
             .and_then(|f| f.container_capacity)
             .unwrap_or(0)
             .min(20);
-        let occupied:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid").bind(&parent).fetch_one(&mut **tx).await?;
-        let tree:i64=sqlx::query_scalar("WITH RECURSIVE tree(item_instance_id,depth) AS (SELECT item_instance_id,1 FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid UNION ALL SELECT e.item_instance_id,t.depth+1 FROM tree t JOIN game_item_nested_entries e ON e.parent_item_instance_id=t.item_instance_id WHERE t.depth<8) SELECT count(*) FROM (SELECT item_instance_id FROM tree LIMIT 501) bounded").bind(&parent).fetch_one(&mut **tx).await?;
-        if occupied + i64::from(outputs) > i64::from(capacity) || tree + i64::from(outputs) > 500 {
+        let Some(slots) = withdrawal::slots(
+            tx,
+            &parent,
+            world.as_bytes(),
+            capacity as usize,
+            outputs as usize,
+            content,
+        )
+        .await?
+        else {
             refuse!(NoRoom);
-        }
+        };
+        destinations = slots;
         let Some(weight) = facts.weight else {
             refuse!(Unsupported)
         };
@@ -626,18 +660,17 @@ async fn plan<C: ItemLoopContent>(
     if let Some(source) = source {
         lines.push(json!({"item":source.try_get::<String,_>("item")?,"count":amount,"nested":nested,"ordinal":source.try_get::<String,_>("ordinal")?,"before":source.try_get::<Value,_>("before_item")?}));
     } else {
-        let highest:String=sqlx::query_scalar("SELECT coalesce(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid").bind(&parent).fetch_one(&mut **tx).await?;
-        let highest = highest
-            .parse::<u64>()
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        for i in 0..outputs {
-            let item: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
-                .fetch_one(&mut **tx)
-                .await?;
-            let ordinal = highest
-                .checked_add(u64::from(i) + 1)
-                .ok_or(DurabilityError::InvalidStoredState)?;
-            lines.push(json!({"item":item,"count":(amount-i*maximum).min(maximum),"ordinal":ordinal.to_string()}));
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT game_character_uuid_v7()::text FROM generate_series(1,$1::integer)",
+        )
+        .bind(outputs as i32)
+        .fetch_all(&mut **tx)
+        .await?;
+        if ids.len() != destinations.len() {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        for (i, (item, (bag, ordinal))) in (0u32..).zip(ids.into_iter().zip(destinations)) {
+            lines.push(json!({"item":item,"count":(amount-i*maximum).min(maximum),"ordinal":ordinal.to_string(),"nested":bag!=parent,"parent":bag}));
         }
     }
     let entry = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
@@ -731,8 +764,15 @@ async fn apply(
         } else {
             sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,($1->>'count')::bigint,1,$5::uuid)")
                 .bind(line).bind(world.as_bytes().as_slice()).bind(&plan.definition.production_key).bind(&plan.definition.revision_ref).bind(transaction).execute(&mut **tx).await?;
-            sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,($1->>'ordinal')::numeric,$5::uuid)")
+            if line["nested"] == true {
+                let bag = serde_json::from_value::<Vec<u8>>(line["parent"].clone())
+                    .map_err(|_| DurabilityError::InvalidStoredState)?;
+                sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,($1->>'ordinal')::numeric,$4::uuid)")
+      .bind(line).bind(world.as_bytes().as_slice()).bind(&bag).bind(transaction).execute(&mut **tx).await?;
+            } else {
+                sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,($1->>'ordinal')::numeric,$5::uuid)")
                 .bind(line).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&plan.parent).bind(transaction).execute(&mut **tx).await?;
+            }
         }
     }
     Ok(())

@@ -5,6 +5,7 @@ pub(super) enum Action {
     Preferred(u8, String),
     Unwanted(u8, String),
     Unlock,
+    ReplaceOldestToken,
     Fight(u16),
     Page(u16),
 }
@@ -250,6 +251,10 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
                 "No assignment cost."
             }
         ),
+        Action::ReplaceOldestToken => {
+            "Use today's claim to replace the oldest reroll token? You will still have 10 tokens."
+                .into()
+        }
         Action::Unlock => format!(
             "Unlock the next list for {} bounty points?",
             panel
@@ -283,6 +288,9 @@ pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, acti
         }
         Action::Unwanted(slot, race) => {
             link.task_board_action_bound(expected, FullIntent::Unwanted(*slot, race.clone()));
+        }
+        Action::ReplaceOldestToken => {
+            link.task_board_action_bound(expected, FullIntent::ReplaceOldestBountyToken);
         }
         Action::Unlock => {
             link.task_board_action_bound(expected, FullIntent::UnlockList);

@@ -30,6 +30,10 @@ fn charm_progression_request_round_trips_and_refuses_contradictions() {
         assert_eq!(decode_charm_progression_request(&bytes), Ok(action));
         assert_eq!(decode_progression_options(&bytes), Ok((action, false)));
         let mut requested = encode_charm_progression_with_totals(&action).expect("with totals");
+        assert!(requested.ends_with(&[0x38, 1]));
+        let mut legacy = bytes.clone();
+        legacy.extend([0x30, 1]);
+        assert_eq!(decode_progression_options(&legacy), Ok((action, true)));
         assert_eq!(decode_progression_options(&requested), Ok((action, true)));
         requested.extend([0x30, 1]);
         assert!(decode_progression_options(&requested).is_err());
@@ -137,10 +141,19 @@ fn charm_progression_reply_round_trips_every_outcome_within_its_bound() {
             fee_gold: if removed { 0 } else { 100 },
             ..reply
         };
-        assert_eq!(
-            encode_charm_progression_reply(&wrong_fee),
-            Err(CyclopediaWireError::Malformed)
-        );
+        if matches!(
+            outcome,
+            CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
+        ) {
+            let bytes =
+                encode_charm_progression_reply(&wrong_fee).expect("first reset costs nothing");
+            assert_eq!(decode_charm_progression_reply(&bytes), Ok(wrong_fee));
+        } else {
+            assert_eq!(
+                encode_charm_progression_reply(&wrong_fee),
+                Err(CyclopediaWireError::Malformed)
+            );
+        }
     }
 }
 
@@ -149,6 +162,7 @@ fn additional_warden_points_can_exceed_the_bestiary_total() -> Result<(), Cyclop
     let mut reply = CharmProgressionReply {
         totals: Some(CharmTotals {
             points_earned: 205,
+            first_reset_free: true,
             bestiary_max: 200,
             echoes_earned: 150,
             echoes_max: 450,

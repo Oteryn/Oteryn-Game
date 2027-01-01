@@ -606,16 +606,10 @@ fn scenario_with_holder(expansion: bool, premium_current: bool, contend: bool) -
             reset.outcome,
             CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
         );
-        let expected_fee = crate::domain::charm::reset_all_fee(
-            u64::try_from(level)?,
-            if expansion {
-                crate::domain::charm::CharmSlotEntitlement::CharmExpansion
-            } else {
-                crate::domain::charm::CharmSlotEntitlement::Free
-            },
-        )
-        .ok_or("reset fee")?;
-        assert_eq!(reset.fee_gold, expected_fee);
+        assert_eq!(
+            reset.fee_gold, 0,
+            "the first reset is free for every entitlement"
+        );
         assert_eq!(reset.charms.charm_points_available, earned);
         assert!(
             reset
@@ -796,7 +790,10 @@ async fn locked_assign_under_holder_contention(
         }
         // Occupy the semantic holder before the first command reaches its fence read.
         owner.root.maintain_ready_once().await.map_err(debug)?;
-        let mut holder = Some(crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?);
+        let mut holder = Some(
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
+                .map_err(debug)?,
+        );
         for (offset, action, expected) in [
             (
                 0,

@@ -429,3 +429,18 @@ damage and assist contributors with `final_blow=0`. The final killer gets one
 row with `final_blow=1`, including for justified kills. History starts at
 capture deployment. Command 388's legacy tabs and status values keep their
 previous behavior.
+
+## Player Guide progress
+
+Capability 807 requires 199. Command 388 selector 137 takes a big-endian
+u16 read mask. Zero queries progress. Nonzero bits acknowledge unlocked
+articles for the active character. The reply contains selector 137 followed
+by two big-endian u16 masks for unlocked and read articles. Acknowledgements
+only add bits and are safe to repeat. No foreign target is accepted.
+
+Bits 0 through 3 are Movement, Combat, Inventory and Quests and help.
+Bits 4 through 11 are Daily rewards (182), Outfit editor (25), Event calendar,
+Support tickets, Weapon Proficiency (195), Battle List (6), Store (154)
+and Bug Reporting (76). Parenthesized capabilities must be negotiated to
+unlock their articles. Unavailable features hide their stored read state.
+Legacy clients continue to track local session progress.

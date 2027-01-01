@@ -309,8 +309,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     if count.is_some()
         && (matches!(intent.destination, ItemMoveDestination::Equipment(_))
             // The owner of a map item takes the whole stack and refuses a part of it.
-            || !matches!(source, ItemKey::Instance(_) | ItemKey::MapBase { .. })
-            || view.equipped_slot(&source).is_some())
+            || !matches!(source, ItemKey::Instance(_) | ItemKey::MapBase { .. }))
     {
         return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new());
     }
@@ -333,11 +332,11 @@ async fn execute_move<A: FreshAdmissionAuthority>(
             EquipmentMove::Equip { item: source, to }
         }
         ItemMoveDestination::MainBackpack => match view.equipped_slot(&source) {
-            Some(from) => EquipmentMove::Unequip { item: source, from },
+            Some(from) if count.is_none() => EquipmentMove::Unequip { item: source, from },
             None if view.open_corpse_of(&source).is_some() => {
                 return take_from_corpse(authority, actor, command, source, count, view).await;
             }
-            None => {
+            _ => {
                 let target = LoopTarget::MainBackpack;
                 return loop_move(
                     authority,

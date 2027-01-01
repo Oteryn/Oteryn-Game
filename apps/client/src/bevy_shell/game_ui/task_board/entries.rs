@@ -48,6 +48,13 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
             ),
         };
         entry(rows, text, action);
+        if panel.can_replace_oldest_bounty_token() {
+            entry(
+                rows,
+                "Replace oldest reroll token with today's token",
+                Some(Kind::Extra(extras::Action::ReplaceOldestToken)),
+            );
+        }
     };
     let Some(r) = &panel.weekly else {
         entry(&mut rows, "Refresh to load the Task Board", None);

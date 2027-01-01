@@ -228,9 +228,15 @@ kill owner. Dust overflow keeps the existing dust limit/lost-amount ledger rules
 
 ## Daily bounty token and delivery references
 
-Capability **578** requires 72. Command **6319** takes only full action **20**
-(selection 0, empty race) and returns a full reply. Action 20 is valid only on
-6319. Action 12 stays retired and the codec rejects it on every command.
+Capability **578** requires 72. Command **6319** accepts full action **20**
+or **23** (selection 0, empty race) and returns a full reply. Both require
+6319. Action 23 also requires capability 741 and replaces the oldest reroll
+token only at exactly ten stored tokens, with an unused daily claim. The
+client asks for confirmation first. The same fenced receipt records one
+token spent and one granted. The quantity ledger stays unchanged. The board
+stores acquisition days oldest first with unknown dates for legacy stock.
+Replacement and ordinary claims share one entitlement per committed reset.
+The ordinary action 20 retains its refusal at the cap. Action 12 stays retired and the codec rejects it on every command.
 
 Crystal `201189f8` `src/io/iobountytasks.cpp:353–376` grants one token and
 refuses a claim at the token cap before testing the deadline. Oteryn allows

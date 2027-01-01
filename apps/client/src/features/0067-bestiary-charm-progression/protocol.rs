@@ -83,7 +83,9 @@ pub(in crate::play) fn apply(
         };
         return;
     }
-    if super::input::selector::apply(panel, command, result) { return; }
+    if super::input::selector::apply(panel, command, result) {
+        return;
+    }
     if super::input::charm_browser::apply(panel, command, result) {
         return;
     }
@@ -103,7 +105,13 @@ pub(in crate::play) fn apply(
         return;
     };
     let feedback = outcome_text(reply.outcome);
-    panel.feedback = if reply.fee_gold == 0 {
+    panel.feedback = if reply.fee_gold == 0
+        && matches!(
+            reply.outcome,
+            wire::CharmProgressionOutcome::ResetAll(wire::CharmRemoveDisposition::Removed)
+        ) {
+        tr!("All charms reset for free.").into()
+    } else if reply.fee_gold == 0 {
         feedback.into()
     } else {
         lfmt!("{} Paid {} gold.", feedback, reply.fee_gold)
@@ -112,7 +120,9 @@ pub(in crate::play) fn apply(
         "Charm points: {}; minor echoes: {}; assignment slots: {}\r\n",
         reply.charms.charm_points_available,
         reply.charms.minor_charm_echoes_available,
-        reply.charms.assignment_slot_limit
+        reply
+            .charms
+            .assignment_slot_limit
             .map_or_else(|| tr!("unlimited").into(), |limit| limit.to_string())
     );
     for race in &reply.bestiary {

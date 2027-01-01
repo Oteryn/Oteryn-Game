@@ -83,6 +83,8 @@ pub enum CharmProgressionOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharmTotals {
+    /// Granted only by the durable receipt history of the current character.
+    pub first_reset_free: bool,
     pub points_earned: u32,
     /// Sum over all Bestiary entries. Echo Warden awards are additional.
     pub bestiary_max: u32,
@@ -94,7 +96,7 @@ pub struct CharmTotals {
 pub struct CharmProgressionReply {
     pub totals: Option<CharmTotals>,
     pub outcome: CharmProgressionOutcome,
-    /// The gold paid; non-zero only on `Remove(Removed)`.
+    /// The first successful reset has no charge. Later resets and removals are paid.
     pub fee_gold: u64,
     pub bestiary: Vec<BestiaryRaceProgress>,
     pub charms: CharmView,
@@ -135,12 +137,12 @@ pub fn encode_charm_progression_request(action: &CharmProgressionAction) -> Wire
     Ok(output)
 }
 
-/// Field 6, if requested, is always the last field.
+/// Field 7 requests both progression totals and first-reset eligibility.
 pub fn encode_charm_progression_with_totals(
     action: &CharmProgressionAction,
 ) -> WireResult<Vec<u8>> {
     let mut payload = encode_charm_progression_request(action)?;
-    push_varint_field(&mut payload, 6, 1);
+    push_varint_field(&mut payload, 7, 1);
     Ok(payload)
 }
 
@@ -152,7 +154,9 @@ pub fn decode_progression_options(payload: &[u8]) -> WireResult<(CharmProgressio
     if payload.len() > MAX_REQUEST_BYTES {
         return Err(CyclopediaWireError::LimitExceeded);
     }
-    let legacy = payload.strip_suffix(&[0x30, 1]);
+    let legacy = payload
+        .strip_suffix(&[0x30, 1])
+        .or_else(|| payload.strip_suffix(&[0x38, 1]));
     let [action, charm, race, stage] = read_uint32_fields::<4>(legacy.unwrap_or(payload))?;
     let charm_index = NonZeroU32::new(charm);
     let decoded = match (action, charm_index, race, stage) {
@@ -228,7 +232,11 @@ pub fn encode_charm_progression_reply(reply: &CharmProgressionReply) -> WireResu
         CharmProgressionOutcome::Remove(CharmRemoveDisposition::Removed)
             | CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
     );
-    if removed != (reply.fee_gold != 0) || reply.fee_gold > i64::MAX as u64 {
+    let free_reset = matches!(
+        reply.outcome,
+        CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
+    ) && reply.fee_gold == 0;
+    if (!free_reset && removed != (reply.fee_gold != 0)) || reply.fee_gold > i64::MAX as u64 {
         return Err(CyclopediaWireError::Malformed);
     }
     let bestiary = encode_bestiary_view(&reply.bestiary)?;
@@ -257,7 +265,11 @@ pub fn encode_charm_progression_reply(reply: &CharmProgressionReply) -> WireResu
         ]) {
             push_nonzero_varint_field(&mut totals, field, u64::from(value));
         }
+        push_nonzero_varint_field(&mut totals, 5, u64::from(t.first_reset_free));
         push_message_field(&mut output, 6, &totals);
+        if output.len() > MAX_REPLY_BYTES {
+            return Err(CyclopediaWireError::LimitExceeded);
+        }
     }
     Ok(output)
 }
@@ -278,11 +290,20 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
             0x22 => set_once(&mut bestiary, read_bytes(payload, &mut cursor)?)?,
             0x2a => set_once(&mut charms, read_bytes(payload, &mut cursor)?)?,
             0x32 => {
-                let [points_earned, bestiary_max, echoes_earned, echoes_max] =
-                    read_uint32_fields::<4>(read_bytes(payload, &mut cursor)?)?;
+                let [
+                    points_earned,
+                    bestiary_max,
+                    echoes_earned,
+                    echoes_max,
+                    first_reset,
+                ] = read_uint32_fields::<5>(read_bytes(payload, &mut cursor)?)?;
+                if first_reset > 1 {
+                    return Err(CyclopediaWireError::Malformed);
+                }
                 set_once(
                     &mut totals,
                     CharmTotals {
+                        first_reset_free: first_reset == 1,
                         points_earned,
                         bestiary_max,
                         echoes_earned,

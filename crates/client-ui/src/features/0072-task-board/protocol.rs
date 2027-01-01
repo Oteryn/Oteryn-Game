@@ -13,6 +13,7 @@ pub enum FullIntent {
     SelectBounty(u8),
     ClaimBounty,
     ClaimDailyBountyToken,
+    ReplaceOldestBountyToken,
     BountyDifficulty(u8),
     Reroll,
     Preferred(u8, String),
@@ -34,7 +35,9 @@ pub fn full_request(panel: &mut TaskBoardPanel, intent: FullIntent) -> Option<Fe
         return None;
     }
     let daily = matches!(intent, FullIntent::ClaimDailyBountyToken);
+    let replace = matches!(intent, FullIntent::ReplaceOldestBountyToken);
     if (elite && !panel.weekly_results_selected)
+        || (replace && !panel.can_replace_oldest_bounty_token())
         || (daily && panel.daily_bounty_claim() != DailyBountyClaim::Available)
     {
         return None;
@@ -48,6 +51,11 @@ pub fn full_request(panel: &mut TaskBoardPanel, intent: FullIntent) -> Option<Fe
         FullIntent::OpenBounty => (7, 0, String::new()),
         FullIntent::SelectBounty(v) => (8, u16::from(v), String::new()),
         FullIntent::ClaimBounty => (9, 0, String::new()),
+        FullIntent::ReplaceOldestBountyToken => (
+            task_board::full::ACTION_REPLACE_OLDEST_BOUNTY_TOKEN,
+            0,
+            String::new(),
+        ),
         FullIntent::ClaimDailyBountyToken => (
             task_board::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN,
             0,
@@ -72,7 +80,7 @@ pub fn full_request(panel: &mut TaskBoardPanel, intent: FullIntent) -> Option<Fe
     if elite {
         result.capability = task_board::full::CAPABILITY_WEEKLY_RESULTS_V1;
         result.kind = task_board::full::COMMAND_ELITE_BOUNTY;
-    } else if daily {
+    } else if daily || replace {
         result.capability = task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1;
         result.kind = task_board::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN;
     }

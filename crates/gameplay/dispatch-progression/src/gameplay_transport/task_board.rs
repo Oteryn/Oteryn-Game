@@ -83,6 +83,9 @@ pub fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
             18 => TaskBoardAction::UpgradeTalisman { path: slot },
             19 => TaskBoardAction::SetElite { enabled: slot == 1 },
             wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN => TaskBoardAction::ClaimDailyBountyToken,
+            wire::full::ACTION_REPLACE_OLDEST_BOUNTY_TOKEN => {
+                TaskBoardAction::ReplaceOldestBountyToken
+            }
             _ => return None,
         };
         return Some((action, false));
@@ -164,8 +167,14 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             .continuity
             .selected_capabilities
             .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1);
-        if daily_command != (action == TaskBoardAction::ClaimDailyBountyToken)
+        let replace = action == TaskBoardAction::ReplaceOldestBountyToken;
+        if daily_command != (action == TaskBoardAction::ClaimDailyBountyToken || replace)
             || (daily_command && !daily_capability)
+            || (replace
+                && !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1))
         {
             return TaskBoardReply::Rejected;
         }

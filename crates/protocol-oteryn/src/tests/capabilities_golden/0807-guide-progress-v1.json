@@ -1,0 +1,17 @@
+{
+  "id": 807,
+  "name": "GUIDE_PROGRESS_V1",
+  "constant": "cyclopedia_character::guide::CAPABILITY_GUIDE_PROGRESS_V1",
+  "requires": [
+    199
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

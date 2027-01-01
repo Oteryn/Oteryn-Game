@@ -144,7 +144,7 @@ pub fn decode_actor_reply(bytes: &[u8]) -> Option<(Vec<PlayerMetadata>, Vec<Enti
     let mut reply = bytes.to_vec();
     reply[0] &= !ACTOR_FILTER;
     let mut summons = Vec::new();
-    for row in reply[1..].chunks_exact_mut(26) {
+    for row in reply[1..].as_chunks_mut::<26>().0 {
         if row[25] == SUMMON_MARKER {
             if row[24] != 255 {
                 return None;

@@ -1539,7 +1539,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     let equipment = if let Some(slot) = equipped_slot {
-        if request.count.is_some() || request.pickup_cell.is_some() {
+        if request.pickup_cell.is_some() || (request.count.is_some() && house.is_some()) {
             return refuse(LoopMoveRefusal::NotSupported);
         }
         let Some(revision) =
@@ -2094,7 +2094,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     if partial {
         lines.push(Line {
             item: request.item,
-            from: KIND_UNCHANGED,
+            from: if source == SourceKind::Equipment {
+                source.code()
+            } else {
+                KIND_UNCHANGED
+            },
             to: KIND_UNCHANGED,
             parent: None,
             capacity: None,
@@ -2231,8 +2235,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         .bind(i64::from(line.before))
         .bind(i64::from(line.after))
         .bind(line.revision.map(|revision| revision.to_string()))
-        .bind(equipment.as_ref().map(|(slot, _)| i16::from(*slot)))
-        .bind(equipment.as_ref().map(|(_, revision)| revision.as_str()))
+        .bind(equipment.as_ref().filter(|_|line.item==request.item).map(|(slot, _)| i16::from(*slot)))
+        .bind(equipment.as_ref().filter(|_|line.item==request.item).map(|(_, revision)| revision.as_str()))
         .execute(&mut **tx)
         .await?;
     }
@@ -2252,7 +2256,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     // Custody: the source leaves its location when it moves whole.
-    if let Some((slot, revision)) = equipment {
+    if let Some((slot, revision)) = equipment.filter(|_| !partial) {
         super::character_equipment::detach_drag_source(
             tx,
             character,
@@ -2826,7 +2830,7 @@ impl DurabilityRoot {
         }
     }
 
-    /// Detach the exact equipped source in the same transaction as its loop destination.
+    /// Keep a split remainder equipped and detach only a whole source in the destination transaction.
     #[allow(
         clippy::too_many_arguments,
         reason = "binds both custody locations and current authority"
@@ -3798,6 +3802,13 @@ mod split_capacity_tests {
                         height: 0, size: 1, destination: &LoopDestination::MainBackpack,
                     }, None, None).await.map_err(harness::debug)?;
                     assert_eq!(result.rest, 10);
+                    let split = plan_loop_destination(&mut tx, &Content, LoopPlan {
+                        character, world, item: Some(harness::id(240)), definition: &definition, facts: &facts,
+                        quantity: 100, count: 1, partial: true,
+                        source: SourceKind::Equipment,
+                        height: 0, size: 1, destination: &LoopDestination::MainBackpack,
+                    }, None, None).await.map_err(harness::debug)?;
+                    assert_eq!(split.rest, 1);
                     tx.rollback().await?;
                     let mut fixture = h.pool.begin().await?;
                     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *fixture).await?;
@@ -3814,6 +3825,13 @@ mod split_capacity_tests {
                         height: 0, size: 1, destination: &LoopDestination::MainBackpack,
                     }, None, None).await;
                     assert!(matches!(result, Err(LoopError::Refused(LoopMoveRefusal::NoRoom))));
+                    let split = plan_loop_destination(&mut tx, &Content, LoopPlan {
+                        character, world, item: Some(harness::id(240)), definition: &definition, facts: &facts,
+                        quantity: 100, count: 1, partial: true,
+                        source: SourceKind::Equipment,
+                        height: 0, size: 1, destination: &LoopDestination::MainBackpack,
+                    }, None, None).await;
+                    assert!(matches!(split, Err(LoopError::Refused(LoopMoveRefusal::NoRoom))));
                     tx.rollback().await?;
                     h.cleanup().await
                 })

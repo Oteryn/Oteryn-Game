@@ -10,6 +10,7 @@ pub const CAPABILITY_TASK_BOARD_MARKERS_V1: u32 = 732;
 pub const CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1: u32 = 741;
 pub const COMMAND_CLAIM_DAILY_BOUNTY_TOKEN: u32 = 6319;
 pub const ACTION_CLAIM_DAILY_BOUNTY_TOKEN: u8 = 20;
+pub const ACTION_REPLACE_OLDEST_BOUNTY_TOKEN: u8 = 23;
 #[path = "task_board_catalogue.rs"]
 pub mod catalogue;
 
@@ -41,7 +42,14 @@ impl Request {
     fn valid(&self) -> bool {
         let selection = usize::from(self.selection);
         let selected = match self.action {
-            4 | 7 | 9 | 11 | 15 | 17 | ACTION_CLAIM_DAILY_BOUNTY_TOKEN => selection == 0,
+            4
+            | 7
+            | 9
+            | 11
+            | 15
+            | 17
+            | ACTION_CLAIM_DAILY_BOUNTY_TOKEN
+            | ACTION_REPLACE_OLDEST_BOUNTY_TOKEN => selection == 0,
             5 | 10 | 18 => selection < 4,
             19 => selection < 2,
             6 => selection < MAX_DELIVERY_TASKS,

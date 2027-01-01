@@ -360,7 +360,13 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 Some(views.combat_state.clone()),
             )
             .await;
-            return progression_reply(CharmProgressionOutcome::Query, 0, views, totals);
+            return progression_reply(
+                CharmProgressionOutcome::Query,
+                0,
+                views,
+                totals,
+                payload.ends_with(&[0x38, 1]),
+            );
         }
         let committed = matches!(
             outcome,
@@ -416,7 +422,13 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             Err(error) if error.is_holder_unavailable() => return busy_reply(),
             _ => return GuildReply::Unavailable,
         };
-        progression_reply(outcome, fee_gold, views, totals)
+        progression_reply(
+            outcome,
+            fee_gold,
+            views,
+            totals,
+            payload.ends_with(&[0x38, 1]),
+        )
     }
 
     async fn charm_content(
@@ -543,7 +555,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             .await;
         let (outcome, fee_gold) = receipt_outcome(receipt);
         let reply = wire::encode_charm_progression_reply(&CharmProgressionReply {
-            totals: charm_totals(&views, totals),
+            totals: charm_totals(&views, totals, payload.ends_with(&[0x38, 1])),
             outcome,
             fee_gold,
             bestiary: views.bestiary,
@@ -567,7 +579,11 @@ fn command_occurrence(
     .ok()
 }
 
-fn charm_totals(views: &CharmConnectionViews, requested: bool) -> Option<wire::CharmTotals> {
+fn charm_totals(
+    views: &CharmConnectionViews,
+    requested: bool,
+    eligibility: bool,
+) -> Option<wire::CharmTotals> {
     use crate::domain::charm::{MAJOR_STAGE_ECHOES, PROMOTION_ECHOES};
     if !requested {
         return None;
@@ -584,6 +600,7 @@ fn charm_totals(views: &CharmConnectionViews, requested: bool) -> Option<wire::C
         .checked_mul(per_major)?
         .checked_add(PROMOTION_ECHOES)?;
     Some(wire::CharmTotals {
+        first_reset_free: eligibility && views.first_reset_free,
         bestiary_max: bestiary()?.maximum_points,
         points_earned: u32::try_from(views.balance.points_earned).ok()?,
         echoes_earned: u32::try_from(views.balance.echoes_earned).ok()?,
@@ -596,9 +613,10 @@ fn progression_reply(
     fee_gold: u64,
     views: CharmConnectionViews,
     totals: bool,
+    eligibility: bool,
 ) -> GuildReply {
     match wire::encode_charm_progression_reply(&CharmProgressionReply {
-        totals: charm_totals(&views, totals),
+        totals: charm_totals(&views, totals, eligibility),
         outcome,
         fee_gold,
         bestiary: views.bestiary,

@@ -362,6 +362,7 @@ fn extra_click(
 }
 
 mod elite;
+mod replacement;
 
 #[test]
 fn catalogue_button_requests_only_the_first_page() -> Result<(), Box<dyn std::error::Error>> {

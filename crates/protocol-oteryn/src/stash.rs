@@ -14,7 +14,7 @@ pub const CAPABILITY_STASH_STACK_MAXIMUM_V1: u32 = 735;
 pub const COMMAND_TYPE_STASH_INTENT: u32 = 79;
 pub const DOMAIN_STASH: u32 = 27;
 pub const MAX_STASH_UNITS: u32 = 1_000_000_000;
-pub const MAX_STASH_OUTPUTS: u32 = 20;
+pub const MAX_STASH_OUTPUTS: u32 = 500;
 /// The carried tree can contain at most 500 live instances of at most 100 units.
 pub const MAX_STASH_STOW_UNITS: u32 = 50_000;
 pub const MAX_STASH_REPLY_BYTES: usize = 36_000;
@@ -89,7 +89,7 @@ impl StashOutcome {
             Self::NoBackpack => "You need a backpack to retrieve items.",
             Self::Overweight => "This object is too heavy for you to carry.",
             Self::PremiumRequired => "You need a premium account to stow items.",
-            Self::AmountLimit => "You can only withdraw up to 20 stacks at a time from the stash.",
+            Self::AmountLimit => "You can only withdraw up to 500 stacks at a time from the stash.",
             Self::Insufficient => "You do not have enough items in your stash.",
             Self::Stale => "Your stash has changed. Please open it again.",
             Self::Rejected => "You can't use stash right now.",

@@ -1,4 +1,4 @@
-//! Offline guide browsing; reading progress is local to the current session.
+//! Character guide with a session-local fallback when the server does not offer progress.
 use super::*;
 use oteryn_client_ui::{lfmt, localization::tr};
 use oteryn_client_ui_bevy as source;
@@ -78,6 +78,7 @@ pub(super) struct State {
     generation: u64,
     selected: usize,
     read: u8,
+    progress: oteryn_client_ui::tutorial_notices::GuideProgress,
     category: usize,
     article: Option<usize>,
 }
@@ -98,7 +99,68 @@ impl State {
             }
         }
     }
+    pub(super) fn sync(&mut self, progress: &oteryn_client_ui::tutorial_notices::GuideProgress) {
+        self.progress.clone_from(progress);
+        if self.article.is_some_and(|index| !self.available(index + 4)) {
+            self.article = None;
+        }
+    }
+
+    fn available(&self, bit: usize) -> bool {
+        !self.progress.selected || self.progress.unlocked & (1 << bit) != 0
+    }
+
+    fn caption(&self, title: &'static str, bit: usize) -> String {
+        if self.progress.selected && self.available(bit) && self.progress.read & (1 << bit) == 0 {
+            let new = if oteryn_client_ui::localization::current()
+                == oteryn_client_ui::localization::Language::Pl
+            {
+                "Nowe"
+            } else {
+                "New"
+            };
+            format!("{new} · {}", tr(title))
+        } else {
+            tr(title).to_owned()
+        }
+    }
+
     pub(super) fn text(&self, panel: &oteryn_client_ui::tutorial_notices::NoticePanel) -> String {
+        let body = self.content(panel);
+        if !self.progress.selected {
+            return body;
+        }
+        let pl = oteryn_client_ui::localization::current()
+            == oteryn_client_ui::localization::Language::Pl;
+        let progress = if self.progress.failed {
+            if pl {
+                "Nie udało się zsynchronizować postępu. Otwórz przewodnik ponownie."
+            } else {
+                "Progress sync failed. Reopen the guide to retry."
+            }
+            .to_owned()
+        } else if self.progress.loading || self.progress.unlocked == 0 {
+            if pl {
+                "Wczytywanie postępu..."
+            } else {
+                "Loading progress..."
+            }
+            .to_owned()
+        } else {
+            let label = if pl {
+                "Przeczytane artykuły postaci"
+            } else {
+                "Character articles read"
+            };
+            format!(
+                "{label}: {} / {}",
+                self.progress.read.count_ones(),
+                self.progress.unlocked.count_ones()
+            )
+        };
+        format!("{progress}\n\n{body}")
+    }
+    fn content(&self, panel: &oteryn_client_ui::tutorial_notices::NoticePanel) -> String {
         if self.category > 0 {
             let category = tr(CATEGORIES[self.category]);
             return if let Some(index) = self.article {
@@ -117,6 +179,9 @@ impl State {
         } else {
             format!("{}\n\n{}", tr(title), tr(body))
         };
+        if self.progress.selected {
+            return content;
+        }
         let progress = lfmt!(
             "Guide — {} / 4 topics read this session",
             self.read.count_ones()
@@ -154,8 +219,13 @@ fn browse(
             state.category = *category;
             state.article = None;
         }
-        Ok(Browse::Article(index)) if ARTICLES[*index].0 == state.category => {
-            state.article = Some(*index)
+        Ok(Browse::Article(index))
+            if ARTICLES[*index].0 == state.category && state.available(*index + 4) =>
+        {
+            state.article = Some(*index);
+            if let Some(play) = &owner.play {
+                play.link.guide_request(1 << (*index + 4));
+            }
         }
         Ok(Browse::SupportLink)
             if state
@@ -172,15 +242,32 @@ fn browse(
 type IndexFilter = Or<(With<Browse>, With<Topic>)>;
 pub(super) fn project_index(
     state: Res<State>,
-    mut controls: Query<(&mut Node, Option<&Browse>, Has<Topic>), IndexFilter>,
+    mut controls: Query<(&mut Node, Option<&Browse>, Option<&Topic>, &Children), IndexFilter>,
+    mut texts: Query<&mut Text>,
 ) {
-    for (mut node, control, topic) in &mut controls {
+    for (mut node, control, topic, children) in &mut controls {
+        let page = match (control, topic) {
+            (Some(Browse::Article(index)), _) => Some((ARTICLES[*index].1, index + 4)),
+            (_, Some(Topic(index))) if *index > 0 => Some((TOPICS[*index].0, index - 1)),
+            _ => None,
+        };
+        if let Some((title, bit)) = page
+            && let Some(child) = children.first()
+            && let Ok(mut label) = texts.get_mut(*child)
+        {
+            let value = state.caption(title, bit);
+            if label.0 != value {
+                label.0 = value;
+            }
+        }
         let visible = match control {
-            Some(Browse::Article(id)) => ARTICLES[*id].0 == state.category,
+            Some(Browse::Article(id)) => {
+                ARTICLES[*id].0 == state.category && state.available(*id + 4)
+            }
             Some(Browse::SupportLink) => state
                 .article
                 .is_some_and(|index| ARTICLES[index].1 == "Support tickets"),
-            _ => !topic || state.category == 0,
+            _ => topic.is_none() || state.category == 0,
         };
         let display = if visible {
             Display::Flex
@@ -312,6 +399,9 @@ fn select(
         state.session(owner.generation());
         if state.category == 0 {
             state.select(topic.0);
+            if topic.0 > 0 {
+                play.link.guide_request(1 << (topic.0 - 1));
+            }
         }
     }
 }

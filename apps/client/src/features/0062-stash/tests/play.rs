@@ -42,7 +42,9 @@ impl Stepper for Peer {
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         if command.capability != stash::CAPABILITY_STASH_V1 {
             let reply = self.feature(command).await?;
-            return crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply);
+            return crate::play::tests::tests_audit::fixture_feature_exchange(
+                command, progress, reply,
+            );
         }
         use crate::play::tests::tests_audit::wire_admission;
         use oteryn_session::test_support::wire;
@@ -203,8 +205,11 @@ impl Stepper for Peer {
                 command_id: 1,
                 server_sequence: 1,
                 status: CommandStatus::Accepted,
-                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new(), committed_corpse_count: None })
-                    .map_err(|_| SessionError::SessionUnusable)?,
+                payload: encode_quick_loot_result(&QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: None,
+                })
+                .map_err(|_| SessionError::SessionUnusable)?,
             },
         )
     }
@@ -296,13 +301,13 @@ impl Stepper for Peer {
         }
         if self.amount_limit {
             match intent.action {
-                stash::StashAction::Browse => reply.rows[0].quantity = 5_000,
+                stash::StashAction::Browse => reply.rows[0].quantity = 55_000,
                 stash::StashAction::Stow(handle) => {
                     assert_eq!(self.carried.map(|item| item.handle), Some(handle));
                     reply.outcome = stash::StashOutcome::AmountLimit;
                 }
                 stash::StashAction::Withdraw { row, amount } => {
-                    assert_eq!((row, amount), ([7; 16], 2_100));
+                    assert_eq!((row, amount), ([7; 16], 50_100));
                     reply.outcome = stash::StashOutcome::AmountLimit;
                 }
                 _ => return Err(SessionError::SessionUnusable),
@@ -597,8 +602,17 @@ fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), 
                 link.open_stash();
                 ready(&link).await?;
                 for (intent, expected) in [
-                    (Intent::Stow(source.handle), "The requested amount exceeds the stash limit."),
-                    (Intent::Withdraw { row: 0, amount: 2_100 }, "You can only withdraw up to 20 stacks at a time from the stash."),
+                    (
+                        Intent::Stow(source.handle),
+                        "The requested amount exceeds the stash limit.",
+                    ),
+                    (
+                        Intent::Withdraw {
+                            row: 0,
+                            amount: 50_100,
+                        },
+                        "You can only withdraw up to 500 stacks at a time from the stash.",
+                    ),
                 ] {
                     link.stash_request(intent);
                     ready(&link).await?;

@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::death_protection::{
 pub struct LatestCharacterDeath {
     pub receipt: CommittedCharacterDeath,
     pub pvp: Option<bool>,
+    pub reduction: Option<i16>,
     pub final_blow: FinalBlowKind,
     pub lost_items: Vec<DeathItemLoss>,
 }
@@ -37,9 +38,9 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     }
-                    let occurrence: Option<(String, Option<bool>, i16, bool)> = sqlx::query_as(
+                    let occurrence: Option<(String, Option<bool>, i16, bool, Option<i16>)> = sqlx::query_as(
                 "SELECT d.death_occurrence_id::text, c.pvp, COALESCE(c.final_blow_kind, 0::smallint),
-                        p.death_occurrence_id IS NOT NULL
+                        p.death_occurrence_id IS NOT NULL, d.unfair_reduction_percent
                  FROM game_character_death_receipts d
                  LEFT JOIN game_public_death_classifications c USING (death_occurrence_id)
                  LEFT JOIN game_character_pending_respawns p USING (death_occurrence_id)
@@ -48,7 +49,7 @@ impl DurabilityRoot {
             )
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
                     let death = match occurrence {
-                        Some((occurrence, pvp, kind, respawn_pending)) => {
+                        Some((occurrence, pvp, kind, respawn_pending, reduction)) => {
                             let occurrence =
                                 PlayerDeathOccurrence::from_bytes(uuid_text(&occurrence)?)
                                     .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -79,6 +80,7 @@ impl DurabilityRoot {
                                     Some(LatestCharacterDeath {
                                         receipt,
                                         pvp,
+                                        reduction,
                                         final_blow: kind,
                                         lost_items,
                                     })

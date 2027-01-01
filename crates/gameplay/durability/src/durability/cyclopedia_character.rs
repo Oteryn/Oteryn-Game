@@ -5,6 +5,7 @@
 pub mod achievements;
 #[path = "cyclopedia_character/profile.rs"]
 pub mod profile;
+mod guide;
 
 #[path = "cyclopedia_character/combat.rs"]
 pub mod combat;

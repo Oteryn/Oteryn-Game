@@ -25,7 +25,7 @@ message TaskBoardReplyV1 {
   repeated uint64 talisman_next_costs = 9 [packed = false]; // 0 at maximum level
 }
 
-// Full actions 4..20 except retired 12, plus creature browser 22. All fields in canonical order.
+// Full actions 4..20 except retired 12, plus browser 22 and daily replacement 23. All fields in canonical order.
 message TaskBoardFullRequestV1 {
   uint32 action = 1;
   uint32 selection = 2;
