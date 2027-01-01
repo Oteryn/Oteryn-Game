@@ -52,14 +52,16 @@ pub fn build(
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             sheet::styled(
                 "stash.panel",
-                Node {
-                    width: px(super::super::otui::STASH[0]),
-                    height: px(super::super::otui::STASH[1]),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                crate::bevy_shell::ui::window_layout::window(
+                    "stash",
+                    Node {
+                        max_width: percent(95.),
+                        max_height: percent(95.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                )
+                .1,
             ),
         ))
         .id();

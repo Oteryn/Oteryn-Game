@@ -129,14 +129,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             sheet::styled(
                 "quick_loot.panel",
-                Node {
-                    width: px(super::super::otui::QUICKLOOT[0]),
-                    height: px(super::super::otui::QUICKLOOT[1]),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                crate::bevy_shell::ui::window_layout::window(
+                    "quick_loot",
+                    Node {
+                        max_width: percent(95.),
+                        max_height: percent(95.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                )
+                .1,
             ),
         ))
         .id();
@@ -190,24 +192,9 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(content).add_child(body);
-    let left = pane(
-        commands,
-        body,
-        "quick_loot.left",
-        super::super::otui::LOOT_COLUMNS[0],
-    );
-    let middle = pane(
-        commands,
-        body,
-        "quick_loot.middle",
-        super::super::otui::LOOT_COLUMNS[1],
-    );
-    let right = pane(
-        commands,
-        body,
-        "quick_loot.right",
-        super::super::otui::LOOT_COLUMNS[2],
-    );
+    let left = pane(commands, body, "quick_loot.left");
+    let middle = pane(commands, body, "quick_loot.middle");
+    let right = pane(commands, body, "quick_loot.right");
     let footer = row_node(commands, content);
     commands
         .entity(footer)
@@ -402,18 +389,17 @@ pub(super) fn render(
         panel,
     );
 }
-fn pane(commands: &mut Commands, body: Entity, name: &'static str, width: f32) -> Entity {
+fn pane(commands: &mut Commands, body: Entity, name: &'static str) -> Entity {
     commands
         .spawn((
             ChildOf(body),
-            Name::new(name),
-            Node {
-                width: px(width),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                name,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id()
 }

@@ -327,8 +327,6 @@ fn compile(source: &str) -> Result<String, String> {
     let scroll_x = battle.horizontal(176)?["miniwindowScrollBar"];
     let scroll_y = battle.vertical(battle.px("height")?)?["miniwindowScrollBar"];
     let mut out = subject_routes(CYCLO, (cell_w, cell_h))?;
-    let cd = doc.child("cooldownWindow")?;
-    let groups = cd.child("contentsPanel2")?;
     let glyph = doc.child("SpellGroupIcon")?;
     let (gw, gh) = glyph.size("size")?;
     let console = doc.child("consolePanel")?;
@@ -342,16 +340,6 @@ fn compile(source: &str) -> Result<String, String> {
         Ok(w)
     };
     for (name, value) in [
-        ("CD_HEIGHT", cd.size("size")?.1),
-        (
-            "CD_LEFT",
-            groups.px("margin-left")? + groups.child("groupIconAttack")?.px("margin-left")?,
-        ),
-        (
-            "CD_GAP",
-            groups.child("groupIconHealing")?.px("margin-left")?,
-        ),
-        ("CD_TOP", glyph.px("margin-top")?),
         ("CD_WIDTH", gw),
         ("CD_ICON_HEIGHT", gh),
         ("CHAT_TAB_WIDTH", tab_width),
@@ -373,7 +361,6 @@ fn compile(source: &str) -> Result<String, String> {
         ("BOSS_CARD_W", card_w),
         ("BOSS_CARD_H", card_h),
         ("REPORT_HEADER", bar.px("height")?),
-        ("REPORT_ICON", icon),
         ("REWARD_PADDING", (reward_width - reward_inner) / 2),
         ("REWARD_CELL", reward_cell),
         ("REWARD_GAP", reward_pitch - reward_cell),
@@ -401,10 +388,7 @@ fn compile(source: &str) -> Result<String, String> {
                 .child("battlePanel")?
                 .px("margin-top")?,
         ),
-        ("FILTER_W", filter.px("width")?),
         ("FILTER_H", filter.px("height")?),
-        ("FILTER_CELL", button),
-        ("FILTER_GAP", gap),
         (
             "SCROLL_STEP",
             battle.child("miniwindowScrollBar")?.px("step")?,
@@ -432,7 +416,6 @@ fn compile(source: &str) -> Result<String, String> {
         ("MAP_BORDER", border.child("minimap")?.px("margin")?),
         ("ROSE", rose),
         ("MAP_GAP", bounds["rosePanel"].0 - bounds["minimapBorder"].1),
-        ("ZOOM_STEP", map.child("zoomIn")?.px("margin-bottom")?),
         ("HP_W", r - l),
         ("HP_H", hp.child("total")?.px("height")?),
         ("ICON_W", iw),
@@ -466,10 +449,8 @@ fn compile(source: &str) -> Result<String, String> {
         out.push_str(&format!("pub const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
     }
     for id in [
-        "quickLoot",
         "rewardWall",
         "ruleViolation",
-        "stash",
         "channels",
         "communication",
         "wheel",
@@ -477,13 +458,7 @@ fn compile(source: &str) -> Result<String, String> {
         "cyclopedia",
         "market",
         "highscores",
-        "proficiency",
         "imbuing",
-        "impactTarget",
-        "lootTarget",
-        "supplyTarget",
-        "xpTarget",
-        "dropTarget",
         "unjustifiedPoints",
         "outfit",
         "prey",
@@ -639,7 +614,7 @@ pub fn emit() -> Result<(), String> {
                 .map_err(|e| e.to_string())?,
         );
     } else {
-        generated.push_str("pub const LOOT_COLUMNS:[f32;3]=[255.,140.,265.];pub const CHANNEL_SIZES:[f32;3]=[146.,16.,64.];");
+        generated.push_str("pub const CHANNEL_SIZES:[f32;3]=[146.,16.,64.];");
     }
     generated.push_str(&action_styles()?);
     if std::env::var_os("OTERYN_OTUI_ROOT").is_some() {

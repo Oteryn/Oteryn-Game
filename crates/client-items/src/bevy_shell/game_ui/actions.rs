@@ -21,6 +21,7 @@ fn bar_font(size: f32) -> ScaledFont {
     }
 }
 use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
 use crate::play::BarGesture;
 use bevy::{
     picking::{
@@ -338,18 +339,14 @@ pub fn setup(
     let cooldown = commands
         .spawn((
             CooldownLine,
-            Node {
-                width: percent(100.),
-                min_height: px(super::otui::CD_HEIGHT),
-                padding: UiRect {
-                    left: px(super::otui::CD_LEFT),
-                    top: px(super::otui::CD_TOP),
+            sheet::styled(
+                "action_bar.cooldowns",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::clip(),
                     ..default()
                 },
-                column_gap: px(super::otui::CD_GAP),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            ),
         ))
         .id();
     let hint = commands

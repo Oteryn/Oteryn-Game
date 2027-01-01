@@ -177,25 +177,28 @@ fn project(
                 bevy::ui_widgets::ScrollArea,
                 bevy::input_focus::tab_navigation::TabGroup::new(5),
                 crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(8.),
-                    top: px(70.),
-                    width: px(super::otui::UNJUSTIFIEDPOINTS[0]),
-                    min_height: px(super::otui::UNJUSTIFIEDPOINTS[1]),
-                    max_width: percent(95.),
-                    max_height: percent(85.),
-                    overflow: Overflow::scroll_y(),
-                    padding: UiRect {
-                        top: px(22.),
-                        bottom: px(6.),
-                        left: px(6.),
-                        right: px(6.),
+                crate::bevy_shell::ui::window_layout::window(
+                    frame::ID,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(8.),
+                        top: px(70.),
+                        min_height: px(super::otui::UNJUSTIFIEDPOINTS[1]),
+                        max_width: percent(95.),
+                        max_height: percent(85.),
+                        overflow: Overflow::scroll_y(),
+                        padding: UiRect {
+                            top: px(22.),
+                            bottom: px(6.),
+                            left: px(6.),
+                            right: px(6.),
+                        },
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(4.),
+                        ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4.),
-                    ..default()
-                },
+                )
+                .1,
             ))
             .id();
         let caption = source::dialog_caption(
