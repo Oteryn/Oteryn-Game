@@ -88,7 +88,7 @@ fn pane(app: &mut App, pane: Entity) -> Result<Vec<(Widget, bool)>, Box<dyn std:
         .into_iter()
         .filter_map(|child| {
             let frame = app.world().get::<WidgetFrame>(child)?;
-            if matches!(frame.0, Widget::Container(_)) {
+            if matches!(frame.0, Widget::Container(_) | Widget::BattleExtra(_)) {
                 return None;
             }
             let node = app.world().get::<Node>(child)?;
@@ -523,6 +523,8 @@ fn every_module_fits_without_overlap_from_1020x650_to_4k() -> TestResult {
                 }
             }
         }
+        // A character has at most four battle lists.
+        battle_windows::lists(&mut app, 4);
         // Every window number of a session holds a container, and a corpse is open.
         app.world_mut().resource_mut::<ContainerPanes>().views = (0..=containers::CORPSE)
             .map(|view| (view, containers::Shape { filled: 1, rows: 5 }))
@@ -582,6 +584,8 @@ fn every_module_fits_without_overlap_from_1020x650_to_4k() -> TestResult {
     Ok(())
 }
 
+#[path = "hud_panes_battle_tests.rs"]
+mod battle_windows;
 #[path = "hud_panes_float_tests.rs"]
 mod floating;
 

@@ -2,7 +2,7 @@
 use super::{batch11_filters::client, *};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::GameRegions,
+    game_ui::{GameRegions, hud_panes::BattlePage},
 };
 use crate::play::feature_0017_attack::view::BattleSort;
 
@@ -109,7 +109,11 @@ fn a_right_click_on_a_list_names_clears_and_closes_that_list() -> TestResult {
 
         // The menu belongs to the list under the pointer, whichever is active.
         let second = |app: &mut App| {
-            command_button(app, |command| matches!(command, Command::BattleList(1)))
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &BattlePage)>()
+                .iter(world)
+                .find_map(|(entity, page)| (page.list == 1).then_some(entity))
         };
         client.scroll_sidebar_to("the second list", second)?;
         client.player_right_click("the second list", second)?;

@@ -120,6 +120,10 @@ fn primary_and_secondary_battle_lists_show_their_live_rows_together()
             .link
             .sync_battle_lists(&mut lists, 0);
     }
+    // This harness has no windows, so the second list gets its page here.
+    let rows = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .spawn(crate::bevy_shell::game_ui::hud_panes::BattlePage { list: 1, rows });
     app.update();
     assert_eq!(
         app.world_mut()

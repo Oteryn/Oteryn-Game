@@ -15,7 +15,7 @@ fn c2c_stale_dock_move_preserves_disjoint_move() -> io::Result<()> {
         .entries
         .into_iter()
         .map(|e| e.widget)
-        .filter(|widget| !matches!(widget, Container(_)))
+        .filter(|widget| !matches!(widget, Container(_) | BattleExtra(_)))
         .collect();
     assert_eq!(
         order,
