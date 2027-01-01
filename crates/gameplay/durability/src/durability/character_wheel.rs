@@ -620,6 +620,7 @@ impl DurabilityRoot {
                     let WheelPointBudget {
                         available,
                         unlock_points,
+                        ..
                     } = presentation::read_budget(
                         &mut tx,
                         fence.character_id,
