@@ -189,7 +189,9 @@ pub(super) fn project_live_feedback(
         // only failed requests warrant a permanent line next to the map.
         let idle = actor.as_ref().is_some_and(|state| match kind {
             LiveFeedback::Follow => matches!(state.follow, Some(Ok(None))),
-            LiveFeedback::Shield => matches!(state.shield, Some(Ok(0))),
+            LiveFeedback::Shield => {
+                matches!(state.shield, Some(Ok(shield)) if shield.remaining == 0)
+            }
         });
         let display = if caption.is_some() && !(owner.settings.preferences.compact_status && idle) {
             Display::Flex

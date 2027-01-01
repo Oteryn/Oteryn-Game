@@ -46,7 +46,9 @@ pub(super) fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S13_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S13_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -69,7 +71,11 @@ async fn party(
         parties::decode_party_result(&reply.payload).map_err(|e| format!("party decode: {e:?}"))?;
     if reply.status != CommandStatus::Accepted || state.disposition != parties::PartyDisposition::Ok
     {
-        return Err(format!("step=party status={:?} disposition={:?}", reply.status, state.disposition).into());
+        return Err(format!(
+            "step=party status={:?} disposition={:?}",
+            reply.status, state.disposition
+        )
+        .into());
     }
     Ok(state)
 }
@@ -166,6 +172,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let ranking = oteryn_dev_client::client_runtime::highscores::command(
         oteryn_dev_client::client_runtime::highscores::wire::HighscoresQuery {
             world: None,
+            page_count: false,
             details: false,
             category: 1,
             vocation: 0,
@@ -194,12 +201,18 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let index = spell_index(words)?;
 
     // The party gate: the same spell cast while solo must not be cast.
-    let vitals = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
+    let vitals = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("caster vitals absent")?;
     let solo = cast_through_cooldown(&mut caster, index).await?;
     if solo.disposition == casts::SpellCastDisposition::Cast
         || caster.actor_vitals().copied() != Some(vitals)
     {
-        return Err(format!("step=solo-gate observed {solo:?}, expected a refusal without a vitals change").into());
+        return Err(format!(
+            "step=solo-gate observed {solo:?}, expected a refusal without a vitals change"
+        )
+        .into());
     }
 
     let caster_start = tile(caster.world_spatial().actor_position)?;
@@ -223,7 +236,11 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     }
     caster.service_liveness(Duration::from_millis(100)).await?;
     peer.service_liveness(Duration::from_millis(100)).await?;
-    party(&mut caster, Some(parties::PartyIntent::Invite(own_ref(&peer)?))).await?;
+    party(
+        &mut caster,
+        Some(parties::PartyIntent::Invite(own_ref(&peer)?)),
+    )
+    .await?;
     let invitation = party(&mut peer, None)
         .await?
         .invitations
@@ -232,16 +249,23 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
         .handle;
     party(&mut peer, Some(parties::PartyIntent::Accept(invitation))).await?;
 
-    let before = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
+    let before = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("caster vitals absent")?;
     let cast = cast_through_cooldown(&mut caster, index).await?;
     let after = caster.actor_vitals().copied().ok_or("caster vitals lost")?;
     if cast.disposition != casts::SpellCastDisposition::Cast || after.mana >= before.mana {
-        return Err(format!("step=cast observed {cast:?} before={before:?} after={after:?}").into());
+        return Err(
+            format!("step=cast observed {cast:?} before={before:?} after={after:?}").into(),
+        );
     }
     let caster_effects = effects(&mut caster).await?;
     let member_effects = effects(&mut peer).await?;
     let refused_vitals = caster.actor_vitals().copied();
-    let refused = caster.cast_spell(index, casts::SpellTarget::None, false).await?;
+    let refused = caster
+        .cast_spell(index, casts::SpellTarget::None, false)
+        .await?;
     if refused.disposition != casts::SpellCastDisposition::CoolingDown
         || caster.actor_vitals().copied() != refused_vitals
     {
@@ -284,7 +308,11 @@ pub(super) async fn observed(clients: &SeamClients<'_>) -> &'static Result<Obser
     result
 }
 
-pub(super) fn report(row: &str, observed: &Result<Observed, String>, detail: impl FnOnce(&Observed) -> String) {
+pub(super) fn report(
+    row: &str,
+    observed: &Result<Observed, String>,
+    detail: impl FnOnce(&Observed) -> String,
+) {
     match observed {
         Ok(value) => evidence(&format!(
             "e2e_all scenario={row}.client status=CAPTURED evidence={}",

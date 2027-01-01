@@ -58,6 +58,12 @@ async fn qualify_fence_changes(
     let activity = prepare_unadmitted_activity(h).await?;
     let before = *admitted;
     let fence = before.item_fence.ok_or("missing cooldown fence")?;
+    // The reconnect probe commits a temporary generation change. A live visibility
+    // refresh can correctly disconnect that generation before the fixture restores it.
+    // Finish the probe first, then verify the restored session over the real wire.
+    if matches!(history_probe, HistoryProbe::None) {
+        activity_handoff::qualify_activity_provenance(h, before, activity).await?;
+    }
     let (mut server, mut client) = tokio::io::duplex(4096);
     let serving = async {
         let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
@@ -92,7 +98,6 @@ async fn qualify_fence_changes(
             command_id += 1;
         }
         if matches!(history_probe, HistoryProbe::None) {
-            activity_handoff::qualify_activity_provenance(h, before, activity).await?;
             let (status, payload) = query(&mut client, generation, command_id).await?;
             assert_eq!(status, CommandStatus::Accepted);
             let (_, entries, next) = page(&payload)?;

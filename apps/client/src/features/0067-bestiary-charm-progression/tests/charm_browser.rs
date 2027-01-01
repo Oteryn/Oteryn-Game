@@ -71,6 +71,7 @@ fn named_charms_and_creatures_drive_the_real_progression_caller()
     let charm = NonZeroU32::new(1).ok_or("charm")?;
     let race = NonZeroU32::new(7).ok_or("race")?;
     let mut reply = wire::CharmProgressionReply {
+        totals: None,
         outcome: wire::CharmProgressionOutcome::Query,
         fee_gold: 0,
         bestiary: vec![wire::bestiary::BestiaryRaceProgress {

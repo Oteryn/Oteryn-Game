@@ -8,6 +8,7 @@ pub(super) fn project(
     query: Query,
     view: View,
     artwork_digest: Option<[u8; 32]>,
+    row_presentation: bool,
 ) -> Option<Vec<u8>> {
     let reply = match query {
         Query::Book { definition, page } => {
@@ -22,7 +23,7 @@ pub(super) fn project(
                 {
                     continue;
                 }
-                rows.push(offer.row(definition));
+                rows.push(offer.row(definition, row_presentation));
             }
             let mut statistics = view.statistics;
             statistics.definition = definition;

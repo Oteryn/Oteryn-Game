@@ -25,6 +25,7 @@ const MARKED: Color = Color::srgb_u8(0x60, 0xf8, 0x60);
 const fn query(category: u32, vocation: u32, page: u32, snapshot_id: u64) -> HighscoresQuery {
     HighscoresQuery {
         world: None,
+        page_count: true,
         details: true,
         category,
         vocation,
@@ -62,6 +63,7 @@ fn answer(asked: HighscoresQuery) -> Option<Vec<u8>> {
     let first = (asked.page - 1) * 50 + 1;
     encode_highscores_result(&HighscoresResult {
         world: Some(WorldId::decode(&world).ok()?),
+        total_pages: None,
         own_page: Some(2),
         category: asked.category,
         snapshot_id: snapshot(asked.category, asked.vocation),

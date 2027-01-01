@@ -76,6 +76,7 @@ fn committed_fresh_session_reads_its_world_highscores_through_the_session_handle
                     .ok_or("experience snapshot was not published")?;
                 let query = || HighscoresQuery {
                     world: None,
+                    page_count: false,
                     details: false,
                     category: 1,
                     vocation: 0,

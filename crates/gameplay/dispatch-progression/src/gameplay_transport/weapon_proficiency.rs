@@ -368,6 +368,58 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_attack_range_perk_reaches_the_live_effects() {
+        use crate::domain::CharacterRevision;
+        use crate::durability::character_proficiency::{
+            DurableProficiencyState, StoredProficiencyTrack,
+        };
+
+        // Wand of Starstorm: the second level offers one tile of range.
+        const WAND: &str = "oteryn:item.tibia.i8092";
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
+        let resolved = catalogue.resolve_weapon(WAND).expect("wand definition");
+        let (level, perk) = catalogue
+            .data
+            .definitions()
+            .get(&resolved.definition_key)
+            .and_then(|definition| {
+                definition
+                    .levels
+                    .iter()
+                    .enumerate()
+                    .find_map(|(level, row)| {
+                        let perk = row.perks.iter().position(|perk| {
+                            matches!(perk, ProjectV2ProficiencyPerk::AttackRange { .. })
+                        })?;
+                        Some((level, u8::try_from(perk).ok()?))
+                    })
+            })
+            .expect("attack range perk");
+        let tiles = |selected| {
+            let mut selections =
+                vec![None; usize::from(resolved.shape.track_shape().perk_levels())];
+            selections[level] = selected;
+            let stored = StoredProficiencyTrack {
+                state: DurableProficiencyState::new(
+                    WAND,
+                    &resolved.definition_key,
+                    &resolved.definition_revision,
+                    2_000_000,
+                    selections,
+                )
+                .expect("durable track"),
+                committed_character_revision: CharacterRevision::new(7).expect("revision"),
+                last_proficiency_occurrence_id: [0; 16],
+                modifications: [None, None],
+            };
+            let live = catalogue.live_track(&stored).expect("resolved live track");
+            live.effects.attack_range
+        };
+        assert_eq!(tiles(Some(perk)), 1);
+        assert_eq!(tiles(None), 0);
+    }
+
+    #[test]
     fn an_active_modification_replaces_its_level_perk_in_attack_damage() {
         use crate::domain::CharacterRevision;
         use crate::durability::character_proficiency::{

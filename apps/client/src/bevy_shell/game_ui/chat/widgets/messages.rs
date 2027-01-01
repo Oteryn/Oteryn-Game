@@ -246,7 +246,7 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
         // Crystal uses highlighted channel speech for the leader and vice-leaders.
         Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => CHANNEL_HIGHLIGHT,
         Some(ChatLine::Local {
-            mode: ChatSpeechMode::MonsterSay,
+            mode: ChatSpeechMode::MonsterSay | ChatSpeechMode::MonsterYell,
             ..
         }) => MONSTER,
         Some(ChatLine::Room {
@@ -283,7 +283,7 @@ impl RenderedRow {
         match self.line.as_ref()? {
             ChatLine::Local {
                 speaker_name, mode, ..
-            } if *mode != oteryn_session::ChatSpeechMode::MonsterSay => Some(speaker_name),
+            } if !mode.is_monster() => Some(speaker_name),
             ChatLine::Private { speaker_name, .. } => {
                 Some(self.recipient.as_deref().unwrap_or(speaker_name))
             }

@@ -14,6 +14,7 @@ pub fn request(panel: &mut Panel, request: Request) -> Option<ServerMechanicComm
     }
     panel.last_request = Some(request);
     panel.reply = None;
+    panel.player_description = None;
     panel.pending = true;
     panel.feedback = tr!("Waiting for the server").into();
     Some(command)
@@ -137,8 +138,12 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
     if matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && let Ok(mut reply) = decode_reply(&response.payload)
+    ) && let Ok((mut reply, description)) = decode_player_reply(&response.payload)
     {
+        if description.is_some() && !matches!(panel.last_request, Some(Request::Player(_))) {
+            panel.feedback = "Unexpected player description".into();
+            return;
+        }
         if reply.catalogue.is_some()
             && !matches!(
                 panel.last_request,
@@ -216,17 +221,24 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
             ) {
                 panel.permission_requests = Some(reply.requests.clone());
             } else if let Some(Request::Permission {
-                action: action @ (2 | 3),
+                action: action @ (2 | 3 | 7 | 8),
                 target: Some(target),
             }) = panel.last_request
             {
-                if let Some(requests) = &mut panel.permission_requests {
+                if matches!(action, 2 | 3)
+                    && let Some(requests) = &mut panel.permission_requests
+                {
                     requests.retain(|requester| *requester != target);
                 }
-                if action == 2 {
-                    panel.confirmed_grants.insert(target);
+                if action == 7 && panel.confirmed_grants.contains(&target) {
+                    panel.wheel_grants.insert(target);
                 } else {
-                    panel.confirmed_grants.remove(&target);
+                    panel.wheel_grants.remove(&target);
+                    if action == 2 {
+                        panel.confirmed_grants.insert(target);
+                    } else if action == 3 {
+                        panel.confirmed_grants.remove(&target);
+                    }
                 }
             }
         }
@@ -242,6 +254,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
             _ => tr!("Unknown inspection status"),
         }
         .into();
+        panel.player_description = description;
         panel.reply = Some(reply);
         return;
     }

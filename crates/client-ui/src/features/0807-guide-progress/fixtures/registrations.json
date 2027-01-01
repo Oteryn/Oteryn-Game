@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0807-guide-progress",
+    "kind": "handlers",
+    "id": "0807-guide-progress-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 807,
+    "entry_owner": "native",
+    "entry": "features/0031-tutorial-notices/guide_progress.rs::PlayLink::guide_request",
+    "test": "features/0031-tutorial-notices/guide_progress_tests.rs::guide_waits_for_server_and_deduplicates_visible_reads",
+    "shared_commands": [
+      388
+    ],
+    "not_applicable": {
+      "state": "NoticePanel stores the character guide masks and pending reads.",
+      "protocol": "Command 388 selector 137 carries guide progress when capability 807 is selected.",
+      "view": "The Player Guide marks unread topics and articles.",
+      "input": "Guide buttons acknowledge unlocked content through PlayLink.",
+      "settings": "Progress belongs to the active character on the server."
+    }
+  }
+]

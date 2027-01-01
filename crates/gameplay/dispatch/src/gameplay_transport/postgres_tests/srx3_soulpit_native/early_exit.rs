@@ -238,6 +238,23 @@ pub(super) async fn scenario<'a, 'f, 's>(
                 .all(|entry| entry.facts.appearance_id != 47379),
         "last native exit resets its independently owned Source glyph"
     );
+    // The owner pass keeps handles from its list. An Instance retired after that list
+    // answers a lost owner, and the registry proves that nothing is left to clean.
+    assert!(!owner.activity_runtimes.was_retired(&registered));
+    {
+        let mut runtime = registered.runtime.lock().await;
+        owner
+            .activity_runtimes
+            .retire_and_remove(&registered, &mut runtime)
+            .map_err(|_| "retire the emptied Instance")?;
+        let lost = runtime
+            .activity_retirement_empty()
+            .err()
+            .map(crate::gameplay_transport::soulpit::runtime::SoulpitRuntimeError::from)
+            .ok_or("a retired Instance keeps no owner")?;
+        assert!(lost.at("cleanup_terminal").lost_owner());
+    }
+    assert!(owner.activity_runtimes.was_retired(&registered));
     let mastery: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_animus_masteries WHERE character_id=encode($1,'hex')::uuid",
     )

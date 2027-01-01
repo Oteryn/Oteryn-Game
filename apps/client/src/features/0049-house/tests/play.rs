@@ -172,6 +172,7 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 server_sequence: 1,
                 status: CommandStatus::Accepted,
                 payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                    member_names: vec!["Sir Aldric".into()],
                     revision,
                     members: vec![member],
                     guild_selectors: None,
@@ -179,7 +180,9 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 .map_err(|e| format!("{e:?}"))?,
             },
         );
-        assert_eq!(link.house_panel().fields[4], member_text);
+        assert!(query.details);
+        assert_eq!(link.house_panel().fields[4], "Sir Aldric");
+        link.house_edit(4, "Sir Aldric\r\nLady Of Thais".into());
         assert_eq!(link.house_panel().model.page.rows[0].acl_revision, revision);
         link.house_edit(6, "CONFIRM".into());
         link.house_request(save_button);
@@ -191,16 +194,19 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
             wire::HouseAction::Acl {
                 revision: actual,
                 members,
+                names,
                 ..
             }
             | wire::HouseAction::Door {
                 ordered: false,
                 revision: actual,
                 members,
+                names,
                 ..
             } => {
                 assert_eq!(actual, revision);
                 assert_eq!(members, vec![member]);
+                assert_eq!(names, vec!["Lady Of Thais"]);
             }
             _ => return Err("wrong ACL action".into()),
         }
@@ -263,6 +269,7 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
             server_sequence: 1,
             status: CommandStatus::Accepted,
             payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                member_names: Vec::new(),
                 revision: 77,
                 members: vec![world],
                 guild_selectors: None,
@@ -344,6 +351,7 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
     outbox.properties_result(&readback, &GatedCommandResult {
         command_id: 2, server_sequence: 9, status: CommandStatus::Accepted,
         payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+            member_names: Vec::new(),
             revision: 8, members: vec![new_owner], guild_selectors: None,
         }).map_err(|e| format!("{e:?}"))?,
     });
@@ -455,6 +463,7 @@ fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
             floor: 7,
             revision: 8,
             members: Vec::new(),
+            names: Vec::new(),
             guild_selectors: Some(vec!["Officer@Explorers".into()]),
         }
     );
@@ -496,6 +505,7 @@ fn door_editor_saves_guild_and_rank_selectors() -> Result<(), Box<dyn std::error
         floor,
         revision,
         members,
+        names: _,
         guild_selectors,
     } = intent.action
     else {

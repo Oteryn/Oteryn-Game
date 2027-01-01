@@ -28,7 +28,13 @@ fn codec<T: Debug + PartialEq>(
 
 fn sort_key() -> impl Strategy<Value = container_sort::SortKey> {
     use container_sort::SortKey::*;
-    prop_oneof![Just(Name), Just(Weight), Just(Expiry), Just(StackSize)]
+    prop_oneof![
+        Just(Name),
+        Just(Weight),
+        Just(Expiry),
+        Just(StackSize),
+        Just(Charges)
+    ]
 }
 
 fn item_id() -> impl Strategy<Value = [u8; 16]> {
@@ -44,11 +50,12 @@ proptest! {
     fn container_sort_request_round_trip(
         view in prop_oneof![0..=15u8, 16..=u8::MAX],
         key in sort_key(),
+        containers_first in any::<bool>(),
         descending in any::<bool>(),
         recursive in any::<bool>(),
     ) {
         codec(
-            container_sort::Request { view, key, descending, recursive },
+            container_sort::Request { view, key, descending, recursive, containers_first },
             view <= 15,
             |value| value.encode().map(|bytes| bytes.to_vec()),
             container_sort::Request::decode,

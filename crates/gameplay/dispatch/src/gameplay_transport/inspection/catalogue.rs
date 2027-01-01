@@ -35,6 +35,17 @@ mod tests {
                 )
                 .ok_or("item page")?;
                 assert!(!page.items.is_empty());
+                let mut expected = records(native, index).into_iter().map(|(id, item)| {
+                    (oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::name(item).unwrap_or_default().to_lowercase(),id)
+                }).collect::<Vec<_>>();
+                expected.sort_unstable();
+                let mut cursor = 0;
+                for chunk in expected.chunks(oteryn_protocol_oteryn::inspection::MAX_ITEMS).take(2) {
+                    let sorted = project(native, index, wire::ordered_items(cursor, 0, "", true).map_err(|e| format!("{e:?}"))?).ok_or("sorted")?;
+                    let actual = sorted.items.iter().map(|item| (item.name.to_lowercase(), item.definition_ref)).collect::<Vec<_>>();
+                    assert_eq!(actual, chunk);
+                    cursor = chunk.last().ok_or("page")?.1;
+                }
                 let first = &page.items[0];
                 let categories: Vec<_> = first
                     .attributes
@@ -106,12 +117,36 @@ mod tests {
                     },
                 )
                 .ok_or("gold drop sources")?;
+                assert!(reply.items[0].attributes.contains(&("Appearance".into(), "3031".into())));
                 assert!(
                     reply.items[0]
                         .attributes
                         .iter()
                         .any(|(key, value)| key == "Drop sources" && value.contains("Race "))
                 );
+                use crate::content::{ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection};
+                use crate::gameplay_transport::npc_talk::{NpcTalkBook, NpcTalkEntry};
+                let buy = ProjectV2ServiceOffer {
+                    item: gold.authoring.item.clone(),
+                    direction: ProjectV2ServiceOfferDirection::BuyFromPlayer,
+                    unit_price: 25,
+                    count: Some(5),
+                    sub_type: None,
+                    currency: None,
+                    parity_pending: false,
+                };
+                let sell = ProjectV2ServiceOffer {
+                    direction: ProjectV2ServiceOfferDirection::SellToPlayer,
+                    unit_price: 8,
+                    count: None,
+                    ..buy.clone()
+                };
+                let book = NpcTalkBook::default()
+                    .with("npc.b", NpcTalkEntry::new("Bob", None).with_offers(vec![sell]))
+                    .with("npc.a", NpcTalkEntry::new("Amy", None).with_offers(vec![buy]));
+                let mut detail = reply.items[0].clone();
+                oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::add_merchants(native, &book, gold, &mut detail);
+                assert!(detail.attributes.contains(&("NPC offers".into(), "Amy buys for 25 gold (count 5)\r\nBob sells for 8 gold".into())));
                 Ok(())
             })?
             .join()

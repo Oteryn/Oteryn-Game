@@ -22,6 +22,7 @@ fn slots(
 ) -> TestResult {
     let reply = BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 50,
             bonuses: [50, if second.is_empty() { 0 } else { 50 }],
             boosted: String::new(),
@@ -132,7 +133,7 @@ fn the_boss_of_slot_two_leaves_only_after_the_confirmation() -> TestResult {
             })?;
             // The next slot command is the refresh: the question and Cancel sent nothing.
             press(&mut client, "Refresh", Kind::Request(Intent::SlotsDetailed))?;
-            assert_eq!(payload(&mut client, 491)?, [3, 0]);
+            assert_eq!(payload(&mut client, 491)?, [4, 0]);
             slots(&client, (0, 100_000, 0), 2_000, key)?;
 
             // Without the gold the server changes nothing: status 4.

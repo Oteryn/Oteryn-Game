@@ -82,19 +82,115 @@ pub fn browse_category<'a>(record: &'a ItemProfileRecord, categories: &[&str]) -
     }
 }
 
+fn add_visuals(item: &mut InspectedItem, record: &ItemProfileRecord) {
+    use oteryn_protocol_oteryn::inspection::MAX_ATTRIBUTES;
+    let appearance = crate::map::view::appearance_id(
+        &record.production_definition.production_key,
+        record.production_binding.external_id.parse().ok(),
+    );
+    if appearance != 0 && item.attributes.len() < MAX_ATTRIBUTES {
+        item.attributes
+            .push(("Appearance".into(), appearance.to_string()));
+    }
+    // A public template has no forged instance tier.
+    if let Some(forge) = &record.authoring.forge
+        && item.attributes.len() < MAX_ATTRIBUTES
+    {
+        item.attributes
+            .push(("Maximum tier".into(), forge.max_tier.to_string()));
+    }
+}
+
+pub(super) async fn detail(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    definition: &crate::durability::item_mint::TypedDefinitionRef,
+) -> Option<InspectedItem> {
+    let mut item = super::project(owner, 0, definition, 1, None).await?;
+    let native = owner.active_generation?.native_gameplay()?;
+    let record = native
+        .item_policy(&definition.production_key, &definition.revision_ref)?
+        .record();
+    add_visuals(&mut item, record);
+    if let Some(book) = owner.states.chat.npc_talk() {
+        add_merchants(native, book, record, &mut item);
+    }
+    Some(item)
+}
+
+pub fn add_merchants(
+    native: &NativeGameplayState,
+    book: &oteryn_gameplay_npc::npc_talk::NpcTalkBook,
+    record: &ItemProfileRecord,
+    item: &mut InspectedItem,
+) {
+    use crate::content::ProjectV2ServiceOfferDirection::{BuyFromPlayer, SellToPlayer};
+    use oteryn_protocol_oteryn::inspection::{MAX_ATTRIBUTES, MAX_TEXT_BYTES};
+    let mut quotes = BTreeSet::new();
+    for trader in book.entries() {
+        for offer in trader.offers() {
+            if offer.item != record.authoring.item {
+                continue;
+            }
+            let direction = match offer.direction {
+                BuyFromPlayer => "buys",
+                SellToPlayer => "sells",
+            };
+            let currency = offer.currency.as_ref().map_or("gold", |currency| {
+                native
+                    .item_policy(&currency.key, &currency.revision)
+                    .and_then(|p| name(p.record()))
+                    .unwrap_or(&currency.key)
+            });
+            let mut line = format!(
+                "{} {direction} for {} {currency}",
+                trader.name, offer.unit_price
+            );
+            if let Some(count) = offer.count.filter(|count| *count > 1) {
+                line.push_str(&format!(" (count {count})"));
+            }
+            if let Some(subtype) = offer.sub_type {
+                line.push_str(&format!(" (subtype {subtype})"));
+            }
+            quotes.insert(line);
+        }
+    }
+    let mut lines = String::new();
+    for quote in quotes {
+        if quote.len() > MAX_TEXT_BYTES {
+            continue;
+        }
+        if !lines.is_empty() && lines.len() + 2 + quote.len() > MAX_TEXT_BYTES {
+            if item.attributes.len() >= MAX_ATTRIBUTES {
+                return;
+            }
+            item.attributes
+                .push(("NPC offers".into(), std::mem::take(&mut lines)));
+        }
+        if !lines.is_empty() {
+            lines.push_str("\r\n");
+        }
+        lines.push_str(&quote);
+    }
+    if !lines.is_empty() && item.attributes.len() < MAX_ATTRIBUTES {
+        item.attributes.push(("NPC offers".into(), lines));
+    }
+}
+
 pub fn template(
     record: &ItemProfileRecord,
     reference: u32,
     category: &str,
 ) -> Option<InspectedItem> {
-    Some(InspectedItem {
+    let mut item = InspectedItem {
         slot: 0,
         definition_ref: reference,
         count: 1,
         tier: 0,
         name: name(record)?.into(),
         attributes: vec![("Category".into(), category.into())],
-    })
+    };
+    add_visuals(&mut item, record);
+    Some(item)
 }
 
 pub fn project(
@@ -108,6 +204,7 @@ pub fn project(
         Query::Items {
             after,
             category: selected,
+            alphabetical,
             ..
         } => {
             let mut categories: Vec<_> = records
@@ -135,26 +232,50 @@ pub fn project(
                 .checked_sub(1)
                 .and_then(|i| categories.get(usize::from(i)));
             let search = wire::search(query).ok()?.to_lowercase();
-            let mut matches: Vec<_> = records
-                .iter()
-                .filter(|(reference, record)| {
-                    *reference > after
-                        && selected.is_none_or(|selected| {
-                            *selected == browse_category(record, &categories)
-                        })
-                        && name(record).is_some_and(|name| name.to_lowercase().contains(&search))
-                })
-                .take(oteryn_protocol_oteryn::inspection::MAX_ITEMS + 1)
-                .collect();
+            let mut matches = Vec::new();
+            for (reference, record) in &records {
+                if !alphabetical && *reference <= after
+                    || selected
+                        .is_some_and(|selected| *selected != browse_category(record, &categories))
+                {
+                    continue;
+                }
+                let normalized = name(record)?.to_lowercase();
+                if normalized.contains(&search) {
+                    matches.push((normalized, *reference, *record));
+                    if !alphabetical
+                        && matches.len() > oteryn_protocol_oteryn::inspection::MAX_ITEMS
+                    {
+                        break;
+                    }
+                }
+            }
+            if alphabetical {
+                // A reference identifies the last (name, reference) key on this immutable pin.
+                if after != 0 {
+                    let cursor = matches.iter().find(|(_, id, _)| *id == after)?.0.clone();
+                    matches.retain(|(name, id, _)| (name, *id) > (&cursor, after));
+                }
+                let order = |a: &(String, u32, &ItemProfileRecord),
+                             b: &(String, u32, &ItemProfileRecord)| {
+                    (&a.0, a.1).cmp(&(&b.0, b.1))
+                };
+                let limit = oteryn_protocol_oteryn::inspection::MAX_ITEMS;
+                if matches.len() > limit {
+                    matches.select_nth_unstable_by(limit, order);
+                    matches.truncate(limit + 1);
+                }
+                matches.sort_unstable_by(order);
+            }
             let more = matches.len() > oteryn_protocol_oteryn::inspection::MAX_ITEMS;
             matches.truncate(oteryn_protocol_oteryn::inspection::MAX_ITEMS);
             let next = more
-                .then(|| matches.last().map(|(reference, _)| *reference))
+                .then(|| matches.last().map(|(_, reference, _)| *reference))
                 .flatten();
-            for (reference, record) in matches {
+            for (_, reference, record) in matches {
                 items.push(template(
                     record,
-                    *reference,
+                    reference,
                     browse_category(record, &categories),
                 )?);
             }

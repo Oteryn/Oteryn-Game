@@ -7,10 +7,10 @@ const MAX_CARRIED_ITEMS: usize = 500;
 const MAX_INPUTS_PER_ENTRY: usize = 20;
 
 pub(super) struct StowInput {
-    definition: TypedDefinitionRef,
-    count: u32,
-    parent: Vec<u8>,
-    line: Value,
+    pub(super) definition: TypedDefinitionRef,
+    pub(super) count: u32,
+    pub(super) parent: Vec<u8>,
+    pub(super) line: Value,
 }
 
 pub(super) async fn select<C: ItemLoopContent>(
@@ -152,7 +152,7 @@ pub(super) async fn select<C: ItemLoopContent>(
     Ok(Ok(batches))
 }
 
-fn eligible<C: ItemLoopContent>(
+pub(super) fn eligible<C: ItemLoopContent>(
     row: &sqlx::postgres::PgRow,
     native: &NativeGameplayState,
     content: &C,

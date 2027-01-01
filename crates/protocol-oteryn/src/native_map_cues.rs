@@ -86,6 +86,7 @@ mod tests {
             chat::ChatSpeechMode::Whisper,
             chat::ChatSpeechMode::Yell,
             chat::ChatSpeechMode::MonsterSay,
+            chat::ChatSpeechMode::MonsterYell,
         ] {
             let line = speech(14, mode);
             let raw = encode_native_map_chat_line(&line)?;

@@ -67,6 +67,27 @@ impl PlayView {
             lines.extend(protection);
         }
         if receipt.is_some()
+            && let Some((blessed, reduction)) = self.death.mitigation
+        {
+            let pl = localization::current() == localization::Language::Pl;
+            lines.push(
+                match (pl, blessed) {
+                    (true, true) => "Postać miała błogosławieństwa w chwili śmierci.",
+                    (true, false) => "Brak błogosławieństw w chwili śmierci.",
+                    (false, true) => "Blessings held at death.",
+                    (false, false) => "No blessings held at death.",
+                }
+                .into(),
+            );
+            if let Some(percent) = reduction {
+                lines.push(if pl {
+                    format!("Redukcja strat za nierówną walkę: {percent}%")
+                } else {
+                    format!("Unfair fight reduction: {percent}%")
+                });
+            }
+        }
+        if receipt.is_some()
             && let Some((outcome, items)) = self.death.losses.as_deref()
         {
             lines.push(loss_notice(outcome, items));

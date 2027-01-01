@@ -320,14 +320,16 @@ impl Entry {
 
     /// The brightest light among the worn items.
     fn light_of(read: &MovementEquipmentSnapshot) -> Option<(u8, u8)> {
-        read.equipment()
-            .items
-            .iter()
-            .filter_map(|item| {
-                oteryn_gameplay_world::item_light::worn_item_light(super::item_view::appearance_of(
-                    &item.definition,
-                ))
-            })
+        Self::brightest(
+            read.equipment()
+                .items
+                .iter()
+                .map(|item| super::item_view::appearance_of(&item.definition)),
+        )
+    }
+
+    fn brightest(worn: impl Iterator<Item = u16>) -> Option<(u8, u8)> {
+        worn.filter_map(oteryn_gameplay_world::item_light::worn_item_light)
             .reduce(|best, next| if next.0 > best.0 { next } else { best })
     }
 
@@ -670,6 +672,22 @@ impl OwnerCopies {
             && entry.glow.is_none()
         {
             entry.glow = Entry::light_of(read);
+        }
+    }
+
+    /// Lets the worn items shine from the inventory that a join sends, before any other read of
+    /// the gear. A light only draws, so it needs no proof.
+    pub fn join_glow(&self, session: GameSessionId, worn: impl Iterator<Item = u16>) {
+        let Some(mut copies) = self.lock() else {
+            return;
+        };
+        let first = copies.next_drop();
+        let entry = copies
+            .sessions
+            .entry(session)
+            .or_insert_with(|| Entry::new(first));
+        if entry.worn.is_none() && entry.glow.is_none() {
+            entry.glow = Entry::brightest(worn);
         }
     }
 

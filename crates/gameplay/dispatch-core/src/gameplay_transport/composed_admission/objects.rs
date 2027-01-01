@@ -6,6 +6,7 @@ use super::*;
 use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::overlay::TilePos;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 impl AdmissionOwners<'_, '_, '_> {
     /// Whether a quest stage waits for this key in this door.
@@ -44,7 +45,7 @@ impl AdmissionOwners<'_, '_, '_> {
     ) -> Result<(UseOutcome, Option<crate::map::door::KeyDoorOpening>), Option<Box<UseOutcome>>>
     {
         let mut runtime = self.runtime.lock().await;
-        let Ok(states) = self.states.spell_states.try_lock() else {
+        let Ok(mut states) = self.states.spell_states.try_lock() else {
             return Err(Some(Box::new(UseOutcome::rejected())));
         };
         if states.is_dead(actor)
@@ -67,7 +68,8 @@ impl AdmissionOwners<'_, '_, '_> {
             })
         })()
         .ok_or(None)?;
-        Ok(map_door::use_key_checked(
+        let mut door = None;
+        let turned = map_door::use_key_checked(
             &map.overlay,
             &map.facts,
             runtime.content_pin().client_artifact_digest(),
@@ -75,7 +77,10 @@ impl AdmissionOwners<'_, '_, '_> {
             action,
             target,
             (
-                |pos| map_door::doorway_occupied(&runtime, actor, actor_tile, pos),
+                |pos| {
+                    door = Some(pos);
+                    map_door::doorway_occupied(&runtime, actor, actor_tile, pos)
+                },
                 || {
                     self.states.world_gate.lock().is_ok_and(|mut gate| {
                         gate.admit_use_with(actor, self.clock_origin.elapsed())
@@ -83,7 +88,19 @@ impl AdmissionOwners<'_, '_, '_> {
                 },
                 before_open,
             ),
-        ))
+        );
+        match (turned.0.disposition, turned.1.is_some(), door) {
+            (UseDisposition::Committed, true, Some(door)) => {
+                map_door::play_door_sound(&mut states, &runtime, actor, door, true);
+            }
+            // key_door.lua:46.
+            (UseDisposition::KeyMismatch, ..) => self
+                .states
+                .chat
+                .push_system_feedback(command.game_session_id, "The key does not match."),
+            _ => {}
+        }
+        Ok(turned)
     }
 
     /// USE-WIRE-V1 reach (#162 5868482467): same floor, Chebyshev distance <=1 from any of the

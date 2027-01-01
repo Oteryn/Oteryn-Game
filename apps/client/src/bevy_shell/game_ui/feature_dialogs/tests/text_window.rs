@@ -130,7 +130,7 @@ fn house_list_window() -> TestResult {
         world
             .query::<&Text>()
             .iter(world)
-            .any(|text| text.0 == "Enter one member UUID per line.")
+            .any(|text| text.0 == "Enter one character name or UUID per line.")
     );
     for caption in [
         "Bid",
@@ -215,7 +215,7 @@ fn house_list_window_sends_existing_list_intent() -> TestResult {
     let intent = wire::decode_house_intent(&command.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(intent.house, "oteryn:house.test");
     assert!(
-        matches!(intent.action, wire::HouseAction::Acl { subowners: false, revision: 7, members } if members.len() == 2)
+        matches!(intent.action, wire::HouseAction::Acl { subowners: false, revision: 7, members, .. } if members.len() == 2)
     );
     // A response invalidates the old descriptor; it cannot submit a second mutation.
     super::super::houses::submit(

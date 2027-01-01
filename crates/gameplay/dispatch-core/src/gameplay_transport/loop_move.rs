@@ -914,6 +914,16 @@ impl LoopGroundCache {
         self.state.lock().ok()?.last.clone()
     }
 
+    /// The Ground that decides a throw. The way to a tile that is not `beside` the thrower may
+    /// have been closed since the last read, so only a picture of now shows it.
+    pub fn throw_picture(&self, beside: bool) -> Option<Arc<LoopGroundOverlay>> {
+        if beside {
+            self.last_read()
+        } else {
+            self.cached().1
+        }
+    }
+
     pub fn store(&self, epoch: u64, built: &Arc<LoopGroundOverlay>) {
         if let Ok(mut state) = self.state.lock()
             && state.epoch == epoch

@@ -228,7 +228,10 @@ impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
             .map_err(CheckError::from)?
         {
             Some(true) => Ok(()),
-            Some(false) => Err(ResultCode::TooFar.into()),
+            Some(false) => Err(CheckError::Caused(CommandOutcome {
+                cause: SIGHT_BLOCKED.to_owned(),
+                ..ResultCode::TooFar.into()
+            })),
             None => Err(ResultCode::Stale.into()),
         }
     }

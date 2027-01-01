@@ -47,6 +47,8 @@ fn coin_history_real_caller_preserves_signed_ledger_kinds_filters_and_cursor()
         assert!(link.coin_history(false));
         wait(&|| link.store_panel().coin_history.page.is_some());
         let text = oteryn_client_ui::store::coin_history_text(&link.store_panel().coin_history);
+        assert!(text.contains("Page 1"));
+        assert!(!text.contains("Page 1 of "));
         assert!(text.contains("+250"));
         assert!(text.contains("-50"));
         assert!(text.contains("AUCTION_RESERVE"));
@@ -78,6 +80,8 @@ fn coin_history_real_caller_preserves_signed_ledger_kinds_filters_and_cursor()
                 .as_ref()
                 .is_some_and(|p| p.entries.is_empty())
         });
+        let text = oteryn_client_ui::store::coin_history_text(&link.store_panel().coin_history);
+        assert!(text.contains("Page 2 of 2"));
         assert!(!link.coin_history(true));
         Ok(())
     })

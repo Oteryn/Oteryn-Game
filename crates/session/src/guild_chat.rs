@@ -88,10 +88,20 @@ pub(super) fn check_line(line: ChatLine, selected: &[u32]) -> Result<ChatLine, S
     if matches!(
         line,
         ChatLine::Local {
-            mode: chat::ChatSpeechMode::MonsterSay,
+            mode: chat::ChatSpeechMode::MonsterSay | chat::ChatSpeechMode::MonsterYell,
             ..
         }
     ) && !selected.contains(&oteryn_protocol_oteryn::presentation::CAPABILITY_AMBIENT_SOUND_V1)
+    {
+        return Err(SessionError::SessionUnusable);
+    }
+    if matches!(
+        line,
+        ChatLine::Local {
+            mode: chat::ChatSpeechMode::MonsterYell,
+            ..
+        }
+    ) && !selected.contains(&chat::CAPABILITY_MONSTER_YELL_V1)
     {
         return Err(SessionError::SessionUnusable);
     }

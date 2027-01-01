@@ -266,6 +266,7 @@ fn tool_activate(
     event: On<Activate>,
     guard: ModalGuard,
     controls: Query<(&ToolControl, Has<InteractionDisabled>)>,
+    inventory: Option<Res<inventory::InventoryUi>>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<ToolUi>,
 ) {
@@ -391,6 +392,9 @@ fn tool_activate(
                 key,
                 descending,
                 recursive,
+                containers_first: inventory
+                    .as_ref()
+                    .is_some_and(|ui| ui.containers_first(view, handle)),
             };
             let Some(bytes) = request.encode() else {
                 return;

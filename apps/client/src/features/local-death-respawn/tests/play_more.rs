@@ -96,7 +96,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
             Ok(PlayCommand::Feature(command))
                 if command.capability == CAPABILITY_DEATH_AND_BLESSINGS_V1
                     && command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
-                    && command.payload.is_empty()
+                    && command.payload == [1]
         ));
         outbox.death_report_result(&GatedCommandResult {
             command_id: u64::from(id),

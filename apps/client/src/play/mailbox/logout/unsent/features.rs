@@ -31,6 +31,11 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         FeatureRoute::Depot => {
             panel!(mailbox.depot, text);
         }
+        FeatureRoute::Guide => {
+            mailbox.notices.guide.pending = 0;
+            mailbox.notices.guide.loading = false;
+            mailbox.notices.guide.failed = true;
+        }
         FeatureRoute::Cyclopedia => {
             feature_0199_cyclopedia_character::protocol::command_dropped(mailbox, command, text);
         }

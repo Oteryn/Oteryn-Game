@@ -140,6 +140,16 @@ pub(super) fn configured(
         e.contribute_gems(atelier, data, allocation)?;
     }
     let mut out = summary(data, vocation, &e)?;
+    // The combat projection already includes the vessel contribution.
+    if let (Some(damage), Some(healing)) = (e.flat_damage_bonus(), e.flat_healing_bonus())
+        && (damage != 0 || healing != 0)
+    {
+        if damage == healing {
+            out.push(format!("Damage and healing: +{damage}"));
+        } else {
+            out.push(format!("Damage: +{damage}, healing: +{healing}"));
+        }
+    }
     if allocation.current
         && oteryn_gameplay_progression::wheel::eligibility(
             rules, vocation, level, promoted, premium,

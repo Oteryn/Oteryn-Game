@@ -30,6 +30,10 @@ pub(super) async fn exercise(
         let query = send(&mut session, Action::Query).await?;
         assert_eq!(query.outcome, Outcome::Query);
         assert!(query.charms.charm_points_available > 0);
+        let totals = query.totals.as_ref().ok_or("missing charm totals")?;
+        assert_eq!(totals.points_earned, query.charms.charm_points_available);
+        assert!(totals.bestiary_max >= totals.points_earned);
+        assert!(totals.echoes_max >= totals.echoes_earned);
         let mut panel = Panel {
             selected: true,
             reply: Some(query.clone()),
@@ -79,7 +83,7 @@ async fn send(session: &mut Client, action: Action) -> TestResult<wire::CharmPro
     let command = support::runtime::raw_feature::FeatureCommand {
         capability: wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
         kind: wire::COMMAND_TYPE_CHARM_PROGRESSION,
-        payload: wire::encode_charm_progression_request(&action).map_err(debug)?,
+        payload: wire::encode_charm_progression_with_totals(&action).map_err(debug)?,
     };
     let result = support::runtime::raw_feature::send(session, &command).await?;
     assert_eq!(result.status, support::runtime::CommandStatus::Accepted);

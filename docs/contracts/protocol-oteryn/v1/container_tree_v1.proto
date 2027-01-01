@@ -97,6 +97,10 @@ message ContainerViewIntentV1 {
     ContainerViewRefV1 close = 2;
     // Replace the view by its parent container.
     ContainerViewRefV1 up = 3;
+    // With capabilities 14 and 607. Category 0 is the default, 1..27 match QuickLootCategory.
+    // The server resolves the saved bag under current Character custody.
+    uint32 loot_destination = 4;
+    uint32 obtain_destination = 5;
   }
 }
 

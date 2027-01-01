@@ -81,10 +81,19 @@ impl LiveShop {
             .filter(|quote| {
                 !self.options.only_owned
                     || quote.side == NpcTradeSide::Buy
-                    || self.sale_owned(quote.item) > 0
+                    || self.quote_sale_owned(*quote) > 0
             })
             .collect()
     }
+    pub fn quote_sale_owned(&self, quote: Quote) -> u64 {
+        let nested = self
+            .quote_index(quote)
+            .and_then(|i| self.window.details.get(i))
+            .map_or(0, |row| row.nested_sell_units);
+        self.sale_owned(quote.item)
+            .saturating_add(u64::from(nested))
+    }
+
     pub fn owned(&self, item: u32) -> u64 {
         self.inventory.as_ref().map_or(0, |inventory| {
             inventory
@@ -137,7 +146,7 @@ impl LiveShop {
                 || "unknown".into(),
                 |_| {
                     if quote.side == NpcTradeSide::Sell {
-                        self.sale_owned(quote.item)
+                        self.quote_sale_owned(quote)
                     } else {
                         self.owned(quote.item)
                     }

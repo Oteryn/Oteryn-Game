@@ -235,6 +235,7 @@ fn house_access_list_loaded_for_one_house_is_never_saved_to_another() -> TestRes
                 &read,
                 &accepted(
                     wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                        member_names: Vec::new(),
                         revision: 8,
                         members: vec![[2, 2, 2, 2, 2, 2, 0x72, 2, 0x82, 2, 2, 2, 2, 2, 2, 2]],
                         guild_selectors: None,
@@ -355,6 +356,7 @@ fn crv10_confirmation_typed_during_a_guest_list_load_is_dropped() -> TestResult 
     use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
     use oteryn_session::property_services::house as wire;
     let loaded = wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+        member_names: Vec::new(),
         revision: 8,
         members: vec![],
         guild_selectors: None,

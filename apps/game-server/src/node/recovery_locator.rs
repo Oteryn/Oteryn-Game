@@ -59,7 +59,7 @@ pub(super) fn start(
     node: NodeRegistrationFact,
     epoch: i64,
     source: String,
-    descriptor: RecoveryLocatorDescriptor,
+    descriptor: std::sync::Arc<tokio::sync::Mutex<RecoveryLocatorDescriptor>>,
     stop: CancellationToken,
 ) -> Option<Reporter> {
     let RuntimeScopeRefV1::Channel {
@@ -116,7 +116,11 @@ pub(super) fn start(
     ))
 }
 
-async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocatorDescriptor) {
+async fn run(
+    pool: PgPool,
+    assignment: Assignment,
+    descriptor: std::sync::Arc<tokio::sync::Mutex<RecoveryLocatorDescriptor>>,
+) {
     // Commit the binding and revision before sending. Retries by this owner
     // use the same payload, even if the previous acknowledgement was lost.
     let generation = assignment.generation.to_string();
@@ -183,6 +187,8 @@ async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocat
             }
         };
         let delivery = descriptor
+            .lock()
+            .await
             .send(&Locator {
                 source_authority: &row.source,
                 assignment_epoch: assignment.epoch,

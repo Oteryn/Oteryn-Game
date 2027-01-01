@@ -61,6 +61,7 @@ fn capture() -> Result<Capture, Error> {
         transferable_coins: 120,
     };
     let history = StoreHistoryPage {
+        total_pages: None,
         entries: vec![StoreHistoryEntry {
             order_id: order,
             offer_key: "store:exercise:25".into(),

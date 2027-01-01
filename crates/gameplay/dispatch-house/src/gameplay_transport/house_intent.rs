@@ -179,6 +179,7 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 subowners,
                 revision,
                 members,
+                names,
             } => HouseManagementAction::ReplaceAcl {
                 list: if subowners {
                     HouseManagementList::Subowner
@@ -187,6 +188,7 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 },
                 expected_revision: revision,
                 members,
+                names,
                 guild_selectors: None,
                 ordered: false,
             },
@@ -196,6 +198,7 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 floor,
                 revision,
                 members,
+                names,
                 guild_selectors,
                 ordered,
             } => {
@@ -237,6 +240,7 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                     list: HouseManagementList::Door { x, y, floor },
                     expected_revision: revision,
                     members,
+                    names,
                     guild_selectors,
                     ordered,
                 }

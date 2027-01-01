@@ -17,12 +17,33 @@ pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     command: &MarketCommand,
 ) -> Result<MarketResponse, SessionError> {
-    let payload = market::encode_request(command.0).map_err(|_| SessionError::SessionUnusable)?;
+    let payload =
+        market::encode_presented_request(command.0).map_err(|_| SessionError::SessionUnusable)?;
+    let response = exchange(session, &payload).await?;
+    // Older servers refuse the extra tag. Only read projections may be retried.
+    if matches!(command.0.action, 2..=4)
+        && response.status == CommandStatus::Accepted
+        && response
+            .reply
+            .as_ref()
+            .is_some_and(|reply| reply.action == 0 && reply.code == 9)
+    {
+        let legacy =
+            market::encode_request(command.0).map_err(|_| SessionError::SessionUnusable)?;
+        return exchange(session, &legacy).await;
+    }
+    Ok(response)
+}
+
+async fn exchange<S: SessionStream>(
+    session: &mut Session<S>,
+    payload: &[u8],
+) -> Result<MarketResponse, SessionError> {
     let result = session
         .gated_command(
             market::CAPABILITY_MARKET_V1,
             market::COMMAND_TYPE_MARKET,
-            &payload,
+            payload,
         )
         .await?;
     let reply = matches!(

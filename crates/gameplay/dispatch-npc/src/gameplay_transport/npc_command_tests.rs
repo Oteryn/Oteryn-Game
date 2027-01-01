@@ -1939,3 +1939,68 @@ fn only_a_paid_bank_visit_moves_the_balance() {
         assert_eq!(balance_move(kind, BankResult::InsufficientBalance), None);
     }
 }
+
+#[test]
+fn an_npc_faces_its_newest_customer_and_turns_back_when_that_one_leaves() {
+    use crate::foundation::MovementLocalPosition;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_direction;
+    use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+    let (mut runtime, first_actor, first, _) = fixture(2);
+    let npc = runtime.visible_entities().npcs[0];
+    let spot = npc.position;
+    let mut tag = first.as_bytes().to_owned();
+    tag[15] = 0x73;
+    let second = GameSessionId::decode(&tag).expect("session");
+    let reservation = runtime.reserve_fresh_session(second).expect("reserve");
+    let second_actor = runtime.commit_fresh_session(reservation).expect("commit");
+    runtime
+        .initialize_pinned_test_position(
+            second_actor,
+            MovementLocalPosition {
+                y: spot.y - 2,
+                ..spot
+            },
+        )
+        .expect("position");
+    let chat = chat_of(first);
+    chat.admit(second, "Bren", at(BASE));
+    chat.set_npc_service(second);
+
+    // Nobody talks to it: it keeps its placed direction.
+    chat.face_newest_customer(&mut runtime, first);
+    assert_eq!(shown_direction(&runtime, npc.actor), StepDirection::South);
+
+    chat.converse(first, |engaged| *engaged = Some(npc.actor))
+        .expect("session");
+    chat.face_newest_customer(&mut runtime, first);
+    assert_eq!(shown_direction(&runtime, npc.actor), StepDirection::West);
+    // Observers are sent an entity again when its revision changes.
+    let turned = runtime.visible_entities().npcs[0];
+    assert_eq!(turned.revision, npc.revision + 1);
+    assert_eq!(turned.position, spot);
+    chat.face_newest_customer(&mut runtime, first);
+    assert_eq!(runtime.visible_entities().npcs[0].revision, turned.revision);
+
+    chat.converse(second, |engaged| *engaged = Some(npc.actor))
+        .expect("session");
+    for session in [second, first] {
+        chat.face_newest_customer(&mut runtime, session);
+        assert_eq!(shown_direction(&runtime, npc.actor), StepDirection::North);
+    }
+
+    assert!(chat.end_engagement(second, npc.actor));
+    // A diagonal customer is faced north or south.
+    for (x, y) in [(1, 0), (0, 1)] {
+        let mut positions = runtime.borrow_movement_position();
+        let standing = positions.read(first_actor).expect("position");
+        let next = MovementLocalPosition {
+            x: standing.position().x + x,
+            y: standing.position().y + y,
+            ..standing.position()
+        };
+        positions.commit_cardinal(standing, next).expect("step");
+    }
+    chat.face_newest_customer(&mut runtime, first);
+    assert_eq!(shown_direction(&runtime, npc.actor), StepDirection::South);
+}

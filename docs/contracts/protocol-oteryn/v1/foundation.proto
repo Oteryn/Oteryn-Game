@@ -53,6 +53,9 @@ message ClientBootstrap {
   // Bounded diagnostic/build identity, never authority.
   string client_build_id = 7;
 
+  // Optional two-letter lowercase UI language. Presentation only, never authority.
+  optional string language = 18;
+
   reserved 8 to 15;
 }
 

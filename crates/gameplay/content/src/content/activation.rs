@@ -343,22 +343,50 @@ impl ContentActivationController {
             .take()
             .ok_or(ContentActivationError::NoStagedCandidate)?;
         let (identity, runtime_state) = candidate.generation.into_parts();
-        let active = ActiveGeneration {
-            identity: identity.clone(),
-            activation_sequence,
-            runtime_state,
-        };
-        self.active = Some(active);
+        Ok(self.publish(identity, activation_sequence, runtime_state))
+    }
+
+    fn publish(
+        &mut self,
+        identity: GenerationIdentity,
+        activation_sequence: u64,
+        runtime_state: FirstProductionRuntimeState,
+    ) -> &ActiveGeneration {
         self.last_activation_sequence = activation_sequence;
         self.last_known_good = Some(LastKnownGoodReceipt {
-            identity,
+            identity: identity.clone(),
             activation_sequence,
         });
         self.ready = true;
+        self.active.insert(ActiveGeneration {
+            identity,
+            activation_sequence,
+            runtime_state,
+        })
+    }
 
-        self.active
-            .as_ref()
-            .ok_or(ContentActivationError::NoStagedCandidate)
+    /// Activates in this empty controller the generation that another Channel of the same booting
+    /// node already staged and activated. The compiled content is shared, never compiled again.
+    fn activate_shared(
+        &mut self,
+        first: &ActiveGeneration,
+        activation_sequence: u64,
+    ) -> Result<&ActiveGeneration, ContentActivationError> {
+        self.require_staging_slot()?;
+        if self.active.is_some() {
+            return Err(ContentActivationError::ExpectedCurrentMismatch);
+        }
+        if activation_sequence <= self.last_activation_sequence {
+            return Err(ContentActivationError::NonMonotonicActivationSequence {
+                attempted: activation_sequence,
+                current_floor: self.last_activation_sequence,
+            });
+        }
+        Ok(self.publish(
+            first.identity.clone(),
+            activation_sequence,
+            first.runtime_state.clone(),
+        ))
     }
 
     fn require_staging_slot(&self) -> Result<(), ContentActivationError> {
@@ -629,15 +657,8 @@ pub(crate) fn activate_qualified_native_entry_room(
     issuance: &NativeEntryActivationIssuance,
     room: super::QualifiedNativeEntryRoom,
 ) -> Result<NativeEntryContentPin, NativeEntryActivationError> {
+    check_issued(issuance, &room)?;
     let compiled = room.compiled();
-    if compiled.server_digest() != issuance.server_artifact_digest
-        || compiled.client_digest() != issuance.client_artifact_digest
-    {
-        return Err(NativeEntryActivationError::DigestMismatch);
-    }
-    if room.frame_binding().digest() != issuance.frame_binding_digest {
-        return Err(NativeEntryActivationError::FrameBindingMismatch);
-    }
     let target = controller
         .stage_primary(
             &compiled.server_artifact,
@@ -659,7 +680,56 @@ pub(crate) fn activate_qualified_native_entry_room(
             return Err(NativeEntryActivationError::Activation(error));
         }
     };
-    Ok(NativeEntryContentPin {
+    Ok(content_pin(&room, active))
+}
+
+/// Activates a further Channel of the same booting node from the room and the generation of its
+/// first Channel: nothing is qualified or compiled again. The issuance of this Channel must name
+/// the same World, digests and frame, as if its own content were read.
+pub fn activate_further_native_entry_room(
+    controller: &mut ContentActivationController,
+    _quiescence: &NodeBootQuiescence,
+    issuance: &NativeEntryActivationIssuance,
+    room: &super::QualifiedNativeEntryRoom,
+    first: &ActiveGeneration,
+) -> Result<NativeEntryContentPin, NativeEntryActivationError> {
+    let identity = first.identity();
+    if issuance.world_id != identity.world_id() {
+        return Err(NativeEntryActivationError::WorldMismatch);
+    }
+    check_issued(issuance, room)?;
+    if identity.server_artifact_digest() != issuance.server_artifact_digest
+        || identity.client_artifact_digest() != issuance.client_artifact_digest
+    {
+        return Err(NativeEntryActivationError::DigestMismatch);
+    }
+    let active = controller
+        .activate_shared(first, issuance.activation_sequence)
+        .map_err(NativeEntryActivationError::Activation)?;
+    Ok(content_pin(room, active))
+}
+
+fn check_issued(
+    issuance: &NativeEntryActivationIssuance,
+    room: &super::QualifiedNativeEntryRoom,
+) -> Result<(), NativeEntryActivationError> {
+    let compiled = room.compiled();
+    if compiled.server_digest() != issuance.server_artifact_digest
+        || compiled.client_digest() != issuance.client_artifact_digest
+    {
+        return Err(NativeEntryActivationError::DigestMismatch);
+    }
+    if room.frame_binding().digest() != issuance.frame_binding_digest {
+        return Err(NativeEntryActivationError::FrameBindingMismatch);
+    }
+    Ok(())
+}
+
+fn content_pin(
+    room: &super::QualifiedNativeEntryRoom,
+    active: &ActiveGeneration,
+) -> NativeEntryContentPin {
+    NativeEntryContentPin {
         qualified_room: room.clone(),
         identity: active.identity().clone(),
         activation_sequence: active.activation_sequence(),
@@ -669,7 +739,7 @@ pub(crate) fn activate_qualified_native_entry_room(
         movement_cells: room.movement_cells().clone(),
         door: room.door().clone(),
         spawn_source: room.spawn_source().cloned(),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -1326,6 +1396,104 @@ mod tests {
             Some(first.identity())
         );
         assert_eq!(controller.last_activation_sequence(), 7);
+        Ok(())
+    }
+
+    #[test]
+    fn a_further_channel_shares_the_compiled_gameplay_and_activates_for_itself()
+    -> Result<(), Box<dyn Error>> {
+        let world = test_source(1)?.world_id;
+        let input = crate::content::native_gameplay::NativeGameplayInput::from_manifest(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../content/spells.manifest.json"),
+        )?;
+        let room = crate::content::qualify_selected_native_gameplay_room(world, &input)?;
+        let issuance = NativeEntryActivationIssuance {
+            world_id: world,
+            activation_sequence: 1,
+            server_artifact_digest: room.compiled().server_digest(),
+            client_artifact_digest: room.compiled().client_digest(),
+            frame_binding_digest: room.frame_binding().digest(),
+        };
+        let boot = NodeBootQuiescence::before_channel_runtime();
+        let mut first = ContentActivationController::new();
+        let first_pin =
+            activate_native_entry_room_with_gameplay(&mut first, &boot, world, &issuance, &input)?;
+        let shared = first.active().ok_or("first generation")?;
+
+        // The second Channel has an issuance and a sequence of its own.
+        let own = NativeEntryActivationIssuance {
+            activation_sequence: 4,
+            ..issuance.clone()
+        };
+        let mut booted = ContentActivationController::new();
+        let booted_pin =
+            activate_native_entry_room_with_gameplay(&mut booted, &boot, world, &own, &input)?;
+        let mut second = ContentActivationController::new();
+        let further = |controller: &mut ContentActivationController, issuance: &_| {
+            activate_further_native_entry_room(
+                controller,
+                &boot,
+                issuance,
+                first_pin.qualified_room(),
+                shared,
+            )
+        };
+        assert_eq!(further(&mut second, &own)?, booted_pin);
+        assert_eq!(second.active(), booted.active());
+        assert_eq!(
+            second.last_known_good_receipt(),
+            booted.last_known_good_receipt()
+        );
+        assert_eq!(second.last_activation_sequence(), 4);
+        assert!(second.is_ready());
+        let gameplay = |generation: &ContentActivationController| {
+            generation
+                .active()
+                .and_then(ActiveGeneration::shared_native_gameplay)
+        };
+        let native = gameplay(&first).ok_or("native gameplay")?;
+        assert!(std::sync::Arc::ptr_eq(
+            &native,
+            &gameplay(&second).ok_or("shared gameplay")?
+        ));
+        assert!(!std::sync::Arc::ptr_eq(
+            &native,
+            &gameplay(&booted).ok_or("own gameplay")?
+        ));
+        // The first Channel keeps its own activation.
+        assert_eq!(first.last_activation_sequence(), 1);
+        assert_eq!(shared.activation_sequence(), 1);
+
+        // It refuses what an activation from its own files refuses.
+        assert!(matches!(
+            further(&mut second, &own),
+            Err(NativeEntryActivationError::Activation(
+                ContentActivationError::ExpectedCurrentMismatch
+            ))
+        ));
+        let mut empty = ContentActivationController::new();
+        let mut other = own.clone();
+        other.server_artifact_digest[0] ^= 1;
+        assert_eq!(
+            further(&mut empty, &other).err(),
+            Some(NativeEntryActivationError::DigestMismatch)
+        );
+        let mut other = own.clone();
+        other.frame_binding_digest[0] ^= 1;
+        assert_eq!(
+            further(&mut empty, &other).err(),
+            Some(NativeEntryActivationError::FrameBindingMismatch)
+        );
+        let mut other = own;
+        other.activation_sequence = 0;
+        assert!(matches!(
+            further(&mut empty, &other),
+            Err(NativeEntryActivationError::Activation(
+                ContentActivationError::NonMonotonicActivationSequence { .. }
+            ))
+        ));
+        assert!(!empty.is_ready() && empty.active().is_none());
         Ok(())
     }
 }

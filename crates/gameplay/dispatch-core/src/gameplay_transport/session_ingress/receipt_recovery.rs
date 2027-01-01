@@ -59,7 +59,13 @@ fn receipt_for(
         }
         oteryn_protocol_oteryn::exiva::COMMAND_TYPE_EXIVA_SETTINGS
             if oteryn_protocol_oteryn::exiva::Request::decode(command.payload).is_some_and(
-                |request| request.operation != oteryn_protocol_oteryn::exiva::Operation::List,
+                |request| {
+                    !matches!(
+                        request.operation,
+                        oteryn_protocol_oteryn::exiva::Operation::List
+                            | oteryn_protocol_oteryn::exiva::Operation::GuildList
+                    )
+                },
             ) =>
         {
             Some(ReplyReceipt::ExivaSettings)

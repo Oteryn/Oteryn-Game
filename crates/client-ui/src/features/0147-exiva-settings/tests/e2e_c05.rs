@@ -70,7 +70,7 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
             players: Vec::new()
         })
     );
-    assert_eq!(panel_text(&panel), "Exiva allow list (0/100)\r\n");
+    assert_eq!(panel_text(&panel), "Exiva allow list (0/200)\r\n");
 
     // Step 2: the named player is added; the panel shows exactly the server's name.
     assert!(panel.apply(&list_payload));
@@ -83,7 +83,7 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
     );
     assert_eq!(
         panel_text(&panel),
-        format!("Exiva allow list (1/100)\r\n{name}")
+        format!("Exiva allow list (1/200)\r\n{name}")
     );
 
     // A malformed payload and a mode byte outside the five Exiva bits are refused and leave the

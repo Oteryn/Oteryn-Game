@@ -27,6 +27,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         &self,
         admitted: AdmittedSession,
         refs: &[EntityRef],
+        include_summons: bool,
     ) -> Option<Vec<u8>> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
@@ -117,6 +118,31 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 rows[index].vocation = None;
                 rows[index].same_guild = None;
             }
+        }
+        if include_summons {
+            // Validate current placement and view under the same runtime lock
+            // as the combat ownership observation. Only the flag leaves here.
+            let mut summons = Vec::new();
+            for row in &rows {
+                if row.vocation.is_some() || row.same_guild.is_some() {
+                    continue;
+                }
+                if let Ok(RuntimeLook::Text(_)) = runtime_look_creature(
+                    &mut runtime,
+                    self.states.chat.npc_talk(),
+                    actor,
+                    row.entity,
+                ) && let Some(target) = runtime.placed_actor_named(row.entity.identity)
+                    && runtime.companion_snapshot(target).is_ok_and(|snapshot| {
+                        snapshot.state.master.is_some()
+                            || runtime.native_summon_master(target).is_some()
+                    })
+                {
+                    summons.push(row.entity);
+                }
+            }
+            drop(runtime);
+            return oteryn_protocol_oteryn::battle_metadata::encode_actor_reply(&rows, &summons);
         }
         // The rows are owned: the Channel does not wait for their bytes.
         drop(runtime);

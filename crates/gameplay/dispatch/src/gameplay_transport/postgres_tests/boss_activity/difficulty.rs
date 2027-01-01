@@ -178,6 +178,7 @@ pub(super) async fn exercise(
     tx.commit().await?;
     let query = oteryn_protocol_oteryn::highscores::HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         category: 16,
         vocation: 0,

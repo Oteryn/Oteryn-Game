@@ -172,7 +172,7 @@ struct Prompt {
     destination: ItemMoveDestination,
 }
 #[derive(Resource, Default)]
-struct InventoryUi {
+pub(super) struct InventoryUi {
     windows: std::collections::BTreeMap<u8, presentation::Window>,
     selection: Option<Slot>,
     menu: Option<(Slot, Vec2)>,
@@ -184,6 +184,13 @@ struct InventoryUi {
     dragged: Option<Slot>,
     prompt: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
+}
+impl InventoryUi {
+    pub(super) fn containers_first(&self, view: u8, handle: oteryn_session::ItemHandle) -> bool {
+        self.windows
+            .get(&view)
+            .is_some_and(|window| window.handle == handle && window.containers_first)
+    }
 }
 #[derive(Component, Clone, Copy)]
 enum Control {
@@ -340,7 +347,7 @@ pub(super) enum ToolSnapshot {
     Search(oteryn_client_ui::depot_search::DepotSearchPanel),
     Sort(
         oteryn_client_ui::container_sort::Panel,
-        oteryn_client_ui::container_tree::ContainerPanel,
+        Box<oteryn_client_ui::container_tree::ContainerPanel>,
         oteryn_client_ui::container_manual_sort::ManualSort,
     ),
 }
@@ -352,7 +359,7 @@ impl ToolSnapshot {
             ContainerTool::Search => Self::Search(link.depot_search_panel()),
             ContainerTool::Sort => Self::Sort(
                 link.container_sort_panel(),
-                link.container_panel(),
+                Box::new(link.container_panel()),
                 link.container_manual_sort_mode(),
             ),
         })

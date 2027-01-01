@@ -41,6 +41,14 @@ pub(super) async fn append_filter_snapshot<A: FreshAdmissionAuthority>(
 
 macro_rules! authority_methods {
     () => {
+        fn quick_loot_bag(
+            &self,
+            _admitted: AdmittedSession,
+            _obtain: bool,
+            _category: u8,
+        ) -> impl std::future::Future<Output = Option<[u8; 16]>> {
+            async { None }
+        }
         fn quick_loot_filter_snapshot_available(&self) -> bool {
             false
         }
@@ -121,6 +129,25 @@ macro_rules! composed_methods {
                 .and_then(crate::content::ActiveGeneration::native_gameplay)
                 .and_then(|native| native.item_index())
                 .is_some_and(|index| !index.is_empty())
+        }
+        async fn quick_loot_bag(
+            &self,
+            admitted: connection::AdmittedSession,
+            obtain: bool,
+            category: u8,
+        ) -> Option<[u8; 16]> {
+            self.root
+                .read_quick_loot_bag(
+                    self.character,
+                    self.holder,
+                    admitted.item_fence?,
+                    admitted.channel_id,
+                    obtain,
+                    category,
+                )
+                .await
+                .ok()
+                .flatten()
         }
         async fn quick_loot_filter_snapshot(
             &self,

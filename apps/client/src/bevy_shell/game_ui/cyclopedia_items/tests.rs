@@ -281,6 +281,9 @@ fn reply_to_prices(
                 amount: 5,
                 price: 100,
                 state: 1,
+                expires_at_us: None,
+                occurred_at_us: None,
+                holder_name: None,
                 anonymous: false,
             }],
         }),
@@ -487,7 +490,7 @@ fn trimmed_search_fits_wire_limit() -> TestResult {
     assert_eq!(
         wire::decode_request(&command.payload).map_err(|e| format!("{e:?}"))?,
         Request::CatalogueQuery(
-            catalogue::items(0, 0, &"x".repeat(64)).map_err(|e| format!("{e:?}"))?
+            catalogue::ordered_items(0, 0, &"x".repeat(64), true).map_err(|e| format!("{e:?}"))?
         )
     );
     Ok(())

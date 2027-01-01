@@ -441,8 +441,8 @@ impl Peer {
         })
     }
 
-    fn descriptor(&self) -> TestResult<RecoveryLocatorDescriptor> {
-        Ok(RecoveryLocatorDescriptor::new(
+    fn descriptor(&self) -> TestResult<std::sync::Arc<tokio::sync::Mutex<RecoveryLocatorDescriptor>>> {
+        let descriptor = RecoveryLocatorDescriptor::new(
             ("127.0.0.1".into(), self.listener.local_addr()?.port()),
             "source.test".into(),
             vec![self.root.clone()],
@@ -453,7 +453,8 @@ impl Peer {
                 include_bytes!("../spell-save-tls-fixture/client-key.der").to_vec(),
             )?,
             &[],
-        )?)
+        )?;
+        Ok(std::sync::Arc::new(tokio::sync::Mutex::new(descriptor)))
     }
 
     async fn exchange(&self, status: u16) -> TestResult<Value> {

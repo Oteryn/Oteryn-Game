@@ -188,7 +188,31 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                     assert_eq!(result, expected);
                     Ok(())
                 };
-                execute(0, &placement, UseDisposition::Committed).await?;
+                execute(0, &placement, UseDisposition::NothingToUse).await?;
+                assert_eq!(map.facts.object_revision(key), 0);
+                let generic_session = || -> Result<AdmittedSession, Box<dyn Error>> {
+                    let mut admitted = positioned()?;
+                    let offer = crate::gameplay_transport::capabilities::OfferedCapability {
+                        id: oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+                        requires: &[],
+                    };
+                    admitted.continuity.selected_capabilities =
+                        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                            &[offer], &[offer.id],
+                        ).ok_or("rotate capability")?;
+                    Ok(admitted)
+                };
+                let explicit = async |authority: &Furniture<'_>, placement: &[u8], revision, expected| -> Result<(), Box<dyn Error>> {
+                    let frame = use_command(1, 1, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE.into(), placement, revision);
+                    let (_, frames) = drive_session(authority, generic_session()?, &[frame]).await?;
+                    let payload = encode_use_result(expected).map_err(|error| format!("{error:?}"))?;
+                    assert!((0..64).any(|sequence| {
+                        encode_command_result(1, 1, sequence, CommandStatus::Accepted, &payload)
+                            .is_ok_and(|result| frames.contains(&result))
+                    }), "command 6466 must return {expected:?}");
+                    Ok(())
+                };
+                explicit(&authority, &placement, 0, UseDisposition::Committed).await?;
                 assert_eq!(map.facts.object_revision(key), 1);
                 let current = map
                     .facts
@@ -254,18 +278,18 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                         .appearance_id,
                     2358
                 );
-                execute(0, &placement, UseDisposition::StaleState).await?;
-                execute(2, &placement, UseDisposition::StaleState).await?;
+                explicit(&authority, &placement, 0, UseDisposition::StaleState).await?;
+                explicit(&authority, &placement, 2, UseDisposition::StaleState).await?;
                 authority.actor.set(TilePos { x: 9, ..pos });
-                execute(1, &placement, UseDisposition::TooFar).await?;
+                explicit(&authority, &placement, 1, UseDisposition::TooFar).await?;
                 authority.actor.set(TilePos { floor: -6, ..pos });
-                execute(1, &placement, UseDisposition::TooFar).await?;
+                explicit(&authority, &placement, 1, UseDisposition::TooFar).await?;
                 authority.actor.set(pos);
                 let mut foreign = placement.clone();
                 foreign[0] ^= 1;
-                execute(1, &foreign, UseDisposition::StaleState).await?;
+                explicit(&authority, &foreign, 1, UseDisposition::StaleState).await?;
                 for revision in 1..4 {
-                    execute(revision, &placement, UseDisposition::Committed).await?;
+                    explicit(&authority, &placement, revision, UseDisposition::Committed).await?;
                 }
                 assert_eq!(map.facts.object_revision(key), 4);
                 assert_eq!(
@@ -275,28 +299,6 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                         .appearance_id,
                     2358
                 );
-                let generic_session = || -> Result<AdmittedSession, Box<dyn Error>> {
-                    let mut admitted = positioned()?;
-                    let offer = crate::gameplay_transport::capabilities::OfferedCapability {
-                        id: oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
-                        requires: &[],
-                    };
-                    admitted.continuity.selected_capabilities =
-                        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                            &[offer], &[offer.id],
-                        ).ok_or("rotate capability")?;
-                    Ok(admitted)
-                };
-                let explicit = async |authority: &Furniture<'_>, placement: &[u8], revision, expected| -> Result<(), Box<dyn Error>> {
-                    let frame = use_command(1, 1, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE.into(), placement, revision);
-                    let (_, frames) = drive_session(authority, generic_session()?, &[frame]).await?;
-                    let payload = encode_use_result(expected).map_err(|error| format!("{error:?}"))?;
-                    assert!((0..64).any(|sequence| {
-                        encode_command_result(1, 1, sequence, CommandStatus::Accepted, &payload)
-                            .is_ok_and(|result| frames.contains(&result))
-                    }), "command 6466 must return {expected:?}");
-                    Ok(())
-                };
                 authority.actor.set(TilePos { x: 9, ..pos });
                 explicit(&authority, &placement, 4, UseDisposition::TooFar).await?;
                 authority.actor.set(pos);
@@ -362,7 +364,7 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                     assert_eq!(map.facts.object_revision(key), 0);
                 }
                 // The explicit generic command uses the same authored map placement and
-                // optimistic revision as the preceding USE commands.
+                // optimistic revision across the full rotation cycle.
                 explicit(&authority, &placement, 4, UseDisposition::Committed).await?;
                 assert_eq!(map.facts.object_revision(key), 5);
                 Ok(())

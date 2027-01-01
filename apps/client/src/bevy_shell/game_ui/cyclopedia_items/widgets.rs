@@ -304,11 +304,48 @@ pub(super) fn build(
         );
     }
     let scroll = viewport(commands, window, false);
-    for item in panel.catalogue.values() {
+    for item in panel.ordered_items() {
+        let row = commands
+            .spawn((
+                ChildOf(scroll),
+                Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(4.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
+        if let Some(id) = item
+            .attributes
+            .iter()
+            .find(|(key, _)| key == "Appearance")
+            .and_then(|(_, value)| value.parse::<u16>().ok())
+            .filter(|id| *id != 0)
+        {
+            commands.spawn((
+                ChildOf(row),
+                Pickable::IGNORE,
+                Node {
+                    width: px(32.),
+                    height: px(32.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                super::super::projection::ItemArtwork {
+                    key: (id, 1, 0),
+                    show_count: false,
+                },
+                ImageNode {
+                    color: Color::NONE,
+                    ..default()
+                },
+            ));
+        }
         button(
             commands,
             skin,
-            scroll,
+            row,
             Control {
                 action: Action::Select(item.definition_ref),
                 ..control
@@ -316,6 +353,18 @@ pub(super) fn build(
             &item.name,
             panel.pending || !panel.selected,
         );
+        if let Some((_, maximum)) = item
+            .attributes
+            .iter()
+            .find(|(key, _)| key == "Maximum tier")
+        {
+            label(
+                commands,
+                skin,
+                row,
+                &format!("Tier {}/{maximum}", item.tier),
+            );
+        }
     }
     label(commands, skin, scroll, &captions::details_text(details));
     if panel.pending {

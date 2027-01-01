@@ -1025,6 +1025,50 @@ fn restart_readback_after_charm_commands() -> TestResult {
     })
 }
 
+async fn assert_first_reset_free(
+    harness: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    facts: &Facts,
+) -> TestResult {
+    let request = CharmCommandRequest {
+        occurrence: occurrence(66),
+        command: CharmCommand::ResetAll {
+            charm: charm("reset_all"),
+            fee: Box::new(charm_fee(66)),
+        },
+        catalogue_revision: "content-1".into(),
+        catalogue: catalogue(),
+    };
+    rejected(
+        harness,
+        authority,
+        fence(1)?,
+        request.clone(),
+        facts,
+        |e| matches!(e, CharmStateError::NotAssigned),
+        "empty reset preserves waiver",
+    )
+    .await?;
+    committed(harness, authority, 1, unlock(65, "wound"), facts).await?;
+    let receipt = committed(harness, authority, 2, request.clone(), facts).await?;
+    assert_eq!(
+        receipt.effect,
+        CharmCommandEffect::Reset { fee_gold_units: 0 }
+    );
+    let replay = harness
+        .root
+        .commit_charm_command(authority, &harness.node, fence(2)?, request, facts.clone())
+        .await
+        .map_err(debug)?;
+    assert_eq!(replay, CharmCommandOutcome::AlreadyCommitted(receipt));
+    let proof:(i64,bool,i64)=sqlx::query_as(
+        "SELECT fee_gold_units,fee_transaction_id IS NULL,(SELECT count(*) FROM game_item_fee_burns)
+         FROM game_character_charm_receipts WHERE command_kind=4 AND reset_generation=0")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(proof, (0, true, 0));
+    Ok(())
+}
+
 #[test]
 fn native_reset_all_burns_level_entitlement_fee_and_replays_without_charging() -> TestResult {
     std::thread::Builder::new()
@@ -1058,12 +1102,13 @@ fn native_reset_all_burns_level_entitlement_fee_and_replays_without_charging() -
                     .await
                     .map_err(debug)?;
                 let facts = Facts::new(&[1000], &[("rat", 3)]);
+                assert_first_reset_free(&harness,&authority,&facts).await?;
                 for (revision, request) in [
-                    (1, unlock(60, "wound")),
-                    (2, unlock(61, "wound")),
-                    (3, unlock(62, "gut")),
-                    (4, assign(63, "wound", "rat")),
-                    (5, assign(64, "gut", "rat")),
+                    (3, unlock(60, "wound")),
+                    (4, unlock(61, "wound")),
+                    (5, unlock(62, "gut")),
+                    (6, assign(63, "wound", "rat")),
+                    (7, assign(64, "gut", "rat")),
                 ] {
                     committed(&harness, &authority, revision, request, &facts).await?;
                 }
@@ -1079,7 +1124,7 @@ fn native_reset_all_burns_level_entitlement_fee_and_replays_without_charging() -
                     &authority,
                     &harness.node,
                     &sequencer,
-                    fence(6)?,
+                    fence(8)?,
                     &content,
                     facts,
                 )
@@ -1111,7 +1156,7 @@ fn native_reset_all_burns_level_entitlement_fee_and_replays_without_charging() -
                 );
                 let result = port.reset_all(occurrence(70), charm_fee(70)).await;
                 assert_eq!(result, (CharmRemoveDisposition::Removed, expected_fee));
-                assert_eq!(revision(&harness.pool).await?, "7");
+                assert_eq!(revision(&harness.pool).await?, "9");
                 let after = port.views().await.map_err(debug)?;
                 assert!(after.charms.charms.iter().all(|c| {
                     c.unlocked_stage == 0 && c.assigned_race.is_none()
@@ -2903,7 +2948,8 @@ async fn paid_reset_at_level_101(
         .map_err(debug)?;
     let mut facts = Facts::new(&[1000], &[("rat", 3)]);
     facts.slots = entitlement;
-    committed(harness, &authority, 1, unlock(60, "wound"), &facts).await?;
+    assert_first_reset_free(harness, &authority, &facts).await?;
+    committed(harness, &authority, 3, unlock(60, "wound"), &facts).await?;
     let request = CharmCommandRequest {
         occurrence: occurrence(70),
         command: CharmCommand::ResetAll {
@@ -2916,7 +2962,7 @@ async fn paid_reset_at_level_101(
     rejected(
         harness,
         &authority,
-        fence(2)?,
+        fence(4)?,
         request.clone(),
         &facts,
         |error| matches!(error, CharmStateError::InsufficientGold),
@@ -2943,7 +2989,7 @@ async fn paid_reset_at_level_101(
     .execute(&mut *seed)
     .await?;
     seed.commit().await?;
-    let receipt = committed(harness, &authority, 2, request.clone(), &facts).await?;
+    let receipt = committed(harness, &authority, 4, request.clone(), &facts).await?;
     let fee = crate::domain::charm::reset_all_fee(101, entitlement).ok_or("Rust reset fee")?;
     assert_eq!(
         receipt.effect,
@@ -2953,7 +2999,7 @@ async fn paid_reset_at_level_101(
     );
     let replay = harness
         .root
-        .commit_charm_command(&authority, &harness.node, fence(2)?, request, facts)
+        .commit_charm_command(&authority, &harness.node, fence(4)?, request, facts)
         .await
         .map_err(debug)?;
     assert_eq!(replay, CharmCommandOutcome::AlreadyCommitted(receipt));

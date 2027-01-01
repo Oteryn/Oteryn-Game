@@ -5,7 +5,10 @@ pub fn follow_request() -> FeatureCommand {
 }
 
 pub fn shield_request() -> FeatureCommand {
-    request(COMMAND_TYPE_MANA_SHIELD_REMAINING)
+    FeatureCommand {
+        payload: MANA_SHIELD_WITH_MAXIMUM.to_vec(),
+        ..request(COMMAND_TYPE_MANA_SHIELD_REMAINING)
+    }
 }
 
 fn request(kind: u32) -> FeatureCommand {

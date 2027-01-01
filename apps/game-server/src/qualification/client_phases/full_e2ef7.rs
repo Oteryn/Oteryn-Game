@@ -2,8 +2,8 @@
 //! First prove the served job's snapshots, then prepare a cut through the existing fixture
 //! publisher so the ordinary newly admitted character can exercise own rank and retention.
 use super::*;
-use oteryn_dev_client::{DevClientSession, SessionError};
 use oteryn_dev_client::client_runtime::highscores::{self, wire};
+use oteryn_dev_client::{DevClientSession, SessionError};
 use oteryn_protocol_oteryn::FoundationProtocolError;
 use std::collections::BTreeSet;
 
@@ -208,6 +208,7 @@ fn validate_page(page: &wire::HighscoresResult, query: wire::HighscoresQuery) ->
 fn request(category: u32, vocation: u32, page: u32, snapshot_id: u64) -> wire::HighscoresQuery {
     wire::HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         category,
         vocation,
@@ -568,7 +569,11 @@ mod tests {
     fn ordinary_hunt_reads_native_corpse_handles() -> TestResult {
         let handle = ItemHandle::new(42).ok_or("corpse handle fixture")?;
         let appearance_id = std::num::NonZeroU16::new(600).ok_or("corpse appearance fixture")?;
-        let position = ActorPosition { x: 10, y: 10, floor: 7 };
+        let position = ActorPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
         let snapshot = spatial::WorldSpatialEntitiesSnapshot {
             content_generation: [1; 32],
             actor_position: position,
@@ -578,7 +583,10 @@ mod tests {
                     motion: None,
                     display_name: None,
                     kind: spatial::EntityKind::Player,
-                    entity: spatial::EntityRef { identity: [1; 16], generation: 1 },
+                    entity: spatial::EntityRef {
+                        identity: [1; 16],
+                        generation: 1,
+                    },
                     position,
                     detail: spatial::EntityDetail::Actor {
                         direction: StepDirection::North,
@@ -590,7 +598,10 @@ mod tests {
                     motion: None,
                     display_name: None,
                     kind: spatial::EntityKind::Corpse,
-                    entity: spatial::EntityRef { identity: [2; 16], generation: 0 },
+                    entity: spatial::EntityRef {
+                        identity: [2; 16],
+                        generation: 0,
+                    },
                     position,
                     detail: spatial::EntityDetail::ObjectWithAppearance {
                         item_definition_ref: 1,
@@ -611,22 +622,35 @@ mod tests {
             &spatial::EntityLights::new(),
         )
         .map_err(|error| format!("corpse snapshot encoder: {error:?}"))?;
-        let (decoded, _) = spatial::decode_world_spatial_entities_snapshot_with_fields(&payload, fields)
-            .map_err(|error| format!("corpse snapshot decoder: {error:?}"))?;
-        let corpse = decoded.entities.iter().find(|entity| entity.kind == spatial::EntityKind::Corpse)
+        let (decoded, _) =
+            spatial::decode_world_spatial_entities_snapshot_with_fields(&payload, fields)
+                .map_err(|error| format!("corpse snapshot decoder: {error:?}"))?;
+        let corpse = decoded
+            .entities
+            .iter()
+            .find(|entity| entity.kind == spatial::EntityKind::Corpse)
             .ok_or("decoded corpse")?;
-        assert!(matches!(corpse.detail, spatial::EntityDetail::ObjectWithAppearance { .. }));
+        assert!(matches!(
+            corpse.detail,
+            spatial::EntityDetail::ObjectWithAppearance { .. }
+        ));
         assert_eq!(hunt_corpse_handle(corpse.detail), Some(handle));
-        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
-            item_definition_ref: 1,
-            quantity: 1,
-            item_handle: Some(handle),
-        }), Some(handle));
-        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
-            item_definition_ref: 1,
-            quantity: 1,
-            item_handle: None,
-        }), None);
+        assert_eq!(
+            hunt_corpse_handle(spatial::EntityDetail::Object {
+                item_definition_ref: 1,
+                quantity: 1,
+                item_handle: Some(handle),
+            }),
+            Some(handle)
+        );
+        assert_eq!(
+            hunt_corpse_handle(spatial::EntityDetail::Object {
+                item_definition_ref: 1,
+                quantity: 1,
+                item_handle: None,
+            }),
+            None
+        );
         Ok(())
     }
 
@@ -801,6 +825,7 @@ mod tests {
         let query = request(1, 0, 21, 7);
         let mut page = wire::HighscoresResult {
             world: None,
+            total_pages: None,
             own_page: None,
             category: 1,
             snapshot_id: 7,
@@ -829,6 +854,7 @@ mod tests {
         };
         let mut page = wire::HighscoresResult {
             world: None,
+            total_pages: None,
             own_page: None,
             category: 1,
             snapshot_id: 7,
@@ -1707,13 +1733,20 @@ fn light_premium_is_current(overview: &oteryn_protocol_oteryn::premium_overview:
 
 pub(super) async fn require_current_light_premium(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
-    let reply = client.session_mut().settled_reply(
-        character_info::CAPABILITY_CHARACTER_INFO_V1,
-        character_info::COMMAND_TYPE_CHARACTER_INFO,
-        &[premium_overview::OPERATION],
-    ).await?;
+    let reply = client
+        .session_mut()
+        .settled_reply(
+            character_info::CAPABILITY_CHARACTER_INFO_V1,
+            character_info::COMMAND_TYPE_CHARACTER_INFO,
+            &[premium_overview::OPERATION],
+        )
+        .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("personal-light Premium preflight refused: {:?}", reply.status).into());
+        return Err(format!(
+            "personal-light Premium preflight refused: {:?}",
+            reply.status
+        )
+        .into());
     }
     let overview = premium_overview::Overview::decode(&reply.payload)
         .ok_or("personal-light Premium preflight returned malformed evidence")?;
@@ -1746,9 +1779,12 @@ mod w20b_review_tests {
 
     #[test]
     fn w20b_review_handoff_uses_combat_aware_logout() -> TestResult {
-        let (_, journey) = include_str!("full_e2ef7.rs").split_once(concat!("\nasync fn ", "light_journey("))
+        let (_, journey) = include_str!("full_e2ef7.rs")
+            .split_once(concat!("\nasync fn ", "light_journey("))
             .ok_or("missing journey")?;
-        let (setup, _) = journey.split_once("row.pass(\"admission\")").ok_or("missing admission")?;
+        let (setup, _) = journey
+            .split_once("row.pass(\"admission\")")
+            .ok_or("missing admission")?;
         assert!(setup.contains(concat!("release_when_", "unlocked(")));
         Ok(())
     }
@@ -1757,8 +1793,12 @@ mod w20b_review_tests {
     fn w20b_review_premium_requires_live_authority() {
         use oteryn_protocol_oteryn::premium_overview::{Overview, State};
         let mut overview = Overview {
-            state: State::Active, authority_revision: 1, observed_at_us: 1,
-            expires_at_us: Some(5_000), valid_for_us: 0, features: vec![],
+            state: State::Active,
+            authority_revision: 1,
+            observed_at_us: 1,
+            expires_at_us: Some(5_000),
+            valid_for_us: 0,
+            features: vec![],
         };
         assert!(!light_premium_is_current(&overview));
         overview.valid_for_us = 100;
@@ -1769,23 +1809,29 @@ mod w20b_review_tests {
 
     #[test]
     fn w20b_review_hunt_can_wait_for_respawn_without_extending_budget() -> TestResult {
-        tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build()?.block_on(async {
-            let start = tokio::time::Instant::now();
-            let target = wait_for_hunt_target(start + Duration::from_secs(2), async |wait| {
-                tokio::time::sleep(wait).await;
-                Ok((start.elapsed() >= Duration::from_secs(1)).then_some(42))
-            }).await?;
-            assert_eq!(target, 42);
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(1100);
-            let absent = wait_for_hunt_target(deadline, async |wait| {
-                tokio::time::sleep(wait).await;
-                Ok(None::<u32>)
-            }).await;
-            assert!(absent.is_err());
-            let finished = tokio::time::Instant::now();
-            assert!(finished >= deadline && finished - deadline < Duration::from_millis(10));
-            Ok(())
-        })
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let start = tokio::time::Instant::now();
+                let target = wait_for_hunt_target(start + Duration::from_secs(2), async |wait| {
+                    tokio::time::sleep(wait).await;
+                    Ok((start.elapsed() >= Duration::from_secs(1)).then_some(42))
+                })
+                .await?;
+                assert_eq!(target, 42);
+                let deadline = tokio::time::Instant::now() + Duration::from_millis(1100);
+                let absent = wait_for_hunt_target(deadline, async |wait| {
+                    tokio::time::sleep(wait).await;
+                    Ok(None::<u32>)
+                })
+                .await;
+                assert!(absent.is_err());
+                let finished = tokio::time::Instant::now();
+                assert!(finished >= deadline && finished - deadline < Duration::from_millis(10));
+                Ok(())
+            })
     }
 
     #[test]
@@ -2623,23 +2669,31 @@ async fn light_journey(
         .into_iter()
         .try_fold((0, false), |(highest, premium), words| {
             book.spoken(words)
-                .map(|entry| (highest.max(entry.spell.level), premium || entry.spell.premium))
+                .map(|entry| {
+                    (
+                        highest.max(entry.spell.level),
+                        premium || entry.spell.premium,
+                    )
+                })
                 .ok_or("missing authored personal-light spell")
         })?;
-    let mut player = client_row_w20b::connect_player_caster(
-        clients, required_level, premium_required,
-    ).await?;
+    let mut player =
+        client_row_w20b::connect_player_caster(clients, required_level, premium_required).await?;
     let world = qualification_world(clients)?;
     let from = tile(player.world_spatial().actor_position)?;
     let protected = |at: TilePos| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|t| t.protection_zone())
     };
     // Do not wait at a spawn where the replacement rat can restart combat.
     if let Some(path) = route(world, from, protected) {
         walk(&mut player, world, &path).await?;
     }
     verdict::Harness::global().bounded_wait(
-        tokio::time::Instant::now() + W20B_HANDOFF_BUDGET, "personal-light-combat-release",
+        tokio::time::Instant::now() + W20B_HANDOFF_BUDGET,
+        "personal-light-combat-release",
     );
     release_when_unlocked(&mut player, W20B_HANDOFF_BUDGET).await?;
     drop(player);
@@ -2714,7 +2768,9 @@ async fn light_journey(
             if let Some((seen, status, reply)) = client.receive().await?
                 && (seen != retry_id || buffered_retry.replace((status, reply)).is_some())
             {
-                return Err("personal-light command correlation mismatch during observation".into());
+                return Err(
+                    "personal-light command correlation mismatch during observation".into(),
+                );
             }
         }
         row.pass(paid);
@@ -2770,8 +2826,10 @@ async fn light_journey(
             advance_qualification_time(duration / u32::from(level))?;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
             // On the real clock one decay level takes its whole share of the duration.
-            verdict::Harness::global()
-                .bounded_wait(deadline + duration / u32::from(level), "personal-light-decay");
+            verdict::Harness::global().bounded_wait(
+                deadline + duration / u32::from(level),
+                "personal-light-decay",
+            );
             loop {
                 let accelerated = std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some();
                 let result = if accelerated {
@@ -3445,7 +3503,8 @@ mod continuation_tests {
     fn party_roster_compares_members_without_cross_session_handles() {
         let mut a = parties::PartyResult::refused(parties::PartyDisposition::Ok);
         a.members = vec![
-            parties::PartyEntry { channel: None,
+            parties::PartyEntry {
+                channel: None,
                 list: Vec::new(),
                 handle: 1,
                 name: "Caster".into(),
@@ -3453,7 +3512,8 @@ mod continuation_tests {
                 expires_at: 0,
                 party_spell_remaining_ms: None,
             },
-            parties::PartyEntry { channel: None,
+            parties::PartyEntry {
+                channel: None,
                 list: Vec::new(),
                 handle: 2,
                 name: "Peer".into(),
@@ -4157,7 +4217,11 @@ fn hunt_corpse_matches(
     fresh
         && earned_xp
         && last_position.floor == corpse.floor
-        && last_position.x.abs_diff(corpse.x).max(last_position.y.abs_diff(corpse.y)) <= 1
+        && last_position
+            .x
+            .abs_diff(corpse.x)
+            .max(last_position.y.abs_diff(corpse.y))
+            <= 1
 }
 
 // Observe spatial frames in wire order, including frames serviced by commands.
@@ -5247,9 +5311,11 @@ async fn acquire_inner(
                 es.iter().find(|e| {
                     e.kind == oteryn_dev_client::EntityKind::Npc
                         && vendor.placements.iter().any(|p| {
-                            let distance = e.position.x.abs_diff(i32::from(p.x)).max(
-                                e.position.y.abs_diff(i32::from(p.y)),
-                            );
+                            let distance = e
+                                .position
+                                .x
+                                .abs_diff(i32::from(p.x))
+                                .max(e.position.y.abs_diff(i32::from(p.y)));
                             e.position.floor == basis.floor(p.floor)
                                 && (distance == 0
                                     || (distance <= 2
@@ -5265,7 +5331,12 @@ async fn acquire_inner(
             .ok_or_else(|| format!("vendor {name} has no served actor at or near its placement"))?;
         let from = tile(client.world_spatial().actor_position)?;
         let vendor_at = tile(vendor_actor.position)?;
-        if from.x.abs_diff(vendor_at.x).max(from.y.abs_diff(vendor_at.y)) > 3 {
+        if from
+            .x
+            .abs_diff(vendor_at.x)
+            .max(from.y.abs_diff(vendor_at.y))
+            > 3
+        {
             let path = off_session_task(client, move || {
                 route(world, from, |at| {
                     at.floor == vendor_at.floor
@@ -5331,11 +5402,9 @@ async fn acquire_inner(
                 }
                 continue;
             }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("trade window:{e:?}"))?;
+            let window =
+                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                    .map_err(|e| format!("trade window:{e:?}"))?;
             let (index, offer) = window
                 .offers
                 .iter()
@@ -5483,7 +5552,9 @@ async fn equipment_move(
     }
     let (result, payload, _) = character_prep::equip_unless_busy(client, definition).await?;
     if result.outcome != native::item_view::ItemMoveOutcome::Moved {
-        return Err(format!("ordinary equipment toggle refused:{result:?} payload={payload:?}").into());
+        return Err(
+            format!("ordinary equipment toggle refused:{result:?} payload={payload:?}").into(),
+        );
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -5641,7 +5712,8 @@ async fn imbuement_journey(
         1,
     )
     .await?;
-    character_prep::seed_quest_completed(clients, 1, "oteryn:quest.forgotten_knowledge_quest").await?;
+    character_prep::seed_quest_completed(clients, 1, "oteryn:quest.forgotten_knowledge_quest")
+        .await?;
     *client = connect_character(clients, 0xf1, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
@@ -7398,7 +7470,9 @@ pub(super) fn forge_next_step(
         .filter(|entity| {
             matches!(
                 entity.kind,
-                spatial::EntityKind::Player | spatial::EntityKind::Creature | spatial::EntityKind::Npc
+                spatial::EntityKind::Player
+                    | spatial::EntityKind::Creature
+                    | spatial::EntityKind::Npc
             )
         })
         .filter_map(|entity| tile(entity.position).ok())
@@ -8376,8 +8450,7 @@ mod forge_tests {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| -> Result<(), String> {
-                let (world, _, _) =
-                    compiled_town_bundle().map_err(|error| error.to_string())?;
+                let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
                 let reach = |from: TilePos, goal: &dyn Fn(TilePos) -> bool, what: &str| {
                     route(&world, from, goal).ok_or_else(|| format!("no route {what}"))
                 };

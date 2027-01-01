@@ -62,6 +62,27 @@ fn server_owned_mount_voice_cannot_be_forged_as_player_intent() {
 }
 
 #[test]
+fn monster_yells_are_server_only_and_keep_the_legacy_fallback() {
+    let mut line = local_line(4, 5);
+    let yell = ChatSpeechMode::MonsterYell;
+    if let ChatLine::Local { mode, .. } = &mut line {
+        *mode = yell;
+    }
+    round_trip_line(&line);
+    assert!(
+        encode_chat_intent(&ChatIntent::Say {
+            mode: yell,
+            text: "Roar!".into()
+        })
+        .is_err()
+    );
+    assert!(decode_chat_intent(&[0x0a, 5, 8, 5, 0x12, 1, b'x']).is_err());
+    assert_eq!(yell.for_listener(true, true), yell);
+    assert_eq!(yell.for_listener(true, false), ChatSpeechMode::MonsterSay);
+    assert_eq!(yell.for_listener(false, false), ChatSpeechMode::Say);
+}
+
+#[test]
 fn intents_round_trip_and_the_private_message_is_the_byte_bound() {
     let say = ChatIntent::Say {
         mode: ChatSpeechMode::Say,

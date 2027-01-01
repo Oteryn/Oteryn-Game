@@ -139,6 +139,7 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
             world: capture.world,
             house: capture.house.clone(),
             action: wire::HouseAction::Acl {
+                names: Vec::new(),
                 subowners: false,
                 revision: capture.page_acl_revision,
                 members: vec![capture.member],
@@ -435,6 +436,7 @@ fn house_gap_0515_guild_acl() -> Result<(), WireError> {
 
 fn acl_snapshot(revision: u64, guild_selectors: Option<Vec<String>>) -> Result<Vec<u8>, WireError> {
     wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+        member_names: Vec::new(),
         revision,
         members: vec![],
         guild_selectors,
@@ -527,6 +529,7 @@ fn missing_guild_acl_snapshot_blocks_save(
         .map_err(|error| format!("{error:?}"))?;
         let expected = if kind == 56 {
             wire::HouseAction::Door {
+                names: Vec::new(),
                 ordered: false,
                 x: 101,
                 y: 200,

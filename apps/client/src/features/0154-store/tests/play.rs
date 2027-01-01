@@ -38,6 +38,7 @@ fn cosmetic_token_balance_uses_real_store_input_queue() -> Result<(), Box<dyn st
             },
         ],
         products: vec![browse::Product {
+            details: None,
             category: "cosmetics.outfits".into(),
             revision: "reference-revision".into(),
             artwork: browse::Artwork {

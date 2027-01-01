@@ -35,6 +35,7 @@ fn untracked_bestiary_stage_is_captured_after_credited_kill() -> Result {
         ));
         let query = command(&mut commands)?;
         let result = progression::CharmProgressionReply {
+            totals: None,
             outcome: progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![progression::bestiary::BestiaryRaceProgress {
@@ -98,6 +99,7 @@ fn refused_capture_query_after_a_credited_kill_retries_without_losing_the_baseli
         settings.prepare_screenshots(time, Some(&link));
         let query = command(&mut commands)?;
         let result = progression::CharmProgressionReply {
+            totals: None,
             outcome: progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![progression::bestiary::BestiaryRaceProgress {
@@ -159,6 +161,7 @@ fn bestiary_reconnect_recovers_each_reveal_threshold_without_another_kill() -> R
         settings.prepare_screenshots(time, Some(&link));
         let query = command(&mut commands)?;
         let result = progression::CharmProgressionReply {
+            totals: None,
             outcome: progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
             bestiary: vec![progression::bestiary::BestiaryRaceProgress {

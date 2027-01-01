@@ -10,7 +10,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 use oteryn_client_runtime::discovery::store::{
     StoreHistoryEntry, StoreHistoryPage, StoreHistoryRequest, encode_history_page,
-    encode_history_request,
+    encode_purchase_history_request,
 };
 
 /// The Store and its purchase history.
@@ -39,7 +39,7 @@ fn request(cursor: &str) -> TestResult<Vec<u8>> {
     let request = StoreHistoryRequest {
         page_cursor: cursor.into(),
     };
-    encode_history_request(&request).map_err(|error| fault(error).into())
+    encode_purchase_history_request(&request).map_err(|error| fault(error).into())
 }
 
 /// `dispatch-store`, `gameplay_transport/store.rs`, sends 32 purchases and a cursor while there
@@ -52,6 +52,7 @@ fn serve(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answer, String
     let next = request(CURSOR).map_err(|error| error.to_string())?;
     let page = if payload == first {
         StoreHistoryPage {
+            total_pages: None,
             entries: (1..=32)
                 .map(|number| purchase(number, "store:health-potion-125", 6))
                 .collect(),
@@ -61,6 +62,7 @@ fn serve(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answer, String
         return Err(format!("no such page: {payload:?}"));
     } else if std::mem::replace(refused, true) {
         StoreHistoryPage {
+            total_pages: None,
             entries: vec![purchase(33, "store:mount:corpsefire-skull", 750)],
             next_page_cursor: String::new(),
         }

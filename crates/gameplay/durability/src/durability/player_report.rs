@@ -11,7 +11,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use oteryn_protocol_oteryn::player_report::{
     PlayerReportCode, PlayerReportReply, PlayerReportRequest, SanctionSuggestion,
-    validate_player_report,
+    validate_named_rule_violation, validate_player_report,
 };
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
@@ -107,6 +107,7 @@ impl DurabilityRoot {
         let mut request = canonical(report, position);
         if let Some(suggestion) = suggestion {
             request["client"]["suggestion"] = json!(suggestion as u8);
+            request["valid"] = json!(validate_named_rule_violation(report).is_ok());
         }
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let recovery = json!({"scope":record.authority_scope_id,"generation":record.recovery_generation.to_string(),"event":uuid(&record.recovery_event_id),

@@ -388,6 +388,10 @@ pub(super) fn render(
                 Some(Location::Inbox),
                 localized("Inbox", "Skrzynka odbiorcza"),
             ),
+            (
+                Some(Location::StoreInbox),
+                localized("Store Inbox", "Skrzynka sklepu"),
+            ),
         ] {
             let choice = button(
                 commands,

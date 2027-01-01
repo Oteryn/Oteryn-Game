@@ -74,6 +74,7 @@ async fn check_published_rankings(admin: String) -> TestResult {
             admitted.game_session_id,
             HighscoresQuery {
                 world: None,
+                page_count: false,
                 details: true,
                 category: 11,
                 vocation: 1,

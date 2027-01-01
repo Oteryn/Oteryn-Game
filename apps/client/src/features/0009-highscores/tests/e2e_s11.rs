@@ -264,6 +264,7 @@ fn wait_page(app: &mut App, category: u32) -> Result<HighscoresPanel, BoxError> 
 fn wire_query(category: u32, snapshot_id: u64) -> Result<ServerMechanicCommand, BoxError> {
     let query = wire::HighscoresQuery {
         world: None,
+        page_count: true,
         details: true,
         category,
         vocation: 0,
@@ -666,6 +667,7 @@ fn synthetic_replay() -> Result<(), BoxError> {
         payload,
     };
     let page = wire::HighscoresResult {
+        total_pages: None,
         own_page: None,
         world: None,
         category: 1,

@@ -6,14 +6,16 @@
 use crate::content::ActiveGeneration;
 use crate::content::ReferenceItemField::Known;
 use crate::content::item_ref::ItemDefinitionIndex;
-use crate::content::native_gameplay::QualifiedItemPolicy;
+use crate::content::native_gameplay::{ItemProfileRecord, QualifiedItemPolicy};
 use crate::durability::DurabilityError;
+use crate::durability::inspection::ItemMetadata;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemTransferError};
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1, VisibleRuntimeCorpse,
 };
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
+use crate::gameplay_transport::inspection::{imbuement_description, tier_description};
 use crate::map::view;
 use crate::map::view::{MapEntryKey, MapFacts};
 use crate::spell::{Carrier, ManaCost, SpellBook, Vocation};
@@ -28,7 +30,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{
     ItemKey, SessionItemView, ViewItem,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::with_sourced_plural;
-use oteryn_gameplay_items::look::scenery_text;
+use oteryn_gameplay_items::look::{LiveItem, scenery_text};
 use oteryn_protocol_oteryn::item_look::{
     ItemLookRefusal, ItemLookResult, MAX_ITEM_LOOK_TEXT_BYTES,
 };
@@ -78,6 +80,17 @@ pub fn describe_observed_item(
     target: ItemHandle,
     observed: Option<ObservedLookItem<'_>>,
 ) -> Option<LookReply> {
+    describe_live_item(runtime, generation, views, target, observed, None)
+}
+
+fn describe_live_item(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    views: &SessionItemView,
+    target: ItemHandle,
+    observed: Option<ObservedLookItem<'_>>,
+    live: Option<&LiveItem>,
+) -> Option<LookReply> {
     // A surviving content pin does not override locally known owner retirement.
     // This denial is not proof of current DB/session authority or fresh visibility.
     if runtime.owner_fence().is_err() {
@@ -105,7 +118,7 @@ pub fn describe_observed_item(
     let policy = generation
         .native_gameplay()?
         .item_policy(&definition.production_key, &definition.revision_ref)?;
-    examine_qualified_item(policy, observed)
+    examine_live_item(policy, observed, live)
 }
 
 fn donor_item_id(production_key: &str) -> Option<u16> {
@@ -118,6 +131,14 @@ pub fn examine_qualified_item(
     policy: QualifiedItemPolicy<'_>,
     observed: ObservedLookItem<'_>,
 ) -> Option<LookReply> {
+    examine_live_item(policy, observed, None)
+}
+
+fn examine_live_item(
+    policy: QualifiedItemPolicy<'_>,
+    observed: ObservedLookItem<'_>,
+    live: Option<&LiveItem>,
+) -> Option<LookReply> {
     let record = policy.record();
     let expected = observed.definition;
     let actual = &record.production_definition;
@@ -128,12 +149,22 @@ pub fn examine_qualified_item(
     {
         return None;
     }
-    oteryn_gameplay_items::look::describe_item_of(
-        &record.semantics,
-        observed.item.count,
-        observed.look_distance,
-        donor_item_id(&expected.production_key),
-    )
+    let id = donor_item_id(&expected.production_key);
+    match live {
+        Some(live) => oteryn_gameplay_items::look::describe_live_item(
+            &record.semantics,
+            observed.item.count,
+            observed.look_distance,
+            id,
+            live,
+        ),
+        None => oteryn_gameplay_items::look::describe_item_of(
+            &record.semantics,
+            observed.item.count,
+            observed.look_distance,
+            id,
+        ),
+    }
     .map(|mut look| {
         look.text = with_sourced_plural(
             look.text,
@@ -142,6 +173,104 @@ pub fn examine_qualified_item(
         );
         LookReply::described(look)
     })
+}
+
+/// Whether an instance of this definition can differ from the definition's own look text.
+fn has_live_facts(record: &ItemProfileRecord, distance: i32) -> bool {
+    let semantics = &record.semantics;
+    record.authoring.forge.is_some()
+        || matches!(&semantics.charges, Known(charges) if matches!(charges.count, Known(_)))
+        || matches!(&semantics.temporal, Known(temporal) if matches!(temporal.duration, Known(_)))
+        || matches!(&semantics.imbuement, Known(imbuement) if matches!(imbuement.slot_count, Known(slots) if slots != 0))
+        || distance <= 1 && matches!(semantics.container, Known(_))
+}
+
+fn live_item(
+    record: &ItemProfileRecord,
+    metadata: &ItemMetadata,
+    unit_weight: impl Fn(&TypedDefinitionRef) -> Option<u32>,
+) -> LiveItem {
+    let imbuements = metadata.imbuements.iter().map(|row| {
+        let tier = match row.tier {
+            1 => "Basic",
+            2 => "Intricate",
+            3 => "Powerful",
+            _ => return None,
+        };
+        let (name, _) = imbuement_description(row.category.checked_add(1)?, row.tier)?;
+        Some((row.slot, format!("{tier} {name}"), row.remaining_ms))
+    });
+    // The contents hold the container itself; one unknown weight keeps the container's own.
+    let weight = matches!(record.semantics.container, Known(_)).then(|| {
+        metadata
+            .contents
+            .iter()
+            .try_fold(0_u64, |total, (item, count)| {
+                let weight = u64::from(unit_weight(item)?).checked_mul(u64::from(*count))?;
+                total.checked_add(weight)
+            })
+    });
+    LiveItem {
+        key_number: None,
+        charges: metadata.charges,
+        remaining_ms: metadata.remaining_ms,
+        imbuements: imbuements.collect(),
+        classification: record
+            .authoring
+            .forge
+            .as_ref()
+            .filter(|forge| forge.classification != 0)
+            .map(|forge| {
+                (
+                    forge.classification,
+                    tier_description(record, metadata.tier),
+                )
+            }),
+        weight: weight.flatten().filter(|weight| *weight != 0),
+    }
+}
+
+/// The live facts of an observed item, from one snapshot of the read connections. They only add
+/// to the look: without them the definition describes the item, and the writer is never taken.
+async fn read_live_item(
+    admission: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    session: GameSessionId,
+    key: ItemKey,
+    definition: &TypedDefinitionRef,
+    count: u32,
+    distance: i32,
+) -> Option<LiveItem> {
+    let ItemKey::Instance(instance) = key else {
+        return None;
+    };
+    let native = admission.active_generation?.native_gameplay()?;
+    let policy =
+        |item: &TypedDefinitionRef| native.item_policy(&item.production_key, &item.revision_ref);
+    let qualified = policy(definition)?;
+    let record = qualified.record();
+    if !has_live_facts(record, distance)
+        || !admission.root.has_read_connections()
+        || !admission.saved_for_a_look(session).await
+    {
+        return None;
+    }
+    let metadata = admission
+        .root
+        .read_inspection_metadata(admission.character, admission.world_id, instance)
+        .await
+        .ok()??;
+    if metadata.definition != *definition || metadata.quantity != count {
+        return None;
+    }
+    Some(live_item(record, &metadata, |item| {
+        match &policy(item)?.record().semantics.physical {
+            Known(physical) => match physical.weight {
+                Known(weight) => Some(weight),
+                _ => None,
+            },
+            _ => None,
+        }
+    }))
 }
 
 pub fn is_readable_document(
@@ -502,6 +631,31 @@ pub async fn observe_look_item(
     let key = views.resolve(target).ok_or(unavailable)?;
     let (definition, count, distance) =
         observe_item(admission, actor, session, fence, views, target).await?;
+    let mut live = read_live_item(admission, session, key, &definition, count, distance).await;
+    // The item may have left the player's reach during the read.
+    if live.is_some()
+        && observe_item(admission, actor, session, fence, views, target).await?
+            != (definition.clone(), count, distance)
+    {
+        live = None;
+    }
+    // The number of a carried key is in the memory copy of the carried items.
+    if distance < 0
+        && let ItemKey::Instance(instance) = key
+        && let Some(carried) = admission
+            .remembered_session(session)
+            .and_then(|(journal, session)| journal.carried(session))
+        && let Some((_, number)) = carried.keys.iter().find(|(item, _)| *item == instance)
+    {
+        live.get_or_insert_default().key_number = Some(*number);
+    }
+    // The clock of a worn item runs in memory.
+    if views.equipped_slot(&key).is_some()
+        && let ItemKey::Instance(instance) = key
+        && let Some(left) = admission.worn_time_left(session, instance)
+    {
+        live.get_or_insert_default().remaining_ms = Some(left);
+    }
     let runtime = admission
         .root
         .without_holder_reservation(admission.runtime.lock())
@@ -521,12 +675,13 @@ pub async fn observe_look_item(
         definition: &definition,
         look_distance: distance,
     };
-    let mut ordinary = describe_observed_item(
+    let mut ordinary = describe_live_item(
         &runtime,
         admission.active_generation,
         views,
         target,
         Some(observed),
+        live.as_ref(),
     )
     .ok_or(unavailable)?;
     // Prove the same scope owner and actor before a durable text read and before replying.
@@ -1151,5 +1306,82 @@ pub fn revalidate_look_player(
             Ok(())
         }
         _ => Err(ItemLookRefusal::NotAvailable),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod live_item_tests {
+    use super::*;
+    use crate::durability::imbuement::StoredImbuement;
+
+    fn hat() -> ItemProfileRecord {
+        let document: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/items/definitions/starting-loadout-profiles.json"
+        ))
+        .unwrap();
+        let record = document["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| {
+                record["production_definition"]["production_key"] == "oteryn:item.tibia.i7992"
+            })
+            .unwrap();
+        serde_json::from_value(record.clone()).unwrap()
+    }
+
+    fn definition(key: &str) -> TypedDefinitionRef {
+        TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: "definition-r1".into(),
+        }
+    }
+
+    fn metadata() -> ItemMetadata {
+        ItemMetadata {
+            definition: definition("bag"),
+            quantity: 1,
+            tier: 1,
+            imbuements: vec![StoredImbuement {
+                slot: 1,
+                category: 0,
+                tier: 1,
+                remaining_ms: 60_000,
+            }],
+            contents: vec![(definition("bag"), 1), (definition("coin"), 50)],
+            charges: Some(3),
+            remaining_ms: None,
+        }
+    }
+
+    #[test]
+    fn the_metadata_snapshot_becomes_the_live_look_facts() {
+        let mut record = hat();
+        assert!(has_live_facts(&record, 7));
+        let live = live_item(&record, &metadata(), |_| Some(10));
+        assert_eq!(live.charges, Some(3));
+        let (family, _) = imbuement_description(1, 1).unwrap();
+        assert_eq!(
+            live.imbuements,
+            Some(vec![(1, format!("Basic {family}"), 60_000)])
+        );
+        assert_eq!(live.classification, Some((1, tier_description(&record, 1))));
+        assert_eq!(live.weight, None, "only a container weighs its contents");
+
+        record.semantics.container = serde_json::from_value(serde_json::json!({
+            "state": "KNOWN",
+            "value": { "capacity": { "state": "KNOWN", "value": 8 } }
+        }))
+        .unwrap();
+        let weight =
+            |of: fn(&TypedDefinitionRef) -> Option<u32>| live_item(&record, &metadata(), of).weight;
+        assert_eq!(weight(|_| Some(10)), Some(510));
+        assert_eq!(
+            weight(|item| (item.production_key == "bag").then_some(10)),
+            None,
+            "an unknown child weight keeps the container's own"
+        );
     }
 }

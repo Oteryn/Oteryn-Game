@@ -235,6 +235,7 @@ pub(super) fn grid(
     items: &[ItemEntry],
     capacity: usize,
     destination: Option<ItemMoveDestination>,
+    locked: bool,
     selection: Option<Slot>,
 ) {
     let grid = commands
@@ -262,7 +263,7 @@ pub(super) fn grid(
             }
             destination => destination,
         };
-        slot_node(
+        let cell = slot_node(
             commands,
             skins,
             grid,
@@ -275,6 +276,11 @@ pub(super) fn grid(
             selection,
             None,
         );
+        if locked {
+            commands
+                .entity(cell)
+                .try_insert(BorderColor::all(LOCKED_BORDER));
+        }
     }
     if location == Location::Inventory {
         // Empty wells are decorative until the server supplies a real container capacity.
@@ -507,6 +513,7 @@ pub(super) fn container(
     {
         entries.sort_by_key(|item| scene.container_flag(item.appearance_id) != Some(true));
     }
+    let locked = snapshot.containers.insertion_locked(view.container_handle);
     grid(
         commands,
         skins,
@@ -519,10 +526,11 @@ pub(super) fn container(
         &entries,
         usize::from(page.map_or(view.capacity, |page| page.page_size.min(view.capacity)))
             .max(entries.len()),
-        (!needs_refresh).then_some(ItemMoveDestination::Container(
+        (!needs_refresh && !locked).then_some(ItemMoveDestination::Container(
             view.container_handle,
             page.map(|page| u32::from(page.offset)),
         )),
+        locked,
         snapshot.selection,
     );
 }
@@ -560,6 +568,7 @@ pub(super) fn corpse(commands: &mut Commands, skins: &Skins, parent: Entity, sna
         &corpse.entries,
         corpse.entries.len(),
         None,
+        false,
         snapshot.selection,
     );
 }

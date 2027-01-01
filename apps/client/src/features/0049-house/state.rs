@@ -37,7 +37,15 @@ impl Panel {
             self.fields[4] = snapshot
                 .members
                 .iter()
-                .map(|id| {
+                .enumerate()
+                .map(|(index, id)| {
+                    if let Some(name) = snapshot
+                        .member_names
+                        .get(index)
+                        .filter(|name| !name.is_empty())
+                    {
+                        return name.clone();
+                    }
                     let mut text = String::with_capacity(36);
                     for (index, byte) in id.iter().enumerate() {
                         if [4, 6, 8, 10].contains(&index) {

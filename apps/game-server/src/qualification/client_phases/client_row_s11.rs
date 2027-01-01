@@ -17,7 +17,10 @@ use oteryn_protocol_oteryn::{
 /// the World's required capabilities, and the client inventory/capacity views.
 const S11_CAPABILITIES: &[u32] = &[4, 6, 9, 11, 12, 14, 15, 18, 21, 30, 498, 507, 508];
 
-pub(super) async fn connect_s11(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
+pub(super) async fn connect_s11(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<DevClientSession> {
     let client = connect_character_with_capabilities(clients, tag, 1, S11_CAPABILITIES).await?;
     if client.selected_capabilities() != S11_CAPABILITIES {
         return Err(format!(
@@ -98,9 +101,10 @@ async fn capture_catalogue(
         .map_err(|error| format!("S11 World catalogue decode: {error:?}"))?;
     let world = wire::WorldId::decode(&world)?;
     if entries
-            .iter()
-            .filter(|entry| entry.world == world && entry.world_type == catalogue::WorldType::Optional)
-            .count() != 1
+        .iter()
+        .filter(|entry| entry.world == world && entry.world_type == catalogue::WorldType::Optional)
+        .count()
+        != 1
     {
         return Err(format!(
             "S11 World catalogue status={status:?} code={code} entries={entries:?}"
@@ -419,6 +423,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_s11(clients, 0x40).await?;
     let query = wire::HighscoresQuery {
         world: None,
+        page_count: false,
         details: true,
         category: 1,
         vocation: 0,
@@ -433,7 +438,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable_items.len() > 10_000 {
         return Err("S11 durable inventory exceeded the qualification bound".into());
     }
-    let mut capacity = capacity_baseline(clients.characters[1], &mut connection, &client, &durable_items).await?;
+    let mut capacity = capacity_baseline(
+        clients.characters[1],
+        &mut connection,
+        &client,
+        &durable_items,
+    )
+    .await?;
     let (prior_snapshot, prior_time, prior_count) = sqlx::query_as::<_, (i64, i64, i32)>(
         "SELECT s.snapshot_id, s.computed_at_ms, s.row_count
          FROM game_world_highscore_heads h
@@ -479,7 +490,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if loyalty_rows.len() != 2
         || (loyalty_rows[0].rank, loyalty_rows[0].value) != (1, 73)
         || (loyalty_rows[1].rank, loyalty_rows[1].value) != (2, 41)
-        || loyalty_own != loyalty_rows[0] {
+        || loyalty_own != loyalty_rows[0]
+    {
         return Err(
             "S11 needs two distinct paid-Premium Loyalty standings through Platform ingestion"
                 .into(),
@@ -495,7 +507,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         await_publication(clients, i64::try_from(prior_snapshot)?).await?;
     drop(client);
     let mut client = connect_s11(clients, 0x42).await?;
-    let mut capacity = capacity_baseline(clients.characters[1], &mut connection, &client, &durable_items).await?;
+    let mut capacity = capacity_baseline(
+        clients.characters[1],
+        &mut connection,
+        &client,
+        &durable_items,
+    )
+    .await?;
     capture_catalogue(
         &mut client,
         &mut capacity,
@@ -549,6 +567,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "refused",
         wire::HighscoresQuery {
             world: None,
+            page_count: false,
             details: true,
             category: 18,
             ..query
@@ -567,7 +586,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &mut capacity,
             &format!("loyalty-category-{category}"),
             wire::HighscoresQuery { category, ..query },
-        ).await?;
+        )
+        .await?;
         require_mechanic_acceptance(status, "highscore-category-query")?;
         let reply = wire::decode_highscores_result(&bytes)
             .map_err(|error| format!("step=loyalty category={category} decode={error:?}"))?;
@@ -643,8 +663,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if relog_session == session || relog_session == before_session {
         return Err("S11 relog reused the original session".into());
     }
-    let mut capacity =
-        capacity_baseline(clients.characters[1], &mut connection, &rejoined, &durable_items).await?;
+    let mut capacity = capacity_baseline(
+        clients.characters[1],
+        &mut connection,
+        &rejoined,
+        &durable_items,
+    )
+    .await?;
     capture_catalogue(
         &mut rejoined,
         &mut capacity,
@@ -665,7 +690,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &mut capacity,
             &format!("relog-loyalty-category-{category}"),
             wire::HighscoresQuery { category, ..query },
-        ).await?;
+        )
+        .await?;
         require_mechanic_acceptance(status, "highscore-category-query")?;
         let reply = wire::decode_highscores_result(&bytes)
             .map_err(|error| format!("step=relog-loyalty category={category} decode={error:?}"))?;

@@ -100,6 +100,22 @@ impl CommandOutcome {
         }
     }
 }
+/// The cause of a refused offer of more than 100 items.
+const TOO_MANY_ITEMS: &str = "too_many_items";
+/// The cause of an offer to a partner near enough but out of sight.
+const SIGHT_BLOCKED: &str = "sight_blocked";
+
+/// The trade text of a refused offer (reference `game.cpp:5229-5237,5328-5331`).
+fn offer_refusal_text(outcome: &CommandOutcome, partner: &str) -> Option<String> {
+    match outcome.cause.as_str() {
+        TOO_MANY_ITEMS => Some("You can not trade more than 100 items.".to_owned()),
+        SIGHT_BLOCKED => Some("Creature is not reachable.".to_owned()),
+        _ if outcome.code == ResultCode::TooFar => {
+            Some(format!("{partner} tells you to move closer."))
+        }
+        _ => None,
+    }
+}
 impl From<ResultCode> for CommandOutcome {
     fn from(code: ResultCode) -> Self {
         Self {
@@ -116,6 +132,7 @@ impl From<Refusal> for CommandOutcome {
             cause: match reason {
                 Refusal::Rejected => "refusal_rejected",
                 Refusal::UnknownWeight => "refusal_unknown_weight",
+                Refusal::TooManyItems => TOO_MANY_ITEMS,
                 _ => "other",
             }
             .to_owned(),

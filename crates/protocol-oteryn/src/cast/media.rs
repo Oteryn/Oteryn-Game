@@ -160,6 +160,7 @@ impl PublicMedia {
                     2 => ChatSpeechMode::Whisper,
                     3 => ChatSpeechMode::Yell,
                     4 => ChatSpeechMode::MonsterSay,
+                    5 => ChatSpeechMode::MonsterYell,
                     _ => return Err(WireError::Malformed),
                 };
                 Self::Speech {

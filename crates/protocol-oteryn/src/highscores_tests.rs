@@ -26,6 +26,7 @@ fn row() -> HighscoreRow {
 fn page() -> HighscoresResult {
     HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: None,
         category: 1,
         snapshot_id: 300,
@@ -51,6 +52,7 @@ fn query_golden_vectors_and_semantic_defaults() {
             FIRST_QUERY,
             HighscoresQuery {
                 world: None,
+                page_count: false,
                 details: false,
                 category: 1,
                 vocation: 0,
@@ -62,6 +64,7 @@ fn query_golden_vectors_and_semantic_defaults() {
             NEXT_QUERY,
             HighscoresQuery {
                 world: None,
+                page_count: false,
                 details: false,
                 category: 10,
                 vocation: 5,
@@ -165,6 +168,7 @@ fn query_integer_ranges_do_not_narrow_opaque_tokens_or_unsupported_categories() 
             for (page, snapshot_id) in [(1, 0), (1, 1), (2, 300), (u32::MAX, u64::MAX)] {
                 let query = HighscoresQuery {
                     world: None,
+                    page_count: false,
                     details: false,
                     category,
                     vocation,
@@ -479,6 +483,7 @@ fn all_declared_field_bounds_fit_the_fnd02_parent() {
     };
     let result = HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: None,
         category: u32::MAX,
         snapshot_id: u64::MAX,
@@ -625,4 +630,22 @@ fn drome_allocated_categories_preserve_native_query_and_ranked_result_grammar() 
             result
         );
     }
+}
+
+#[test]
+fn page_count_is_optional_and_consistent_with_visible_rows() {
+    let query = decode_highscores_query(&[8, 1, 24, 1, 56, 1]).expect("opt-in");
+    assert!(query.page_count);
+    let mut result = page();
+    result.page = 1;
+    result.has_more = false;
+    result.rows = vec![row()];
+    result.own_page = None;
+    result.total_pages = Some(1);
+    let payload = encode_highscores_result(&result).expect("one page");
+    assert_eq!(decode_highscores_result(&payload).expect("decode"), result);
+    result.total_pages = Some(2);
+    assert!(encode_highscores_result(&result).is_err());
+    result.total_pages = Some(0);
+    assert!(encode_highscores_result(&result).is_err());
 }

@@ -148,7 +148,10 @@ pub fn dialog_text(content: &Content, row: usize) -> String {
         Content::Result(reply::Reply::Result(receipt)) => receipt_text(receipt),
         Content::Result(reply::Reply::History(rows)) => rows.get(row).map_or_else(
             || "No Forge operations recorded".into(),
-            |(ordinal, receipt)| format!("History #{ordinal}\n{}", receipt_text(receipt)),
+            |(ordinal, receipt, date)| {
+                let title = reply::history_title(*ordinal, date.as_deref());
+                format!("{title}\n{}", receipt_text(receipt))
+            },
         ),
     }
 }

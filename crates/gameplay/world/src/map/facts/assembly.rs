@@ -195,17 +195,17 @@ impl BundleFacts {
             }
         }
         Ok(Self {
-            palette,
+            palette: Arc::new(palette),
             movement_definitions,
             movement_solidities,
             movement_blocks,
             ids: unique,
-            placements: Vec::new(),
+            placements: Arc::default(),
             depot_towns: BTreeSet::new(),
-            map_source_items: BTreeMap::new(),
-            map_source_children: BTreeMap::new(),
+            map_source_items: Arc::default(),
+            map_source_children: Arc::default(),
             unsupported_source_containers: BTreeSet::new(),
-            houses: Vec::new(),
+            houses: Arc::default(),
             daily_variant_passages: BTreeSet::new(),
             house_doors: Vec::new(),
             doors: DoorBook::default(),
@@ -325,7 +325,7 @@ impl BundleFacts {
                 floor: sector.floor,
             };
             if tile.house != 0 {
-                self.houses.push((pos, tile.house));
+                Arc::make_mut(&mut self.houses).push((pos, tile.house));
             }
             self.capture_nested_sources(pos, tile);
             let top = tile.items.iter().filter(|item| item.depth == 0);
@@ -575,7 +575,7 @@ impl BundleFacts {
                     if let Some(town) = placement.attrs.depot {
                         self.depot_towns.insert(town);
                     }
-                    self.placements.push((key, placement));
+                    Arc::make_mut(&mut self.placements).push((key, placement));
                 }
             }
             if blocks {
@@ -586,11 +586,13 @@ impl BundleFacts {
 
     /// Orders the recorded placements and house tiles for lookup.
     pub fn finish(&mut self) {
-        self.placements.sort_unstable_by_key(|(key, _)| *key);
-        self.placements.shrink_to_fit();
-        self.houses.sort_unstable();
-        self.houses.dedup();
-        self.houses.shrink_to_fit();
+        let placements = Arc::make_mut(&mut self.placements);
+        placements.sort_unstable_by_key(|(key, _)| *key);
+        placements.shrink_to_fit();
+        let houses = Arc::make_mut(&mut self.houses);
+        houses.sort_unstable();
+        houses.dedup();
+        houses.shrink_to_fit();
         self.house_doors.sort_unstable();
         self.house_doors.shrink_to_fit();
         self.doors.finish();

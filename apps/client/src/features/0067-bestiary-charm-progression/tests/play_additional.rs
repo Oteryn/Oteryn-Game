@@ -43,6 +43,7 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                     };
                     let one = std::num::NonZeroU32::new(1).ok_or("index")?;
                     let mut reply = wire::CharmProgressionReply {
+                        totals: None,
                         outcome: wire::CharmProgressionOutcome::Query,
                         fee_gold: 0,
                         bestiary: vec![BestiaryRaceProgress {
@@ -69,7 +70,7 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                         &exchanges,
                         Intent::Query,
                         84,
-                        wire::encode_charm_progression_request(
+                        wire::encode_charm_progression_with_totals(
                             &wire::CharmProgressionAction::Query,
                         )
                         .checked()?,
@@ -130,7 +131,7 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                             &exchanges,
                             intent,
                             84,
-                            wire::encode_charm_progression_request(&action).checked()?,
+                            wire::encode_charm_progression_with_totals(&action).checked()?,
                             CommandStatus::Accepted,
                             wire::encode_charm_progression_reply(&reply).checked()?,
                         )
@@ -146,7 +147,7 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                         assert_eq!(link.charm_progression_panel().feedback, expected);
                     }
                     let intent = Intent::ResetAll;
-                    let payload = wire::encode_charm_progression_request(
+                    let payload = wire::encode_charm_progression_with_totals(
                         &wire::CharmProgressionAction::ResetAll,
                     )
                     .checked()?;
@@ -295,6 +296,7 @@ fn srx2_charm_consumers_server_reply_reaches_native_panel() -> Result<(), Error>
                         });
                     }
                     let reply = wire::CharmProgressionReply {
+                        totals: None,
                         outcome: wire::CharmProgressionOutcome::Query,
                         fee_gold: 0,
                         bestiary: vec![],
@@ -325,7 +327,7 @@ fn srx2_charm_consumers_server_reply_reaches_native_panel() -> Result<(), Error>
                         &exchanges,
                         Intent::Query,
                         84,
-                        wire::encode_charm_progression_request(
+                        wire::encode_charm_progression_with_totals(
                             &wire::CharmProgressionAction::Query,
                         )
                         .checked()?,

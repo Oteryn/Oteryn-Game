@@ -138,7 +138,10 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                     .id();
                 commands.entity(cell).add_child(icon);
             } else if let Some(effect) = &row.slots[index - 1].1 {
-                let (label, color) = duration(effect.minutes);
+                let (mut label, color) = duration(effect.minutes);
+                if let Some(seconds) = effect.final_seconds {
+                    label = format!("{seconds}s");
+                }
                 let timer = commands
                     .spawn(source::text(label, source::font(skins.font.clone(), false)))
                     .try_insert(TextColor(color))

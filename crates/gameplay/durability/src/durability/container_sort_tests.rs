@@ -16,6 +16,7 @@ fn entry(id: u8, name: &str, weight: u64, quantity: u32, expiry: Option<i64>, ba
         name: name.into(),
         weight,
         expiry,
+        charges: None,
     }
 }
 #[test]
@@ -37,6 +38,7 @@ fn container_sort_each_key_both_directions_bags_first_and_ties() {
                 view: 0,
                 key,
                 descending,
+                containers_first: true,
                 recursive: false,
             };
             let mut sorted: Vec<_> = entries.iter().collect();
@@ -65,6 +67,7 @@ fn container_sort_each_key_both_directions_bags_first_and_ties() {
                     view: 0,
                     key: SortKey::Name,
                     descending,
+                    containers_first: true,
                     recursive: false
                 }
             )
@@ -75,6 +78,7 @@ fn container_sort_each_key_both_directions_bags_first_and_ties() {
                 view: 0,
                 key,
                 descending,
+                containers_first: true,
                 recursive: false,
             };
             assert!(compare(&a, &b, r).is_lt());
@@ -107,6 +111,7 @@ fn container_sort_recursive_permutations_conserve_every_parent_and_ordinal()
                     view: 0,
                     key,
                     descending,
+                    containers_first: true,
                     recursive,
                 };
                 let p = permutation(&entries, [0; 16], r);
@@ -166,4 +171,44 @@ fn slotted_move_reads_newest_numeric_ordinal_first() -> Result<(), Box<dyn std::
             assert_eq!(ordinals, ["10", "9"]);
             Ok(())
         })
+}
+
+#[test]
+fn charge_sort_and_container_preference_are_independent() {
+    let bag = entry(1, "bag", 0, 1, None, true);
+    let mut low = entry(2, "z", 0, 1, None, false);
+    let mut high = entry(3, "a", 0, 1, None, false);
+    low.charges = Some(1);
+    high.charges = Some(7);
+    let request = Request {
+        view: 0,
+        key: SortKey::Charges,
+        descending: true,
+        recursive: false,
+        containers_first: false,
+    };
+    assert!(compare(&high, &low, request).is_lt());
+    assert!(compare(&low, &bag, request).is_lt());
+    assert!(
+        compare(
+            &low,
+            &high,
+            Request {
+                descending: false,
+                ..request
+            }
+        )
+        .is_lt()
+    );
+    assert!(
+        compare(
+            &low,
+            &bag,
+            Request {
+                containers_first: true,
+                ..request
+            }
+        )
+        .is_gt()
+    );
 }

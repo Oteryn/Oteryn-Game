@@ -82,7 +82,16 @@ pub struct Artwork {
     pub looks: [u32; 2],
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductDetails {
+    pub description: String,
+    pub restrictions: Vec<String>,
+    /// Addresses only the quoted coin payment. A different tender may be available.
+    pub coin_shortfall: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Product {
+    pub details: Option<ProductDetails>,
     pub category: String,
     pub revision: String,
     pub offer: StoreOffer,
@@ -146,10 +155,17 @@ impl<'a> Reader<'a> {
 }
 impl Query {
     pub fn encode(&self) -> Result<Vec<u8>, StoreWireError> {
+        self.encode_version(true)
+    }
+    /// Keep the catalogue cursor independent of the requested presentation.
+    pub fn encode_legacy(&self) -> Result<Vec<u8>, StoreWireError> {
+        self.encode_version(false)
+    }
+    fn encode_version(&self, detailed: bool) -> Result<Vec<u8>, StoreWireError> {
         if !valid_key(&self.category) || self.sort > 4 {
             return Err(StoreWireError::Malformed);
         }
-        let mut b = b"SBQ1".to_vec();
+        let mut b = if detailed { b"SBQ2" } else { b"SBQ1" }.to_vec();
         string(&mut b, &self.category, 128)?;
         string(&mut b, &self.search, 128)?;
         b.push(self.sort);
@@ -161,7 +177,7 @@ impl Query {
             return Err(StoreWireError::LimitExceeded);
         }
         let mut r = Reader { bytes, at: 0 };
-        if r.take::<4>()? != *b"SBQ1" {
+        if !matches!(&r.take::<4>()?, b"SBQ1" | b"SBQ2") {
             return Err(StoreWireError::Malformed);
         }
         let q = Self {
@@ -184,7 +200,11 @@ impl Page {
         {
             return Err(StoreWireError::LimitExceeded);
         }
-        let mut b = b"SBR1".to_vec();
+        let detailed = self
+            .products
+            .iter()
+            .any(|product| product.details.is_some());
+        let mut b = if detailed { b"SBR2" } else { b"SBR1" }.to_vec();
         b.extend(self.total.to_le_bytes());
         b.extend(self.transferable.to_le_bytes());
         b.push(u8::from(self.transferable_known));
@@ -225,6 +245,24 @@ impl Page {
             for look in p.artwork.looks {
                 b.extend(look.to_le_bytes());
             }
+            if detailed {
+                let info = p.details.as_ref().ok_or(StoreWireError::Malformed)?;
+                if info.description.trim().is_empty()
+                    || info.restrictions.len() > 8
+                    || info.coin_shortfall != p.offer.price.saturating_sub(self.total)
+                {
+                    return Err(StoreWireError::Malformed);
+                }
+                string(&mut b, &info.description, 256)?;
+                b.push(info.restrictions.len() as u8);
+                for (i, tag) in info.restrictions.iter().enumerate() {
+                    if tag.trim().is_empty() || info.restrictions[..i].contains(tag) {
+                        return Err(StoreWireError::Malformed);
+                    }
+                    string(&mut b, tag, 96)?;
+                }
+                b.extend(info.coin_shortfall.to_le_bytes());
+            }
         }
         string(&mut b, &self.next, 128)?;
         if b.len() > MAX_STORE_RESULT_BYTES {
@@ -237,9 +275,11 @@ impl Page {
             return Err(StoreWireError::LimitExceeded);
         }
         let mut r = Reader { bytes, at: 0 };
-        if r.take::<4>()? != *b"SBR1" {
-            return Err(StoreWireError::Malformed);
-        }
+        let detailed = match &r.take::<4>()? {
+            b"SBR1" => false,
+            b"SBR2" => true,
+            _ => return Err(StoreWireError::Malformed),
+        };
         let total = u64::from_le_bytes(r.take()?);
         let transferable = u64::from_le_bytes(r.take()?);
         let known = r.take::<1>()?[0];
@@ -277,7 +317,23 @@ impl Page {
                 kind: r.take::<1>()?[0],
                 looks: [u32::from_le_bytes(r.take()?), u32::from_le_bytes(r.take()?)],
             };
+            let details = if detailed {
+                let description = r.text()?;
+                let count = r.take::<1>()?[0];
+                if count > 8 {
+                    return Err(StoreWireError::LimitExceeded);
+                }
+                let restrictions = (0..count).map(|_| r.text()).collect::<Result<_, _>>()?;
+                Some(ProductDetails {
+                    description,
+                    restrictions,
+                    coin_shortfall: u64::from_le_bytes(r.take()?),
+                })
+            } else {
+                None
+            };
             products.push(Product {
+                details,
                 category,
                 revision: quote.catalog_revision,
                 offer: quote.offers.remove(0),

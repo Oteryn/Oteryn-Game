@@ -188,7 +188,7 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
             wire::StorePurchaseCode::StaleQuote,
         );
         let history_request = || {
-            wire::encode_history_request(&wire::StoreHistoryRequest {
+            wire::encode_purchase_history_request(&wire::StoreHistoryRequest {
                 page_cursor: String::new(),
             })
             .map(|payload| (wire::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE, payload))
@@ -198,6 +198,7 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
         assert_eq!(values[0].0, CommandStatus::Accepted);
         let page = wire::decode_history_page(&values[0].1).map_err(debug)?;
         assert_eq!(page.entries.len(), 2);
+        assert_eq!(page.total_pages, Some(1));
         assert_eq!(
             page.entries[0].order_id,
             purchase_63.order_id.ok_or("order 63")?

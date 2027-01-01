@@ -47,6 +47,7 @@ fn shop(outbox: &Outbox, goods: &[(&str, u32, NpcTradeSide, u32)]) -> TestResult
         details: goods
             .iter()
             .map(|(name, ..)| NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: (*name).to_owned(),
                 maximum_quantity: SALE_LIMIT,
                 packed: None,

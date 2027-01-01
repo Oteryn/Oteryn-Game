@@ -1239,7 +1239,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     !requirements_met(&record.semantics.use_requirements, state.character_facts())
                 })
             {
-                return Err(UseDisposition::RequirementNotMet);
+                return cues::unmet(&self.states.chat, &runtime, (actor, session), item);
             }
             // Crystal checks fullness only when the actor already has an active food condition.
             if let Some(Effect::Food { seconds, .. }) = effect
