@@ -11,7 +11,7 @@ use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Result<T = ()> = std::result::Result<T, Error>;
 const DEADLINE: Duration = Duration::from_secs(5);
-const FIRST_LOYALTY_QUERY: &[u8] = &[0x08, 13, 0x18, 1, 0x30, 1];
+const FIRST_LOYALTY_QUERY: &[u8] = &[0x08, 13, 0x18, 1, 0x30, 1, 0x38, 1];
 
 fn id(tag: u8) -> [u8; 16] {
     [

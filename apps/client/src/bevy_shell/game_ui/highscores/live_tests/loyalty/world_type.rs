@@ -63,7 +63,7 @@ async fn typed_peer(
             }
         );
         if sequence == 4 && filter == WorldType::Optional {
-            assert_eq!(command.payload, &[1, 0x08, 13, 0x18, 1, 0x30, 1]);
+            assert_eq!(command.payload, &[1, 0x08, 13, 0x18, 1, 0x30, 1, 0x38, 1]);
         }
 
         let rows = match (category, world) {

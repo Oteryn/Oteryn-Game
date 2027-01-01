@@ -115,7 +115,7 @@ impl Stepper for HighscoresPeer {
                 });
             }
             assert_eq!(command.command_type, 6245);
-            assert_eq!(command.payload, [0, 0x08, 1, 0x18, 1, 0x30, 1]);
+            assert_eq!(command.payload, [0, 0x08, 1, 0x18, 1, 0x30, 1, 0x38, 1]);
             let (query, kind) = catalogue::decode_query(&command.payload)
                 .map_err(|_| SessionError::SessionUnusable)?;
             assert_eq!(kind, None);
@@ -627,6 +627,15 @@ fn loyalty_v1_retains_old_query_bytes() -> Result<(), String> {
         return Err("missing Loyalty command".into());
     };
     assert_eq!((command.capability, command.kind), (9, 14));
-    assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1]);
+    assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1, 0x38, 1]);
+    // The panel opts into page counts. Older callers omit field 7.
+    let mut query =
+        wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert!(query.page_count);
+    query.page_count = false;
+    assert_eq!(
+        wire::encode_highscores_query(query).map_err(|e| format!("{e:?}"))?,
+        [0x08, 13, 0x18, 1, 0x30, 1]
+    );
     Ok(())
 }

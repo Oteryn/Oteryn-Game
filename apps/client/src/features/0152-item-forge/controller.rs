@@ -3,7 +3,9 @@
 use crate::combat_input::PlayCommand;
 #[cfg(any(bevy_shell, test))]
 use crate::play::mailbox::Mailbox;
-use oteryn_client_runtime::{cui3::item_forge::Operation, forge_preview as wire};
+use oteryn_client_runtime::cui3::item_forge::Operation;
+#[cfg(any(bevy_shell, test))]
+use oteryn_client_runtime::forge_preview as wire;
 #[cfg(any(bevy_shell, test))]
 use tokio::sync::mpsc::UnboundedSender;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
