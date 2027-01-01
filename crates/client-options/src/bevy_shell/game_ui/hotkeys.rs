@@ -1,5 +1,6 @@
 //! Hotkey editor over the existing scoped preference draft and dispatcher.
 use super::super::{owner::HostOwner, ui::Skins};
+use crate::bevy_shell::ui::sheet;
 use crate::play::{CustomAction, ObjectTarget, ReferencePreferences};
 use bevy::{
     prelude::*,
@@ -144,12 +145,14 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 picking: false,
                 map_pick: false,
             },
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.editor",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(root);
@@ -158,25 +161,29 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         .spawn((
             Listing,
             bevy::ui_widgets::ScrollArea,
-            Node {
-                height: px(125.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.listing",
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(listing);
     let objects = commands
         .spawn((
             Objects,
-            Node {
-                display: Display::None,
-                height: px(100.),
-                overflow: Overflow::scroll_y(),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.objects",
+                Node {
+                    display: Display::None,
+                    overflow: Overflow::scroll_y(),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             bevy::ui_widgets::ScrollArea,
         ))
         .id();
@@ -200,11 +207,13 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 TextColor(source::TEXT_COLOR),
                 bevy::text::TextCursorStyle::default(),
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                Node {
-                    width: percent(100.),
-                    height: px(24.),
-                    ..default()
-                },
+                sheet::styled(
+                    "hotkeys.field",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
             ))
             .id();
@@ -213,23 +222,26 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
     let caption = label(commands, root, skins, "");
     commands.entity(caption).try_insert(Caption);
     let modes = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(4.),
-            row_gap: px(2.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "hotkeys.modes",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(root).add_child(modes);
     for (mode, title) in MODES.into_iter().enumerate() {
         button(commands, modes, skins, title, Control::Mode(mode));
     }
     let bar = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(4.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "hotkeys.toolbar",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(root).add_child(bar);
     for (text, control) in [

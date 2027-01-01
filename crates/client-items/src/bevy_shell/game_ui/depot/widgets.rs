@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::play::PlayLink;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
@@ -52,20 +53,16 @@ impl Widgets<'_, '_, '_> {
             .spawn((
                 crate::bevy_shell::window_drag::DraggableDialog,
                 source::frame(self.skins.frame.clone(), [4., 17., 4., 4.]),
-                Node {
-                    width: px(640.),
-                    max_width: percent(95.),
-                    max_height: percent(95.),
-                    padding: UiRect {
-                        top: px(24.),
-                        left: px(12.),
-                        right: px(12.),
-                        bottom: px(12.),
+                sheet::styled(
+                    "depot.panel",
+                    Node {
+                        width: px(640.),
+                        max_width: percent(95.),
+                        max_height: percent(95.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(6.),
-                    ..default()
-                },
+                ),
             ))
             .id();
         self.commands.entity(overlay).add_child(root);
@@ -119,12 +116,7 @@ impl Widgets<'_, '_, '_> {
                     bevy::text::TextCursorStyle::default(),
                     bevy::input_focus::tab_navigation::TabIndex(0),
                     source::frame(self.skins.inset.clone(), [1.; 4]),
-                    Node {
-                        width: px(90.),
-                        height: px(26.),
-                        padding: px(4.).all(),
-                        ..default()
-                    },
+                    sheet::styled("depot.town", Node::default()),
                 ))
                 .id();
             self.commands.entity(routing).add_child(field);
@@ -323,17 +315,17 @@ impl Widgets<'_, '_, '_> {
             kind,
             Kind::Request(Intent::Withdraw(_) | Intent::Deposit(_))
         ) {
-            button.try_insert(Node {
-                width: percent(100.),
-                min_height: px(36.),
-                height: Val::Auto,
-                flex_shrink: 0.,
-                padding: px(4.).horizontal(),
-                column_gap: px(6.),
-                justify_content: JustifyContent::FlexStart,
-                align_items: AlignItems::Center,
-                ..default()
-            });
+            button.try_insert(sheet::styled(
+                "depot.row",
+                Node {
+                    width: percent(100.),
+                    height: Val::Auto,
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::FlexStart,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ));
         }
         let entity = button.observe(activate).id();
         let text = self
@@ -347,11 +339,13 @@ impl Widgets<'_, '_, '_> {
     fn line(&mut self, parent: Entity) -> Entity {
         let entity = self
             .commands
-            .spawn(Node {
-                column_gap: px(4.),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "depot.line",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ))
             .id();
         self.commands.entity(parent).add_child(entity);
         entity
@@ -366,14 +360,14 @@ impl Widgets<'_, '_, '_> {
                 Scroll(area),
                 ScrollPosition(offset),
                 ScrollArea,
-                Node {
-                    height: px(150.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(3.),
-                    ..default()
-                },
+                sheet::styled(
+                    "depot.list",
+                    Node {
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         self.commands.entity(parent).add_child(entity);

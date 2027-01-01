@@ -1,6 +1,7 @@
 //! The search and the three selectors above the stash as `game_stash.lua` keeps them: the search
 //! starts 150 ms after the last change, a chosen option at once.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::{Button, ScrollArea};
 use oteryn_client_ui::stash::Sort;
 use std::time::Duration;
@@ -203,15 +204,16 @@ pub fn open(
         .spawn((
             ScrollArea,
             ZIndex(1),
-            BackgroundColor(Color::srgb_u8(34, 34, 34)),
-            Node {
-                width: percent(100.),
-                max_height: px(396.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                padding: px(2.).all(),
-                ..default()
-            },
+            sheet::background("stash.filter_menu"),
+            sheet::styled(
+                "stash.filter_menu",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(popup).add_children(&[outside, list]);

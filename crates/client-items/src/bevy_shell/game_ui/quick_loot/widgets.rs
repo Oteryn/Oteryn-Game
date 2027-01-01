@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 mod destinations;
 mod lists;
 mod pick;
@@ -126,21 +127,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(super::super::otui::QUICKLOOT[0]),
-                height: px(super::super::otui::QUICKLOOT[1]),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(36.),
-                    bottom: px(16.),
+            sheet::styled(
+                "quick_loot.panel",
+                Node {
+                    width: px(super::super::otui::QUICKLOOT[0]),
+                    height: px(super::super::otui::QUICKLOOT[1]),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(panel);
@@ -169,26 +166,28 @@ pub(super) fn render(
         commands.entity(content).despawn();
     }
     let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "quick_loot.content",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(widgets.panel).add_child(content);
     widgets.content = Some(content);
     let body = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            column_gap: px(4.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "quick_loot.body",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(content).add_child(body);
     let left = pane(
@@ -236,19 +235,18 @@ pub(super) fn render(
             ChildOf(middle),
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("quick_loot", 1),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                overflow: Overflow::scroll_y(),
-                padding: px(5.).all(),
-                border: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(27, 27, 27)),
+            sheet::styled(
+                "quick_loot.page",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
+            sheet::border_color("quick_loot.page"),
         ))
         .id();
     search::spawn(commands, skins, right, typed);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 pub(super) fn caption(binding: &PreferenceBinding) -> String {
     if polish() {
@@ -171,13 +172,15 @@ pub(super) fn caption(binding: &PreferenceBinding) -> String {
 fn row(commands: &mut Commands, parent: Entity, fill: Color) -> Entity {
     commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(21.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(fill),
             ChildOf(parent),
         ))
@@ -228,14 +231,15 @@ pub(super) fn build(
     let panel = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(213.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(2.)),
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.table",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -254,14 +258,16 @@ pub(super) fn build(
     let list = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "hotkeys.rows",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();

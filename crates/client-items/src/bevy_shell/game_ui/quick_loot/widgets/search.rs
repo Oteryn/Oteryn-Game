@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::{EditableText, TextCursorStyle},
@@ -30,24 +31,22 @@ fn field(text: &str) -> EditableText {
 pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity, typed: &Typed) {
     let line = row_node(commands, parent);
     commands.entity(line).try_insert((
-        Node {
-            width: percent(100.),
-            height: px(22.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            column_gap: px(3.),
-            border: px(1.).all(),
-            padding: UiRect::left(px(3.)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb_u8(23, 23, 23)),
-        BackgroundColor(Color::srgb_u8(59, 59, 59)),
+        sheet::styled(
+            "quick_loot.search_box",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
+        sheet::border_color("quick_loot.search_box"),
+        sheet::background("quick_loot.search_box"),
     ));
     text(commands, skins, line, if pl() { "Szukaj" } else { "Find" });
     let input = commands
         .spawn((
             Search,
-            Name::new("quick_loot.search"),
             TextInput,
             field(&typed.text),
             TabIndex(0),
@@ -55,14 +54,14 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity, type
             TextColor(source::TEXT_COLOR),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
-            Node {
-                height: px(20.),
-                flex_basis: px(0.),
-                flex_grow: 1.,
-                min_width: px(0.),
-                padding: px(3.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.search",
+                Node {
+                    flex_basis: px(0.),
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if typed.focused {
