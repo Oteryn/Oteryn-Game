@@ -1,17 +1,25 @@
 //! The items that the Drop Tracker follows; the right button on one takes it, or all, out.
 use super::*;
 use crate::bevy_shell::{
-    game_ui::hud_panes::context_menu,
+    game_ui::{
+        hud_panes::context_menu,
+        item_facts, portraits,
+        shared::{grouped, title},
+        species::SPECIES,
+    },
     gameplay_dialogs::popup::{Item, context_caption as caption},
+    hints::Hint,
+    text_messages::loot,
     ui::window_layout::ContentMenu,
 };
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
+use oteryn_client_ui::analyser::tracking::{self, Followed};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Component)]
 pub(super) struct List {
     generation: u64,
-    rows: Vec<(u32, String)>,
+    rows: Vec<Followed>,
 }
 
 /// One followed item, by its number.
@@ -55,45 +63,105 @@ pub(super) fn project(
             continue;
         }
         let panel = play.link.analyser_panel();
-        let loot = panel
-            .reports
-            .get(Tool::LootTracker.key())
-            .map_or(&panel.loot, |report| &report.loot);
-        let rows: Vec<_> = panel
-            .loot_tracked
-            .iter()
-            .map(|item| {
-                let name = panel
-                    .item_info
-                    .get(item)
-                    .map_or_else(|| format!("#{item}"), |info| info.name.clone());
-                let count = loot.get(item).map_or(0, |row| row.count);
-                (*item, format!("{name}: {count}"))
-            })
-            .collect();
+        let rows = tracking::followed(&panel, panel.clock.elapsed());
         if list.rows == rows {
             continue;
         }
         commands.entity(entity).despawn_children();
-        for (item, label) in &rows {
-            // The whole row takes the click: a text node takes it only on its letters.
-            let row = commands
-                .spawn((
-                    Row(*item),
-                    Name::new(format!("Tracked item {item}")),
-                    ContentMenu,
-                    Node {
-                        width: percent(100.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                    children![source::text(label, source::font(skins.font.clone(), false))],
-                ))
-                .observe(open)
-                .id();
-            commands.entity(entity).add_child(row);
+        for item in &rows {
+            row(&mut commands, entity, &skins, item);
         }
         list.rows = rows;
+    }
+}
+
+/// The picture of the item, its name in the colour of its value and how many dropped; below
+/// them the creatures that left it a moment ago (`DropTrackerAnalyser:updateWindow`).
+fn row(commands: &mut Commands, list: Entity, skins: &Skins, item: &Followed) {
+    let column = Node {
+        flex_direction: FlexDirection::Column,
+        min_width: px(0.),
+        ..default()
+    };
+    // The whole row takes the click: a text node takes it only on its letters.
+    let row = commands
+        .spawn((
+            ChildOf(list),
+            Row(item.item),
+            Name::new(format!("Tracked item {}", item.item)),
+            Hint(item.name.clone()),
+            ContentMenu,
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                margin: UiRect::bottom(px(3.)),
+                overflow: Overflow::clip(),
+                ..column.clone()
+            },
+        ))
+        .observe(open)
+        .id();
+    let head = commands
+        .spawn((
+            ChildOf(row),
+            Pickable::IGNORE,
+            Node {
+                min_height: px(32.),
+                column_gap: px(4.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .id();
+    if let Some(appearance) = crate::play::PlayLink::definition_appearance(item.item) {
+        item_facts::picture(commands, head, appearance, 1, false);
+    }
+    let words = commands
+        .spawn((ChildOf(head), Pickable::IGNORE, column))
+        .id();
+    let text = |commands: &mut Commands, parent: Entity, value: String, colour: Color| {
+        commands
+            .spawn(source::text(value, source::font(skins.font.clone(), false)))
+            .try_insert((TextColor(colour), ChildOf(parent)));
+    };
+    text(
+        commands,
+        words,
+        title(&item.name),
+        loot::colour(item.value.unwrap_or_default()),
+    );
+    let plain = Color::srgb_u8(198, 198, 198);
+    text(
+        commands,
+        words,
+        lfmt!("Loot drops: {}", grouped(item.count)),
+        plain,
+    );
+    for (name, count) in &item.monsters {
+        let line = commands
+            .spawn((
+                ChildOf(row),
+                Pickable::IGNORE,
+                Node {
+                    padding: UiRect::left(px(8.)),
+                    column_gap: px(3.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
+            .id();
+        text(
+            commands,
+            line,
+            format!("{} ({})", title(name), grouped(*count)),
+            plain,
+        );
+        if let Some(known) = SPECIES
+            .iter()
+            .find(|known| known.name.eq_ignore_ascii_case(name))
+        {
+            portraits::attach_sized(commands, line, known.key, 16.);
+        }
     }
 }
 

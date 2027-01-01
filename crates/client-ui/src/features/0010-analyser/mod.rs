@@ -46,7 +46,7 @@ pub enum PriceSource {
     Own,
 }
 
-pub use view::{panel_text, session_text, session_text_at};
+pub use view::{DamageSource, damage_sources, panel_text, session_text, session_text_at};
 #[cfg(test)]
 #[path = "tests/measurements.rs"]
 mod measurement_tests;

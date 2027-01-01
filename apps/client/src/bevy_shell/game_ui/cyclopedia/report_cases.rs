@@ -407,23 +407,8 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
         async |app, outbox| {
             rendered(app, "Level: 42").await?;
             open_blessings(app).await?;
-            rendered(app, "Store copies: 2").await?;
-            // The count is rendered into the actual HUD details opened by the Ankh action.
-            let ankh = app
-                .world_mut()
-                .query::<(Entity, &Text)>()
-                .iter(app.world())
-                .find_map(|(entity, text)| (text.0 == "Ankh — blessing details").then_some(entity))
-                .ok_or("Ankh details control absent")?;
-            app.world_mut().trigger(Activate { entity: ankh });
-            app.update();
-            assert!(
-                app.world_mut()
-                    .query::<(&Text, &Node)>()
-                    .iter(app.world())
-                    .any(|(text, node)| node.display == Display::Flex
-                        && text.0.contains("Store copies: 2"))
-            );
+            // One held and two bought in the Store.
+            rendered(app, "1 (2)").await?;
             respawn(outbox, Some(id(7)));
             death_text(app, "Experience lost: 1234").await?;
             assert!(death_report(app).is_some_and(|text| text.contains("PvP")));

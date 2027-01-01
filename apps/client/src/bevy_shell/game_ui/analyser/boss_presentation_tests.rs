@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::portraits::Portrait;
 
 #[test]
 fn cooldown_tracker_resolves_catalogue_names_in_native_rows() -> TestResult {
@@ -33,6 +34,17 @@ fn cooldown_tracker_resolves_catalogue_names_in_native_rows() -> TestResult {
     let rows = bosses(&mut app);
     assert!(rows.contains(&ready("Catalogue Champion")), "{rows:?}");
     assert!(rows.contains(&ready("Unknown Champion")), "{rows:?}");
+    // Only the boss of the loaded list has a creature to show.
+    let world = app.world_mut();
+    let portraits: Vec<_> = world
+        .query::<(&Portrait, &ChildOf)>()
+        .iter(world)
+        .filter_map(|(portrait, row)| {
+            let link = world.get::<boss_rows::BossLink>(row.parent())?;
+            Some((link.1.clone(), portrait.look))
+        })
+        .collect();
+    assert_eq!(portraits, [("oteryn:boss.known".to_owned(), 1)]);
     assert!(!report(&mut app)?.contains("Catalogue Champion"));
     click_caption(&mut app, "Catalogue Champion")?;
     let owner = app.world().non_send::<HostOwner>();

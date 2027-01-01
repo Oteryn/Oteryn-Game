@@ -1,18 +1,19 @@
 //! The blessings of the inventory widget opened by the player's mouse over a real session.
 use super::super::{BLESSINGS, source::DISABLED_TEXT_COLOR};
 use crate::bevy_shell::{
-    click_harness::{
-        SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
-    },
+    click_harness::{SIZES, TestResult, options_page::named, scenario},
     game_ui::{
         art::ArtSlot,
-        live_client_tests::batch17_script::{Answer, Played, fault},
+        live_client_tests::{
+            batch17_script::{Answer, Played, fault},
+            layout::place,
+        },
     },
 };
 use bevy::prelude::*;
 use oteryn_client_runtime::cyclopedia_character::{StoreSummary, TabView};
 
-const ANKH: &str = "Ankh — blessing details";
+const HISTORY: &str = "blessings.history.toggle";
 const CHARACTER_TAB: u32 = 388;
 /// The tab that carries the blessings: tab 6 of the own character, first page of twenty rows.
 const STORE_SUMMARY: [u8; 4] = [6, 0, 0, 20];
@@ -91,7 +92,7 @@ fn icon(app: &mut App, key: &str) -> Option<(String, Color)> {
 }
 
 #[test]
-fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
+fn a_held_blessing_is_lit_and_the_history_opens_in_its_place() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut refused = false;
@@ -103,7 +104,7 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
             // The window tells the refusal in the place of the blessings.
             played
                 .client
-                .reach(ANKH, |app| button_captioned(app, ANKH))?;
+                .shown("the History button", |app| named(app, HISTORY))?;
             played.texts("the refusal", |texts| {
                 texts
                     .iter()
@@ -118,15 +119,8 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
             toggle(&mut played)?;
             toggle(&mut played)?;
             blessings_asked(&mut played)?;
-            played.press(ANKH)?;
-            played.texts("the owned blessings", |texts| {
-                texts.iter().any(|text| {
-                    BLESSINGS.iter().all(|(_, _, name)| {
-                        let owned = HELD.iter().any(|(_, held)| held == name);
-                        let state = if owned { "owned" } else { "missing" };
-                        text.contains(&format!("{name}: {state}"))
-                    })
-                })
+            played.client.wait("the owned blessings", |app| {
+                icon(app, "oteryn:blessing.twist_of_fate").is_some()
             })?;
             for (key, short, _) in BLESSINGS.iter() {
                 let key = format!("oteryn:blessing.{key}");
@@ -137,6 +131,21 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
                 assert_eq!(text, format!("{sign} {short}"));
                 assert_eq!(colour != DISABLED_TEXT_COLOR, held, "{key} is {colour:?}");
             }
+            // The history takes the place of the blessings until the player goes back.
+            let twist = |app: &mut App| {
+                named(app, "oteryn:blessing.twist_of_fate")
+                    .and_then(|icon| place(app.world(), icon))
+                    .is_some_and(|place| place.width() > 0.)
+            };
+            played.client.click("History", |app| named(app, HISTORY))?;
+            played.texts("the history without an event", |texts| {
+                texts
+                    .iter()
+                    .any(|text| text.contains("has not sent the history"))
+            })?;
+            played.client.wait("no blessings", |app| !twist(app))?;
+            played.client.click("Back", |app| named(app, HISTORY))?;
+            played.client.wait("the blessings again", twist)?;
         }
         Ok(())
     })

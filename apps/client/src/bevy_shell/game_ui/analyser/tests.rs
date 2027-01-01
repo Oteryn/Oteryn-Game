@@ -320,7 +320,7 @@ fn analyser_live_damage_sources() -> TestResult {
     })]);
     app.update();
     let text = report(&mut app)?;
-    assert!(text.contains("Creature race #42: 120"));
+    assert!(text.ends_with("Sources"), "{text}");
     assert!(text.contains("Fire: 120"));
     assert!(text.contains("Damage received: 120"));
     // Select through the retained owner while the modal fences the background selector.
@@ -636,6 +636,8 @@ mod batch24_cooldown;
 mod menu_clicks;
 #[path = "remembered_tests.rs"]
 mod remembered;
+#[path = "row_tests.rs"]
+mod rows;
 
 #[path = "boss_presentation_tests.rs"]
 mod boss_presentation;

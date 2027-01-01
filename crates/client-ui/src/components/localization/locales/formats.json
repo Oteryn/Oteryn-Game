@@ -464,5 +464,14 @@
  "You need at least {} lesser fragments to enhance mods of this quality.",
  "You need at least {} greater fragments to enhance mods of this quality.",
  "Proficiency progress: {} / {}\n{} XP to the next level",
- "Last updated {} h ago"
+ "Last updated {} h ago",
+ "Loot drops: {}",
+ "Loot: {}\nSupplies: {}\nBalance: {}",
+ "Received: {}",
+ "Lost on death: {}",
+ "Active blessings:\n{}",
+ "Death by a creature: you lose {} experience points, {}% less thanks to blessings and promotion.",
+ "Death by a creature: {}% chance to lose your container, {}% for each worn item.",
+ "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.",
+ "Skill and magic progress is protected in {}%."
 ]

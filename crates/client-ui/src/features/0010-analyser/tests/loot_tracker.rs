@@ -801,3 +801,53 @@ fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()
     assert!(panel.pending_drop_groups.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_followed_item_names_the_creatures_for_a_minute_and_keeps_its_count() -> Result<(), &'static str>
+{
+    use oteryn_client_runtime::analyser::{AnalyserItemCount, ItemInfo};
+    let mut panel = Panel {
+        selected: true,
+        ..Default::default()
+    };
+    panel.item_info.insert(
+        6,
+        ItemInfo {
+            item_type: 6,
+            name: "Bandage".into(),
+            coin_worth: 0,
+        },
+    );
+    panel.drop_race_names.insert(81, "Troll".into());
+    std::sync::Arc::make_mut(&mut panel.loot_prices).insert(6, 1_500);
+    assert!(super::tracking::select_confirmed(&mut panel, 6, true));
+    for second in [10, 20] {
+        apply_at(
+            &mut panel,
+            &[AnalyserFact::KillLoot {
+                race: std::num::NonZeroU32::new(81),
+                corpse_items: vec![AnalyserItemCount {
+                    item_type: std::num::NonZeroU32::new(6).ok_or("item")?,
+                    count: std::num::NonZeroU16::new(2).ok_or("count")?,
+                }],
+                gold: 0,
+            }],
+            second,
+        );
+    }
+    let at = |second| super::tracking::followed(&panel, Duration::from_secs(second));
+    let expected = |monsters: &[(&str, u64)]| super::tracking::Followed {
+        item: 6,
+        name: "Bandage".into(),
+        count: 4,
+        value: Some(1_500),
+        monsters: monsters
+            .iter()
+            .map(|(name, count)| ((*name).to_owned(), *count))
+            .collect(),
+    };
+    assert_eq!(at(21), [expected(&[("Troll", 4)])]);
+    assert_eq!(at(75), [expected(&[("Troll", 2)])]);
+    assert_eq!(at(90), [expected(&[])]);
+    Ok(())
+}

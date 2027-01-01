@@ -51,6 +51,8 @@ pub struct Panel {
     pub received_chart: Series,
     pub input_types: std::collections::BTreeMap<u32, u64>,
     pub input_sources: std::collections::BTreeMap<(u8, u32), u64>,
+    /// The same amounts for each element of a source.
+    pub input_source_types: std::collections::BTreeMap<((u8, u32), u32), u64>,
     pub impact_types: std::collections::BTreeMap<u32, u64>,
     pub loot: std::collections::BTreeMap<u32, ItemStats>,
     pub auto_track_value: u64,

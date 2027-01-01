@@ -191,7 +191,7 @@ pub fn install(app: &mut App) {
             battle::marks::hover,
             battle::portrait::project,
             status_icons::project_live_feedback,
-            status_icons::project,
+            (status_icons::project, status_icons::shrink::run).chain(),
             status_icons::monk_hint,
             top_bar::equipped_weapon,
             shield_bar::observe,

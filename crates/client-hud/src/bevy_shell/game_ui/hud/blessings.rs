@@ -1,5 +1,9 @@
 //! The blessings window over the retained 0199 self-only query.
 use super::*;
+#[path = "blessings/history.rs"]
+pub mod history;
+#[path = "blessings/penalty.rs"]
+pub mod penalty;
 use crate::bevy_shell::{
     game_ui::{
         GameModal,
@@ -12,10 +16,7 @@ use crate::bevy_shell::{
     window_drag::DraggableDialog,
 };
 use bevy::{
-    input_focus::tab_navigation::{TabGroup, TabIndex},
-    picking::hover::Hovered,
-    ui::ScrollPosition,
-    ui_widgets::{Activate, ScrollArea},
+    input_focus::tab_navigation::TabGroup, picking::hover::Hovered, ui_widgets::Activate,
     window::PrimaryWindow,
 };
 use std::time::Duration;
@@ -84,8 +85,6 @@ const PLACES: [&str; 8] = [
 ];
 /// What stands below the picture: the owned copies or the way to the Store.
 const AMOUNT: Vec2 = Vec2::new(66., 20.);
-/// The highest list of details; the longer text scrolls.
-const DETAILS: f32 = 300.;
 
 /// The window's layer and the row of the eight blessings.
 #[derive(Component)]
@@ -99,20 +98,14 @@ struct Waiting;
 /// A picture with a word of its own for the pointer.
 #[derive(Component)]
 pub struct Slot;
-/// The short rules of a death, in the place of the closed details.
+/// The lines about the next death.
 #[derive(Component)]
 pub struct Rules;
 /// The frame about the promotion; it shows once the server has told it.
 #[derive(Component)]
 pub struct Promotion;
 #[derive(Component)]
-pub struct PromotionText;
-#[derive(Component)]
 struct Tooltip;
-#[derive(Component)]
-pub struct Details;
-#[derive(Component)]
-pub struct ToggleDetails;
 #[derive(Default, Resource)]
 pub struct Hover(pub bool);
 #[derive(Default)]
@@ -127,6 +120,7 @@ struct State {
 /// Mount the panel and its projection together from the HUD's single spawn call.
 pub fn spawn(app: &mut App) {
     app.init_resource::<Hover>()
+        .init_resource::<history::Open>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<UiScale>()
         .add_systems(
@@ -137,7 +131,12 @@ pub fn spawn(app: &mut App) {
         )
         .add_systems(
             Update,
-            (project_details, project_promotion, waiting).after(super::project),
+            (
+                waiting,
+                penalty::project,
+                (history::turn, history::project).chain(),
+            )
+                .after(super::project),
         )
         .add_systems(
             Update,
@@ -193,9 +192,12 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         window,
         oteryn_client_ui::tr!("Blessings"),
     );
-    commands
-        .entity(owned)
-        .try_insert((Name::new("Blessings status"), Owned, Hovered::default()));
+    commands.entity(owned).try_insert((
+        Name::new("Blessings status"),
+        Owned,
+        Hovered::default(),
+        history::Page::Front,
+    ));
     let icons = commands
         .spawn((
             Node {
@@ -217,45 +219,16 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         window,
         oteryn_client_ui::tr!("Promotion"),
     );
-    commands
-        .entity(promotion)
-        .try_insert((Name::new("blessings.promotion"), Promotion))
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.display = Display::None;
-            node.min_height = px(74.);
-            node.flex_shrink = 0.;
-            node.justify_content = JustifyContent::Center;
-        });
-    wrapped(&mut commands, &skins, promotion, "", PromotionText);
+    penalty::spawn_promotion(&mut commands, &skins, promotion);
     let death = section(
         &mut commands,
         &skins,
         window,
         oteryn_client_ui::tr!("Blessings / death protection"),
     );
-    rules(&mut commands, &skins, death);
-    let details = commands
-        .spawn((
-            ScrollArea,
-            ScrollPosition::default(),
-            Pickable::default(),
-            Node {
-                flex_direction: FlexDirection::Column,
-                width: percent(100.),
-                min_height: px(0.),
-                max_height: px(DETAILS),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            ChildOf(death),
-        ))
-        .id();
-    let text = wrapped(&mut commands, &skins, details, "", Details);
-    commands
-        .entity(text)
-        .entry::<Node>()
-        .and_modify(|mut node| node.display = Display::None);
+    commands.entity(death).try_insert(history::Page::Front);
+    penalty::spawn_rules(&mut commands, &skins, death);
+    history::spawn(&mut commands, &skins, window);
     commands.spawn((
         Name::new("blessings.separator"),
         Dress::Groove,
@@ -350,56 +323,7 @@ fn wrapped(
         .id()
 }
 
-fn rules(commands: &mut Commands, skins: &Skins, parent: Entity) {
-    let list = commands
-        .spawn((
-            Rules,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                // From one rule to the next 17 pixels.
-                row_gap: px(4.),
-                ..default()
-            },
-            ChildOf(parent),
-        ))
-        .id();
-    for rule in DEATH {
-        let row = commands
-            .spawn((
-                Node {
-                    width: percent(100.),
-                    column_gap: px(5.),
-                    ..default()
-                },
-                ChildOf(list),
-            ))
-            .id();
-        commands.spawn((
-            source::text("\u{2022}", source::font(skins.font.clone(), false)),
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-            ChildOf(row),
-        ));
-        commands
-            .spawn((
-                source::text(rule, source::font(skins.font.clone(), false)),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    ..default()
-                },
-                ChildOf(row),
-            ))
-            .try_insert(TextLayout::default());
-    }
-}
-
-/// The Store at the left, the details and Close at the right.
+/// The Store at the left, the history and Close at the right.
 fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
     let row = commands
         .spawn((
@@ -436,24 +360,7 @@ fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
             ChildOf(row),
         ))
         .id();
-    commands
-        .spawn((
-            bevy::ui_widgets::Button,
-            TabIndex(0),
-            ToggleDetails,
-            source::text(
-                "Ankh — blessing details",
-                source::font(skins.font.clone(), false),
-            ),
-            Node {
-                padding: UiRect::axes(px(6.), px(3.)),
-                flex_shrink: 0.,
-                ..default()
-            },
-            ChildOf(holder),
-        ))
-        .try_insert(Pickable::default())
-        .observe(toggle_details);
+    history::button(commands, skins, holder);
     commands
         .spawn((
             Name::new("blessings.close"),
@@ -522,15 +429,19 @@ fn keyboard(
         close(&owner, &mut widget);
     }
 }
+/// The server's refusal, or that its answer is on the way.
+fn unknown(feedback: Option<&'static str>) -> &'static str {
+    feedback.map_or_else(
+        || oteryn_client_ui::tr!("Waiting for blessing state from the server."),
+        oteryn_client_ui::localization::tr,
+    )
+}
 fn waiting(owner: NonSend<HostOwner>, mut words: Query<(&mut Text, &mut Node), With<Waiting>>) {
     let Some(play) = &owner.play else {
         return;
     };
     let panel = play.link.blessings_panel();
-    let next = panel
-        .holdings()
-        .is_none()
-        .then(|| panel.feedback.unwrap_or(WAITING));
+    let next = panel.holdings().is_none().then(|| unknown(panel.feedback));
     for (mut text, mut node) in &mut words {
         let display = if next.is_some() {
             Display::Flex
@@ -558,134 +469,6 @@ fn open_store(
     }
     if let Some(play) = &owner.play {
         play.link.store_open_blessings();
-    }
-}
-/// The server's details and the short rules; one of the two shows.
-type DeathText = Or<(With<Details>, With<Rules>)>;
-
-fn toggle_details(
-    event: On<Activate>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    parts: Query<Entity, DeathText>,
-    mut commands: Commands,
-) {
-    if !owner.input_locked() && guard.allows(event.entity) {
-        // One of the two shows: the short rules or the server's details. The guard reads the
-        // nodes, so they change through commands.
-        for part in &parts {
-            commands
-                .entity(part)
-                .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.display = if node.display == Display::None {
-                        Display::Flex
-                    } else {
-                        Display::None
-                    };
-                });
-        }
-    }
-}
-const WAITING: &str = "Waiting for blessing state from the server.";
-const DEATH: [&str; 4] = [
-    "Regular blessings and promotion reduce experience loss. Skill and magic progress are preserved on death.",
-    "Five or more regular blessings protect equipment and containers; red or black skulls override this protection.",
-    "Twist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.",
-    "Exact next-death losses are unavailable in the ownership-only reply.",
-];
-fn ownership_text(keys: &[String]) -> String {
-    let mut text = String::from("Blessing ownership\n");
-    for (key, _, name) in *BLESSINGS {
-        let owned = keys
-            .iter()
-            .any(|value| value == &format!("oteryn:blessing.{key}"));
-        text.push_str(&format!(
-            "{name}: {}\n",
-            if owned { "owned" } else { "missing" }
-        ));
-    }
-    text
-}
-fn details_text(keys: &[String]) -> String {
-    let mut text = ownership_text(keys);
-    text.push_str("Death penalty details");
-    for rule in DEATH {
-        text.push('\n');
-        text.push_str(rule);
-    }
-    text
-}
-fn project_details(
-    owner: NonSend<HostOwner>,
-    mut details: Query<&mut Text, With<Details>>,
-    mut parts: Query<(&mut Node, Has<Details>), DeathText>,
-) {
-    if owner.play.is_none() {
-        for (mut node, details) in &mut parts {
-            let display = if details {
-                Display::None
-            } else {
-                Display::Flex
-            };
-            if node.display != display {
-                node.display = display;
-            }
-        }
-    }
-    for mut text in &mut details {
-        let Some(play) = &owner.play else {
-            if !text.0.is_empty() {
-                text.0.clear();
-            }
-            continue;
-        };
-        let panel = play.link.blessings_panel();
-        let next = match (panel.holdings(), panel.current_details()) {
-            (Some(keys), Some(details)) => format!(
-                "{}\n{}\n{}",
-                ownership_text(keys),
-                oteryn_client_ui::cyclopedia_character::protection_heading(&details.forecast, None),
-                panel.text()
-            ),
-            (Some(keys), None) if panel.extended_holdings.is_some() => {
-                format!("{}\n{}", ownership_text(keys), panel.text())
-            }
-            (Some(keys), None) => details_text(keys),
-            (None, _) => panel.text(),
-        };
-        if text.0 != next {
-            text.0 = next;
-        }
-    }
-}
-fn project_promotion(
-    owner: NonSend<HostOwner>,
-    mut frames: Query<&mut Node, With<Promotion>>,
-    mut texts: Query<&mut Text, With<PromotionText>>,
-) {
-    let known = owner.play.as_ref().and_then(|play| {
-        let panel = play.link.blessings_panel();
-        panel.current_details().map(|details| {
-            oteryn_client_ui::cyclopedia_character::promotion_text(&details.forecast, None)
-        })
-    });
-    let display = if known.is_some() {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    for mut node in &mut frames {
-        if node.display != display {
-            node.display = display;
-        }
-    }
-    for mut text in &mut texts {
-        if let Some(known) = &known
-            && text.0 != *known
-        {
-            text.0.clone_from(known);
-        }
     }
 }
 pub fn hover(
@@ -829,12 +612,12 @@ fn project(
         state.copies = copies;
     }
     let next = snapshot.map_or_else(
-        || blessings.feedback.unwrap_or(WAITING).to_owned(),
+        || unknown(blessings.feedback).to_owned(),
         |keys| {
             if keys.is_empty() {
-                "You are not protected by any blessing.".into()
+                oteryn_client_ui::tr!("You are not protected by any blessing.").into()
             } else {
-                format!(
+                oteryn_client_ui::lfmt!(
                     "Active blessings:\n{}",
                     keys.iter()
                         .map(|key| label(key))

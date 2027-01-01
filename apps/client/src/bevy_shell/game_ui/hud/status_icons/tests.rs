@@ -10,6 +10,8 @@ mod batch14_resting;
 mod pictures;
 #[path = "tests/session.rs"]
 mod session;
+#[path = "tests/shrink.rs"]
+mod shrink;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
