@@ -1,6 +1,6 @@
 use super::super::{
     otui,
-    parts::{LocalPicture, Picture, picture},
+    parts::{Picture, picture},
 };
 use super::*;
 use crate::bevy_shell::local_art::skin::ButtonColor;
@@ -22,7 +22,7 @@ macro_rules! localized_format {
     };
 }
 
-fn local(en: &'static str, pl: &'static str) -> &'static str {
+pub(super) fn local(en: &'static str, pl: &'static str) -> &'static str {
     if polish() { pl } else { en }
 }
 
@@ -229,52 +229,40 @@ pub(super) fn build(
                 ))
                 .id();
             commands.entity(strip).add_child(column);
-            for premium in [false, true] {
-                let tier = if premium { day.premium } else { day.free };
-                let tile = commands
-                    .spawn((
-                        bevy::ui_widgets::Button,
-                        Control {
-                            kind: Kind::Preview(number),
-                            ..control
+            let tile = commands
+                .spawn((
+                    bevy::ui_widgets::Button,
+                    DayCell,
+                    Control {
+                        kind: Kind::Preview(number),
+                        ..control
+                    },
+                    Name::new(format!("reward_wall.reward.{number}")),
+                    sheet::styled_as(
+                        "reward_wall.tile",
+                        Node {
+                            width: percent(100.),
+                            height: px(2. * otui::REWARD_TIER),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
                         },
-                        Name::new(format!(
-                            "reward_wall.{}.{}",
-                            if premium { "premium" } else { "free" },
-                            number
-                        )),
-                        sheet::styled_as(
-                            "reward_wall.tile",
-                            Node {
-                                width: percent(100.),
-                                height: px(otui::REWARD_TIER),
-                                flex_direction: FlexDirection::Column,
-                                justify_content: JustifyContent::SpaceEvenly,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                        ),
-                        BorderColor::all(if selected == number {
-                            Color::srgb_u8(219, 180, 95)
-                        } else {
-                            Color::srgb_u8(18, 18, 18)
-                        }),
-                        BackgroundColor(if selected == number {
-                            Color::srgb_u8(62, 58, 43)
-                        } else {
-                            Color::srgb_u8(36, 36, 36)
-                        }),
-                    ))
-                    .observe(activate)
-                    .id();
-                if !premium {
-                    commands.entity(tile).try_insert(DayCell);
-                }
-                commands.entity(column).add_child(tile);
-                let (title, value) = compact_reward(tier);
-                centered(commands, skin, tile, title, false);
-                centered(commands, skin, tile, &value, premium);
-            }
+                    ),
+                    BorderColor::all(if selected == number {
+                        Color::srgb_u8(219, 180, 95)
+                    } else {
+                        Color::srgb_u8(18, 18, 18)
+                    }),
+                    BackgroundColor(if selected == number {
+                        Color::srgb_u8(62, 58, 43)
+                    } else {
+                        Color::srgb_u8(36, 36, 36)
+                    }),
+                    ChildOf(column),
+                ))
+                .observe(activate)
+                .id();
+            pictures::reward(commands, skin, tile, day.free, day.premium);
             // Below the reward: its button while it waits, else what became of the day.
             if today == Some(number) && collectable(panel) {
                 let claim = Control {
@@ -670,31 +658,6 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
-// Keep the full server catalogue in the detail pane even when a day grants several items.
-fn compact_reward(tier: Tier) -> (&'static str, String) {
-    let mut parts = [
-        (local("Tokens", "Żetony"), u32::from(tier.cosmetic_tokens)),
-        ("Prey", u32::from(tier.prey_wildcards)),
-        (local("Scroll", "Zwój"), u32::from(tier.temple_scrolls)),
-        (local("Bounty", "Zlecenie"), u32::from(tier.bounty_tokens)),
-        ("XP", u32::from(tier.xp_percent)),
-    ]
-    .into_iter()
-    .filter(|(_, count)| *count > 0);
-    let Some((name, amount)) = parts.next() else {
-        return (local("None", "Brak"), String::from("-"));
-    };
-    let mut summary = if name == "XP" {
-        format!("+{amount}%")
-    } else {
-        format!("×{amount}")
-    };
-    if parts.next().is_some() {
-        summary.push_str(" +");
-    }
-    (name, summary)
-}
-
 /// The kinds of reward of the shown day, in the free corner of its text.
 fn reward_pictures(commands: &mut Commands, skin: &Skins, parent: Entity, tier: Tier) {
     let corner = commands
@@ -710,30 +673,10 @@ fn reward_pictures(commands: &mut Commands, skin: &Skins, parent: Entity, tier: 
             ChildOf(parent),
         ))
         .id();
-    for (count, file, side) in [
-        (
-            u32::from(tier.cosmetic_tokens),
-            "images/dailyreward/icon-reward-cosmetic.png",
-            32,
-        ),
-        (
-            u32::from(tier.prey_wildcards),
-            "images/dailyreward/icon-reward-wildcard.png",
-            30,
-        ),
-        (
-            u32::from(tier.temple_scrolls),
-            "images/dailyreward/icon-reward-temple-teleport.png",
-            30,
-        ),
-        (
-            u32::from(tier.xp_percent),
-            "images/dailyreward/icon-reward-xp-boost.png",
-            30,
-        ),
-    ] {
-        if count > 0 {
-            let icon = LocalPicture::whole(file, side, side);
+    for (count, kind) in pictures::kinds(tier) {
+        if count > 0
+            && let Some(icon) = kind.picture
+        {
             let icon = Picture::Local(icon, Box::default());
             picture(commands, skin, corner, &icon, 32.);
         }

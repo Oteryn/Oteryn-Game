@@ -4,9 +4,11 @@ use super::{
         otui,
         parts::{self, LocalPicture},
     },
+    widgets::local,
     *,
 };
 use crate::bevy_shell::ui::sheet;
+use oteryn_client_ui::daily_reward::daily_reward::details::Tier;
 use oteryn_client_ui_bevy as source;
 
 /// Where a day of the cycle stands for the player.
@@ -169,4 +171,120 @@ pub(super) fn again(commands: &mut Commands, skin: &Skins, group: Entity, lit: b
         .entity(way)
         .entry::<Node>()
         .and_modify(|mut node| node.align_self = AlignSelf::Center);
+}
+
+/// One kind of reward: its short name and its picture.
+#[derive(Clone, Copy)]
+pub(super) struct Reward {
+    name: [&'static str; 2],
+    percent: bool,
+    pub(super) picture: Option<LocalPicture>,
+}
+
+/// The kinds of reward with their amounts in `tier`, the most important one first.
+pub(super) fn kinds(tier: Tier) -> [(u32, Reward); 5] {
+    let item = |name, picture| Reward {
+        name,
+        percent: false,
+        picture,
+    };
+    let whole = |file, side| Some(LocalPicture::whole(file, side, side));
+    [
+        (
+            u32::from(tier.cosmetic_tokens),
+            item(
+                ["Tokens", "Żetony"],
+                whole("images/dailyreward/icon-reward-cosmetic.png", 32),
+            ),
+        ),
+        (
+            u32::from(tier.prey_wildcards),
+            item(
+                ["Prey", "Prey"],
+                whole("images/dailyreward/icon-reward-wildcard.png", 30),
+            ),
+        ),
+        (
+            u32::from(tier.temple_scrolls),
+            item(
+                ["Scroll", "Zwój"],
+                whole("images/dailyreward/icon-reward-temple-teleport.png", 30),
+            ),
+        ),
+        (
+            u32::from(tier.bounty_tokens),
+            item(["Bounty", "Zlecenie"], None),
+        ),
+        (
+            u32::from(tier.xp_percent),
+            Reward {
+                percent: true,
+                ..item(
+                    ["XP", "XP"],
+                    whole("images/dailyreward/icon-reward-xp-boost.png", 30),
+                )
+            },
+        ),
+    ]
+}
+
+/// The reward of a day on its scroll: the picture, or the name while the folder has none, over
+/// the amounts for a Free and a Premium account. All of it stands in the detail text.
+pub(super) fn reward(
+    commands: &mut Commands,
+    skin: &Skins,
+    tile: Entity,
+    free: Tier,
+    premium: Tier,
+) {
+    let backdrop = LocalPicture::whole("images/dailyreward/reward-scroll-backdrop.png", 64, 64);
+    let backdrop = parts::exact(commands, skin, tile, backdrop);
+    commands
+        .entity(backdrop)
+        .entry::<Node>()
+        .and_modify(|mut node| node.position_type = PositionType::Absolute);
+    let shown = kinds(free)
+        .into_iter()
+        .zip(kinds(premium))
+        .find(|((free, _), (premium, _))| free.max(premium) > &0);
+    let (name, amount, picture) = match shown {
+        Some(((free, kind), (premium, _))) => {
+            let sign = if kind.percent { "%" } else { "" };
+            let amount = if free == premium {
+                format!("{free}{sign}")
+            } else {
+                format!("{free} / {premium}{sign}")
+            };
+            (kind.name, amount, kind.picture)
+        }
+        None => (["None", "Brak"], String::from("-"), None),
+    };
+    let title = commands
+        .spawn((
+            source::text(
+                local(name[0], name[1]),
+                source::font(skin.font.clone(), false),
+            ),
+            ChildOf(tile),
+        ))
+        .id();
+    if let Some(picture) = picture {
+        parts::over(commands, tile, picture, title, 32.);
+    }
+    commands
+        .spawn((
+            source::text(amount, source::font(skin.font.clone(), false)),
+            ZIndex(1),
+            ChildOf(tile),
+        ))
+        .try_insert((
+            TextLayout::justify(Justify::Center),
+            sheet::styled(
+                "reward_wall.tile.amount",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
+        ));
 }

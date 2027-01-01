@@ -750,6 +750,7 @@
   "reward_wall.summary": {"row_gap": 3},
   "reward_wall.text": {"min_width": 0},
   "reward_wall.tile": {"min_width": 0, "border": [1, 1, 1, 1]},
+  "reward_wall.tile.amount": {"bottom": 2, "width": 64},
   "reward_wall.week": {"min_width": 0},
   "reward_wall.window": {"row_gap": 10},
   "rule_violation.feedback": {"height": 31},

@@ -140,7 +140,7 @@ fn a_token_collects_the_reward_once_away_from_the_shrine() -> TestResult {
             // The button of the shrine takes no click here.
             played.press_at("Collect")?;
             // The tile of today asks before it spends a token, and so does the button.
-            played.press_named("reward_wall.free.2")?;
+            played.press_named("reward_wall.reward.2")?;
             played.reads(QUESTION)?;
             played.press("Cancel")?;
             played.press(REMOTE)?;
@@ -163,7 +163,7 @@ fn a_token_collects_the_reward_once_away_from_the_shrine() -> TestResult {
             refreshed(&mut played)?;
             played.press(REMOTE)?;
             // A day behind the question cannot be chosen, so OK still collects today's reward.
-            played.press_named("reward_wall.free.3")?;
+            played.press_named("reward_wall.reward.3")?;
             played.press("OK")?;
             assert!(
                 played

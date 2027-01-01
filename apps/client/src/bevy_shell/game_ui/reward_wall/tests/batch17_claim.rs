@@ -87,9 +87,11 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_QUERY)?.is_empty());
             played.reads("Day 2 - today")?;
             played.reads("Free: 2 Cosmetic Tokens")?;
+            // Each tile shows the amount for a Free and a Premium account.
+            played.reads("2 / 12")?;
 
             // Another day only shows its reward; Collect does not take it.
-            played.press_named("reward_wall.free.4")?;
+            played.press_named("reward_wall.reward.4")?;
             played.reads("Day 4 - preview")?;
             played.reads("Free: 4 Cosmetic Tokens")?;
             played.reads("Premium: 14 Cosmetic Tokens")?;
@@ -99,7 +101,7 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             assert!(played.unread(COMMAND_TYPE_DAILY_REWARD_CLAIM).is_empty());
 
             // The tile of today collects.
-            played.press_named("reward_wall.free.2")?;
+            played.press_named("reward_wall.reward.2")?;
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_CLAIM)?.is_empty());
             played.reads("Open the daily reward shrine within reach, then refresh")?;
             played.reads("Day 2 - today")?;
@@ -147,14 +149,12 @@ fn the_reward_wall_has_the_sizes_of_the_original() -> TestResult {
             // Seven cells of 66 pixels on a pitch of 71 stand in the middle of their panel.
             let mut edge = days.min.x + 13.;
             for day in 1..=7 {
-                let cell = client.measures(&format!("reward_wall.free.{day}"), 66., 33.)?;
+                let cell = client.measures(&format!("reward_wall.reward.{day}"), 66., 66.)?;
                 assert!((cell.min.x - edge).abs() <= 1., "{size:?} {day}: {cell:?}");
                 edge += 71.;
-                let below = client.measures(&format!("reward_wall.premium.{day}"), 66., 33.)?;
-                assert!((below.min.y - cell.max.y).abs() <= 1., "{size:?} {day}");
             }
             let claim = client.measures("reward_wall.claim", 66., 20.)?;
-            let today = client.part("reward_wall.premium.2")?;
+            let today = client.part("reward_wall.reward.2")?;
             assert!((claim.min.y - today.max.y - 5.).abs() <= 1., "{size:?}");
             client.measures("reward_wall.premium_offers", 128., 37.)?;
             let footer = client.measures("reward_wall.footer", 800., 27.)?;
