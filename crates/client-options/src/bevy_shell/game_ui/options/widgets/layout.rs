@@ -288,7 +288,7 @@ impl PageView<'_, '_, '_> {
             self.parent,
             ("HUD Style", CAPTIONS),
             &fields[4..6],
-            &[("Show Bars", 84.), ("Show Arcs", 84.)],
+            &[("Show Bars", 102.), ("Show Arcs", 102.)],
         );
         self.bars(&fields[6..18]);
         // The colours of the loot, then the scales of the interface and of the map.
