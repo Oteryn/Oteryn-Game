@@ -8,6 +8,7 @@ use crate::{
     play::preference_bindings,
 };
 use bevy::input_focus::InputFocus;
+use oteryn_client_runtime::spell::ACTION_BAR_SLOTS;
 use oteryn_client_ui::chat::{ComposerMode, ConsoleTab};
 use oteryn_session::{EntityKind, EntityRef};
 
@@ -227,7 +228,11 @@ fn every_key_of_the_players_own_choice_does_its_work() -> TestResult {
         let rows = preference_bindings().map_err(|error| format!("{error:?}"))?;
         for row in rows {
             // `batch27_utilities.rs` presses the utility actions.
-            if !row.default_chord.is_empty() || row.utility_default().is_some() {
+            // The test below presses the slots of the action bars.
+            if !row.default_chord.is_empty()
+                || row.utility_default().is_some()
+                || row.is_extra_action_bar_slot()
+            {
                 continue;
             }
             pressed += 1;
@@ -240,6 +245,41 @@ fn every_key_of_the_players_own_choice_does_its_work() -> TestResult {
             }
         }
         assert!(pressed >= 15, "only {pressed} keys were pressed");
+        if faults.is_empty() {
+            Ok(())
+        } else {
+            Err(faults.join("\n").into())
+        }
+    })
+}
+
+/// The first and the last slot of each of the nine action bars casts with a key of its own.
+#[test]
+fn every_action_bar_answers_to_its_keys() -> TestResult {
+    const BAR: usize = 50;
+    scenario(|| {
+        let slots: Vec<_> = (BAR..=ACTION_BAR_SLOTS)
+            .step_by(BAR)
+            .flat_map(|last| [last - BAR + 1, last])
+            .collect();
+        assert_eq!(slots.len(), 18);
+        let mut faults = Vec::new();
+        for slot in slots {
+            let mut client = game()?;
+            let mut spells = vec![String::new(); ACTION_BAR_SLOTS];
+            spells[slot - 1] = SPELLS[0].to_string();
+            if !client.link()?.spell_bar_bind(&spells) {
+                return Err(format!("slot {slot} takes no spell").into());
+            }
+            client.press_own_key(&format!("local-spell-action-bar-spell-{slot}"))?;
+            let cast = client.command("the spell of the slot", |command| {
+                matches!(command, PlayCommand::Combat(CombatCommand::Cast(sent)) if sent.get() == SPELLS[0])
+                    .then_some(())
+            });
+            if let Err(error) = cast {
+                faults.push(format!("slot {slot}: {error}"));
+            }
+        }
         if faults.is_empty() {
             Ok(())
         } else {

@@ -146,7 +146,7 @@ pub fn place(
         .chain((1..lists).filter_map(Widget::of_battle_list))
         .filter(|widget| state.entry(*widget).is_some_and(|entry| !entry.placed))
         .collect();
-    let mut taken = [0.; 3];
+    let mut taken = [0.; 4];
     for widget in fresh {
         let wanted = match widget {
             Widget::Container(view) => panes.height(view, None) + HEADER + BORDER,

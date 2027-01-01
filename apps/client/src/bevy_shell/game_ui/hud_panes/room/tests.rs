@@ -145,6 +145,7 @@ fn all_inside(client: &mut Client, dock: Dock) -> TestResult {
         Dock::Right => sidebar.right_widgets,
         Dock::Extra => sidebar.extra_widgets,
         Dock::Left => sidebar.left_widgets,
+        Dock::LeftInner => sidebar.left_inner_widgets,
     };
     let (_, area) = client.shown("the dock", |_| Some(pane))?;
     for widget in Widget::ALL {
