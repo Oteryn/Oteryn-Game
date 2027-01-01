@@ -1,14 +1,12 @@
 //! The vocation the player picks in the tutorial, on a real session.
-use super::{
-    Choice,
-    starter::{StartingItems, starting_items},
-};
+use super::Choice;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::Live,
     owner::HostOwner,
 };
 use bevy::prelude::*;
+use oteryn_client_character::bevy_shell::game_ui::tutorial::cards::{Card, Gear, example_gear};
 use oteryn_session::{
     test_support::wire::{
         DomainSnapshot,
@@ -31,6 +29,40 @@ const KNIGHT: u8 = 1;
 fn cards(app: &mut App) -> usize {
     let world = app.world_mut();
     world.query::<&Choice>().iter(world).count()
+}
+
+/// Whether all five cards stand in one row inside the screen.
+fn one_row(app: &mut App, [width, height]: [u32; 2]) -> bool {
+    let world = app.world_mut();
+    let screen = Vec2::new(width as f32, height as f32);
+    let mut cards: Vec<_> = world
+        .query::<(&Card, &ComputedNode, &UiGlobalTransform)>()
+        .iter(world)
+        .map(|(card, node, at)| (card.0, at.translation - node.size() / 2., node.size()))
+        .collect();
+    cards.sort_unstable_by_key(|card| card.0);
+    let inside = cards.iter().all(|(_, at, size)| {
+        size.cmpgt(Vec2::ZERO).all()
+            && at.cmpge(Vec2::ZERO).all()
+            && (at + size).cmple(screen).all()
+    });
+    let row = cards
+        .windows(2)
+        .all(|pair| pair[0].1.y == pair[1].1.y && pair[0].1.x < pair[1].1.x);
+    cards.len() == 5 && inside && row
+}
+
+/// The vocations whose card has all six example items.
+fn gear(app: &mut App) -> Vec<u8> {
+    let world = app.world_mut();
+    let mut shown: Vec<_> = world
+        .query::<(&Gear, &Children)>()
+        .iter(world)
+        .filter(|(gear, items)| items.len() == example_gear(gear.0).len())
+        .map(|(gear, _)| gear.0)
+        .collect();
+    shown.sort_unstable();
+    shown
 }
 
 #[test]
@@ -60,33 +92,32 @@ fn a_vocation_is_chosen_only_after_the_player_confirms_it() -> TestResult {
                 "Resilient Melee Fighter",
                 "Sword, Axe and Club",
                 "Ice, Earth and Healing Magic",
-                "You start with:",
             ] {
                 live.shows(told)?;
             }
-            // Each card draws its items inside the window.
-            live.client.wait("the starting items on screen", |app| {
+            // The five cards stand beside each other on the screen, in their full size.
+            live.client
+                .wait("the row of cards", |app| one_row(app, size))?;
+            assert_eq!(gear(&mut live.client.app), [1, 2, 3, 4, 5]);
+            // The sheet of a card rests below it and comes up under the pointer.
+            live.client
+                .reach("the druid", |app| button_captioned(app, "Select Druid"))?;
+            live.client.wait("the druid's examples", |app| {
                 let world = app.world_mut();
-                let mut rows =
-                    world.query::<(&StartingItems, &Children, &ComputedNode, &UiGlobalTransform)>();
-                let drawn = rows.iter(world).filter(|(card, children, node, place)| {
-                    let half = node.size() / 2.;
-                    // The first child is the label.
-                    children.len() == starting_items(card.0).len() + 1
-                        && node.size().x > 0.
-                        && place.translation.x + half.x <= size[0] as f32
-                        && place.translation.y + half.y <= size[1] as f32
+                let mut sheets = world.query::<(&Name, &Node)>();
+                let up = sheets.iter(world).filter(|(name, node)| {
+                    name.as_str() == "tutorial.card.sheet" && node.top == px(132.)
                 });
-                drawn.count() == 5
+                up.count() == 1
             })?;
 
             // Another card first: a change of mind sends nothing either.
             for card in ["Select Druid", "Select Knight"] {
                 live.client.click(card, |app| button_captioned(app, card))?;
             }
-            live.client.click("Confirm Knight", |app| {
-                button_captioned(app, "Confirm Knight")
-            })?;
+            // Only the last card asks to confirm.
+            live.client
+                .click("Confirm", |app| button_captioned(app, "Confirm"))?;
             // The second command of the session: no choice went out before the confirmation.
             live.server
                 .command(2, COMMAND_TYPE_TUTORIAL_VOCATION, &[KNIGHT])?;
@@ -133,7 +164,7 @@ fn a_refused_vocation_leaves_the_hotkey_preset_of_the_player() -> TestResult {
         };
         live.server.accept(1, &offer.encode().ok_or("offer")?)?;
         live.client.wait("the five cards", |app| cards(app) == 5)?;
-        for card in ["Select Knight", "Confirm Knight"] {
+        for card in ["Select Knight", "Confirm"] {
             live.client.click(card, |app| button_captioned(app, card))?;
         }
         live.server

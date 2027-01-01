@@ -39,6 +39,7 @@ fn pushed_notices_are_reachable_from_play_and_refresh_while_open()
     lock(&link.mailbox).notices.open = false;
     assert!(!link.notices_panel().open);
     assert_eq!(link.notices_panel().tutorial.len(), 1);
+    assert_eq!(link.notices_panel().tutorial_ids, [HINT]);
     let (fresh, _, _) = play_channel();
     assert!(fresh.notices_panel().tutorial.is_empty());
     assert_eq!(fresh.notices_panel().save_minutes, None);
@@ -62,7 +63,9 @@ fn status_lines(link: &crate::play::PlayLink) -> Vec<String> {
 fn notices_present_once_and_only_persistent_warning_replays_after_reconnect()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L11-155
-    use oteryn_protocol_oteryn::tutorial_notices::{decode_tutorial_notice, encode_tutorial_notice};
+    use oteryn_protocol_oteryn::tutorial_notices::{
+        decode_tutorial_notice, encode_tutorial_notice,
+    };
     let status = TutorialNotice::StatusText("FYI: ferry delayed".into());
     let encoded = encode_tutorial_notice(&status).map_err(|error| format!("{error:?}"))?;
     let decoded = decode_tutorial_notice(&encoded).map_err(|error| format!("{error:?}"))?;
@@ -78,10 +81,16 @@ fn notices_present_once_and_only_persistent_warning_replays_after_reconnect()
         server_sequence: 2,
         base_revision: 0,
         new_revision: 1,
-        value: ServerSaveCountdown { ending_epoch: 99, minutes_remaining: 5 },
+        value: ServerSaveCountdown {
+            ending_epoch: 99,
+            minutes_remaining: 5,
+        },
     })]);
     let panel = link.notices_panel();
-    assert!(panel.tutorial.is_empty(), "a status line is no step of the tutorial");
+    assert!(
+        panel.tutorial.is_empty(),
+        "a status line is no step of the tutorial"
+    );
     assert_eq!(status_lines(&link), ["FYI: ferry delayed"]);
     assert_eq!(panel.save_minutes, Some(5));
     drop(link);
@@ -92,11 +101,18 @@ fn notices_present_once_and_only_persistent_warning_replays_after_reconnect()
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: ServerSaveCountdown { ending_epoch: 99, minutes_remaining: 5 },
+        value: ServerSaveCountdown {
+            ending_epoch: 99,
+            minutes_remaining: 5,
+        },
     })]);
     let panel = reconnected.notices_panel();
     assert!(panel.tutorial.is_empty(), "transient FYI must not replay");
-    assert_eq!(panel.save_minutes, Some(5), "persistent warning replays once");
+    assert_eq!(
+        panel.save_minutes,
+        Some(5),
+        "persistent warning replays once"
+    );
     Ok(())
 }
 

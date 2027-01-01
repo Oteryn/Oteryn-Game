@@ -428,7 +428,7 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
                 .world_mut()
                 .query::<(&Text, &ChildOf)>()
                 .iter(app.world())
-                .find(|(text, _)| text.0 == "Confirm Paladin")
+                .find(|(text, _)| text.0 == "Confirm")
                 .map(|(_, parent)| parent.parent())
                 .ok_or("Paladin confirmation")?;
             app.world_mut()

@@ -1,9 +1,7 @@
 //! The tutorial's five cards submit only a current server offer.
-#[path = "starter.rs"]
-pub mod starter;
-
 use super::super::{GameModal, modal::ModalGuard};
-use crate::bevy_shell::game_ui::parts::scrollbar;
+use super::{cards, popup};
+use crate::bevy_shell::game_ui::dialog::{OtuiDialog, dialog_frame};
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{
@@ -12,7 +10,6 @@ use bevy::{
     ui_widgets::{Activate, ScrollArea},
 };
 use oteryn_client_ui::{
-    lfmt,
     localization::tr,
     tr,
     tutorial_vocation::{VocationPanel, choices},
@@ -21,13 +18,18 @@ use oteryn_client_ui_bevy as source;
 use std::time::Duration;
 
 #[derive(Default, Resource)]
-struct State {
+pub(super) struct State {
     generation: u64,
     last_poll: Option<Duration>,
     prompted: bool,
     hint_pending: bool,
     polled_backpack: Option<oteryn_session::ItemHandle>,
-    preview: Option<u8>,
+    /// The selected offer that waits for its confirmation.
+    pub preview: Option<u8>,
+    /// The card under the pointer.
+    pub over: Option<u8>,
+    /// How far the sheet of each vocation's card has come up, from 0 to 1.
+    pub slides: [f32; 6],
     /// The confirmed choice and its name until the server has answered it.
     submitted: Option<(u8, String)>,
     panel: Option<Entity>,
@@ -37,9 +39,9 @@ struct State {
 }
 #[derive(Component)]
 pub struct Choice {
-    generation: u64,
+    pub(super) generation: u64,
     pub id: u8,
-    confirming: bool,
+    pub(super) confirming: bool,
 }
 
 #[derive(Component)]
@@ -48,16 +50,18 @@ struct RetryOffer(u64);
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(
         Update,
-        (project, take_preset).chain().after(super::super::project),
+        (project, cards::hover, cards::choose, take_preset)
+            .chain()
+            .after(super::super::project),
     );
 }
-fn project(
+pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     assets: Res<AssetServer>,
     time: Res<Time<Real>>,
-    mut state: ResMut<State>,
+    (mut state, steps): (ResMut<State>, Option<Res<super::State>>),
     scrolled: Query<&ScrollPosition>,
 ) {
     if state.generation != owner.generation() {
@@ -81,9 +85,9 @@ fn project(
     let prompted = play
         .link
         .notices_panel()
-        .tutorial
+        .tutorial_ids
         .back()
-        .is_some_and(|line| line == "Tutorial: choose your vocation to begin your adventure.");
+        .is_some_and(|id| *id == popup::WELCOME);
     state.hint_pending |= prompted && !state.prompted;
     state.prompted = prompted;
     let backpack = play.link.main_backpack_handle();
@@ -105,6 +109,14 @@ fn project(
         state.polled_backpack = backpack;
         state.hint_pending = false;
     }
+    // The cards come after the welcome window, which the hint opens.
+    if steps.is_some_and(|steps| steps.welcomes()) {
+        if let Some(panel) = state.panel.take() {
+            commands.entity(panel).despawn();
+        }
+        state.rendered = None;
+        return;
+    }
     if state.rendered.as_ref() == Some(&panel) {
         return;
     }
@@ -121,87 +133,55 @@ fn project(
     if offered.is_empty() && panel.feedback.is_none() {
         return;
     }
-    let root = commands
-        .spawn((
-            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::named("Choose your vocation"),
-            GlobalZIndex(150),
-        ))
-        .id();
-    if !offered.is_empty() {
-        commands.entity(root).try_insert(GameModal);
-    }
-    let title = commands
-        .spawn(source::text(
+    let root = if offered.is_empty() {
+        let root = commands
+            .spawn((
+                dialog_frame(skins.frame.clone()),
+                sheet::named("tutorial.vocation.status"),
+                GlobalZIndex(150),
+            ))
+            .id();
+        source::dialog_caption(
+            &mut commands,
+            root,
             tr!("Choose your vocation"),
-            source::font(skins.font.clone(), false),
-        ))
-        .id();
-    commands.entity(root).add_child(title);
-    let list = if offered.is_empty() {
+            skins.font.clone(),
+        );
         root
     } else {
-        let list = offers(&mut commands, root, scrolled.unwrap_or_default());
-        state.list = Some(list);
-        list
-    };
-    for (id, title) in offered {
-        let Some([(first, first_cell), (second, second_cell)]) =
-            super::super::spell_art::vocation_spells(id)
-        else {
-            continue;
-        };
-        let spells = format!("{first} · {second}");
-        let row = commands.spawn(sheet::named("tutorial.vocation.row")).id();
-        commands.entity(list).add_child(row);
-        for cell in [first_cell, second_cell] {
-            let image = commands
-                .spawn((
-                    super::super::spell_art::image(&assets, cell),
-                    sheet::styled("tutorial.vocation.spell", Node::default()),
-                ))
-                .id();
-            commands.entity(row).add_child(image);
-        }
-        let confirming = state.preview == Some(id);
-        let button = commands
+        // The original has no title here, and only a choice closes the window.
+        commands
             .spawn((
-                source::button(skins.buttons.clone(), 220.),
-                Name::new(if confirming {
-                    "Confirm vocation"
-                } else {
-                    "Select vocation"
-                }),
-                Choice {
-                    confirming,
-                    generation: owner.generation(),
-                    id,
+                OtuiDialog,
+                source::frame(skins.frame.clone(), [4.; 4]),
+                // One pixel at each side, so that a zoomed row of five does not wrap.
+                sheet::named("tutorial.vocation"),
+                GlobalZIndex(150),
+                GameModal,
+                popup::Placed {
+                    size: Vec2::new(959., 393.),
+                    crest: false,
                 },
             ))
-            .observe(activate)
-            .id();
-        let caption = commands
-            .spawn(source::button_caption(
-                &if confirming {
-                    lfmt!("Confirm {}", tr(title))
-                } else {
-                    lfmt!("Select {}", tr(title))
-                },
-                skins.font.clone(),
+            .id()
+    };
+    if !offered.is_empty() {
+        // The cards wrap and scroll on a screen that is narrower than the five.
+        let list = commands
+            .spawn((
+                ScrollArea,
+                scrolled.unwrap_or_default(),
+                Pickable::default(),
+                sheet::named("tutorial.vocation.list"),
+                ChildOf(root),
             ))
             .id();
-        commands.entity(button).add_child(caption);
-        commands.entity(row).add_child(button);
-        let about = commands.spawn(sheet::named("vocation.about")).id();
-        commands.entity(row).add_child(about);
-        let (role, trained) = role_of(id);
-        for line in [role, trained, &spells] {
-            commands.spawn((
-                source::text(line, source::font(skins.font.clone(), false)),
-                ChildOf(about),
-            ));
+        state.list = Some(list);
+        for offer in offered {
+            let slide = state.slides.get(usize::from(offer.0)).copied();
+            let slide = slide.unwrap_or_default();
+            cards::spawn(&mut commands, &skins, &assets, list, offer, slide);
         }
-        starter::spawn(&mut commands, &skins, list, id);
     }
     if let Some(feedback) = panel.feedback {
         let feedback = commands
@@ -237,48 +217,6 @@ fn project(
         commands.entity(root).add_child(waiting);
     }
     state.panel = Some(root);
-}
-
-/// The list of the offers; it scrolls where the window is not high enough for all five.
-fn offers(commands: &mut Commands, root: Entity, scrolled: ScrollPosition) -> Entity {
-    let body = commands
-        .spawn((sheet::named("tutorial.vocation.body"), ChildOf(root)))
-        .id();
-    let list = commands
-        .spawn((
-            ScrollArea,
-            scrolled,
-            Pickable::default(),
-            sheet::named("tutorial.vocation.list"),
-            ChildOf(body),
-        ))
-        .id();
-    scrollbar(commands, body, list);
-    list
-}
-
-/// What the vocation is in a fight and what it fights with.
-fn role_of(vocation: u8) -> (&'static str, &'static str) {
-    match vocation {
-        1 => (tr!("Resilient Melee Fighter"), tr!("Sword, Axe and Club")),
-        2 => (
-            tr!("Destructive Magic User"),
-            tr!("Fire, Energy and Death Magic"),
-        ),
-        3 => (
-            tr!("Supportive Magic User"),
-            tr!("Ice, Earth and Healing Magic"),
-        ),
-        4 => (
-            tr!("Ranged All-Rounder"),
-            tr!("Bow, Crossbow and Holy Magic"),
-        ),
-        5 => (
-            tr!("Melee All-Rounder"),
-            tr!("Fist Fighting and Healing Magic"),
-        ),
-        _ => ("", ""),
-    }
 }
 
 fn can_retry_offer(panel: &VocationPanel) -> bool {
@@ -338,7 +276,7 @@ fn select_preset(owner: &mut HostOwner, vocation: &str) {
     }
 }
 
-fn activate(
+pub(super) fn activate(
     event: On<Activate>,
     buttons: Query<&Choice>,
     owner: NonSend<HostOwner>,
@@ -364,7 +302,6 @@ fn activate(
         } else {
             state.preview = Some(choice.id);
         }
-        state.rendered = None;
     }
 }
 
@@ -574,9 +511,8 @@ mod tests {
             .map(|text| text.0.clone())
             .collect();
         for told in [
-            "Wybierz profesję",
             "Wybierz: Rycerz",
-            "Na start dostajesz:",
+            "Miecz, topór i maczuga",
             "Wytrzymały wojownik walczący wręcz",
         ] {
             assert!(texts.iter().any(|text| text == told), "{told}: {texts:?}");
@@ -647,10 +583,9 @@ mod tests {
         assert_eq!(icons, [19, 21, 38, 41, 46, 102, 153, 155, 169, 177]);
         assert!(
             app.world_mut()
-                .query::<&Text>()
+                .query::<&crate::bevy_shell::game_ui::parts::HoverText>()
                 .iter(app.world())
-                .any(|text| text.0.contains("Great Fire Wave")
-                    && text.0.contains("Great Energy Beam")),
+                .any(|text| text.0 == "Great Fire Wave"),
             "the installed theme can preview genuine spells without an external atlas"
         );
         let entity = app

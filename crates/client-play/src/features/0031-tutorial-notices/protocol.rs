@@ -1,6 +1,6 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{Outbox, Pushed, Stepper, mailbox::lock};
-use oteryn_client_runtime::tutorial_notices::{self, ServerSaveCountdown, TutorialNotice};
+use oteryn_client_runtime::tutorial_notices::{self, Notice, ServerSaveCountdown, TutorialNotice};
 use oteryn_session::{AppliedDelta, ServerMessage, SessionEvent};
 /// Initialize transient notices before entering the shared session loop.
 pub async fn run_session<T: Stepper>(
@@ -49,10 +49,14 @@ impl crate::play::mailbox::Mailbox {
     }
 }
 pub(in crate::play) fn tutorial_notice(pushed: &mut Pushed, delta: AppliedDelta<TutorialNotice>) {
-    oteryn_client_ui::tutorial_notices::apply(
-        &mut pushed.notices,
-        tutorial_notices::tutorial(delta.value),
-    );
+    let id = match &delta.value {
+        TutorialNotice::Hint(id) => *id,
+        TutorialNotice::StatusText(_) => 0,
+    };
+    match tutorial_notices::tutorial(delta.value) {
+        Notice::Tutorial(text) => pushed.notices.hint(id, text),
+        notice => pushed.notices.apply(notice),
+    }
 }
 pub(in crate::play) fn server_save(pushed: &mut Pushed, delta: AppliedDelta<ServerSaveCountdown>) {
     oteryn_client_ui::server_save_countdown::apply(&mut pushed.notices, delta.value);
