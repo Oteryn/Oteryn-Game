@@ -2629,7 +2629,7 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.an_uneasy_alliance_quest",
-      "current": "abdf2dce9bc46dd36289620728341bebfd37d2fd43732a54b107fa3ebe75ac68",
+      "current": "9905e681434c1cc71d70b7a239c0dad0513f194b67850adfcf43b7e981ffb5e2",
       "previous": [
         "28030fb35dc81e1d7d0b1dcc2addacfa8e1315cf009a1f9e7b2a8f54b2e501b3"
       ],
@@ -5512,14 +5512,14 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.an_uneasy_alliance_quest",
       "unit": "28030fb35dc81e1d7d0b1dcc2addacfa8e1315cf009a1f9e7b2a8f54b2e501b3",
-      "train": "abdf2dce9bc46dd36289620728341bebfd37d2fd43732a54b107fa3ebe75ac68",
+      "train": "9905e681434c1cc71d70b7a239c0dad0513f194b67850adfcf43b7e981ffb5e2",
       "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 13d8a703fa."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.an_uneasy_alliance_quest",
       "unit": "f070da81828f66fd12f5e724544bb8bed5d956eadb6f818154ad3780e74c6839",
-      "train": "abdf2dce9bc46dd36289620728341bebfd37d2fd43732a54b107fa3ebe75ac68",
+      "train": "9905e681434c1cc71d70b7a239c0dad0513f194b67850adfcf43b7e981ffb5e2",
       "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 13d8a703fa."
     },
     {
