@@ -117,10 +117,22 @@ pub const FORMS: &[Form] = &[
         "Wyprowadzka z domu",
     ),
     (
+        "house_podium",
+        "0150-house-podium-open",
+        PlayLink::house_podium_input,
+        "Podium w domu",
+    ),
+    (
         "house_transfer",
         "0086-house-transfer-open",
         PlayLink::house_transfer_input,
         "Przekazanie domu",
+    ),
+    (
+        "item_hotkeys",
+        "0179-hotkey-equip-open",
+        PlayLink::hotkey_equip_input,
+        "Skróty przedmiotów",
     ),
     (
         "party_effects",
