@@ -1,6 +1,7 @@
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
+    dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
     parts::{self, LocalPicture, Picture, Symbol, picture},
 };
@@ -101,8 +102,13 @@ type Seen = (
 );
 #[derive(Resource, Default)]
 pub struct State {
+    /// What the window shows.
     seen: Option<Seen>,
+    /// What the server said last; the actions are taken on it.
+    live: Option<PreyPanel>,
     pub root: Option<Entity>,
+    /// The window in the overlay; it stays while its content is drawn again.
+    frame: Option<Entity>,
     pub confirmation: Option<u8>,
     pub wildcard: Option<Intent>,
     pub candidate: Option<(u8, u8)>,
@@ -134,6 +140,8 @@ pub fn install(app: &mut App) {
             (
                 escape.after(crate::bevy_shell::input::RouteInput),
                 project,
+                follow,
+                wait,
                 refresh_rerolls,
                 describe::count_down,
                 describe::show_prices,
@@ -141,6 +149,40 @@ pub fn install(app: &mut App) {
             )
                 .chain(),
         );
+}
+/// The panel as the window shows it. A question on its way changes nothing around slots that are
+/// already there; `wait` stops the buttons.
+fn displayed(panel: &PreyPanel) -> PreyPanel {
+    let mut shown = panel.clone();
+    if shown.confirmed.is_some() {
+        shown.pending = None;
+    }
+    shown
+}
+/// The actions of the window belong to the panel that it shows, also when it was not drawn again.
+fn follow(state: Res<State>, mut actions: Query<&mut Action>) {
+    let (Some(seen), Some(live)) = (&state.seen, &state.live) else {
+        return;
+    };
+    for mut action in &mut actions {
+        if action.generation == seen.0 && action.panel != *live {
+            action.panel.clone_from(live);
+        }
+    }
+}
+/// The buttons that ask the server wait for its last answer. The list of every creature stops its
+/// own button.
+fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Action>) {
+    let pending = (state.live.as_ref()).is_some_and(|panel| panel.pending.is_some());
+    hold(&mut commands, &controls, |action| {
+        pending && waits(&action.kind) && !matches!(action.kind, Kind::Pick(_))
+    });
+}
+fn waits(kind: &Kind) -> bool {
+    !matches!(
+        kind,
+        Kind::ToggleTracker | Kind::Store | Kind::Close | Kind::Cancel
+    )
 }
 fn escape(
     owner: NonSend<HostOwner>,
@@ -521,12 +563,7 @@ pub fn button(
     kind: Kind,
     text: &str,
 ) -> Entity {
-    let waits = panel.pending.is_some()
-        && !matches!(
-            kind,
-            Kind::ToggleTracker | Kind::Store | Kind::Close | Kind::Cancel
-        );
-    let disabled = waits || !affordable(panel, &kind);
+    let disabled = (panel.pending.is_some() && waits(&kind)) || !affordable(panel, &kind);
     let footer = matches!(
         kind,
         Kind::ToggleTracker | Kind::Store | Kind::Refresh | Kind::Close
