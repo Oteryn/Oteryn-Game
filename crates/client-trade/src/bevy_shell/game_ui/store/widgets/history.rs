@@ -15,7 +15,7 @@ struct Table {
     pages: Option<usize>,
     more: bool,
 }
-fn table(state: &State) -> Option<Table> {
+fn table(state: &State, filter: &filter::Filter) -> Option<Table> {
     if state.page == Page::Ledger {
         let shown = state.ledger.shown()?;
         let rows = shown
@@ -36,6 +36,7 @@ fn table(state: &State) -> Option<Table> {
                     text: paid(text, &entry.currency),
                 }
             })
+            .filter(|row| filter.fits(row.date, &row.text))
             .collect();
         let ends = |page: &CoinHistoryPage| page.next_page_cursor.is_empty();
         Some(state.ledger.table(rows, ends))
@@ -52,6 +53,7 @@ fn table(state: &State) -> Option<Table> {
                     &entry.currency,
                 ),
             })
+            .filter(|row| filter.fits(row.date, &row.text))
             .collect();
         let ends = |page: &StoreHistoryPage| page.next_page_cursor.is_empty();
         Some(state.purchases.table(rows, ends))
@@ -109,6 +111,7 @@ pub(super) fn page(
         idle(panel),
         ledger,
     );
+    filters(commands, skin, root, key, state, ready);
     let texts = [tr!("Date"), tr!("Balance"), tr!("Description")];
     let head = entry(commands, skin, root, texts, source::TEXT_COLOR, HEADER);
     commands
@@ -126,7 +129,7 @@ pub(super) fn page(
         .and_modify(|mut node| {
             node.row_gap = px(0.);
         });
-    let table = table(state);
+    let table = table(state, &filter::Filter::of(state.page, snapshot));
     if let Some(table) = &table {
         for (index, row) in table.rows.iter().enumerate() {
             let amount = grouped(u64::try_from(row.amount.unsigned_abs()).unwrap_or(u64::MAX));
@@ -209,6 +212,44 @@ pub(super) fn page(
         ready && more,
     );
     wide(commands, turn);
+}
+/// The words and the days that the shown transactions must fit.
+fn filters(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    state: &State,
+    ready: bool,
+) {
+    let line = row(commands, root);
+    for (index, title) in [
+        (WORDS, tr!("Offer or type")),
+        (SINCE, tr!("From day")),
+        (UNTIL, tr!("To day")),
+    ] {
+        label(commands, skin, line, title);
+        let entity = field(commands, skin, line, index, &state.fields[index]);
+        commands
+            .entity(entity)
+            .try_insert(Name::new(format!("store.filter.{index}")));
+        if index != WORDS {
+            commands
+                .entity(entity)
+                .try_insert(HoverText(tr!("Year-month-day, such as 2026-12-31").into()))
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.width = px(76.);
+                    node.flex_grow = 0.;
+                });
+        }
+    }
+    button(commands, skin, line, key, Kind::Filter, tr!("Apply"), ready);
+    if state.misdated {
+        let text = tr!("Write a day as year-month-day, the first one not after the last one.");
+        let text = label(commands, skin, root, text);
+        commands.entity(text).try_insert(TextColor(RED));
+    }
 }
 const HEADER: Color = Color::srgb_u8(54, 54, 54);
 fn entry(

@@ -3,7 +3,7 @@ mod browse;
 mod history;
 use super::{
     super::{
-        parts::{LocalPicture, icon, scrollbar},
+        parts::{HoverText, LocalPicture, icon, scrollbar},
         shared::grouped,
     },
     *,

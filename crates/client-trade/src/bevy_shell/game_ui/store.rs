@@ -4,6 +4,7 @@
 mod actions;
 pub mod art;
 pub mod extensions;
+mod filter;
 pub mod notices;
 pub mod offers;
 mod widgets;
@@ -49,6 +50,8 @@ pub enum Kind {
     Confirm,
     /// The Ok of a box.
     Dismiss,
+    /// Shows only the transactions that fit the typed words and days.
+    Filter,
     GiftControl(usize),
     HirelingSex(u8),
     History(bool),
@@ -93,6 +96,11 @@ pub const SEX: usize = 1;
 pub const NEW_NAME: usize = 2;
 pub const SEARCH: usize = 3;
 pub const RECIPIENT: usize = 4;
+/// The words, the first and the last day of the history's filter.
+pub const WORDS: usize = 5;
+pub const SINCE: usize = 6;
+pub const UNTIL: usize = 7;
+pub const FIELDS: usize = 8;
 #[derive(Component)]
 pub struct Overlay;
 #[derive(Component)]
@@ -114,7 +122,7 @@ impl Snapshot {
 }
 pub struct Confirmation {
     pub quote: StoreCataloguePage,
-    pub fields: [String; 5],
+    pub fields: [String; FIELDS],
 }
 #[derive(Resource, Default)]
 pub struct State {
@@ -123,9 +131,13 @@ pub struct State {
     pub root: Option<Entity>,
     body: Option<Entity>,
     pub page: Page,
+    /// The history whose filter stands in the fields.
+    filtered: Page,
+    /// The typed days are no days.
+    misdated: bool,
     pub dialog: Dialog,
     pub confirmation: Option<Confirmation>,
-    pub fields: [String; 5],
+    pub fields: [String; FIELDS],
     /// The coins to transfer.
     pub coins: u32,
     /// The offer the typed purchase details belong to.
@@ -359,6 +371,7 @@ fn project(
     if !same_session && snapshot.store.page == store::StorePage::History {
         state.page = Page::History;
     }
+    filter::seed(&mut state, &snapshot);
     let key = Key {
         generation,
         revision: state.key.map_or(0, |key| key.revision.wrapping_add(1)),
@@ -442,6 +455,7 @@ fn keyboard(
                 };
                 let kind = match field.0 {
                     SEARCH => Kind::Search,
+                    WORDS | SINCE | UNTIL => Kind::Filter,
                     NEW_NAME => Kind::ValidateName,
                     RECIPIENT => Kind::GiftControl(0),
                     _ => continue,
@@ -476,7 +490,7 @@ fn hireling_sexes() -> [(u8, &'static str); 2] {
         (2, oteryn_client_ui::tr!("Female")),
     ]
 }
-fn hireling_sex(fields: &[String; 5]) -> Option<&'static str> {
+fn hireling_sex(fields: &[String; FIELDS]) -> Option<&'static str> {
     hireling_sexes()
         .into_iter()
         .find_map(|(sex, name)| (fields[SEX] == sex.to_string()).then_some(name))

@@ -61,7 +61,7 @@ pub(super) fn perform(
     owner: &HostOwner,
     state: &mut State,
     action: Action,
-    values: [String; 5],
+    values: [String; FIELDS],
 ) -> bool {
     if owner.input_locked()
         || state.key != Some(action.key)
@@ -177,6 +177,7 @@ pub(super) fn perform(
             let [name, sex, ..] = &confirmation.fields;
             send(link, state, &confirmation.quote, name, sex)
         }
+        Kind::Filter => filter::apply(link, state),
         Kind::HirelingSex(sex) => {
             state.fields[SEX] = sex.to_string();
             true
@@ -367,7 +368,7 @@ fn dismiss(
     link: &crate::play::PlayLink,
     state: &mut State,
     panel: &StorePanel,
-    values: [String; 5],
+    values: [String; FIELDS],
 ) -> bool {
     match notices::current(state, panel) {
         Some(notices::Notice::Processing) => state.processing_hidden = true,

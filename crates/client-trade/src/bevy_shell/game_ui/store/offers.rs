@@ -102,7 +102,7 @@ pub(super) fn affordable(panel: &StorePanel, offer: &StoreOffer) -> bool {
 pub fn refusal(
     panel: &StorePanel,
     offer: &StoreOffer,
-    fields: &[String; 5],
+    fields: &[String; FIELDS],
 ) -> Option<&'static str> {
     if !affordable(panel, offer) {
         Some(tr!("You don't have enough coins"))
@@ -116,7 +116,7 @@ pub fn refusal(
         None
     }
 }
-pub(super) fn buy_enabled(panel: &StorePanel, fields: &[String; 5]) -> bool {
+pub(super) fn buy_enabled(panel: &StorePanel, fields: &[String; FIELDS]) -> bool {
     idle(panel)
         && panel.confirmed_purchase.is_none()
         && store::confirmation_quote(panel).is_some_and(|quote| {
@@ -155,12 +155,15 @@ pub fn words<'a>(parts: impl Iterator<Item = &'a str>) -> String {
 pub fn date(time: u64) -> String {
     date_in(&jiff::tz::TimeZone::system(), time)
 }
-fn date_in(zone: &jiff::tz::TimeZone, time: u64) -> String {
-    let seconds = if time > 100_000_000_000 {
+pub(super) fn seconds(time: u64) -> u64 {
+    if time > 100_000_000_000 {
         time / 1000
     } else {
         time
-    };
+    }
+}
+fn date_in(zone: &jiff::tz::TimeZone, time: u64) -> String {
+    let seconds = seconds(time);
     let shift = i64::try_from(seconds)
         .ok()
         .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
