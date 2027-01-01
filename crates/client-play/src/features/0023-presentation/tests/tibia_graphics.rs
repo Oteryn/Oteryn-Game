@@ -403,7 +403,7 @@ fn a_perfect_shot_hit_names_itself_above_its_damage() -> TestResult {
             outbox.push(vec![event]);
         }
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
-        Ok(view.scene().sprites().instances()[base..].to_vec())
+        Ok(painted(&view, &view.scene().sprites().instances()[base..]))
     };
     let plain = drawn(vec![hit(1, false)])?;
     let marked = drawn(vec![hit(1, true)])?;
