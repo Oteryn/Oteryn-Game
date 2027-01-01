@@ -34,6 +34,8 @@ pub struct Amount {
     max: u32,
     value: u32,
     step: u32,
+    /// The slider stops at whole steps from the minimum only.
+    snap: bool,
     total: Total,
     /// The text of the field after the last look at it.
     typed: String,
@@ -77,6 +79,18 @@ impl Amount {
         self.max = max.max(min);
         self.value = value.clamp(self.min, self.max);
         self.total = total;
+    }
+    /// Makes the slider stop at whole steps only, as `setIncrementStep` of OTClient.
+    pub fn snap(&mut self) {
+        self.snap = true;
+    }
+    /// The amount the slider stops at for this place on its track.
+    fn stop(&self, value: u32) -> u32 {
+        if !self.snap {
+            return value;
+        }
+        let steps = value.saturating_sub(self.min).saturating_add(self.step / 2) / self.step;
+        self.min.saturating_add(steps.saturating_mul(self.step))
     }
     /// The changed value, if it changed.
     fn set(&mut self, value: u32) -> Option<u32> {
@@ -165,6 +179,7 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
         max,
         value,
         step: spec.step.max(1),
+        snap: false,
         total: spec.total,
         typed: value.to_string(),
         parts: Parts {
@@ -230,7 +245,8 @@ fn slide(
     }
     // A press beside the thumb that turns into no drag sends nothing further.
     let is_final = event.is_final || !drag.dragging;
-    let changed = amount.set(event.value.round().max(0.) as u32);
+    let value = amount.stop(event.value.round().max(0.) as u32);
+    let changed = amount.set(value);
     // The end of a drag settles the last amount even when it did not move again.
     if changed.is_some() || event.is_final {
         // Bevy starts the next drag and key press from this component.

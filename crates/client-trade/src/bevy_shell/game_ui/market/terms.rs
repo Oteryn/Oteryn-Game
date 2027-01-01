@@ -1,5 +1,5 @@
 //! The words of the market that stand outside the language catalogue.
-pub(super) fn term(value: &str) -> &str {
+pub(in crate::bevy_shell::game_ui) fn term(value: &str) -> &str {
     use oteryn_client_ui::localization::{Language, current};
     if current() != Language::Pl {
         return value;
@@ -48,6 +48,12 @@ pub(super) fn term(value: &str) -> &str {
         "Details" => "Szczegóły",
         "Details:" => "Szczegóły:",
         "Statistics:" => "Statystyki:",
+        "Name" => "Imię",
+        "Ends At" => "Koniec",
+        "Date" => "Data",
+        "Description" => "Opis",
+        "Try Again" => "Ponów",
+        "This trade is still being settled." => "Ta transakcja jest jeszcze rozliczana.",
         "Number of Transactions" => "Liczba transakcji",
         "Highest Price" => "Najwyższa cena",
         "Average Price" => "Średnia cena",

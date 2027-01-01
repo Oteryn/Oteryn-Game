@@ -55,7 +55,7 @@ pub(super) fn columns(view: MarketView) -> &'static [(usize, &'static str, f32)]
 }
 
 /// Two pixels before the text of a cell and five behind it.
-pub(super) const CELL: UiRect = UiRect {
+pub(in crate::bevy_shell::game_ui) const CELL: UiRect = UiRect {
     left: Val::Px(2.),
     right: Val::Px(5.),
     top: Val::ZERO,
@@ -66,7 +66,7 @@ pub fn number(column: usize) -> bool {
     matches!(column, AMOUNT | PRICE | TOTAL)
 }
 
-pub(super) fn column(width: f32, first: bool) -> Node {
+pub(in crate::bevy_shell::game_ui) fn column(width: f32, first: bool) -> Node {
     Node {
         width: px(width),
         flex_grow: if first { 1. } else { 0. },

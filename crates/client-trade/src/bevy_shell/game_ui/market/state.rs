@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 /// The server's page size for the catalogue, the own offers and the history.
 pub(super) const PAGE: usize = 32;
 /// The most gold that one offer can move.
-pub(super) const MOST_GOLD: u64 = 999_999_999_999;
+pub(in crate::bevy_shell::game_ui) const MOST_GOLD: u64 = 999_999_999_999;
 /// The table of sell offers comes first; the wire counts a buy offer as 1 and a sell offer as 2.
 pub(super) const SIDES: [u8; 2] = [2, 1];
 

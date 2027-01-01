@@ -318,7 +318,7 @@ fn change_anonymity(event: On<ValueChange<bool>>, mut state: ResMut<State>, guar
 }
 
 /// The accepted placement rule of gameplay/economy::market::placement_fee.
-fn fee(gross: u64) -> u64 {
+pub(in crate::bevy_shell::game_ui) fn fee(gross: u64) -> u64 {
     u64::try_from(u128::from(gross) * 25 / 1000)
         .unwrap_or(u64::MAX)
         .clamp(20, 2_500_000)
@@ -483,7 +483,7 @@ fn validate(
 }
 
 /// A sum with its sign, as `convertGold` of OTClient's `game_market` writes it.
-fn signed(sum: i128) -> String {
+pub(in crate::bevy_shell::game_ui) fn signed(sum: i128) -> String {
     let digits = super::super::shared::grouped(u64::try_from(sum.unsigned_abs()).unwrap_or(0));
     match sum.signum() {
         1 => format!("+{digits}"),

@@ -5,7 +5,7 @@ mod coins;
 #[path = "state/details.rs"]
 pub mod details;
 mod input;
-pub use coins::{CoinPanel, coin_control, coin_result, coin_text};
+pub use coins::{CoinEntry, CoinOffer, CoinPanel, coin_control, coin_result, coin_text};
 mod protocol;
 mod state;
 mod view;
