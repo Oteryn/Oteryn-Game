@@ -16,19 +16,13 @@ pub struct State {
     pub panel: Option<Panel>,
     pub root: Option<Entity>,
     content: Option<Entity>,
-    expanded: bool,
     last_query: Option<(u64, std::time::Duration)>,
 }
 #[derive(Component)]
 pub struct Control(pub u64);
-#[derive(Component)]
-pub struct RiskFill;
+/// What the server refused or has not said yet.
 #[derive(Component)]
 pub struct Details;
-#[derive(Component)]
-pub struct Toggle(pub u64);
-#[derive(Component)]
-struct TimerLabel;
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<frame::Shape>()
@@ -80,50 +74,6 @@ fn pl() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
-pub fn timer_text(panel: &Panel, elapsed_ms: u64) -> String {
-    let Some(timer) = panel.skull_timer else {
-        return if pl() {
-            "Brak czasu oznaczenia".into()
-        } else {
-            "Skull duration unavailable".into()
-        };
-    };
-    // Keep the authoritative skull until a new observation; reaching zero is not a removal event.
-    let name = match timer.skull {
-        0 => "No",
-        1 => "Yellow",
-        2 => "Green",
-        3 => "White",
-        4 => "Red",
-        5 => "Black",
-        6 => "Orange",
-        _ => "Unknown",
-    };
-    if pl() {
-        if timer.skull == 0 {
-            return "Brak czaszki".into();
-        }
-        let colour = [
-            "",
-            "żółta",
-            "zielona",
-            "biała",
-            "czerwona",
-            "czarna",
-            "pomarańczowa",
-        ]
-        .get(timer.skull as usize)
-        .unwrap_or(&"nieznana");
-        return match timer.remaining_seconds(elapsed_ms) {
-            Some(n) => format!("Czaszka ({colour}) • {n} s"),
-            None => format!("Czaszka ({colour}) • brak czasu"),
-        };
-    }
-    match timer.remaining_seconds(elapsed_ms) {
-        Some(seconds) => format!("{name} skull: {seconds}s remaining"),
-        None => format!("{name} skull: expiry unavailable"),
-    }
-}
 /// The window asks again every two seconds. Neither the question nor an equal answer may draw it
 /// anew: a line that comes and goes would move everything under it.
 fn same_display(shown: Option<&Panel>, next: Option<&Panel>) -> bool {
@@ -145,7 +95,6 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
-    mut timers: Query<&mut Text, With<TimerLabel>>,
 ) {
     let panel = owner
         .play
@@ -153,22 +102,6 @@ fn project(
         .filter(|_| owner.phase == Phase::Playing)
         .map(|play| play.link.party_skull_panel())
         .filter(|p| p.open);
-    let timer = panel
-        .as_ref()
-        .map(|p| {
-            timer_text(
-                p,
-                p.status_received_at.map_or(0, |at| {
-                    u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)
-                }),
-            )
-        })
-        .unwrap_or_default();
-    for mut text in &mut timers {
-        if text.0 != timer {
-            text.0.clone_from(&timer);
-        }
-    }
     if state.generation == owner.generation() && same_display(state.panel.as_ref(), panel.as_ref())
     {
         return;
@@ -178,7 +111,6 @@ fn project(
     {
         commands.entity(root).despawn();
         state.content = None;
-        state.expanded = false;
     }
     state.generation = owner.generation();
     state.panel = panel;
@@ -232,25 +164,6 @@ fn project(
             "images/skin/classic/icon-unjustified-points-widget.png",
         );
         frame::title(&mut commands, &skins, root, caption, owner.generation());
-        let actions = commands
-            .spawn((frame::Below, sheet::named("unjustified.actions")))
-            .id();
-        commands.entity(root).add_child(actions);
-        let toggle = commands
-            .spawn((
-                source::button(skins.buttons.clone(), 60.),
-                Toggle(owner.generation()),
-            ))
-            .observe(toggle_details)
-            .id();
-        let caption = commands
-            .spawn(source::button_caption(
-                if pl() { "Szczegóły" } else { "Details" },
-                skins.font.clone(),
-            ))
-            .id();
-        commands.entity(toggle).add_child(caption);
-        commands.entity(actions).add_child(toggle);
         let summary = summary::spawn(&mut commands, &skins);
         commands.entity(summary).try_insert(frame::Below);
         commands.entity(root).add_child(summary);
@@ -265,15 +178,14 @@ fn project(
         .id();
     commands.entity(root).add_child(content);
     state.content = Some(content);
-    // A server error is told even while the details are closed.
-    let compact = panel.selected && panel.unjustified.is_some();
+    let answered = panel.selected && panel.unjustified.is_some();
     let root = commands
         .spawn((
             Details,
             sheet::styled(
                 "unjustified.details",
                 Node {
-                    display: if compact && !state.expanded {
+                    display: if answered {
                         Display::None
                     } else {
                         Display::Flex
@@ -309,94 +221,7 @@ fn project(
                 "Unjustified points unavailable in this session"
             },
         );
-    } else if let Some(snapshot) = &panel.unjustified {
-        label(&mut commands, &skins, root, &snapshot.text());
-        if let Some(situations) = &snapshot.open_situations {
-            label(
-                &mut commands,
-                &skins,
-                root,
-                &if pl() {
-                    format!("Aktywne sytuacje PvP: {}", situations.len())
-                } else {
-                    format!("Open PvP situations: {} (at observation)", situations.len())
-                },
-            );
-        }
-        let timer = label(&mut commands, &skins, root, &timer);
-        commands.entity(timer).try_insert(TimerLabel);
-        for (index, window) in snapshot.windows.iter().enumerate() {
-            for (name, limit, color) in [
-                ("Red", Some(window.limit_milli), Color::srgb_u8(200, 55, 55)),
-                (
-                    "Black",
-                    panel.black_limits_milli.map(|limits| limits[index]),
-                    Color::srgb_u8(100, 100, 100),
-                ),
-            ] {
-                let period = if pl() {
-                    ["Dzień", "Tydzień", "Miesiąc"][index]
-                } else {
-                    ["Daily", "Weekly", "Monthly"][index]
-                };
-                let name = if pl() {
-                    if name == "Red" { "czerwona" } else { "czarna" }
-                } else {
-                    name
-                };
-                let Some(limit) = limit.filter(|limit| *limit > 0) else {
-                    label(
-                        &mut commands,
-                        &skins,
-                        root,
-                        &if pl() {
-                            format!("{period} • {name}: brak limitu")
-                        } else {
-                            format!("{period} {name} threshold unavailable")
-                        },
-                    );
-                    continue;
-                };
-                let remaining = limit.saturating_sub(window.points_milli);
-                label(
-                    &mut commands,
-                    &skins,
-                    root,
-                    &format!(
-                        "{period} {name}: {}.{:03} {} / {}.{:03}",
-                        remaining / 1000,
-                        remaining % 1000,
-                        if pl() { "pozostało" } else { "points left" },
-                        limit / 1000,
-                        limit % 1000
-                    ),
-                );
-                let track = commands
-                    .spawn((
-                        sheet::named("unjustified.bar"),
-                        sheet::background("unjustified.bar"),
-                    ))
-                    .id();
-                let ratio = window.points_milli.min(limit) as f64 / limit as f64;
-                let fill = commands
-                    .spawn((
-                        RiskFill,
-                        crate::bevy_shell::local_art::skin::Dress::Points,
-                        sheet::styled(
-                            "unjustified.bar.fill",
-                            Node {
-                                width: percent((ratio * 100.) as f32),
-                                ..default()
-                            },
-                        ),
-                        BackgroundColor(color),
-                    ))
-                    .id();
-                commands.entity(track).add_child(fill);
-                commands.entity(root).add_child(track);
-            }
-        }
-    } else if !panel.pending {
+    } else if panel.unjustified.is_none() && !panel.pending {
         label(
             &mut commands,
             &skins,
@@ -425,28 +250,6 @@ pub fn period_color(i: usize, ratio: f64) -> Color {
         Color::srgb_u8(226, 168, 48)
     } else {
         Color::srgb_u8(230, 30, 30)
-    }
-}
-fn toggle_details(
-    event: On<Activate>,
-    toggles: Query<&Toggle>,
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
-    mut state: ResMut<State>,
-) {
-    if !guard.allows(event.entity) || owner.phase != Phase::Playing || owner.input_locked() {
-        return;
-    }
-    if toggles
-        .get(event.entity)
-        .is_ok_and(|toggle| toggle.0 == owner.generation())
-        && state
-            .panel
-            .as_ref()
-            .is_some_and(|panel| panel.selected && panel.unjustified.is_some())
-    {
-        state.expanded = !state.expanded;
-        state.panel = None;
     }
 }
 fn activate(

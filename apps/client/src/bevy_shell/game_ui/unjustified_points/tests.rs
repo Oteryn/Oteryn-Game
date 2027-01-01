@@ -70,70 +70,25 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
             .0,
         150
     );
-    let toggle = app
-        .world_mut()
-        .query_filtered::<Entity, With<Toggle>>()
-        .single(app.world())?;
-    for (i, expanded) in [false, true, false].into_iter().enumerate() {
-        let world = app.world_mut();
-        let details = world
-            .query_filtered::<&Node, With<Details>>()
-            .single(world)?;
-        assert_eq!(details.display == Display::Flex, expanded);
-        let summary = world
-            .query_filtered::<&Node, With<summary::Summary>>()
-            .single(world)?;
-        assert_eq!(summary.display, Display::Flex);
-        if i == 2 {
-            break;
-        }
-        world.trigger(Activate { entity: toggle });
-        app.update();
-    }
+    // `unjustifiedpoints.otui` has the small view alone: no button and no technical lines.
+    let world = app.world_mut();
+    let details = world
+        .query_filtered::<&Node, With<Details>>()
+        .single(world)?;
+    assert_eq!(details.display, Display::None);
+    assert_eq!(summary_bars(&mut app), [50., 50., 100.].map(percent));
     let labels: Vec<_> = app
         .world_mut()
         .query::<&Text>()
         .iter(app.world())
         .map(|t| t.0.clone())
         .collect();
-    assert!(labels.iter().any(|t| t.contains("Daily: 1.500 / 3.000")));
-    assert!(
-        labels
-            .iter()
-            .any(|t| t.contains("Incoming attack: 9s at observation"))
-    );
-    assert!(
-        labels
-            .iter()
-            .any(|t| t.contains("Red skull:") && t.contains("s remaining"))
-    );
-    let widths: Vec<_> = app
-        .world_mut()
-        .query::<(&RiskFill, &Node)>()
-        .iter(app.world())
-        .map(|(_, node)| node.width)
-        .collect();
-    assert_eq!(
-        widths,
-        [
-            percent(50.),
-            percent(25.),
-            percent(100.),
-            percent(50.),
-            percent(100.),
-            percent(100.)
-        ]
-    );
-    let panel = app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .party_skull_panel();
-    assert_eq!(timer_text(&panel, 0), "Red skull: 61s remaining");
-    assert!(timer_text(&panel, 60001).contains("0s remaining"));
+    for technical in ["Details", "points left", "at observation", "remaining"] {
+        assert!(
+            !labels.iter().any(|text| text.contains(technical)),
+            "{technical}: {labels:?}"
+        );
+    }
     let tick = |app: &mut App, seconds| {
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_secs(seconds),
@@ -167,7 +122,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     );
     tick(&mut app, 0);
     assert_eq!(app.world().resource::<State>().root, root);
-    assert_eq!(risk_count(&mut app), 0);
+    assert_eq!(summary_bars(&mut app), [percent(0.); 3]);
     assert!(
         app.world_mut()
             .query::<&Text>()
@@ -195,13 +150,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         },
     );
     tick(&mut app, 0);
-    assert_eq!(risk_count(&mut app), 6);
-    assert!(
-        app.world_mut()
-            .query::<(&RiskFill, &Node)>()
-            .iter(app.world())
-            .all(|(_, n)| n.width == percent(0.))
-    );
+    assert_eq!(summary_bars(&mut app), [percent(0.); 3]);
     let close = app
         .world_mut()
         .query_filtered::<Entity, With<Control>>()
@@ -209,7 +158,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     app.world_mut().trigger(Activate { entity: close });
     app.update();
     assert!(app.world().resource::<State>().root.is_none());
-    assert_eq!(risk_count(&mut app), 0);
+    assert!(summary_bars(&mut app).is_empty());
     Ok(())
 }
 
@@ -224,11 +173,16 @@ fn period_thresholds_follow_daily_weekly_monthly_rules() {
         );
     }
 }
-fn risk_count(app: &mut App) -> usize {
-    app.world_mut()
-        .query::<&RiskFill>()
-        .iter(app.world())
-        .count()
+/// The filled part of the bars of the day, the week and the month.
+fn summary_bars(app: &mut App) -> Vec<Val> {
+    let world = app.world_mut();
+    let mut bars: Vec<_> = world
+        .query::<(&summary::Fill, &Node)>()
+        .iter(world)
+        .map(|(fill, node)| (fill.0, node.width))
+        .collect();
+    bars.sort_by_key(|(period, _)| *period);
+    bars.into_iter().map(|(_, width)| width).collect()
 }
 
 #[test]
@@ -394,11 +348,14 @@ fn pvp_attacker_name_survives_unrelated_entity_leaving() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     let names_attacker = |app: &mut App| {
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| {
-                text.0
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .and_then(|play| play.link.party_skull_panel().unjustified)
+            .is_some_and(|status| {
+                status
+                    .text()
                     .contains("Incoming attack from Aldo: 9s at observation")
             })
     };
