@@ -329,6 +329,36 @@ fn the_emblem_choice_is_back_after_a_restart() -> TestResult {
 }
 
 #[test]
+fn the_automatic_reconnect_is_turned_on_in_the_character_list_and_stays_on() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    for before in [false, true] {
+        let (mut app, _, worker) = login(path.clone())?;
+        let control = |app: &mut App| {
+            app.world_mut()
+                .query::<(Entity, &PickerControl, Has<Checked>)>()
+                .iter(app.world())
+                .find(|(_, control, _)| control.id == "selection.auto_reconnect")
+                .map(|(entity, _, on)| (entity, on))
+        };
+        let (source, on) = control(&mut app).ok_or("automatic reconnect")?;
+        assert_eq!(on, before, "the box shows the saved option");
+        app.world_mut()
+            .trigger(bevy::ui_widgets::ValueChange::<bool> {
+                source,
+                value: true,
+                is_final: true,
+            });
+        settle(&mut app);
+        assert_eq!(control(&mut app).map(|(_, on)| on), Some(true));
+        let owner = app.world().non_send::<HostOwner>();
+        assert!(owner.settings.preferences.game_window.auto_reconnect);
+        cancel(&mut app, worker)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn the_list_follows_the_selected_character_to_its_pinned_place() -> TestResult {
     let folder = tempfile::tempdir()?;
     let (mut app, window, worker) = login(folder.path().join("preferences.json"))?;
