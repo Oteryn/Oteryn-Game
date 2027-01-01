@@ -13,6 +13,7 @@ use super::{
     GameModal,
     dialog::{Controls, hold},
     modal::ModalGuard,
+    shared::says_waiting,
 };
 use crate::bevy_shell::ui::sheet;
 use bevy::{
@@ -248,19 +249,23 @@ fn setup(mut commands: Commands) {
         ),
     ));
 }
-/// The snapshot as the window shows it. A question on its way changes nothing around products that
-/// are already there; `widgets::wait` stops the buttons. A purchase, a gift and a new name have
+/// The snapshot as the window shows it. A question on its way changes nothing around products or
+/// transactions that are already there; `widgets::wait` stops the buttons. A purchase, a gift and a new name have
 /// boxes that say how far they are.
 fn displayed(state: &State, snapshot: &Snapshot) -> Snapshot {
     let mut shown = snapshot.clone();
     let store = &mut shown.store;
     store.token_balance_refresh = false;
     store.balance_refresh = false;
-    if state.page == Page::Products
+    let listed = match state.page {
+        Page::Products => store.browser.page.is_some(),
+        Page::History => state.purchases.shown().is_some(),
+        Page::Ledger => state.ledger.shown().is_some(),
+    };
+    if listed
         && state.dialog == Dialog::None
         && state.renaming.is_none()
         && state.gifting.is_none()
-        && store.browser.page.is_some()
         && store.confirmed_purchase.is_none()
     {
         store.pending = false;
@@ -271,6 +276,17 @@ fn displayed(state: &State, snapshot: &Snapshot) -> Snapshot {
         store.retained_feedback = None;
         store.browser = std::mem::take(&mut store.browser).without_pending();
         shown.history.pending = false;
+        if state.page != Page::Products {
+            store.coin_history.pending = false;
+            // The window keeps its own page.
+            store.page = store::StorePage::default();
+            // What the last answer said stays until the next one.
+            if says_waiting(&shown.history.feedback)
+                && let Some(before) = &state.drawn
+            {
+                shown.history.feedback.clone_from(&before.history.feedback);
+            }
+        }
     }
     shown
 }
@@ -283,6 +299,28 @@ fn reread(owner: &HostOwner, store: &StorePanel) {
         play.link.store_refresh_tokens();
     } else if store.balance_refresh && store.gift.pending.is_none() {
         play.link.store_reload_page();
+    }
+}
+/// Puts the typed fields in the places of the new ones.
+fn put_back(world: &mut World, typed: &[(usize, Entity)]) {
+    for (index, old) in typed {
+        let new = world
+            .query::<(Entity, &Field, &ChildOf)>()
+            .iter(world)
+            .find_map(|(entity, field, parent)| {
+                (field.0 == *index && entity != *old).then_some((entity, parent.parent()))
+            });
+        let place = new.and_then(|(new, parent)| {
+            let children = world.get::<Children>(parent)?;
+            let at = children.iter().position(|child| child == new)?;
+            Some((new, parent, at))
+        });
+        if let Some((new, parent, at)) = place {
+            world.entity_mut(new).despawn();
+            world.entity_mut(parent).insert_children(at, &[*old]);
+        } else if let Ok(old) = world.get_entity_mut(*old) {
+            old.despawn();
+        }
     }
 }
 // Projection jointly owns the hierarchy, snapshot and focus invalidation.
@@ -415,13 +453,31 @@ fn project(
         }
         state.offer = Some(offer.clone());
     }
-    if focus.get().is_some_and(|id| fields.contains(id)) {
-        focus.clear();
-    }
+    let listing = state.body.is_some() && state.page != Page::Products;
     if !same_session && snapshot.store.page == store::StorePage::History {
         state.page = Page::History;
     }
     filter::seed(&mut state, &snapshot);
+    // The fields of a history stay, with the cursor in them, unless another text belongs there.
+    let typed: Vec<(usize, Entity)> = fields
+        .iter()
+        .filter(|(_, field, text)| {
+            listing
+                && state.page != Page::Products
+                && matches!(field.0, SEARCH | WORDS | SINCE | UNTIL)
+                && text.value() == state.fields[field.0].as_str()
+        })
+        .map(|(entity, field, _)| (field.0, entity))
+        .collect();
+    if focus
+        .get()
+        .is_some_and(|id| fields.contains(id) && !typed.iter().any(|(_, entity)| *entity == id))
+    {
+        focus.clear();
+    }
+    for (_, entity) in &typed {
+        commands.entity(*entity).remove::<ChildOf>();
+    }
     let key = Key {
         generation,
         revision: state.key.map_or(0, |key| key.revision.wrapping_add(1)),
@@ -443,6 +499,9 @@ fn project(
         &state,
         &drawn,
     ));
+    if !typed.is_empty() {
+        commands.queue(move |world: &mut World| put_back(world, &typed));
+    }
     reread(&owner, &snapshot.store);
     state.drawn = Some(drawn);
     state.seen = Some(snapshot);

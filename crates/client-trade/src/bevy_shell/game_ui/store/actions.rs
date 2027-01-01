@@ -124,6 +124,7 @@ pub(super) fn perform(
     if !idle(panel) {
         return false;
     }
+    let before = listing(state);
     state.fields = values;
     if matches!(
         action.kind,
@@ -318,8 +319,22 @@ pub(super) fn perform(
     if success && action.kind == Kind::RetryPurchase {
         state.processing_hidden = false;
     }
-    state.dirty = true;
+    // A history that only asks the server stays as it is until the answer.
+    state.dirty |= !matches!(
+        action.kind,
+        Kind::Filter | Kind::History(_) | Kind::Ledger(_)
+    ) || listing(state) != before;
     success
+}
+/// What a click on a history can change before the server answers.
+fn listing(state: &State) -> impl PartialEq + use<> {
+    (
+        state.page,
+        state.misdated,
+        (state.bought, state.gift_notice, state.read.clone()),
+        (state.purchases.at, state.purchases.pages.len()),
+        (state.ledger.at, state.ledger.pages.len()),
+    )
 }
 /// Asks about the purchase, or sends it at once where the player wants no question.
 fn buy(
