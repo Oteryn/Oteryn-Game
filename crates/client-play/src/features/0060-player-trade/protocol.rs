@@ -1,4 +1,7 @@
-use crate::play::{Outbox, mailbox::lock};
+use crate::play::{
+    Outbox,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_runtime::player_trade::{PlayerTradeResponse, TradeItems, player_trade};
 use oteryn_client_ui::player_trade::PlayerTradePanel;
 use oteryn_session::SessionEvent;
@@ -21,7 +24,10 @@ impl Outbox {
         lock(&self.0).player_trade.items = items;
     }
     pub(in crate::play) fn player_trade_result(&self, response: &PlayerTradeResponse) {
-        oteryn_client_ui::player_trade::apply_result(&mut lock(&self.0).player_trade, response);
+        let mut mailbox = lock(&self.0);
+        let running = running(&mailbox.player_trade);
+        oteryn_client_ui::player_trade::apply_result(&mut mailbox.player_trade, response);
+        mailbox.player_trade_ended(running);
     }
     pub(in crate::play) fn player_trade_container_result(
         &self,
@@ -43,17 +49,51 @@ impl Outbox {
     }
 }
 
-pub(in crate::play) fn reduce(panel: &mut PlayerTradePanel, events: &[SessionEvent]) {
-    for event in events {
-        match event {
-            SessionEvent::Inventory(update) => panel.items.inventory = update.value.clone(),
-            SessionEvent::OpenContainer(update) => panel.items.corpse = update.value.clone(),
-            SessionEvent::ContainerViews(update) => panel.items.containers = update.value.clone(),
-            SessionEvent::PlayerTrade(update) => {
-                oteryn_client_ui::player_trade::apply_projection(panel, &update.value);
-            }
-            _ => {}
+fn running(panel: &PlayerTradePanel) -> bool {
+    let state = panel.state.as_ref();
+    state.is_some_and(|state| matches!(state.phase, 1..=3))
+}
+
+impl Mailbox {
+    /// A trade that ended closes its window, and the game window says why.
+    fn player_trade_ended(&mut self, was_running: bool) {
+        let panel = &mut self.player_trade;
+        if !was_running || running(panel) {
+            return;
         }
+        panel.open = false;
+        panel.show_requested = false;
+        #[cfg(bevy_shell)]
+        {
+            let message = panel.state.as_ref().map(|state| state.message.clone());
+            let said = message.filter(|message| !message.is_empty());
+            if let Some(text) = said.or_else(|| panel.feedback.map(str::to_owned)) {
+                self.window_notice(
+                    crate::play::feature_local_text_messages::view::NoticeKind::System,
+                    text,
+                );
+            }
+        }
+    }
+
+    pub(in crate::play) fn player_trade_events(&mut self, events: &[SessionEvent]) {
+        for event in events {
+            let running = running(&self.player_trade);
+            reduce(&mut self.player_trade, event);
+            self.player_trade_ended(running);
+        }
+    }
+}
+
+fn reduce(panel: &mut PlayerTradePanel, event: &SessionEvent) {
+    match event {
+        SessionEvent::Inventory(update) => panel.items.inventory = update.value.clone(),
+        SessionEvent::OpenContainer(update) => panel.items.corpse = update.value.clone(),
+        SessionEvent::ContainerViews(update) => panel.items.containers = update.value.clone(),
+        SessionEvent::PlayerTrade(update) => {
+            oteryn_client_ui::player_trade::apply_projection(panel, &update.value);
+        }
+        _ => {}
     }
 }
 

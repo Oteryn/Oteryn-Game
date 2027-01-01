@@ -1588,6 +1588,7 @@
   "inventory.part_body": {"flow": "column", "width": "100%", "shrink": 0},
   "Depot": {"height": "100%", "justify": "center", "width": "100%", "position": "absolute", "align": "center"},
   "trade.grids": {"shrink": 0, "align": "start"},
+  "trade.title.picture": {"position": "absolute", "left": 2, "top": 1, "width": 16, "height": 16, "shrink": 0},
   "trade.text": {"shrink": 0, "max_width": "100%"},
   "inspect.overlay": {"height": "100%", "justify": "center", "width": "100%", "position": "absolute", "align": "center"},
   "inspect.body": {"width": "100%", "shrink": 0},

@@ -31,6 +31,16 @@ pub(super) fn build(
         .id();
     commands.entity(dock).add_child(root);
     source::dialog_caption(commands, root, "Trade", skins.font.clone());
+    let offers = panel.state.as_ref();
+    if let Some(icon) = offers
+        .and_then(|state| state.own.or(state.counter))
+        .and_then(|first| artwork(commands, first, false))
+    {
+        commands
+            .entity(icon)
+            .try_insert(sheet::named("trade.title.picture"));
+        commands.entity(root).add_child(icon);
+    }
     let labels = row(commands, root);
     for label in ["Your offer", known.partner_name.unwrap_or("Their offer")] {
         let text = label_text(commands, skins, labels, label);
