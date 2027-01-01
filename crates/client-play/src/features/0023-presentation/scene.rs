@@ -1,6 +1,9 @@
 //! Effect preparation precedes all UV generation, including the UI palette.
 use crate::play::feature_0023_presentation::state::VisualCue;
-use crate::{map::Draw, scene::Scene};
+use crate::{
+    map::Draw,
+    scene::{NameLabel, Scene},
+};
 use oteryn_renderer::BatchError;
 use oteryn_session::PresentationEventKind;
 use std::time::Instant;
@@ -74,6 +77,32 @@ impl Scene {
             .collect();
         let resized = self.follow_atlas()?;
         Ok((frames, resized))
+    }
+
+    /// Lines of text in the game font, one atlas cell for each letter in its colour, and whether
+    /// the atlas changed its size. Nothing is laid out without the font. `levels` are the six
+    /// steps of a palette colour.
+    pub(crate) fn text_lines(
+        &mut self,
+        lines: &[Vec<(String, [u8; 3])>],
+    ) -> Result<(Vec<Vec<NameLabel>>, bool), BatchError> {
+        if self.cache.hud_graphics().0.is_none() || lines.iter().all(Vec::is_empty) {
+            return Ok((Vec::new(), false));
+        }
+        self.cache.begin(
+            &self.world,
+            std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from),
+        );
+        let mut line = |(text, levels): &(String, [u8; 3])| {
+            self.cache
+                .text(text, levels.map(|level| level * 51), [0; 3])
+        };
+        let texts = lines
+            .iter()
+            .map(|lines| lines.iter().map(&mut line).collect())
+            .collect();
+        let resized = self.follow_atlas()?;
+        Ok((texts, resized))
     }
 
     /// How long the start of an effect keeps the same one away, and how long it lasts.

@@ -80,7 +80,19 @@ impl PlayView {
         } else {
             (Vec::new(), false)
         };
-        if changed {
+        let game_window = self.preferences().game_window;
+        let mut lines = Vec::with_capacity(self.visuals.len());
+        for cue in &self.visuals {
+            lines.push(if numbers::alive(cue, now) && game_window.visible(&cue.kind)
+                && !(self.shared_frontend && matches!(cue.kind, PresentationEventKind::SpellWords { .. }))
+            {
+                cue_lines(&cue.kind, &self.spell_words)
+            } else {
+                Vec::new()
+            });
+        }
+        let (texts, moved) = self.scene.text_lines(&lines)?;
+        if changed || moved {
             self.weather_scene();
         }
         let order = self.scene.visual_order(&self.visuals);
@@ -88,7 +100,6 @@ impl PlayView {
         self.light_scene_at(now)?;
         #[cfg(bevy_shell)]
         self.sync_own_bar_rows();
-        let game_window = self.preferences().game_window;
         let value_scale = self.preferences().value_scale;
         let opacity = self.preferences().effect_opacity;
         let boss_opacity = self.preferences().boss_area_opacity;
@@ -103,8 +114,7 @@ impl PlayView {
                 .map(|entry| entry.entity.entity)
         });
         let age = now.saturating_duration_since(self.party_icon_epoch);
-        let (graphics, icon_cells) = self.scene.hud_graphics();
-        let font = graphics.as_deref().map(|graphics| graphics.font());
+        let (_, icon_cells) = self.scene.hud_graphics();
         let mut actor_options = actor_hud::Options::new(
             self.preferences(),
             self.floor,
@@ -235,6 +245,7 @@ impl PlayView {
             }
             let progress = age.as_secs_f32();
             let frame = frames.get(index).and_then(Option::as_deref);
+            let text = texts.get(index).map_or(&[][..], Vec::as_slice);
             match cue.kind {
                 PresentationEventKind::ValueText {
                     position,
@@ -256,14 +267,20 @@ impl PlayView {
                     let top = y + dy - row * *line as f32;
                     *line += 1 + u32::from(secondary.is_some()) + u32::from(perfect_shot);
                     let start = batch.len();
-                    number(batch, view, atlas, font, [center, top, scale], primary)?;
-                    if let Some(value) = secondary {
-                        number(batch, view, atlas, font, [center, top - row, scale], value)?;
+                    for (place, line) in text.iter().enumerate() {
+                        centred(batch, atlas, line, [center, top - row * place as f32, scale])?;
                     }
-                    if perfect_shot {
+                    // Without the game font, the builtin digits.
+                    if text.is_empty() {
+                        number(batch, view, atlas, [center, top, scale], primary)?;
+                    }
+                    if text.is_empty() && let Some(value) = secondary {
+                        number(batch, view, atlas, [center, top - row, scale], value)?;
+                    }
+                    if text.is_empty() && perfect_shot {
                         let above = top - row * (1 + u32::from(secondary.is_some())) as f32;
                         let marker = tr!("Perfect Shot");
-                        visual::label(batch, view, atlas, font, [center, above, scale], marker, primary.color)?;
+                        visual::label(batch, view, atlas, [center, above, scale], marker, primary.color)?;
                     }
                     if alpha < 100 && batch.len() > start {
                         batch.lighting.set_opacity(start..batch.len(), alpha)?;
@@ -347,7 +364,7 @@ impl PlayView {
                         continue;
                     }
                     if let Some(words) = self.spell_words.get(&spell) {
-                        visual::words(batch, view, atlas, font, position, words, progress)?;
+                        visual::words(batch, view, atlas, text.first(), position, words, progress)?;
                     }
                 }
                 PresentationEventKind::Missile { from, to, .. }

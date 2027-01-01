@@ -56,7 +56,8 @@ fn sampled(view: &PlayView, quad: &QuadInstance) -> Result<[u8; 3], &'static str
 /// Asserts that exactly `lines` are drawn, in that order, each in its fill colour and a black
 /// outline. Neighbouring outlines overlap, so quads are counted glyph by glyph.
 fn assert_lines(view: &PlayView, base: usize, lines: &[(&str, [u8; 3])]) -> TestResult {
-    let mut quads = &view.scene().sprites().instances()[base..];
+    let pixels = painted(view, &view.scene().sprites().instances()[base..]);
+    let mut quads = &pixels[..];
     for (text, fill) in lines {
         let count = text
             .chars()
@@ -158,7 +159,7 @@ fn numbers_have_the_chosen_size() -> TestResult {
         view.set_preferences(preferences)?;
         view.receive_presentation(&[damage((70, Red), None)], now);
         view.project_presentation(now)?;
-        let quads = &view.scene().sprites().instances()[base..];
+        let quads = &painted(&view, &view.scene().sprites().instances()[base..]);
         let pixel = f32::from(percent) / 100.;
         assert!(!quads.is_empty());
         assert!(quads.iter().all(|quad| quad.size == [pixel; 2]));
@@ -214,7 +215,7 @@ fn every_value_colour_fills_the_digits_inside_a_black_outline() -> TestResult {
         // One digit, so no outline covers a neighbour's fill.
         view.receive_presentation(&[damage((8, color), None)], now);
         view.project_presentation(now)?;
-        let quads = &view.scene().sprites().instances()[base..];
+        let quads = &painted(&view, &view.scene().sprites().instances()[base..]);
         assert_eq!(drawn_pixels(quads), normalised(expected_pixels("8")));
         let left = quads
             .iter()

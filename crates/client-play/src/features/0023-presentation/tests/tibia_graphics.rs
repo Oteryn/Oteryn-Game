@@ -61,6 +61,39 @@ fn normalised(pixels: BTreeSet<(i32, i32)>) -> BTreeSet<(i32, i32)> {
     pixels.into_iter().map(|(x, y)| (x - left, y - top)).collect()
 }
 
+/// Every letter is one quad over its whole atlas cell: the pixels painted in the cells, each as a
+/// quad of its own with the middle of its atlas pixel.
+fn painted(view: &PlayView, quads: &[QuadInstance]) -> Vec<QuadInstance> {
+    let atlas = view.scene().atlas();
+    let size = [atlas.width() as f32, atlas.height() as f32];
+    let mut pixels = Vec::new();
+    for quad in quads {
+        let first = [0, 1].map(|axis| (quad.uv[axis] * size[axis]).round() as usize);
+        for y in 0..32_usize {
+            for x in 0..32_usize {
+                let at = (first[1] + y) * atlas.width() as usize + first[0] + x;
+                if atlas.rgba().get(at * 4 + 3).is_none_or(|alpha| *alpha == 0) {
+                    continue;
+                }
+                let uv = [
+                    (first[0] as f32 + x as f32 + 0.5) / size[0],
+                    (first[1] as f32 + y as f32 + 0.5) / size[1],
+                ];
+                let step = quad.size.map(|side| side / 32.);
+                pixels.push(QuadInstance {
+                    position: [
+                        quad.position[0] + x as f32 * step[0],
+                        quad.position[1] + y as f32 * step[1],
+                    ],
+                    size: step,
+                    uv: [uv[0], uv[1], uv[0], uv[1]],
+                });
+            }
+        }
+    }
+    pixels
+}
+
 #[test]
 fn value_numbers_draw_the_tibia_game_font_outlined_in_their_colour() -> TestResult {
     let (fixture, pins) = bundle_root()?;
@@ -89,10 +122,10 @@ fn value_numbers_draw_the_tibia_game_font_outlined_in_their_colour() -> TestResu
     );
     view.project_presentation(now)?;
     let quads = &view.scene().sprites().instances()[base..];
+    assert_eq!(quads.len(), 2, "one quad for each digit");
+    let quads = painted(&view, quads);
     assert!(quads.iter().all(|quad| quad.size == [1.0, 1.0]));
-    assert_eq!(drawn_pixels(quads), normalised(expected_pixels("70")));
-    let colours: BTreeSet<_> = quads.iter().map(|quad| quad.uv[0].to_bits()).collect();
-    assert_eq!(colours.len(), 2, "black outline and the green fill");
+    assert_eq!(drawn_pixels(&quads), normalised(expected_pixels("70")));
     Ok(())
 }
 
@@ -153,8 +186,10 @@ fn spell_words_draw_the_tibia_game_font_without_a_length_cap() -> TestResult {
     let quads: Vec<_> = view.scene().sprites().instances()[base..]
         .iter()
         .copied()
-        .filter(|quad| quad.size == [1.0, 1.0])
+        .filter(|quad| quad.size == [32.0, 32.0])
         .collect();
+    assert_eq!(quads.len(), words.chars().count(), "one quad for each letter");
+    let quads = painted(&view, &quads);
     assert_eq!(drawn_pixels(&quads), normalised(expected_pixels(&words)));
     Ok(())
 }

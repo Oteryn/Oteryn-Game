@@ -73,7 +73,7 @@ pub(super) fn words(
     batch: &mut SpriteBatch,
     view: &TileView,
     atlas: &AtlasImage,
-    font: Option<&GameFont>,
+    line: Option<&NameLabel>,
     position: ActorPosition,
     text: &str,
     progress: f32,
@@ -89,22 +89,21 @@ pub(super) fn words(
         1.,
     ];
     // Tibia does not cap spell words; the catalogue wire bounds them.
-    label(batch, view, atlas, font, at, text, PresentationColor::Orange)
+    if let Some(line) = line {
+        return centred(batch, atlas, line, at);
+    }
+    label(batch, view, atlas, at, text, PresentationColor::Orange)
 }
 
-/// One line of text centred on `center`, in the game font or the builtin glyphs.
+/// One line of text centred on `center`, in the builtin glyphs.
 pub(super) fn label(
     batch: &mut SpriteBatch,
     view: &TileView,
     atlas: &AtlasImage,
-    font: Option<&GameFont>,
     [center, top, scale]: [f32; 3],
     text: &str,
     color: PresentationColor,
 ) -> Result<(), BatchError> {
-    if let Some(font) = font {
-        return game_text(batch, view, atlas, font, text, [center, top, scale], rgb(color));
-    }
     let text: Vec<_> = text.chars().collect();
     for (index, character) in text.iter().enumerate() {
         let glyph = oteryn_renderer::name_text::glyph_rgba(*character);
