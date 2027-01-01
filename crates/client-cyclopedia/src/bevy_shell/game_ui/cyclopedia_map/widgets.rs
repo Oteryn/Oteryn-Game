@@ -38,7 +38,6 @@ pub struct View {
     pub amount: Entity,
 }
 
-const LEFT: f32 = 168.;
 /// The marks in OTClient's order, where NPCs and houses stand between the player's icons.
 const ORDER: [u8; MARKS as usize] = [
     0, 1, 2, 3, 4, QUEST, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, PERSONAL, 15, 16, 17, 18, 19,
@@ -58,7 +57,7 @@ const ROSE: [(&str, i32, i32, [f32; 4]); 8] = [
 fn sunken() -> (BackgroundColor, BorderColor) {
     let [dark, light] = [Color::srgb_u8(20, 20, 20), Color::srgb_u8(116, 117, 117)];
     (
-        BackgroundColor(Color::srgb_u8(65, 65, 65)),
+        sheet::background("cyclopedia.map.sunken"),
         BorderColor {
             top: dark,
             left: dark,
@@ -338,7 +337,7 @@ impl Build<'_, '_, '_> {
             None => self
                 .commands
                 .entity(strip)
-                .try_insert(BackgroundColor(Color::srgb_u8(26, 26, 26))),
+                .try_insert(sheet::background("cyclopedia.map.floors.empty")),
         };
         for (name, top, step) in [("up", 0., -1), ("down", 33.5, 1)] {
             self.zone(
@@ -353,7 +352,7 @@ impl Build<'_, '_, '_> {
             .spawn((
                 Name::new("cyclopedia.map.floor"),
                 absolute([17., 0., 5., 2.]),
-                BackgroundColor(Color::srgb_u8(190, 190, 190)),
+                sheet::background("cyclopedia.map.floor"),
                 Pickable::IGNORE,
                 ChildOf(strip),
             ))
@@ -380,17 +379,7 @@ pub(super) fn build(
     let body = build.node(shown.body, sheet::named("map.columns"));
     let left = build
         .commands
-        .spawn((
-            sheet::styled(
-                "map.column",
-                Node {
-                    width: px(LEFT),
-                    ..default()
-                },
-            ),
-            sunken(),
-            ChildOf(body),
-        ))
+        .spawn((sheet::named("map.column"), sunken(), ChildOf(body)))
         .id();
     let column = build
         .commands

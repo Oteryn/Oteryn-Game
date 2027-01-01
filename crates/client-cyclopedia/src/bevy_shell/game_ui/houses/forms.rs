@@ -181,7 +181,7 @@ impl Build<'_, '_, '_> {
         );
         self.commands
             .entity(text)
-            .try_insert(TextColor(Color::srgb_u8(217, 82, 82)));
+            .try_insert(sheet::text_color("cyclopedia.houses.problem"));
         text
     }
     fn lists(&mut self, form: Entity, house: &House, state: &HouseWindow) {

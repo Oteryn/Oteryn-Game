@@ -204,7 +204,7 @@ pub(super) fn marks(
                             source::text("◆", source::font(skins.font.clone(), false)),
                             ChildOf(flag),
                         ))
-                        .try_insert(TextColor(Color::srgb_u8(255, 217, 26)));
+                        .try_insert(sheet::text_color("cyclopedia.map.interest"));
                     caption("Point of interest")
                 }
             };

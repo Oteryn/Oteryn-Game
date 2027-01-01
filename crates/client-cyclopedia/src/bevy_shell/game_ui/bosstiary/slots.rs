@@ -9,7 +9,6 @@ use super::{
 use crate::bevy_shell::ui::sheet;
 
 /// `SlotBossSlots`.
-const SLOT: Vec2 = Vec2::new(223., 360.);
 
 /// The rows of the three boss lists and the picked row of each.
 pub type Lists = [(Vec<Row>, Option<usize>); 3];
@@ -194,8 +193,6 @@ fn slot(
         sheet::styled(
             format!("bosstiary.slot.{index}"),
             Node {
-                width: px(SLOT.x),
-                height: px(SLOT.y),
                 align_items: AlignItems::Center,
                 ..column(3.)
             },

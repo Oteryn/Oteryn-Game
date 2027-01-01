@@ -34,8 +34,6 @@ use oteryn_client_ui_bevy as source;
 // Mirrors the durable Bestiary tracker add limit.
 const MAX_BESTIARY_TRACKED: usize = 50;
 /// `TrackerButton`: its height, the space below it, its picture and the width of one kill bar.
-const ROW_HEIGHT: f32 = 34.;
-const ROW_GAP: f32 = 5.;
 const PORTRAIT: f32 = 16.;
 const BAR: Vec2 = Vec2::new(54., 15.);
 const INK: Color = Color::srgb_u8(136, 136, 136);
@@ -352,13 +350,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             bevy::ui_widgets::ScrollArea,
             // A right click on a row opens the row's menu, not the menu of the window.
             crate::bevy_shell::ui::window_layout::ContentMenu,
-            sheet::styled(
-                "cyclopedia_tracker.rows",
-                Node {
-                    max_height: px(4. * (ROW_HEIGHT + ROW_GAP)),
-                    ..default()
-                },
-            ),
+            sheet::named("cyclopedia_tracker.rows"),
         ))
         .id();
     let status = commands
@@ -384,14 +376,7 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
                 crate::bevy_shell::ui::window_layout::ContentMenu,
                 Hovered::default(),
                 BorderColor::all(Color::NONE),
-                sheet::styled(
-                    "cyclopedia_tracker.row",
-                    Node {
-                        height: px(ROW_HEIGHT),
-                        margin: UiRect::bottom(px(ROW_GAP)),
-                        ..default()
-                    },
-                ),
+                sheet::named("cyclopedia_tracker.row"),
             ))
             .observe(menu::click_row)
             .id();

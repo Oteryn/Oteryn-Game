@@ -260,7 +260,7 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
             source::text("", source::font(skins.font.clone(), false)),
             ChildOf(area),
         ))
-        .try_insert(TextColor(Color::srgb_u8(189, 189, 189)));
+        .try_insert(sheet::text_color("cyclopedia.balance.text"));
     picture(commands, skins, area, &icon, 14.);
 }
 

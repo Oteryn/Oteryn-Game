@@ -175,11 +175,7 @@ pub fn panel(
         .try_insert((
             TextLayout::default(),
             // The row of the answer is there before the answer.
-            Node {
-                min_height: px(14.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::named("feature_dialog.feedback"),
         ))
         .id();
     commands.entity(panel).add_child(feedback);
