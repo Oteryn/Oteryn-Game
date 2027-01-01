@@ -21,6 +21,10 @@ pub(super) fn project_tools(
                 .seed_container_sort_recursive(owner.settings.preferences.gameplay.sort_recursive);
         }
         state.pending_sort = None;
+        state.locker = default();
+        if request.tool == ContainerTool::Search {
+            play.link.depot_search_read_again();
+        }
         state.request = Some(request);
         state.seen = None;
     }
@@ -46,6 +50,12 @@ pub(super) fn project_tools(
     let Some(play) = &owner.play else {
         return;
     };
+    if request.tool == ContainerTool::Search {
+        if !owner.input_locked() && !play.view.gameplay_input_blocked(&play.link) {
+            play.link.depot_search_read_on();
+        }
+        locker::names(&mut state, &play.link);
+    }
     let Some(snapshot) = ToolSnapshot::read(&play.link, request.tool) else {
         return;
     };
@@ -57,6 +67,11 @@ pub(super) fn project_tools(
         return;
     };
     state.revision = revision;
+    if let ToolSnapshot::Search(panel) = &snapshot {
+        locker::show(&mut commands, &skin, &mut state, panel);
+        state.seen = Some(snapshot);
+        return;
+    }
     let root = *state.root.get_or_insert_with(|| {
         commands
             .spawn((
@@ -160,61 +175,7 @@ pub(super) fn project_tools(
                 }
             }
         }
-        ToolSnapshot::Search(panel) => {
-            use oteryn_client_runtime::cui3::depot_search::{Outcome, Request};
-            button(
-                "List depot holdings",
-                ToolAction::Search(Request::Open { after: 0 }),
-                ready,
-            );
-            if let Some(reply) = &panel.reply {
-                if reply.outcome == Outcome::More
-                    && let Some(last) = reply.results.last()
-                {
-                    button(
-                        "Next page",
-                        ToolAction::Search(Request::Open {
-                            after: last.client_id,
-                        }),
-                        ready,
-                    );
-                }
-                for row in &reply.results {
-                    // Tibia Global's depot search: choosing an item looks up where it is stored.
-                    button(
-                        &format!("Find item {}", row.client_id),
-                        ToolAction::Search(Request::Search {
-                            client_id: row.client_id,
-                        }),
-                        ready,
-                    );
-                    for all in [false, true] {
-                        button(
-                            &format!(
-                                "Retrieve {} of item {}",
-                                if all { "all" } else { "one" },
-                                row.client_id
-                            ),
-                            ToolAction::Search(Request::Retrieve {
-                                client_id: row.client_id,
-                                all,
-                            }),
-                            ready,
-                        );
-                    }
-                    for tier in &row.tiers {
-                        button(
-                            &format!("Item {} tier {} details", row.client_id, tier.tier),
-                            ToolAction::Search(Request::Detail {
-                                client_id: row.client_id,
-                                tier: tier.tier,
-                            }),
-                            ready,
-                        );
-                    }
-                }
-            }
-        }
+        ToolSnapshot::Search(_) => {}
         ToolSnapshot::Sort(panel, containers, mode) => {
             button(
                 "Sort Nested Containers",

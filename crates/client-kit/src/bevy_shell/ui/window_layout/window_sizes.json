@@ -40,6 +40,7 @@
   "reward_wall": {"width": 832, "height": 331, "min": [530, 300]},
   "satellite_map": {"width": 500, "min": [350, 300]},
   "selection": {"width": 745, "min": [560, 300]},
+  "locker_search": {"width": 620, "height": 420, "min": [430, 300]},
   "stash": {"width": 789, "height": 570, "min": [430, 300]},
   "store": {"width": 780, "height": 537, "min": [660, 430]},
   "store_inbox": {"width": 620, "min": [430, 300]},

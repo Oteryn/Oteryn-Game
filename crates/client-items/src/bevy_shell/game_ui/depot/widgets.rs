@@ -256,8 +256,31 @@ impl Widgets<'_, '_, '_> {
             );
         }
         self.label(root, panel.feedback);
+        let footer = self.line(root);
+        // It is the close button of this window, and opens the other one before.
+        let search = self
+            .commands
+            .spawn((
+                source::button(self.skins.buttons.clone(), 145.),
+                Name::new("depot.search"),
+                Control {
+                    generation: self.state.generation,
+                    revision: self.state.revision,
+                    kind: Kind::Close,
+                },
+                ChildOf(footer),
+            ))
+            .observe(search_locker)
+            .id();
+        self.commands.spawn((
+            ChildOf(search),
+            source::button_caption(
+                caption("Search Locker", "Przeszukaj depozyt"),
+                self.skins.font.clone(),
+            ),
+        ));
         self.button(
-            root,
+            footer,
             Kind::Close,
             caption("Close (Esc)", "Zamknij (Esc)"),
             true,

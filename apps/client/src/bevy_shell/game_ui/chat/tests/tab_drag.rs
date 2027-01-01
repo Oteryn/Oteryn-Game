@@ -11,12 +11,12 @@ use commands::Tab;
 use oteryn_client_ui::chat::ChannelTab;
 use oteryn_session::test_support::wire::chat::{self, ChatRoomSet};
 
-/// The left edges of Local Chat, the Server Log and Loot on the bar.
+/// The left edges of Local Chat, Loot and the Server Log on the bar.
 fn places(app: &mut App) -> Option<[f32; 3]> {
     let wanted = [
         local(),
-        Tab::Channel(ChannelTab::ServerLog),
         Tab::Channel(ChannelTab::Loot),
+        Tab::Channel(ChannelTab::ServerLog),
     ];
     let mut places = [0.; 3];
     for (place, wanted) in places.iter_mut().zip(&wanted) {
@@ -44,23 +44,23 @@ fn a_dragged_tab_takes_the_place_it_was_dropped_on() -> TestResult {
             let capabilities = [6, chat::CAPABILITY_CHAT_V1];
             let mut live = console(size, &capabilities, ChatRoomSet::default())?;
             ready(&mut live)?;
-            let [log, loot] = [ChannelTab::ServerLog, ChannelTab::Loot].map(Tab::Channel);
-            live.client.wait("the log before the loot", |app| {
-                places(app).is_some_and(|[first, log, loot]| first < log && log < loot)
-            })?;
-            drag(&mut live, &loot, &log)?;
+            let [loot, log] = [ChannelTab::Loot, ChannelTab::ServerLog].map(Tab::Channel);
             live.client.wait("the loot before the log", |app| {
-                places(app).is_some_and(|[first, log, loot]| first < loot && loot < log)
+                places(app).is_some_and(|[first, loot, log]| first < loot && loot < log)
+            })?;
+            drag(&mut live, &log, &loot)?;
+            live.client.wait("the log before the loot", |app| {
+                places(app).is_some_and(|[first, loot, log]| first < log && log < loot)
             })?;
             // A drop on Local Chat puts the tab behind it.
-            drag(&mut live, &log, &local())?;
-            live.client.wait("the log before the loot again", |app| {
-                places(app).is_some_and(|[first, log, loot]| first < log && log < loot)
+            drag(&mut live, &loot, &local())?;
+            live.client.wait("the loot before the log again", |app| {
+                places(app).is_some_and(|[first, loot, log]| first < loot && loot < log)
             })?;
             // Local Chat itself stays where it is, and the drag selected no tab.
-            drag(&mut live, &local(), &loot)?;
+            drag(&mut live, &local(), &log)?;
             live.client.wait("the same bar", |app| {
-                places(app).is_some_and(|[first, log, loot]| first < log && log < loot)
+                places(app).is_some_and(|[first, loot, log]| first < loot && loot < log)
                     && tab(app, &local())
                         .is_some_and(|tab| app.world().get::<bevy::ui::Checked>(tab).is_some())
             })?;

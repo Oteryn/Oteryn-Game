@@ -154,6 +154,26 @@ fn activate(
         perform(&owner, &state, *control, town);
     }
 }
+/// The search of the whole locker takes the place of the window.
+fn search_locker(
+    event: On<Activate>,
+    controls: Query<&Control>,
+    guard: ModalGuard,
+    state: Res<State>,
+    mut owner: NonSendMut<HostOwner>,
+) {
+    if guard.allows(event.entity)
+        && let Ok(control) = controls.get(event.entity)
+        && control.generation == owner.generation()
+        && owner.request_container_tool(
+            crate::bevy_shell::controls::ContainerTool::Search,
+            None,
+            None,
+        )
+    {
+        perform(&owner, &state, *control, None);
+    }
+}
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     owner: NonSend<HostOwner>,

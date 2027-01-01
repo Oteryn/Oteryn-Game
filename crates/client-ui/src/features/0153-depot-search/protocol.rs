@@ -1,5 +1,5 @@
 use super::DepotSearchPanel;
-use oteryn_client_runtime::cui3::depot_search::{self, Request};
+use oteryn_client_runtime::cui3::depot_search::{self, Reply, Request};
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
 };
@@ -36,7 +36,9 @@ pub fn request(
     if !p.selected || p.pending {
         return None;
     }
-    match depot_search::decode_request(&c.payload) {
+    let asked = depot_search::decode_request(&c.payload);
+    p.asked = asked.as_ref().ok().copied();
+    match asked {
         Ok(Request::Search { client_id }) => p.item_id = client_id,
         Ok(Request::Detail { client_id, tier }) => {
             p.item_id = client_id;
@@ -66,19 +68,57 @@ pub fn apply_result(p: &mut DepotSearchPanel, r: &ServerMechanicResponse) {
         return;
     }
     match depot_search::decode_reply(&r.payload) {
-        Ok(v)
-            if v.outcome == depot_search::Outcome::NoRoom
-                && p.reply
-                    .as_ref()
-                    .is_some_and(|reply| !reply.results.is_empty()) =>
+        Ok(v) => {
+            keep(p, &v);
+            show(p, v);
+        }
+        Err(_) => p.feedback = Some(tr!("The server returned invalid depot results").into()),
+    }
+}
+/// What the window keeps of an answer: the whole list and the item looked up last.
+fn keep(p: &mut DepotSearchPanel, v: &Reply) {
+    use depot_search::Outcome;
+    let asked = p.asked.take();
+    match (v.outcome, asked) {
+        (Outcome::Listed | Outcome::More, _) => {
+            let after = match asked {
+                Some(Request::Open { after }) => after,
+                _ => 0,
+            };
+            if after == 0 {
+                p.listed.clear();
+            }
+            p.listed.extend(v.results.iter().cloned());
+            // A page that does not lead on ends the list.
+            p.next_page = (v.results.last().map(|last| last.client_id))
+                .filter(|last| v.outcome == Outcome::More && *last > after);
+        }
+        (Outcome::Found | Outcome::Detailed, _) => p.located = v.results.first().cloned(),
+        // The list no longer tells what is there.
+        (Outcome::Retrieved | Outcome::NotFound, Some(Request::Retrieve { client_id, .. })) => {
+            p.next_page = Some(0);
+            p.located = None;
+            p.look = Some(client_id);
+        }
+        (Outcome::NotFound, Some(Request::Search { .. } | Request::Detail { .. })) => {
+            p.located = None;
+        }
+        _ => {}
+    }
+}
+fn show(p: &mut DepotSearchPanel, v: Reply) {
+    match v {
+        v if v.outcome == depot_search::Outcome::NoRoom
+            && p.reply
+                .as_ref()
+                .is_some_and(|reply| !reply.results.is_empty()) =>
         {
             p.feedback = Some(tr!("Not enough inventory room to retrieve the items").into());
         }
-        Ok(v) => {
+        v => {
             p.reply = Some(v);
             p.feedback = None
         }
-        Err(_) => p.feedback = Some(tr!("The server returned invalid depot results").into()),
     }
 }
 #[cfg(test)]
@@ -86,7 +126,7 @@ pub fn apply_result(p: &mut DepotSearchPanel, r: &ServerMechanicResponse) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use oteryn_client_runtime::cui3::depot_search::{Outcome, Reply, SearchResult, TierCount};
+    use oteryn_client_runtime::cui3::depot_search::{Outcome, SearchResult, TierCount};
     #[test]
     fn controls_encode_reply_and_refusal() {
         let mut p = DepotSearchPanel {
@@ -133,5 +173,79 @@ mod tests {
             },
         );
         assert!(p.feedback.unwrap().contains("refused"));
+    }
+
+    fn item(client_id: u32, depot: u32) -> SearchResult {
+        SearchResult {
+            client_id,
+            depot,
+            stash: 0,
+            inbox: 0,
+            locations: Vec::new(),
+            locations_truncated: false,
+            tiers: vec![TierCount {
+                tier: 0,
+                count: depot,
+            }],
+        }
+    }
+    fn answer(p: &mut DepotSearchPanel, outcome: Outcome, results: Vec<SearchResult>) {
+        let payload = depot_search::encode_reply(&Reply {
+            outcome,
+            retrieved: u32::from(outcome == Outcome::Retrieved),
+            results,
+        })
+        .unwrap();
+        apply_result(
+            p,
+            &ServerMechanicResponse {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload,
+            },
+        );
+    }
+    /// Sends what the window asks by itself, and says what it was.
+    fn ask(p: &mut DepotSearchPanel) -> Option<Request> {
+        let next = p.next_request()?;
+        let payload = depot_search::encode_request(next).unwrap();
+        request(p, command(payload)).unwrap();
+        Some(next)
+    }
+    #[test]
+    fn the_list_reads_on_and_again_after_a_retrieval() {
+        let mut p = DepotSearchPanel {
+            selected: true,
+            ..Default::default()
+        };
+        assert_eq!(ask(&mut p), None);
+        p.read_again();
+        assert_eq!(ask(&mut p), Some(Request::Open { after: 0 }));
+        assert_eq!(ask(&mut p), None, "one request at a time");
+        answer(&mut p, Outcome::More, vec![item(100, 2), item(200, 1)]);
+        // A picked item goes before the next page.
+        p.look = Some(200);
+        assert_eq!(ask(&mut p), Some(Request::Search { client_id: 200 }));
+        answer(&mut p, Outcome::Found, vec![item(200, 1)]);
+        assert_eq!(p.located, Some(item(200, 1)));
+        assert_eq!(ask(&mut p), Some(Request::Open { after: 200 }));
+        answer(&mut p, Outcome::Listed, vec![item(300, 1)]);
+        assert_eq!(p.listed.len(), 3);
+        assert_eq!(ask(&mut p), None);
+
+        let all = Request::Retrieve {
+            client_id: 200,
+            all: true,
+        };
+        request(&mut p, command(depot_search::encode_request(all).unwrap())).unwrap();
+        answer(&mut p, Outcome::Retrieved, Vec::new());
+        assert_eq!(p.located, None);
+        assert_eq!(ask(&mut p), Some(Request::Search { client_id: 200 }));
+        answer(&mut p, Outcome::NotFound, Vec::new());
+        assert_eq!(ask(&mut p), Some(Request::Open { after: 0 }));
+        answer(&mut p, Outcome::Listed, vec![item(100, 2)]);
+        assert_eq!(p.listed, [item(100, 2)]);
+        assert_eq!(ask(&mut p), None);
     }
 }

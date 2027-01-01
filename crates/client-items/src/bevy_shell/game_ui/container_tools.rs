@@ -1,4 +1,5 @@
 //! The sort, depot and browse tools of the open containers.
+mod locker;
 mod tools;
 use super::super::{
     controls::{ContainerTool, ContainerToolRequest},
@@ -18,6 +19,7 @@ pub struct ToolUi {
     pub root: Option<Entity>,
     seen: Option<ToolSnapshot>,
     pending_sort: Option<(ToolAction, ToolSnapshot)>,
+    locker: locker::Locker,
     /// The order each bag of a session was sorted by last; it outlives the bag's window.
     sorted: std::collections::BTreeMap<(u64, oteryn_session::ItemHandle), Order>,
 }
@@ -105,6 +107,8 @@ pub enum ToolAction {
         index: u16,
     },
     Search(oteryn_client_runtime::cui3::depot_search::Request),
+    /// The item whose places the depot search shows.
+    Pick(u32),
     Sort {
         view: u8,
         handle: oteryn_session::ItemHandle,
@@ -214,6 +218,15 @@ fn tool_activate(
     let Some(play) = &owner.play else {
         return;
     };
+    // A pick waits for the page that is being read.
+    if let ToolAction::Pick(item) = control.action {
+        if !play.view.gameplay_input_blocked(&play.link) {
+            play.link.depot_search_look(item);
+            state.locker.picked = Some(item);
+            state.seen = None;
+        }
+        return;
+    }
     let Some(snapshot) = ToolSnapshot::read(&play.link, request.tool) else {
         return;
     };
