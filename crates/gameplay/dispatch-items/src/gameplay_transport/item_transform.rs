@@ -1,4 +1,4 @@
-//! PARITY-ITEM-TRANSFORMS-1: fixed, unbound map furniture rotates through ordinary USE.
+//! PARITY-ITEM-TRANSFORMS-1: only explicit Rotate may turn fixed map furniture.
 //! Durable instances and house interiors remain with their existing custody owners.
 
 use crate::content::native_gameplay::NativeGameplayState;
@@ -106,26 +106,20 @@ pub fn plan_rotation(
     let policy = native
         .item_policy(&definition.production_key, &definition.revision_ref)?
         .record();
-    let successor;
-    let (key, revision) = if explicit {
-        successor = crate::durability::item_rotate::rotation_successor(native, &definition)?;
-        (
-            successor.production_key.as_str(),
-            successor.revision_ref.as_str(),
-        )
-    } else {
+    if !explicit {
         let ReferenceItemField::Known(transforms) = &policy.semantics.use_transform else {
             return None;
         };
-        let to = transforms
+        // A Rotate transform is not an ordinary use action.
+        return transforms
             .targets
             .iter()
-            .find(|entry| entry.kind == ReferenceTransformKind::Rotate)?;
-        let ReferenceItemField::Known(to) = &to.target else {
-            return None;
-        };
-        (to.key.as_str(), to.revision.as_str())
-    };
+            .any(|entry| entry.kind == ReferenceTransformKind::Rotate)
+            .then_some(Err(UseDisposition::NothingToUse));
+    }
+    let successor = crate::durability::item_rotate::rotation_successor(native, &definition)?;
+    let key = successor.production_key.as_str();
+    let revision = successor.revision_ref.as_str();
     if !oteryn_gameplay_dispatch_core::gameplay_transport::map_door::reachable(actor, resolved.pos)
     {
         return Some(Err(UseDisposition::TooFar));
