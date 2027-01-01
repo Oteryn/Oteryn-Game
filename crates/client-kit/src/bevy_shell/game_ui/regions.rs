@@ -125,6 +125,8 @@ pub fn setup(
         .and_modify(|mut node| {
             node.padding = UiRect::axes(px(PANEL_MARGIN[0] / 3.), px(PANEL_MARGIN[1] / 2.));
             node.row_gap = px(PANEL_MARGIN[1] / 2.);
+            // A rule of the look sheet wins over the computed margins.
+            *node = sheet::layout("sidebar.panel", node.clone());
         });
     // The status widget: hitpoints and mana.
     let vitals = upper.slot("vitals").entity;
