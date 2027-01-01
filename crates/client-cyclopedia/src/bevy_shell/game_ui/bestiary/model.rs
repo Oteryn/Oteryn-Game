@@ -113,6 +113,8 @@ pub struct Chosen {
     pub description: String,
     pub stage: u8,
     pub price: u32,
+    /// The chance or bonus of the next stage, as `10%`.
+    pub next: Option<String>,
     pub affordable: bool,
     pub assigned: Option<(String, Picture)>,
     pub picked: Option<Picture>,
@@ -408,6 +410,21 @@ fn charm_card(panel: &Panel, id: u32) -> Option<&Card> {
     panel.charm_browser.cards.get(&u16::try_from(id).ok()?)
 }
 
+/// The value of a stage in the text of a charm, without the zeros after the point:
+/// `Stage 2: Trigger chance 10.00%; cost ...` gives `10%`.
+pub fn stage_value(detail: &str, stage: u8) -> Option<String> {
+    let start = format!("Stage {stage}: ");
+    let line = detail.lines().find_map(|line| line.strip_prefix(&start))?;
+    let value = line.split(';').next()?.split_whitespace().last()?;
+    let value = value.strip_suffix('%')?;
+    let value = if value.contains('.') {
+        value.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        value
+    };
+    Some(format!("{value}%"))
+}
+
 fn creature(panel: &Panel, race: u32) -> (String, Picture) {
     let race = u16::try_from(race).ok();
     let card = race.and_then(|race| panel.catalogue.card(race));
@@ -467,6 +484,8 @@ pub fn charms(panel: &Panel, view: &View, (level, gold): (Option<u32>, Option<u6
                 .unwrap_or_default(),
             stage: charm.unlocked_stage,
             price: charm.next_stage_cost,
+            next: charm_card(panel, tile.id)
+                .and_then(|card| stage_value(&card.detail, charm.unlocked_stage + 1)),
             affordable: charm.next_stage_cost <= balance,
             assigned: charm.assigned_race.map(|race| creature(panel, race.get())),
             picked: view

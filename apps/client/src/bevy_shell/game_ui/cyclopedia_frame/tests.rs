@@ -149,6 +149,9 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             client.wait("no window", |app| named(app, WINDOW).is_none())?;
             assert!(!client.link()?.inspection_panel().catalogue_open);
             open(&mut client)?;
+            client.wait("the page that was shown last", |app| {
+                open_tab(app) == Some(Subject::Items)
+            })?;
             let (entity, _) = client.shown("Back", button)?;
             assert!(!back(&client, entity), "the closed window kept its history");
         }

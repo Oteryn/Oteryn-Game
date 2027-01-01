@@ -73,7 +73,11 @@ pub(super) fn request_action(panel: &HighscoresPanel, kind: Kind) -> Option<Requ
             if panel.reply.as_ref()?.page <= 1 {
                 return None;
             }
-            Request::Previous
+            if kind == Kind::First {
+                Request::First
+            } else {
+                Request::Previous
+            }
         }
         Kind::Last | Kind::Next => {
             if !panel.can_advance() {

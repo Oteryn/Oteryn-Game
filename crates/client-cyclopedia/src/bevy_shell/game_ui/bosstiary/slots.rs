@@ -1,12 +1,15 @@
 //! The Boss Slots page: the bonus, the boosted boss and the two slots.
 use super::{
     super::bestiary::bars::RUNNING,
+    super::parts::LocalPicture,
     controls::{found_bosses, picked_boss},
     frame::{button, progress, type_icon},
     model::{Slot, Slots},
     *,
 };
 use crate::bevy_shell::ui::sheet;
+
+const PEDESTAL: LocalPicture = LocalPicture::whole("images/boostedbosspodestal.png", 69, 72);
 
 /// The rows of the three boss lists and the picked row of each.
 pub type Lists = [(Vec<Row>, Option<usize>); 3];
@@ -138,7 +141,10 @@ fn body(commands: &mut Commands, skins: &Skins, parent: Entity, boss: Option<&Bo
     if let Some(boss) = boss {
         type_icon(commands, skins, place, boss.category);
     }
-    parts::picture(commands, skins, place, &picture, 64.);
+    let stand = node(commands, place, sheet::named("bosstiary.boss.stand"));
+    parts::exact(commands, skins, stand, PEDESTAL);
+    let portrait = node(commands, stand, sheet::named("bosstiary.boss.portrait"));
+    parts::picture(commands, skins, portrait, &picture, 64.);
     let Some(boss) = boss else {
         return;
     };

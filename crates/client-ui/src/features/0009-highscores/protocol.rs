@@ -136,6 +136,11 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
             query.category = category;
             query.vocation = vocation;
         }
+        Action::First => {
+            let reply = p.reply.as_ref().filter(|reply| reply.page > 1)?;
+            query.page = 1;
+            query.snapshot_id = reply.snapshot_id;
+        }
         Action::Next | Action::Previous => {
             let reply = p.reply.as_ref()?;
             if matches!(action, Action::Next) {

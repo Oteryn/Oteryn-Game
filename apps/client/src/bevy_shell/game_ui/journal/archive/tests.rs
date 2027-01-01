@@ -171,7 +171,10 @@ fn book() -> Vec<DetailedSpell> {
 /// Opens the Cyclopedia and its Magical Archives; returns the first question to the server.
 fn archives(client: &mut Client) -> TestResult<SpellQuery> {
     frame::open(client)?;
-    frame::go(client, Subject::Character, Subject::MagicalArchive)?;
+    // The button opens the page that was shown last.
+    if !client.link()?.spellbook_window_open() {
+        frame::go(client, Subject::Character, Subject::MagicalArchive)?;
+    }
     asked(client)
 }
 
@@ -214,7 +217,15 @@ fn a_spell_is_found_by_vocation_and_typing_read_and_cast() -> TestResult {
             lists(&mut client, &["Haste"])?;
 
             client.option_press("Haste", |app| spell(app, "Haste"))?;
-            let haste = ["Haste", "'utani hur'", "Vocation:", "Druid", "20 / 0"];
+            let haste = [
+                "Haste",
+                "'utani hur'",
+                "Vocation:",
+                "Druid",
+                "Type:",
+                "Instant",
+                "20 / 0",
+            ];
             details(&mut client, &haste, &[HINT])?;
             client.wait("Cast with a spell", |app| !disabled(app, "Cast"))?;
             client.option_press("Cast", |app| button_captioned(app, "Cast"))?;

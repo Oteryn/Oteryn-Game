@@ -148,6 +148,8 @@ fn the_slots_page_holds_its_texts_in_polish() -> TestResult {
                     for _ in 0..5 {
                         client.app.update();
                     }
+                    // The boss stands on its pedestal.
+                    client.shown("the pedestal", |app| named(app, "bosstiary.boss.stand"))?;
                     for part in ["bosstiary.progress", "bosstiary.slot.0", "bosstiary.slot.1"] {
                         texts_fit(&mut client.app, part)?;
                     }

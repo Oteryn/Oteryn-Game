@@ -188,6 +188,14 @@ fn activate(
     }
 }
 
+fn toggle(owner: &mut HostOwner, subject: Subject, open: fn(&mut HostOwner)) {
+    if subject.is_open(owner, None) {
+        close_tab(owner, None, subject);
+    } else {
+        open(owner);
+    }
+}
+
 /// Closes the open tab, as the footer's Close button and a change of the tab do.
 pub(super) fn close_tab(owner: &mut HostOwner, houses: Option<&mut HouseWindow>, from: Subject) {
     let generation = owner.generation();
@@ -214,6 +222,41 @@ pub(super) fn close_tab(owner: &mut HostOwner, houses: Option<&mut HouseWindow>,
 }
 
 impl Subject {
+    /// What the toolbar button does while this page is the one shown last.
+    fn again(self) -> fn(&mut HostOwner) {
+        match self {
+            Self::Character => |owner| {
+                open_toolbar(owner, Control::Shortcut("cyclopedia"));
+            },
+            Self::Items => |owner| {
+                toggle(owner, Self::Items, |owner| {
+                    if let Some(play) = &owner.play {
+                        play.link.item_catalogue_open();
+                    }
+                });
+            },
+            Self::Bestiary | Self::Charms => |owner| {
+                toggle(owner, Self::Bestiary, |owner| {
+                    if let Some(play) = &owner.play {
+                        play.link.charm_progression_open();
+                    }
+                });
+            },
+            Self::MagicalArchive => |owner| toggle(owner, Self::MagicalArchive, super::open_spells),
+            Self::Map => |owner| {
+                toggle(owner, Self::Map, |owner| {
+                    if let Some(play) = &owner.play {
+                        play.link.cyclopedia_atlas_open();
+                    }
+                });
+            },
+            Self::Houses => HostOwner::request_toolbar_house,
+            // The panel has its own toggle.
+            Self::Bosstiary => |owner| {
+                open_toolbar(owner, Control::Panel("bosstiary"));
+            },
+        }
+    }
     fn is_open(self, owner: &HostOwner, houses: Option<&HouseWindow>) -> bool {
         let Some(play) = &owner.play else {
             return false;
@@ -269,6 +312,7 @@ pub fn update_history(
             history.visit(owner.generation(), (old, page), opened);
         }
         shown.push(opened);
+        owner.cyclopedia_page = Some(opened.again());
     }
     if let Some(page) = charms.as_mut()
         && page.0
