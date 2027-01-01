@@ -15,6 +15,8 @@ pub fn summary(panel: &ImbuePanel, selected: Option<usize>) -> String {
         text.push_str(&notes(panel));
         return text;
     };
+    text.push_str(&effects::description(offer.family, offer.tier));
+    text.push('\n');
     text.push_str(&shrine_format!(
         "Apply total: {} gold + required materials{}\n",
         "Koszt nasycenia: {} szt. złota i wymagane materiały{}\n",

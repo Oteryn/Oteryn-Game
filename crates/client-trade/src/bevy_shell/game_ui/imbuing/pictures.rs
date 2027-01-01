@@ -93,6 +93,22 @@ pub(super) fn dress(
     });
 }
 
+/// The crown in the corner of an imbuement for premium players only.
+pub(super) fn crown(commands: &mut Commands, skins: &Skins, offer: Entity) {
+    let crown = LocalPicture::whole("images/premium/icon-banner-premium-16x16.png", 16, 16);
+    let crown = parts::icon(commands, skins, offer, crown, 16.);
+    commands
+        .entity(crown)
+        .try_insert((Name::new("imbuing.premium"), ZIndex(1), Pickable::IGNORE))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.margin = UiRect::ZERO;
+            node.top = px(2.);
+            node.right = px(2.);
+        });
+}
+
 /// The crosshair on the button that picks an item, in place of the drawn one.
 pub(super) fn crosshair(commands: &mut Commands, button: Entity, drawn: Entity) {
     let mark = parts::over(commands, button, CROSSHAIR, drawn, 23.);

@@ -9,7 +9,9 @@ macro_rules! shrine_format {
     };
 }
 
+pub mod carried;
 pub mod costs;
+pub mod effects;
 pub mod pictures;
 pub mod widgets;
 use super::{
@@ -61,6 +63,8 @@ pub struct Selection {
     pub offer: Option<usize>,
     pub base_type: Option<u8>,
     pub confirmation: Option<(ImbuePanel, Intent)>,
+    /// The materials and the gold that the client sees.
+    pub carried: Option<carried::Carried>,
 }
 impl Selection {
     /// What is chosen before the player's first click.
@@ -283,6 +287,9 @@ fn project(
     let items = play
         .filter(|_| panel.is_some())
         .map_or_else(Vec::new, |play| play.link.imbue_carried_items());
+    let carried = play
+        .filter(|_| panel.is_some())
+        .and_then(|play| carried::Carried::read(&play.link));
     if let (Some(play), Some(panel)) = (play, &panel)
         && panel.window.is_some()
         && panel.details_selected
@@ -318,6 +325,7 @@ fn project(
         && state.panel == panel
         && state.notice == notice
         && state.items == items
+        && state.selection.carried == carried
         && !state.dirty
     {
         return;
@@ -351,6 +359,7 @@ fn project(
     state.panel = panel;
     state.notice = notice;
     state.items = items;
+    state.selection.carried = carried;
     state.polish = polish();
     state.dirty = false;
     if let Some(panel) = &state.panel {
