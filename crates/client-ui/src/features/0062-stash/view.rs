@@ -7,7 +7,7 @@ pub fn row_label(row: &stash::StashRow) -> String {
         row.definition_revision,
         row.quantity,
         if row.migration_required {
-            tr!(" · migration required")
+            tr!(" (cannot be taken out yet)")
         } else {
             ""
         }

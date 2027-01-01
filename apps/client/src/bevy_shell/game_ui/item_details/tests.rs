@@ -122,6 +122,8 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     app.update();
     let text = visible(&mut app);
     assert!(text.contains("Inspecting Player helmet"));
+    assert!(text.contains("Inspect Character Unknown player 0707"));
+    assert!(!text.contains("Tier: 0") && !text.contains("Count: 1"));
     let slots = |app: &mut App| {
         app.world_mut()
             .query::<&Control>()

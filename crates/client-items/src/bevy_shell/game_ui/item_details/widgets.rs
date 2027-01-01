@@ -18,6 +18,7 @@ pub const COPY: ButtonArt = ButtonArt::new(
 pub struct Widgets {
     pub overlay: Entity,
     pub panel: Entity,
+    title: Option<Entity>,
     pub(super) content: Option<Entity>,
 }
 /// Tibia's window of one item, and of a player with the slots on the body.
@@ -69,15 +70,10 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         ))
         .id();
     commands.entity(overlay).add_child(panel);
-    source::dialog_caption(
-        commands,
-        panel,
-        caption("Inspect Object", "Oglądanie przedmiotu"),
-        skin.font.clone(),
-    );
     Widgets {
         overlay,
         panel,
+        title: None,
         content: None,
     }
 }
@@ -228,6 +224,23 @@ pub(super) fn render(
         .id();
     commands.entity(content).add_child(scroll);
     let player = player(model);
+    if let Some(title) = widgets.title.take() {
+        commands.entity(title).despawn();
+    }
+    let title = match player {
+        Some(target) => format!(
+            "{} {}",
+            caption("Inspect Character", "Oglądanie postaci"),
+            peer_name(names, target)
+        ),
+        None => caption("Inspect Object", "Oglądanie przedmiotu").to_owned(),
+    };
+    widgets.title = Some(source::dialog_caption(
+        commands,
+        widgets.panel,
+        title.trim_end(),
+        skin.font.clone(),
+    ));
     // A player's window has the body at the left and the text at the right.
     let (left, right) = if player.is_some() {
         let columns = commands
@@ -656,7 +669,14 @@ pub(super) fn render(
 
 fn peer_name(names: &BTreeMap<EntityRef, String>, target: EntityRef) -> String {
     names.get(&target).map_or_else(
-        || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
+        || {
+            // Two strangers who ask at once stay apart.
+            let short = u128::from_be_bytes(target.identity) & 0xffff;
+            format!(
+                "{} {short:04x}",
+                caption("Unknown player", "Nieznany gracz")
+            )
+        },
         String::clone,
     )
 }

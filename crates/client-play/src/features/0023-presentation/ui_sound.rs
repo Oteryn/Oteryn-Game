@@ -8,6 +8,8 @@ use oteryn_session::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiSound {
     Interaction,
+    /// A button in the title bar of a side widget.
+    Window,
     Party,
     Vip,
     Chat,
@@ -45,6 +47,7 @@ impl UiSound {
     pub fn recording(self) -> u32 {
         match self {
             Self::Interaction => 2774,
+            Self::Window => 2785,
             Self::Vip => 2807,
             Self::VipLeft => 2806,
             Self::Advance => 2772,
@@ -103,7 +106,7 @@ impl UiSound {
     /// The tone heard when the installed sounds lack the recording.
     pub fn frequency(self) -> f32 {
         match self {
-            Self::Interaction | Self::Potion | Self::Moved(_) => 440.0,
+            Self::Interaction | Self::Window | Self::Potion | Self::Moved(_) => 440.0,
             Self::Party => 660.0,
             Self::Vip | Self::VipLeft | Self::Advance => 880.0,
             Self::PartyMessage => 660.0,
@@ -204,6 +207,16 @@ impl PlayView {
         let available = 32usize.saturating_sub(self.ui_sounds.len());
         self.ui_sounds.extend(incoming.into_iter().take(available));
     }
+    /// The player pressed a control of the window itself.
+    pub fn hear_click(&mut self, title_bar: bool) {
+        if self.ui_sounds.len() < 32 {
+            self.ui_sounds.push(if title_bar {
+                UiSound::Window
+            } else {
+                UiSound::Interaction
+            });
+        }
+    }
     pub fn take_ui_sounds(&mut self) -> Vec<UiSound> {
         let audio = self.preferences().audio;
         std::mem::take(&mut self.ui_sounds)
@@ -226,7 +239,7 @@ impl PlayView {
                     // Their own switch and volume are applied when they play.
                     UiSound::Moved(_) => (cue, audio.move_item),
                     UiSound::Potion => (cue, audio.eating),
-                    UiSound::Interaction => (cue, audio.ui_sounds[0]),
+                    UiSound::Interaction | UiSound::Window => (cue, audio.ui_sounds[0]),
                     UiSound::Party => (cue, audio.ui_sounds[1]),
                     UiSound::Vip | UiSound::VipLeft => (cue, audio.ui_sounds[2]),
                     UiSound::Chat => (cue, audio.ui_sounds[3]),

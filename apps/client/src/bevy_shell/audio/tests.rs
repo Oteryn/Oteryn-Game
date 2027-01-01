@@ -10,6 +10,7 @@ use std::{cell::RefCell, rc::Rc};
 mod batch11_volumes;
 mod batch33_sound_boxes;
 mod batch9_sound_wire;
+mod click;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[derive(Debug, Clone, PartialEq)]

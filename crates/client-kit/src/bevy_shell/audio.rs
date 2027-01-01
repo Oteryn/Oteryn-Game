@@ -39,7 +39,25 @@ impl Playback {
 }
 pub fn install(app: &mut App) {
     app.insert_non_send(Playback::default())
-        .add_systems(Update, poll);
+        .add_systems(Update, poll)
+        .add_observer(click);
+}
+type Clicked = (
+    Has<super::game_ui::hud_panes::TitleButton>,
+    Has<super::primary_button::AnyMouseButton>,
+);
+/// The click of a pressed button; an item slot and an action button have sounds of their own.
+pub fn click(
+    event: On<bevy::ui_widgets::Activate>,
+    buttons: Query<Clicked, With<bevy::ui_widgets::Button>>,
+    mut owner: NonSendMut<HostOwner>,
+) {
+    if let Ok((title_bar, slot)) = buttons.get(event.entity)
+        && !slot
+        && let Some(play) = &mut owner.play
+    {
+        play.view.hear_click(title_bar);
+    }
 }
 fn poll(
     mut owner: NonSendMut<HostOwner>,

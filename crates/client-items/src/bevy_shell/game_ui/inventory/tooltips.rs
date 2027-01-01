@@ -51,7 +51,7 @@ fn summary(
             text.push('\n');
         }
     }
-    if item.count > 1 {
+    if item.count.get() > 1 {
         text.push_str(&format!("Count: {}", item.count));
     }
     text.truncate(text.trim_end().len());

@@ -420,7 +420,7 @@ pub fn build(
 fn row_title(state: &State, row: &oteryn_client_ui::stash::stash::StashRow) -> String {
     let mut name = item_facts::key_name(&state.names, &row.definition_key);
     if row.migration_required {
-        name.push_str(tr(" · migration required"));
+        name.push_str(tr(" (cannot be taken out yet)"));
     }
     name
 }
@@ -654,7 +654,7 @@ pub(super) fn tr(text: &str) -> &str {
         "Name (Z-A)" => "Nazwa (Z-A)",
         "Quantity (High to Low)" => "Ilość (malejąco)",
         "Quantity (Low to High)" => "Ilość (rosnąco)",
-        " · migration required" => " · wymaga migracji",
+        " (cannot be taken out yet)" => " (jeszcze nie do wyjęcia)",
         "Stow" => "Odłóż",
         "Carried items" => "Przedmioty w ekwipunku",
         "Stow contents" => "Odłóż zawartość",

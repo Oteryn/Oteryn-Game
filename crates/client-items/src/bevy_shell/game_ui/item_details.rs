@@ -98,11 +98,13 @@ fn project(
         .selected_item()
         .map(|item| item.handle);
     let mut named = false;
+    let looked_at = widgets::player(&model);
     for target in model
         .permission_requests
         .iter()
         .flatten()
         .chain(&model.confirmed_grants)
+        .chain(&looked_at)
     {
         if !state.names.contains_key(target)
             && let Some(name) = play.view.inspection_requester_name(*target)
@@ -426,10 +428,13 @@ fn clipboard_status(state: Res<State>, mut labels: Query<&mut Text, With<Clipboa
     }
 }
 fn item_text(item: &oteryn_client_ui::inspection::InspectedItem) -> String {
-    let mut lines = vec![
-        format!("{}: {}", caption("Count", "Liczba"), item.count),
-        format!("{}: {}", caption("Tier", "Stopień"), item.tier),
-    ];
+    let mut lines = Vec::new();
+    if item.count > 1 {
+        lines.push(format!("{}: {}", caption("Count", "Liczba"), item.count));
+    }
+    if item.tier > 0 {
+        lines.push(format!("{}: {}", caption("Tier", "Stopień"), item.tier));
+    }
     lines.extend(
         item.attributes
             .iter()
