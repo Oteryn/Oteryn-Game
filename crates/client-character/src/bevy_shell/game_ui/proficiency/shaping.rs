@@ -43,7 +43,7 @@ struct Shown {
 }
 pub(super) struct View(Region<Shown>);
 
-fn shaped(panel: &WeaponProficiencyPanel) -> Option<&Shaped> {
+pub(super) fn shaped(panel: &WeaponProficiencyPanel) -> Option<&Shaped> {
     panel
         .shaping
         .as_ref()
@@ -231,7 +231,7 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
         Intent::OrbRank,
         tr!("Rank up with orb"),
         (tr!("1 orb").into(), Some(art::ORB)),
-        step.is_some() && !offered,
+        step.is_some() && !offered && shaped.orbs > 0,
     );
     line(
         commands,

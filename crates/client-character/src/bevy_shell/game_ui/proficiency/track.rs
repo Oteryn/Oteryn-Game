@@ -1,6 +1,6 @@
 //! Equipped-weapon progress and the shortcut's unspent-perk indicator.
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{local_art::controls::Sign, ui::sheet};
 
 use super::super::{StatusBar, parts::HoverText};
 use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry;
@@ -10,6 +10,15 @@ use oteryn_client_ui::weapon_proficiency::{mastery_target, progress_level, progr
 struct Track(u64, u32);
 #[derive(Component)]
 struct TrackFill;
+/// The sign on the bar while the held weapon itself has a perk to choose.
+#[derive(Component)]
+pub struct FreePerk;
+type Badges<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Node, Has<FreePerk>),
+    (Or<(With<Unused>, With<FreePerk>)>, Without<TrackFill>),
+>;
 use crate::bevy_shell::ui::toolbar::grid::UnusedPerk as Unused;
 
 pub fn install(app: &mut App) {
@@ -22,7 +31,7 @@ fn project(
     bar: Option<Res<StatusBar>>,
     skin: Res<Skins>,
     mut tracks: Query<(Entity, &mut Track)>,
-    mut badges: Query<&mut Node, (With<Unused>, Without<TrackFill>)>,
+    mut badges: Badges,
     mut fills: Query<&mut Node, With<TrackFill>>,
     mut captions: Query<&mut Text>,
     children: Query<&Children>,
@@ -50,14 +59,10 @@ fn project(
             poll = !panel.open;
             let page = panel.catalogue.as_ref()?;
             unused = !panel.open
-                && page.entries.iter().any(|entry| {
-                    entry.definition != 0
-                        && entry
-                            .levels
-                            .iter()
-                            .take(progress_level(entry))
-                            .any(|level| level.selected.is_none())
-                });
+                && page
+                    .entries
+                    .iter()
+                    .any(|entry| entry.definition != 0 && choice_open(entry));
             let entry = hands
                 .filter_map(|hand| {
                     page.entries
@@ -76,6 +81,7 @@ fn project(
                 ),
                 next_level_percent(entry),
                 level_hint(entry),
+                choice_open(entry),
             ))
         });
         // Release the mailbox guard before enqueuing a request.
@@ -84,13 +90,14 @@ fn project(
         }
         result
     });
-    for mut node in &mut badges {
-        let display = if unused { Display::Flex } else { Display::None };
+    let free = track.as_ref().is_some_and(|(.., free)| *free);
+    for (mut node, held) in &mut badges {
+        let display = shown(if held { free } else { unused });
         if node.display != display {
             node.display = display;
         }
     }
-    let Some((definition, label, progress, hint)) = track else {
+    let Some((definition, label, progress, hint, _)) = track else {
         for (entity, _) in &mut tracks {
             commands.entity(entity).despawn();
         }
@@ -142,9 +149,40 @@ fn project(
                 bevy::picking::Pickable::IGNORE,
             ))
             .id();
-        commands.entity(button).add_children(&[text, fill]);
+        let sign = commands
+            .spawn((
+                FreePerk,
+                Sign::new("images/icon-exclamationmark.png", 4, 9),
+                sheet::styled(
+                    "Unused weapon perk",
+                    Node {
+                        display: shown(free),
+                        ..default()
+                    },
+                ),
+                bevy::picking::Pickable::IGNORE,
+            ))
+            .with_child((
+                Text::new("!"),
+                oteryn_client_ui_bevy::font(skin.font.clone(), true),
+                sheet::text_color("control_buttons.badge.sign"),
+                bevy::picking::Pickable::IGNORE,
+            ))
+            .id();
+        commands.entity(button).add_children(&[text, fill, sign]);
         commands.entity(bar.0).add_child(button);
     }
+}
+fn shown(wanted: bool) -> Display {
+    if wanted { Display::Flex } else { Display::None }
+}
+/// Whether a reached level of the weapon has no perk yet.
+fn choice_open(entry: &ProficiencyCatalogueEntry) -> bool {
+    entry
+        .levels
+        .iter()
+        .take(progress_level(entry))
+        .any(|level| level.selected.is_none())
 }
 /// The experience inside the level and that of the whole level; nothing after the last one.
 fn level_step(entry: &ProficiencyCatalogueEntry) -> Option<(u32, u32)> {

@@ -7,13 +7,14 @@ use super::{
     wording::{grouped, perk},
     *,
 };
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{game_ui::spell_art, ui::sheet};
 use bevy::{picking::hover::Hovered, ui::Checked};
-use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry as Entry;
 use oteryn_client_ui::weapon_proficiency::mastery_target;
 
 /// OTClient's tree has seven columns.
 const LEVELS: usize = 7;
+/// The highest rank of a shaped perk.
+const RANKS: usize = 10;
 const EDGE: Color = Color::srgb_u8(96, 96, 96);
 const BAR: Color = Color::srgb_u8(54, 112, 60);
 const LOCK: Color = Color::srgb_u8(128, 128, 128);
@@ -33,6 +34,8 @@ struct Level {
     unlocked: bool,
     selected: Option<usize>,
     perks: Vec<String>,
+    /// The rank of the slot that shapes the picked perk.
+    rank: Option<u8>,
 }
 pub(super) struct Tree {
     stars: Region<Option<Progress>>,
@@ -94,8 +97,12 @@ fn filled(experience: u32, goals: &[u32], index: usize) -> u32 {
     let done = u64::from(experience.clamp(from, goal) - from);
     (done * 100 / u64::from(goal - from)) as u32
 }
-fn levels(entry: &Entry) -> Vec<Level> {
-    entry
+/// The levels of the chosen weapon; a shaped perk does what its slot made of it.
+fn levels(panel: &WeaponProficiencyPanel) -> Vec<Level> {
+    let Some(entry) = panel.weapon_entry() else {
+        return Vec::new();
+    };
+    let mut levels: Vec<_> = entry
         .levels
         .iter()
         .zip(entry.thresholds)
@@ -104,8 +111,21 @@ fn levels(entry: &Entry) -> Vec<Level> {
             unlocked: entry.experience >= threshold,
             selected: level.selected.map(usize::from),
             perks: level.perks.clone(),
+            rank: None,
         })
-        .collect()
+        .collect();
+    for slot in shaping::shaped(panel)
+        .into_iter()
+        .flat_map(|s| s.slots.iter().flatten())
+    {
+        if let Some(level) = levels.get_mut(usize::from(slot.level))
+            && let Some(perk) = level.selected.and_then(|index| level.perks.get_mut(index))
+        {
+            perk.clone_from(&slot.current);
+            level.rank = Some(slot.rank);
+        }
+    }
+    levels
 }
 
 impl Tree {
@@ -160,14 +180,14 @@ impl Tree {
             rest(commands, place, UiRect::ZERO);
         });
         let place = self.perks.entity;
-        let next = entry.map(levels).unwrap_or_default();
+        let next = levels(draw.panel);
         self.perks.show(commands, next, |commands, levels| {
             for (level, data) in levels.iter().enumerate() {
                 column(commands, skins, place, level, data);
             }
         });
         let place = self.details.entity;
-        let next = entry.map(levels).unwrap_or_default();
+        let next = levels(draw.panel);
         self.details.show(commands, next, |commands, levels| {
             for (index, level) in levels.iter().enumerate() {
                 detail(commands, skins, place, index, level);
@@ -303,15 +323,24 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
         if chosen {
             commands.entity(icon).try_insert(Checked);
         }
-        hover(commands, icon, perk.hint());
+        let rank = data.rank.filter(|_| chosen);
+        let mut hint = perk.hint();
+        if let Some(rank) = rank {
+            hint.push('\n');
+            hint.push_str(&lfmt!("Rank {} of {}", rank, RANKS));
+        }
+        hover(commands, icon, hint);
         let ink = if lit { Color::WHITE } else { LOCK };
         let letters = label(commands, skins, icon, perk.letters, Some(ink));
         commands
             .entity(letters)
             .try_insert(bevy::picking::Pickable::IGNORE);
+        let tint = if lit { Color::WHITE } else { DIM };
         if let Some(picture) = perk.icon {
-            let tint = if lit { Color::WHITE } else { DIM };
             parts::local_over(commands, icon, letters, picture, 64., tint);
+        }
+        if let Some(cell) = perk.spell {
+            spell(commands, icon, cell, tint);
         }
         // The picture of the edge covers the drawn one, so it starts outside of it.
         let none = group(commands, icon, Node::default());
@@ -321,7 +350,66 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
             node.left = px(-edge);
             node.top = px(-edge);
         });
+        if let Some(picture) = perk.corner {
+            let corner = mark(commands, icon, "proficiency.perk.corner");
+            let none = group(commands, corner, Node::default());
+            parts::local_over(commands, corner, none, picture, 32., tint);
+        }
+        if let Some(rank) = rank {
+            let corner = mark(commands, icon, "proficiency.perk.rank");
+            let ground = commands
+                .spawn((
+                    sheet::named("proficiency.perk.rank.ground"),
+                    sheet::background("proficiency.perk.rank.ground"),
+                    bevy::picking::Pickable::IGNORE,
+                    ChildOf(corner),
+                ))
+                .id();
+            let drawn = parts::local_over(commands, corner, ground, art::RANK, 16., Color::WHITE);
+            place(commands, drawn, |node| {
+                node.left = px(0.);
+                node.top = px(0.);
+            });
+            let number = label(
+                commands,
+                skins,
+                corner,
+                rank.to_string(),
+                Some(Color::WHITE),
+            );
+            commands
+                .entity(number)
+                .try_insert((bevy::picking::Pickable::IGNORE, ZIndex(1)));
+        }
     }
+}
+/// A small field over the picture of a perk.
+fn mark(commands: &mut Commands, perk: Entity, rule: &'static str) -> Entity {
+    let field = group(commands, perk, sheet::named(rule));
+    commands.entity(field).try_insert((
+        Name::new(rule),
+        bevy::picking::Pickable::IGNORE,
+        ZIndex(2),
+    ));
+    field
+}
+/// The picture of the spell that a perk augments, over its letters.
+fn spell(commands: &mut Commands, perk: Entity, cell: u8, tint: Color) {
+    let field = group(commands, perk, sheet::named("proficiency.perk.spell"));
+    commands.entity(field).try_insert((
+        Name::new("proficiency.perk.spell"),
+        bevy::picking::Pickable::IGNORE,
+    ));
+    commands.queue(move |world: &mut World| {
+        let Some(assets) = world.get_resource::<AssetServer>() else {
+            return;
+        };
+        let mut picture = spell_art::image(assets, cell);
+        picture.color = tint;
+        if let Ok(mut field) = world.get_entity_mut(field) {
+            field.insert(picture);
+        }
+    });
 }
 
 /// Takes a part out of the row and moves it.

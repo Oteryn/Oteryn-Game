@@ -86,6 +86,11 @@ fn equipped_weapon_hud_opens_live_track_and_flags_an_unspent_perk() -> Result {
         .world_mut()
         .query_filtered::<&Node, With<crate::bevy_shell::ui::toolbar::grid::UnusedPerk>>();
     assert_eq!(badges.single(app.world())?.display, Display::Flex);
+    // The bar itself has the sign too: the held sword has a reached level without a perk.
+    let mut signs = app
+        .world_mut()
+        .query_filtered::<&Node, With<track::FreePerk>>();
+    assert_eq!(signs.single(app.world())?.display, Display::Flex);
     assert!(
         app.world_mut()
             .query::<(&Name, &Node)>()

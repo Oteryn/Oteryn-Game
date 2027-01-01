@@ -13,6 +13,10 @@ pub struct Perk {
     pub ground: Color,
     /// The player's own picture in the place of the letters.
     pub icon: Option<LocalPicture>,
+    /// The cell of the spell that the perk augments, in the sheet of spell pictures.
+    pub spell: Option<u8>,
+    /// What the perk augments of that spell, over the corner of its picture.
+    pub corner: Option<LocalPicture>,
 }
 impl Perk {
     /// The hover text: the name over what the perk does.
@@ -111,6 +115,8 @@ pub fn perk(description: &str) -> Perk {
         letters: "*",
         ground: GREY,
         icon: None,
+        spell: None,
+        corner: None,
     })
 }
 
@@ -309,15 +315,18 @@ fn known(description: &str) -> Option<Perk> {
         letters,
         ground,
         icon: art::perk(kind, &fields),
+        spell: spell(&fields).and_then(|(_, _, cell)| *cell),
+        corner: fields.get("augment").and_then(art::augment),
     })
 }
 
+type Spell = (u32, &'static str, Option<u8>);
+fn spell(fields: &Fields) -> Option<&'static Spell> {
+    let id = fields.get("spell client id")?.parse::<u32>().ok()?;
+    SPELLS.iter().find(|(known, ..)| *known == id)
+}
 fn augment(fields: &Fields) -> Option<String> {
-    let spell = fields
-        .get("spell client id")
-        .and_then(|id| id.parse::<u32>().ok())
-        .and_then(|id| SPELLS.iter().find(|(known, _)| *known == id))
-        .map_or(tr!("a spell"), |(_, name)| *name);
+    let spell = spell(fields).map_or(tr!("a spell"), |(_, name, _)| *name);
     let effect = match fields.get("augment")? {
         "cooldown" => {
             return Some(lfmt!(
@@ -342,73 +351,74 @@ fn augment(fields: &Fields) -> Option<String> {
     ))
 }
 
-/// The spells of the perks by their client ids (`SpellAugmentIcons` of `const.lua`).
-const SPELLS: [(u32, &str); 65] = [
-    (1, "Light Healing"),
-    (2, "Intense Healing"),
-    (13, "Energy Wave"),
-    (19, "Fire Wave"),
-    (22, "Energy Beam"),
-    (23, "Great Energy Beam"),
-    (24, "Hell's Core"),
-    (43, "Strong Ice Wave"),
-    (56, "Wrath of Nature"),
-    (57, "Strong Ethereal Spear"),
-    (59, "Front Sweep"),
-    (61, "Brutal Strike"),
-    (62, "Annihilation"),
-    (80, "Berserk"),
-    (84, "Heal Friend"),
-    (87, "Death Strike"),
-    (88, "Energy Strike"),
-    (89, "Flame Strike"),
-    (105, "Fierce Berserk"),
-    (106, "Groundshaker"),
-    (107, "Whirlwind Throw"),
-    (112, "Ice Strike"),
-    (113, "Terra Strike"),
-    (118, "Eternal Winter"),
-    (119, "Rage of the Skies"),
-    (120, "Terra Wave"),
-    (121, "Ice Wave"),
-    (122, "Divine Missile"),
-    (123, "Wound Cleansing"),
-    (124, "Divine Caldera"),
-    (125, "Divine Healing"),
-    (141, "Inflict Wound"),
-    (148, "Physical Strike"),
-    (150, "Strong Flame Strike"),
-    (153, "Strong Terra Strike"),
-    (154, "Ultimate Flame Strike"),
-    (155, "Ultimate Energy Strike"),
-    (156, "Ultimate Ice Strike"),
-    (157, "Ultimate Terra Strike"),
-    (158, "Intense Wound Cleansing"),
-    (169, "Apprentice's Strike"),
-    (173, "Chill Out"),
-    (177, "Buzz"),
-    (178, "Scorch"),
-    (238, "Divine Dazzle"),
-    (240, "Great Fire Wave"),
-    (258, "Divine Grenade"),
-    (260, "Great Death Beam"),
-    (261, "Executioner Throw"),
-    (263, "Ice Burst"),
-    (264, "Avatar of Steel"),
-    (265, "Avatar of Light"),
-    (266, "Avatar of Storm"),
-    (267, "Avatar of Nature"),
-    (268, "Divine Empowerment"),
-    (270, "Lesser Ethereal Spear"),
-    (271, "Lesser Front Sweep"),
-    (283, "Avatar of Balance"),
-    (287, "Flurry of Blows"),
-    (288, "Chained Penance"),
-    (289, "Greater Flurry of Blows"),
-    (290, "Mystic Repulse"),
-    (292, "Greater Tiger Clash"),
-    (293, "Devastating Knockout"),
-    (294, "Sweeping Takedown"),
+/// The spells of the perks by their client ids (`SpellAugmentIcons` of `const.lua`) with their
+/// cells in the sheet of spell pictures, which lacks three of them.
+const SPELLS: [Spell; 65] = [
+    (1, "Light Healing", Some(5)),
+    (2, "Intense Healing", Some(6)),
+    (13, "Energy Wave", Some(42)),
+    (19, "Fire Wave", Some(43)),
+    (22, "Energy Beam", Some(40)),
+    (23, "Great Energy Beam", Some(41)),
+    (24, "Hell's Core", Some(48)),
+    (43, "Strong Ice Wave", Some(45)),
+    (56, "Wrath of Nature", Some(47)),
+    (57, "Strong Ethereal Spear", Some(58)),
+    (59, "Front Sweep", Some(19)),
+    (61, "Brutal Strike", Some(22)),
+    (62, "Annihilation", Some(23)),
+    (80, "Berserk", Some(20)),
+    (84, "Heal Friend", Some(7)),
+    (87, "Death Strike", Some(37)),
+    (88, "Energy Strike", Some(28)),
+    (89, "Flame Strike", Some(25)),
+    (105, "Fierce Berserk", Some(21)),
+    (106, "Groundshaker", Some(24)),
+    (107, "Whirlwind Throw", Some(18)),
+    (112, "Ice Strike", Some(31)),
+    (113, "Terra Strike", Some(34)),
+    (118, "Eternal Winter", Some(49)),
+    (119, "Rage of the Skies", Some(51)),
+    (120, "Terra Wave", Some(46)),
+    (121, "Ice Wave", Some(44)),
+    (122, "Divine Missile", Some(38)),
+    (123, "Wound Cleansing", Some(2)),
+    (124, "Divine Caldera", Some(39)),
+    (125, "Divine Healing", Some(1)),
+    (141, "Inflict Wound", Some(56)),
+    (148, "Physical Strike", Some(16)),
+    (150, "Strong Flame Strike", Some(26)),
+    (153, "Strong Terra Strike", Some(35)),
+    (154, "Ultimate Flame Strike", Some(27)),
+    (155, "Ultimate Energy Strike", Some(30)),
+    (156, "Ultimate Ice Strike", Some(33)),
+    (157, "Ultimate Terra Strike", Some(36)),
+    (158, "Intense Wound Cleansing", Some(3)),
+    (169, "Apprentice's Strike", Some(126)),
+    (173, "Chill Out", Some(135)),
+    (177, "Buzz", Some(132)),
+    (178, "Scorch", Some(131)),
+    (238, "Divine Dazzle", Some(138)),
+    (240, "Great Fire Wave", Some(102)),
+    (258, "Divine Grenade", Some(155)),
+    (260, "Great Death Beam", Some(157)),
+    (261, "Executioner Throw", None),
+    (263, "Ice Burst", Some(153)),
+    (264, "Avatar of Steel", Some(148)),
+    (265, "Avatar of Light", Some(150)),
+    (266, "Avatar of Storm", Some(151)),
+    (267, "Avatar of Nature", Some(149)),
+    (268, "Divine Empowerment", Some(158)),
+    (270, "Lesser Ethereal Spear", None),
+    (271, "Lesser Front Sweep", None),
+    (283, "Avatar of Balance", Some(171)),
+    (287, "Flurry of Blows", Some(175)),
+    (288, "Chained Penance", Some(176)),
+    (289, "Greater Flurry of Blows", Some(177)),
+    (290, "Mystic Repulse", Some(178)),
+    (292, "Greater Tiger Clash", Some(180)),
+    (293, "Devastating Knockout", Some(181)),
+    (294, "Sweeping Takedown", Some(182)),
 ];
 
 /// The word of the server on the last change. The panel holds the result's name between a

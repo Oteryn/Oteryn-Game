@@ -101,6 +101,10 @@ pub const LOCK: LocalPicture = LocalPicture::whole("images/icon-lock-grey.png", 
 pub(super) const DUST: LocalPicture = LocalPicture::whole("images/icon-currency-dust.png", 9, 6);
 pub(super) const ORB: LocalPicture =
     LocalPicture::whole("images/icon_lunar_ascension_orb_currency.png", 12, 11);
+const COOLDOWN: LocalPicture = LocalPicture::whole("images/icon-cooldown-running.png", 10, 15);
+/// Behind the rank of a perk that a slot shapes.
+pub const RANK: LocalPicture =
+    LocalPicture::whole("images/proficiency/backdrop_manipulation_rank.png", 16, 16);
 /// The bar of a level and the one of the way to mastery.
 pub(super) const LEVEL_BAR: Art = Art::new("images/progressbar-teal-18px.png", 1, 18);
 pub(super) const MASTERY_BAR: Art = Art::new("images/progressbar-lightgreen-12px.png", 1, 12);
@@ -153,6 +157,24 @@ const fn plate(file: &'static str) -> LocalPicture {
     LocalPicture::whole(file, 190, 84)
 }
 
+/// The small picture of what a perk augments of a spell.
+pub fn augment(kind: &str) -> Option<LocalPicture> {
+    let (strip, index) = match kind {
+        "cooldown" => return Some(COOLDOWN),
+        "base damage" => (PERKS, 0),
+        "healing" => (MAGIC, 6),
+        "life leech" => (PERKS, 10),
+        "mana leech" => (PERKS, 11),
+        "critical extra damage" => (PERKS, 7),
+        "critical hit chance" => (PERKS, 4),
+        _ => return None,
+    };
+    Some(LocalPicture {
+        art: strip,
+        cell: Some([index * 32, 0, 32, 32]),
+    })
+}
+
 /// The cell of a perk the server calls `kind`.
 pub fn perk(kind: &str, fields: &Fields) -> Option<LocalPicture> {
     let of = |field: &str, names: &[&str]| {
@@ -175,8 +197,7 @@ pub fn perk(kind: &str, fields: &Fields) -> Option<LocalPicture> {
         "skill scaled spell damage" => (SKILL_SPELL, of("skill", &SKILLS)?),
         "skill scaled healing" => (SKILL_HEALING, of("skill", &SKILLS)?),
         "bestiary class damage" => (BESTIARY, of("bestiary class name", &CLASSES)?),
-        // The cells 16 and 18 are the damage at a range and the attack range, but which is which
-        // is not certain. An augmented spell has no cell here.
+        // An augmented spell has no cell here but the picture of the spell.
         _ => (
             PERKS,
             match kind {
@@ -196,7 +217,9 @@ pub fn perk(kind: &str, fields: &Fields) -> Option<LocalPicture> {
                 "mana on hit" => 13,
                 "life on kill" => 14,
                 "mana on kill" => 15,
+                "damage at range" => 16,
                 "ranged hit chance" => 17,
+                "attack range" => 18,
                 "alpha strike damage" => 19,
                 "omega strike damage" => 20,
                 "armor penetration" => 21,

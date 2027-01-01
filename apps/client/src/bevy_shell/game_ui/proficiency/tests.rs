@@ -983,5 +983,8 @@ mod houses_world_tests;
 #[path = "notice_handoff_tests.rs"]
 mod notice_handoff_tests;
 
+#[path = "perk_marks_tests.rs"]
+mod perk_marks_tests;
+
 #[path = "recovery_locale_tests.rs"]
 mod recovery_locale_tests;
