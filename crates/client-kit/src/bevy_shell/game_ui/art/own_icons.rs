@@ -140,6 +140,41 @@ pub const CENTRED: &[(&str, [u32; 2], Art)] = &[
     ),
     ("minimap-float", [20, 20], ADDITIONAL),
     (
+        "options-basic",
+        [13, 13],
+        Art::new("images/icon-options.png", 13, 13),
+    ),
+    (
+        "options-controls",
+        [13, 13],
+        Art::new("images/icon-controls.png", 13, 9),
+    ),
+    (
+        "options-graphics",
+        [13, 13],
+        Art::new("images/icon-graphics.png", 13, 11),
+    ),
+    (
+        "options-help",
+        [13, 13],
+        Art::new("images/icon-help.png", 13, 13),
+    ),
+    (
+        "options-interface",
+        [13, 13],
+        Art::new("images/icon-interface.png", 13, 10),
+    ),
+    (
+        "options-misc",
+        [13, 13],
+        Art::new("images/icon-misc.png", 13, 13),
+    ),
+    (
+        "options-sound",
+        [13, 13],
+        Art::new("images/icon-sound.png", 13, 13),
+    ),
+    (
         "widget-container",
         [12, 12],
         Art::new("images/icon-loot-container.png", 7, 9),

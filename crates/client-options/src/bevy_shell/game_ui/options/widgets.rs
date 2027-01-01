@@ -12,7 +12,6 @@ mod polish;
 mod rows;
 pub(super) use layout::block;
 pub use polish::caption as localized;
-mod symbols;
 
 pub fn setup(
     mut commands: Commands,
@@ -251,6 +250,33 @@ fn footer_width(caption: &str) -> f32 {
         43.
     }
 }
+/// The original icon of a category. The other pages have none.
+const fn icon_key(page: Page) -> Option<&'static str> {
+    Some(match page {
+        Page::Basic => "options-basic",
+        Page::Controls => "options-controls",
+        Page::Interface => "options-interface",
+        Page::Graphics => "options-graphics",
+        Page::Sound => "options-sound",
+        Page::Misc => "options-misc",
+        Page::Help => "options-help",
+        _ => return None,
+    })
+}
+fn icon(commands: &mut Commands, skins: &Skins, parent: Entity, page: Page) {
+    let Some(key) = icon_key(page) else { return };
+    // The caption says the same, so a missing picture needs no text in its place.
+    let icon = crate::bevy_shell::game_ui::art::styled(
+        commands,
+        &skins.font,
+        key,
+        "",
+        "options.navigation.icon",
+    );
+    commands
+        .entity(icon)
+        .try_insert((Pickable::IGNORE, ChildOf(parent)));
+}
 /// One accordion category: its own button, and its other pages only while one of them is open.
 /// The open page has a right arrow, a closed category with more pages a down arrow.
 pub(super) fn category(
@@ -286,7 +312,7 @@ pub(super) fn category(
             &format!("options.page.{page:?}"),
         );
         if pages.first() == Some(&page) {
-            symbols::icon(commands, entity, page);
+            icon(commands, skins, entity, page);
         }
         let arrow = if page == current {
             commands.entity(entity).try_insert(bevy::ui::Checked);
