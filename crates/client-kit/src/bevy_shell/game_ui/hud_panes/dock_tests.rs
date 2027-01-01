@@ -9,11 +9,26 @@ fn dock_survives_widget_despawn_before_apply() {
     let keep = world.spawn_empty().id();
     world.despawn(old);
     let unrelated = world.spawn_empty().id();
-    replace_live_widgets(&mut world, pane, vec![old, keep]);
+    replace_live_widgets(&mut world, pane, &[], vec![old, keep]);
     assert_eq!(world.get::<ChildOf>(keep).map(ChildOf::parent), Some(pane));
     assert!(world.get::<ChildOf>(unrelated).is_none());
     world.despawn(pane);
-    replace_live_widgets(&mut world, pane, vec![unrelated]);
+    replace_live_widgets(&mut world, pane, &[], vec![unrelated]);
+}
+
+/// A tracker drawn again in the frame in which the sidebar orders its windows keeps its place.
+#[test]
+fn dock_keeps_a_window_that_came_since_the_projection() {
+    let mut world = World::new();
+    let pane = world.spawn_empty().id();
+    let [top, old, bottom] = [(); 3].map(|()| world.spawn(ChildOf(pane)).id());
+    let seen = [top, old, bottom];
+    world.despawn(old);
+    let new = world.spawn_empty().id();
+    world.entity_mut(pane).insert_children(1, &[new]);
+    replace_live_widgets(&mut world, pane, &seen, vec![bottom, top, old]);
+    let windows = world.get::<Children>(pane).map(|all| all.to_vec());
+    assert_eq!(windows, Some(vec![bottom, top, new]));
 }
 
 #[cfg(feature = "live-ui")]
