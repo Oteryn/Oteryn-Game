@@ -220,6 +220,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             803,
             // The content revision for appearance changes adds 804 (requires 25).
             804,
+            805,
         ]
     );
 }

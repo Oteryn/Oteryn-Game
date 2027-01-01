@@ -9,6 +9,7 @@ message MarketRequestV1 {
   uint64 price = 5;
   bool anonymous = 6;
   uint32 page = 7;
+  optional bool row_presentation = 9; // true only for actions 2..4
 }
 message MarketRowV1 {
   bytes offer = 1;
@@ -18,6 +19,9 @@ message MarketRowV1 {
   uint64 price = 5;
   uint32 state = 6;
   bool anonymous = 7;
+  optional int64 expires_at_us = 8; // Unix microseconds, active offers
+  optional int64 occurred_at_us = 9; // Unix microseconds, individual history settlement
+  optional string holder_name = 10; // only non-anonymous active offers
 }
 message MarketReplyV1 {
   uint32 code = 1;
@@ -31,4 +35,5 @@ message MarketReplyV1 {
 message MarketDetailsRequestV1 {
   uint32 action = 1; // Must be 9.
   bytes query_json = 8; // UTF-8 market_details::Query, documented in market-details-t124.md.
+  optional bool row_presentation = 9; // true only for Book
 }

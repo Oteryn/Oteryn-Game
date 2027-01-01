@@ -115,6 +115,16 @@ Request field 6 is a length-delimited catalogue query, still within the existing
   ascending active-generation definition-reference order. Category zero means
   all; positive categories index the current sorted taxonomy list (at most 64).
   Name matching is case-insensitive and literal.
+  Setting bit 7 of the category byte requests alphabetical order. The lower
+  seven bits retain the same 0 through 64 bound. Sort by Unicode lowercase
+  name and then by ascending reference. The exclusive cursor identifies the
+  last returned reference in this filtered order. Changing a filter starts
+  a new query at zero. Legacy requests keep reference order.
+  Public summaries may include the active appearance ID and maximum forge
+  tier. Their own tier stays zero because there is no inventory instance.
+  A field 4 detail may include NPC offers from the admitted trade book, with
+  the NPC name, trade direction from the NPC perspective, quoted price,
+  currency and any count or subtype. These labels do not authorize a trade.
 - `2, reference:u32le, after:u16le`: base creature drop sources of one public
   Item template. The reference is nonzero and the exclusive canonical race
   cursor is at most 1024.

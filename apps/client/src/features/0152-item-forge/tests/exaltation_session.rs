@@ -73,12 +73,15 @@ impl Stepper for Peer {
             ..Default::default()
         };
         let payload = match request.selection {
-            wire::Selection::Browse { after } => wire::Payload::Page(wire::Page {
-                after,
-                next: None,
-                items: vec![card(2)?, card(3)?],
-                resources,
-            }),
+            wire::Selection::BrowseSlots { after } => wire::Payload::SlotPage(
+                wire::Page {
+                    after,
+                    next: None,
+                    items: vec![card(2)?, card(3)?],
+                    resources,
+                },
+                vec![5, 5],
+            ),
             wire::Selection::Effects(handle) => wire::Payload::Effects(wire::Effects {
                 item: card(handle.get())?,
                 tiers: vec!["0".into(), "1 (0.50% Onslaught)".into()],

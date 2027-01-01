@@ -554,13 +554,19 @@ pub(super) fn build(
             if let Some(bonus) = panel.catalogue.animus_bonus(&panel.fields[1]) {
                 text(commands, skin, body, bonus);
             }
-            if let Some(loot) = loot
-                && let Some((description, _)) = detail
-                    .detail
-                    .split_once(oteryn_client_ui::charm_progression::catalogue::LOOT_HEADER)
+            if let Some((description, lines)) = detail
+                .detail
+                .split_once(oteryn_client_ui::charm_progression::catalogue::LOOT_HEADER)
             {
                 text(commands, skin, body, description);
-                loot_rows(commands, skin, body, control, panel, loot);
+                if let Some(loot) = loot.filter(|_| !panel.catalogue.drops.is_empty()) {
+                    loot_rows(commands, skin, body, control, panel, loot);
+                } else {
+                    text(commands, skin, body, tr!("Loot"));
+                    for line in lines.lines() {
+                        loot_label(commands, skin, body, line);
+                    }
+                }
             } else {
                 text(commands, skin, body, detail.detail.as_str());
             }
@@ -600,6 +606,10 @@ pub(super) fn build(
     }
     (root, Some(editor))
 }
+#[path = "loot_display.rs"]
+mod loot_display;
+use loot_display::loot_label;
+
 fn loot_rows(
     commands: &mut Commands,
     skin: &Skins,
@@ -614,7 +624,7 @@ fn loot_rows(
         text(commands, skin, body, &loot.feedback);
     }
     for (index, drop) in panel.catalogue.drops.iter().enumerate() {
-        text(commands, skin, body, &drop.label);
+        loot_label(commands, skin, body, &drop.label);
         let Some(definition) = drop.definition else {
             continue;
         };

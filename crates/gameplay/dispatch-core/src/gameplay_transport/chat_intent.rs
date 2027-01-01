@@ -951,7 +951,7 @@ pub fn speech_mode(mode: ChatSpeechMode) -> Option<SpeechMode> {
         ChatSpeechMode::Say => SpeechMode::Say,
         ChatSpeechMode::Whisper => SpeechMode::Whisper,
         ChatSpeechMode::Yell => SpeechMode::Yell,
-        ChatSpeechMode::MonsterSay => return None,
+        ChatSpeechMode::MonsterSay | ChatSpeechMode::MonsterYell => return None,
     })
 }
 

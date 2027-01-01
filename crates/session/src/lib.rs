@@ -90,7 +90,8 @@ mod join;
 pub mod live_status {
     pub use oteryn_protocol_oteryn::actor_spell::{
         CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING,
-        decode_mana_shield_remaining,
+        MANA_SHIELD_WITH_MAXIMUM, ManaShieldStatus, decode_mana_shield_remaining,
+        decode_mana_shield_status,
     };
     pub use oteryn_protocol_oteryn::attack::decode_attack_target_intent as decode_follow_state;
     pub use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE;

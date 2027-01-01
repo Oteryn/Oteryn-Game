@@ -106,6 +106,7 @@ fn highscore_pages_fill_with_visible_rows_and_locate_the_viewer() -> TestResult 
                     viewer,
                     HighscoresQuery {
                         world: None,
+                        page_count: false,
                         details: true,
                         category: u32::try_from(category)?,
                         vocation: 0,

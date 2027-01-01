@@ -181,6 +181,33 @@ pub(super) fn products(
                 offer.title, offer.offer_key, offer.price, offer.currency, quote.catalog_revision
             ),
         );
+        if let Some(product) = panel
+            .browser
+            .page
+            .as_ref()
+            .and_then(|page| page.products.get(panel.browser.selected))
+            .filter(|product| {
+                product.revision == quote.catalog_revision
+                    && product.offer.offer_key == offer.offer_key
+            })
+            && let Some(info) = &product.details
+        {
+            label(commands, skin, details, &info.description);
+            for tag in &info.restrictions {
+                label(commands, skin, details, tag);
+            }
+            if offer.currency == product.offer.currency
+                && info.coin_shortfall > 0
+                && quote.total_coins == product.offer.price.saturating_sub(info.coin_shortfall)
+            {
+                label(
+                    commands,
+                    skin,
+                    details,
+                    &format!("You need {} more coins.", info.coin_shortfall),
+                );
+            }
+        }
         if matches!(
             offer.offer_key.as_str(),
             "store:hireling:25440" | "store:hireling:25438" | "store:hireling:25437"

@@ -181,7 +181,7 @@ impl PlayLink {
         }
         let request = wire::Request {
             nonce: panel.preview.nonce,
-            selection: wire::Selection::Browse { after: 0 },
+            selection: panel.preview.browse(0),
         };
         let Some(payload) = request.encode() else {
             return false;

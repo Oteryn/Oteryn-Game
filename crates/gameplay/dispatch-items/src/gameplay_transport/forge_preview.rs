@@ -40,6 +40,24 @@ pub fn operation(selection: wire::Selection) -> Option<ForgeOperation> {
     })
 }
 
+fn slot_group(slot: Option<crate::domain::death::EquipmentSlot>) -> u8 {
+    use crate::domain::death::EquipmentSlot::{
+        Ammo, Armor, Container, Feet, Head, LeftHand, Legs, Necklace, RightHand, Ring,
+    };
+    match slot {
+        None => 0,
+        Some(Head) => 1,
+        Some(Necklace) => 2,
+        Some(Container) => 3,
+        Some(Armor) => 4,
+        Some(RightHand | LeftHand) => 5,
+        Some(Legs) => 6,
+        Some(Feet) => 7,
+        Some(Ring) => 8,
+        Some(Ammo) => 9,
+    }
+}
+
 pub fn shown(item: &ForgePreviewItem, views: &SessionItemView) -> Option<wire::Item> {
     let handle = views.table().handle(&ItemKey::Instance(item.instance))?;
     // Use the existing accepted world appearance binding; never treat compact refs as sprites.
@@ -103,6 +121,7 @@ pub async fn read(
     };
     let selection = match request.selection {
         wire::Selection::Browse { .. }
+        | wire::Selection::BrowseSlots { .. }
         | wire::Selection::Resource(_)
         | wire::Selection::Effects(_) => None,
         pair @ wire::Selection::Pair { first, second, .. } => {
@@ -144,27 +163,33 @@ pub async fn read(
             .map_or(wire::Payload::Refused, wire::Payload::Effects),
         wire::Selection::Resource(operation) => resource_quote(snapshot.resources, operation)
             .map_or(wire::Payload::Refused, wire::Payload::Resource),
-        wire::Selection::Browse { after } => {
+        wire::Selection::Browse { after } | wire::Selection::BrowseSlots { after } => {
             let mut items = snapshot
                 .items
                 .iter()
-                .filter_map(|item| shown(item, views))
-                .filter(|item| item.handle.get() > after)
+                .filter_map(|item| Some((shown(item, views)?, slot_group(item.slot))))
+                .filter(|(item, _)| item.handle.get() > after)
                 .collect::<Vec<_>>();
-            items.sort_by_key(|item| item.handle);
+            items.sort_by_key(|(item, _)| item.handle);
             let more = items.len() > wire::PAGE_SIZE;
             items.truncate(wire::PAGE_SIZE);
+            let (items, groups): (Vec<_>, Vec<_>) = items.into_iter().unzip();
             let next = if more {
                 items.last().map(|item| item.handle.get())
             } else {
                 None
             };
-            wire::Payload::Page(wire::Page {
+            let page = wire::Page {
                 after,
                 next,
                 items,
                 resources: snapshot.resources,
-            })
+            };
+            if matches!(request.selection, wire::Selection::BrowseSlots { .. }) {
+                wire::Payload::SlotPage(page, groups)
+            } else {
+                wire::Payload::Page(page)
+            }
         }
         pair @ wire::Selection::Pair { first, second, .. } => {
             let first = snapshot

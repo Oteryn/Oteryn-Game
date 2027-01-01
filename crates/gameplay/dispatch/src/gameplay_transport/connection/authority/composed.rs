@@ -1868,7 +1868,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    async fn mana_shield_remaining(&self, admitted: AdmittedSession) -> Option<u32> {
+    async fn mana_shield_remaining(&self, admitted: AdmittedSession) -> Option<(u32, u32)> {
         let actor = admitted.runtime_actor?;
         let session = admitted.game_session_id;
         let runtime = self.runtime.lock().await;
@@ -1893,8 +1893,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Some(
             state
                 .owned_conditions()
-                .mana_shield_at(self.owner_now().get())
-                .unwrap_or(0),
+                .active_at(
+                    crate::domain::condition::ConflictKey::ManaShield,
+                    self.owner_now().get(),
+                )
+                .map_or((0, 0), |shield| shield.mana_shield()),
         )
     }
 

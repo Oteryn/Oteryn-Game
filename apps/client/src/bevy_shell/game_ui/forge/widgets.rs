@@ -366,7 +366,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             } else {
                 "Select receiver"
             },
-            panel.editing(),
+            panel.editing() && panel.slot_compatible(true, id),
         );
         button(
             commands,
@@ -379,7 +379,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             } else {
                 select_source
             },
-            panel.editing(),
+            panel.editing() && panel.slot_compatible(false, id),
         );
     }
     if !panel.preview.selected {

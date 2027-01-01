@@ -34,6 +34,9 @@ mod regression {
             amount: 3,
             price: 100,
             state: 1,
+            expires_at_us: None,
+            occurred_at_us: None,
+            holder_name: None,
             anonymous: false,
         };
         panel.rows.push(row);

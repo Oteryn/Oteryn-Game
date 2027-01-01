@@ -540,6 +540,7 @@ fn check_blessings_store_button(fresh: bool, refused: bool) -> TestResult {
         page.products = offers
             .iter()
             .map(|offer| browse::Product {
+                details: None,
                 category: CATEGORY.into(),
                 revision: catalogue.catalog_revision.clone(),
                 offer: offer.clone(),

@@ -38,7 +38,7 @@ fn expect_query(client: &mut Client, category: u8) -> TestResult {
         PlayCommand::ServerMechanic(command) if command.capability == 132 => Some(command.payload),
         _ => None,
     })?;
-    assert_eq!(payload, [50, 6, 1, 0, 0, 0, 0, category]);
+    assert_eq!(payload, [50, 6, 1, 0, 0, 0, 0, category | 128]);
     Ok(())
 }
 
@@ -140,8 +140,8 @@ fn a_category_filters_the_items_and_an_own_value_counts_in_the_loot() -> TestRes
             client.link()?.item_catalogue_open();
             expect_query(&mut client, 0)?;
             let all = [
-                (ARMOR, "Plate armor", "Armors"),
                 (SWORD, "Crystal sword", "Swords"),
+                (ARMOR, "Plate armor", "Armors"),
             ];
             answer(&client, 1, &all)?;
             client.wait("both items", |app| {
@@ -160,7 +160,7 @@ fn a_category_filters_the_items_and_an_own_value_counts_in_the_loot() -> TestRes
 
             client.click_scrolled("Next category", next)?;
             expect_query(&mut client, 2)?;
-            answer(&client, 3, &all[1..])?;
+            answer(&client, 3, &all[..1])?;
             client.wait("only the swords", |app| {
                 visible(app).contains("Category: Swords")
                     && control(app, Action::Select(SWORD)).is_some()

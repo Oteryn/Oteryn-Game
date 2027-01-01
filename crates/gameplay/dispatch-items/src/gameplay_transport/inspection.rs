@@ -802,6 +802,20 @@ pub fn details(
     if !augment_text.is_empty() {
         add("Augments", augment_text.join(", "));
     }
+    // Preserve the original HH:MM text for older inspection readers.
+    if let Some(metadata) = metadata {
+        for active in &metadata.imbuements {
+            if attributes.len() >= oteryn_protocol_oteryn::inspection::MAX_ATTRIBUTES {
+                break;
+            }
+            if (1..60_000).contains(&active.remaining_ms) && active.slot < 3 {
+                attributes.push((
+                    format!("Combat seconds {}", active.slot + 1),
+                    active.remaining_ms.div_ceil(1000).to_string(),
+                ));
+            }
+        }
+    }
     Some(InspectedItem {
         slot,
         definition_ref: reference,
@@ -1104,7 +1118,7 @@ async fn inspect_once(
                 status: 1,
                 requests: Vec::new(),
                 catalogue: None,
-                items: vec![project(owner, 0, &definition, 1, None).await?],
+                items: vec![catalogue::detail(owner, &definition).await?],
             })
         }
         Request::Trade { counter, index } => {

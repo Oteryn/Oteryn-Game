@@ -63,6 +63,7 @@ pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCo
             search: panel.query.trim().into(),
             category: panel.category.trim().into(),
             trader: panel.trader.trim().into(),
+            include_marketability: panel.actions_selected,
             stock_order: panel.sort == Sort::Stock,
             stock_ascending: panel.sort == Sort::Stock && panel.reverse,
         }),

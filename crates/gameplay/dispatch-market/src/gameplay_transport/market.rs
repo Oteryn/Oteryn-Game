@@ -144,15 +144,15 @@ pub async fn execute(
     let presentation = admitted.continuity.selected_capabilities.contains(
         oteryn_protocol_oteryn::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
     );
-    let query = if oteryn_protocol_oteryn::market_details::is_query(payload) {
-        match oteryn_protocol_oteryn::market_details::decode_query(payload) {
-            Ok(query)
+    let (query, row_presentation) = if oteryn_protocol_oteryn::market_details::is_query(payload) {
+        match oteryn_protocol_oteryn::market_details::decode_presented_query(payload) {
+            Ok((query, requested))
                 if presentation
                     || !matches!(&query,
                     oteryn_protocol_oteryn::market_details::Query::Catalogue { filter, .. }
                         if filter.forge_tier.is_some()) =>
             {
-                Some(query)
+                (Some(query), requested)
             }
             Ok(_) | Err(_) => {
                 return oteryn_protocol_oteryn::market_details::encode_reply(
@@ -162,7 +162,7 @@ pub async fn execute(
             }
         }
     } else {
-        None
+        (None, false)
     };
     let details = query.is_some();
     let refusal = |code| {
@@ -175,25 +175,30 @@ pub async fn execute(
             refused(code)
         }
     };
-    let request = if let Some(query) = &query {
-        wire::MarketRequest {
-            action: if matches!(query, Query::Statistics { .. } | Query::Book { .. }) {
-                2
-            } else {
-                1
+    let (request, row_presentation) = if let Some(query) = &query {
+        (
+            wire::MarketRequest {
+                action: if matches!(query, Query::Statistics { .. } | Query::Book { .. }) {
+                    2
+                } else {
+                    1
+                },
+                definition: match query {
+                    Query::Statistics { definition } | Query::Book { definition, .. } => {
+                        *definition
+                    }
+                    _ => 0,
+                },
+                offer: [0; 16],
+                amount: 0,
+                price: 0,
+                anonymous: false,
+                page: 0,
             },
-            definition: match query {
-                Query::Statistics { definition } | Query::Book { definition, .. } => *definition,
-                _ => 0,
-            },
-            offer: [0; 16],
-            amount: 0,
-            price: 0,
-            anonymous: false,
-            page: 0,
-        }
+            row_presentation,
+        )
     } else {
-        match wire::decode_request(payload) {
+        match wire::decode_presented_request(payload) {
             Ok(request) => request,
             Err(_) => return refusal(9),
         }
@@ -272,7 +277,13 @@ pub async fn execute(
             }
         };
         if let Some(view) = known {
-            return details::project(native, query, view, artwork_digest.filter(|_| presentation));
+            return details::project(
+                native,
+                query,
+                view,
+                artwork_digest.filter(|_| presentation),
+                row_presentation,
+            );
         }
         let (key, page, catalogue) = match &query {
             Query::Statistics { .. } => (Some(definition?.production_key), None, Vec::new()),
@@ -323,7 +334,13 @@ pub async fn execute(
             has_next: projection.has_next,
         };
         let artwork_digest = current.artwork_digest.filter(|_| presentation);
-        return details::project(current.native, query, view, artwork_digest);
+        return details::project(
+            current.native,
+            query,
+            view,
+            artwork_digest,
+            row_presentation,
+        );
     }
     if request.action >= 5 && crate::durability::bank::fee_payer_is_junior(fence.character_id) {
         return refusal(13);
@@ -517,6 +534,9 @@ pub async fn execute(
                     price: 0,
                     state: 0,
                     anonymous: false,
+                    expires_at_us: None,
+                    occurred_at_us: None,
+                    holder_name: None,
                 });
             }
             seen += 1;
@@ -532,7 +552,7 @@ pub async fn execute(
             else {
                 continue;
             };
-            rows.push(offer.row(reference.get()));
+            rows.push(offer.row(reference.get(), row_presentation));
         }
     }
     wire::encode_reply(&MarketReply {

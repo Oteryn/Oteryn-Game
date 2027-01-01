@@ -148,6 +148,7 @@ async fn dialogue(
             query,
             HighscoresQuery {
                 world: None,
+                page_count: true,
                 details: true,
                 category: LOYALTY_CATEGORY,
                 vocation: expected.vocation,
@@ -170,6 +171,7 @@ async fn dialogue(
             } => {
                 let payload = encode_highscores_result(&HighscoresResult {
                     world: Some(wire::WorldId::decode(&id(2))?),
+                    total_pages: None,
                     own_page: own_rank.then_some(2),
                     own_row: own_rank.then(|| score(51, "Account Hero")),
                     category: LOYALTY_CATEGORY,
@@ -607,6 +609,7 @@ fn highscores_wire_refusals(filtered: bool) -> Result {
                         let payload =
                             wire::highscores::encode_highscores_result(&HighscoresResult {
                                 world: Some(wire::WorldId::decode(&self::id(2))?),
+                                total_pages: None,
                                 own_page: None,
                                 own_row: None,
                                 category: query.category,

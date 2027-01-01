@@ -55,6 +55,7 @@ async fn typed_peer(
             HighscoresQuery {
                 category,
                 world,
+                page_count: true,
                 details: true,
                 vocation: 0,
                 page: 1,
@@ -73,6 +74,7 @@ async fn typed_peer(
         let own_row = (category == LOYALTY_CATEGORY && world.is_none()).then(|| rows[0].clone());
         let reply = wire::highscores::encode_highscores_result(&HighscoresResult {
             world: Some(world.unwrap_or(home)),
+            total_pages: None,
             own_page: own_row.as_ref().map(|_| 1),
             own_row,
             category,

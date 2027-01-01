@@ -88,6 +88,10 @@ fn market_book_pages_follow_best_price_time_and_id_without_skips() -> TestResult
                 );
                 price(&mut o, [2, 9, 10, 100, 101][usize::from(index % 5)]);
                 seed(h, &o).await?;
+                o.holder_name = Some(format!(
+                    "Market Fixture {}",
+                    char::from(b'A' + o.account.as_bytes()[0] / 10)
+                ));
                 expected.push(o);
             }
             expected.sort_by(|a, b| {

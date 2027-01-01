@@ -109,6 +109,7 @@ fn stash_row(
         quantity: u32::try_from(row.try_get::<i64, _>("quantity")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         migration_required,
+        marketable: None,
         stack_maximum,
     })
 }

@@ -34,6 +34,8 @@ use crate::world_spatial_entities::ENTITY_IDENTITY_BYTES;
 
 /// Registered capability `CHAT_V1`: command type 13, state domain 12.
 pub const CAPABILITY_CHAT_V1: u32 = 7;
+/// Server-owned monster yells on the existing local chat domain.
+pub const CAPABILITY_MONSTER_YELL_V1: u32 = 805;
 /// Registered command type `CHAT_INTENT` (capability 7).
 pub const COMMAND_TYPE_CHAT_INTENT: u32 = 13;
 /// Registered state domain `CHAT` (capability 7).
@@ -72,15 +74,30 @@ pub enum ChatSpeechMode {
     Yell = 3,
     /// Server-owned monster speech, negotiated through AMBIENT_SOUND_V1.
     MonsterSay = 4,
+    MonsterYell = 5,
 }
 
 impl ChatSpeechMode {
+    pub const fn is_monster(self) -> bool {
+        matches!(self, Self::MonsterSay | Self::MonsterYell)
+    }
+
+    /// Keep the pre-extension form when the listener cannot decode mode 5.
+    pub const fn for_listener(self, ambient: bool, monster_yells: bool) -> Self {
+        match self {
+            Self::MonsterSay | Self::MonsterYell if !ambient => Self::Say,
+            Self::MonsterYell if !monster_yells => Self::MonsterSay,
+            _ => self,
+        }
+    }
+
     fn from_wire(value: u32) -> WireResult<Self> {
         match value {
             1 => Ok(Self::Say),
             2 => Ok(Self::Whisper),
             3 => Ok(Self::Yell),
             4 => Ok(Self::MonsterSay),
+            5 => Ok(Self::MonsterYell),
             _ => Err(ChatWireError::Malformed),
         }
     }
@@ -321,7 +338,7 @@ pub fn encode_chat_intent(intent: &ChatIntent) -> WireResult<Vec<u8>> {
         ChatIntent::Party { text } => return party_room::encode_intent(text),
         ChatIntent::PrivateChannel(intent) => return private_channel::encode_intent(intent),
         ChatIntent::Say { mode, text } => {
-            if *mode == ChatSpeechMode::MonsterSay {
+            if mode.is_monster() {
                 return Err(ChatWireError::Malformed);
             }
             check_text(text, MAX_CHAT_TEXT_BYTES)?;
@@ -403,7 +420,7 @@ fn decode_intent_variant(field: u64, inner: &[u8]) -> WireResult<ChatIntent> {
     Ok(match field {
         1 => {
             let mode = ChatSpeechMode::from_wire(enum_value(first)?)?;
-            if mode == ChatSpeechMode::MonsterSay {
+            if mode.is_monster() {
                 return Err(ChatWireError::Malformed);
             }
             ChatIntent::Say {

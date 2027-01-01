@@ -61,6 +61,7 @@ fn stash_picker_respects_stack_maximum_capability_on_both_receive_paths() -> Res
                     definition_revision: "r1".into(),
                     quantity: 100,
                     migration_required: false,
+                    marketable: None,
                     stack_maximum: Some(1),
                 }],
             })

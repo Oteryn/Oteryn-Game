@@ -244,6 +244,7 @@ impl Stepper for Peer {
                 definition_revision: "r1".into(),
                 quantity: 12,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: None,
             }],
         };

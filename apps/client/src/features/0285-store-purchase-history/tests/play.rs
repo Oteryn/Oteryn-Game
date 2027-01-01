@@ -48,6 +48,7 @@ fn cp02_store_history_native_session_scenario() -> Result<(), Box<dyn std::error
     peer::scenario(|link, push, wait| {
         assert!(!link.purchase_history(true));
         let page = StoreHistoryPage {
+            total_pages: None,
             entries: vec![],
             next_page_cursor: "opaque-server-cursor".into(),
         };
@@ -55,9 +56,11 @@ fn cp02_store_history_native_session_scenario() -> Result<(), Box<dyn std::error
             command: ServerMechanicCommand {
                 capability: 285,
                 command_type: 501,
-                payload: encode_history_request(&StoreHistoryRequest {
-                    page_cursor: String::new(),
-                })
+                payload: oteryn_client_runtime::discovery::store::encode_purchase_history_request(
+                    &StoreHistoryRequest {
+                        page_cursor: String::new(),
+                    },
+                )
                 .map_err(|error| format!("{error:?}"))?,
             },
             payload: encode_history_page(&page).map_err(|error| format!("{error:?}"))?,
@@ -70,12 +73,15 @@ fn cp02_store_history_native_session_scenario() -> Result<(), Box<dyn std::error
             command: ServerMechanicCommand {
                 capability: 285,
                 command_type: 501,
-                payload: encode_history_request(&StoreHistoryRequest {
-                    page_cursor: "opaque-server-cursor".into(),
-                })
+                payload: oteryn_client_runtime::discovery::store::encode_purchase_history_request(
+                    &StoreHistoryRequest {
+                        page_cursor: "opaque-server-cursor".into(),
+                    },
+                )
                 .map_err(|error| format!("{error:?}"))?,
             },
             payload: encode_history_page(&StoreHistoryPage {
+                total_pages: None,
                 entries: vec![],
                 next_page_cursor: String::new(),
             })

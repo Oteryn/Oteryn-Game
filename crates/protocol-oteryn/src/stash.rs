@@ -104,11 +104,17 @@ pub struct StashRow {
     pub definition_revision: String,
     pub quantity: u32,
     pub migration_required: bool,
+    /// Whether this definition can be opened in the Market. Absent for legacy pages.
+    pub marketable: Option<bool>,
     /// Units in one output stack, when known and negotiated through capability 735.
     pub stack_maximum: Option<u32>,
 }
 
 impl StashRow {
+    pub fn can_open_market(&self) -> bool {
+        !self.migration_required && self.marketable != Some(false)
+    }
+
     pub fn withdraw_maximum(&self) -> u32 {
         self.stack_maximum.map_or(self.quantity, |maximum| {
             self.quantity.min(MAX_STASH_OUTPUTS * maximum)
@@ -273,6 +279,9 @@ pub fn encode_stash_reply(value: &StashReply) -> Result<Vec<u8>, Error> {
         if let Some(maximum) = row.stack_maximum {
             push_varint_field(&mut encoded, 6, u64::from(maximum));
         }
+        if let Some(marketable) = row.marketable {
+            push_varint_field(&mut encoded, 7, u64::from(marketable));
+        }
         push_message_field(&mut out, 5, &encoded);
     }
     push_message_field(&mut out, 6, value.message().as_bytes());
@@ -311,6 +320,7 @@ pub fn decode_stash_reply(bytes: &[u8]) -> Result<StashReply, Error> {
                 let (mut handle, mut key, mut revision, mut quantity, mut migration) =
                     (None, None, None, None, None);
                 let mut stack_maximum = None;
+                let mut marketable = None;
                 let mut pos = 0;
                 while pos < b.len() {
                     match read_varint(b, &mut pos)? {
@@ -334,6 +344,7 @@ pub fn decode_stash_reply(bytes: &[u8]) -> Result<StashReply, Error> {
                         32 => set_once(&mut quantity, read_varint(b, &mut pos)?)?,
                         40 => set_once(&mut migration, read_varint(b, &mut pos)?)?,
                         48 => set_once(&mut stack_maximum, read_varint(b, &mut pos)?)?,
+                        56 => set_once(&mut marketable, read_varint(b, &mut pos)?)?,
                         _ => return Err(Error::Malformed),
                     }
                 }
@@ -347,6 +358,12 @@ pub fn decode_stash_reply(bytes: &[u8]) -> Result<StashReply, Error> {
                         .map(u32::try_from)
                         .transpose()
                         .map_err(|_| Error::Malformed)?,
+                    marketable: match marketable {
+                        None => None,
+                        Some(0) => Some(false),
+                        Some(1) => Some(true),
+                        _ => return Err(Error::Malformed),
+                    },
                     migration_required: match migration {
                         Some(0) => false,
                         Some(1) => true,

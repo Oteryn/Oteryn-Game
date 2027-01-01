@@ -172,7 +172,7 @@ struct Prompt {
     destination: ItemMoveDestination,
 }
 #[derive(Resource, Default)]
-struct InventoryUi {
+pub(super) struct InventoryUi {
     windows: std::collections::BTreeMap<u8, presentation::Window>,
     selection: Option<Slot>,
     menu: Option<(Slot, Vec2)>,
@@ -184,6 +184,13 @@ struct InventoryUi {
     dragged: Option<Slot>,
     prompt: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
+}
+impl InventoryUi {
+    pub(super) fn containers_first(&self, view: u8, handle: oteryn_session::ItemHandle) -> bool {
+        self.windows
+            .get(&view)
+            .is_some_and(|window| window.handle == handle && window.containers_first)
+    }
 }
 #[derive(Component, Clone, Copy)]
 enum Control {

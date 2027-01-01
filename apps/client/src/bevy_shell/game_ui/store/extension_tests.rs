@@ -187,7 +187,7 @@ fn scenario(run: impl FnOnce() -> ResultTest + Send + 'static) -> ResultTest {
     Ok(())
 }
 
-const FEATURED_QUERY: &[u8] = b"SBQ1\x08\0featured\0\0\0\0\0";
+const FEATURED_QUERY: &[u8] = b"SBQ2\x08\0featured\0\0\0\0\0";
 
 #[test]
 fn store_gap_0586_home() -> ResultTest {

@@ -8,6 +8,7 @@ pub struct StashFilter {
     pub trader: String,
     pub stock_order: bool,
     pub stock_ascending: bool,
+    pub include_marketability: bool,
 }
 
 pub fn encode_stash_query(
@@ -33,6 +34,9 @@ pub fn encode_stash_query(
                 return Err(Error::Malformed);
             }
             push_varint_field(&mut fields, 5, 1);
+        }
+        if filter.include_marketability {
+            push_varint_field(&mut fields, 6, 1);
         }
         push_message_field(&mut out, 6, &fields);
     }
@@ -60,6 +64,7 @@ pub fn decode_stash_query(bytes: &[u8]) -> Result<(StashIntent, Option<StashFilt
                 let fields = read_bytes(bytes, &mut at)?;
                 let (mut search, mut category, mut trader, mut stock) = (None, None, None, None);
                 let mut ascending = None;
+                let mut include_marketability = None;
                 let mut pos = 0;
                 while pos < fields.len() {
                     match read_varint(fields, &mut pos)? {
@@ -68,6 +73,7 @@ pub fn decode_stash_query(bytes: &[u8]) -> Result<(StashIntent, Option<StashFilt
                         26 => set_once(&mut trader, read_text(fields, &mut pos)?)?,
                         32 => set_once(&mut stock, read_varint(fields, &mut pos)?)?,
                         40 => set_once(&mut ascending, read_varint(fields, &mut pos)?)?,
+                        48 => set_once(&mut include_marketability, read_varint(fields, &mut pos)?)?,
                         _ => return Err(Error::Malformed),
                     }
                 }
@@ -77,6 +83,11 @@ pub fn decode_stash_query(bytes: &[u8]) -> Result<(StashIntent, Option<StashFilt
                         search: search.ok_or(Error::Malformed)?,
                         category: category.ok_or(Error::Malformed)?,
                         trader: trader.ok_or(Error::Malformed)?,
+                        include_marketability: match include_marketability {
+                            None | Some(0) => false,
+                            Some(1) => true,
+                            _ => return Err(Error::Malformed),
+                        },
                         stock_ascending: match ascending {
                             None | Some(0) => false,
                             Some(1) => true,

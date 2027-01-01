@@ -42,7 +42,7 @@ fn a_late_conversion_reply_after_a_timeout_reads_the_items_again() -> Result<(),
     };
     assert!(matches!(
         wire::Request::decode(&c.payload).map(|r| r.selection),
-        Some(wire::Selection::Browse { after: 0 })
+        Some(wire::Selection::BrowseSlots { after: 0 })
     ));
     Ok(())
 }
@@ -91,7 +91,7 @@ fn history_opened_during_an_item_read_is_queried_after_it() -> Result<(), Error>
     p.open = true;
     p.preview.pending = Some(wire::Request {
         nonce: p.preview.nonce,
-        selection: wire::Selection::Browse { after: 0 },
+        selection: wire::Selection::BrowseSlots { after: 0 },
     });
     let (mut app, mut commands, outbox) = fixture(p)?;
     while commands.try_recv().is_ok() {}

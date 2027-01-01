@@ -42,6 +42,7 @@ fn highscores_world_reads_keep_session_authority_and_show_me_uses_filter_positio
         let foreign_snapshot = snapshot(&h.pool, foreign, 1, character.as_bytes(), 1).await?;
         let mut query = HighscoresQuery {
             world: None,
+            page_count: false,
             details: true,
             category: 1,
             vocation: 1,

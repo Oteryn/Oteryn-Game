@@ -59,7 +59,16 @@ pub(super) fn request_action(panel: &HighscoresPanel, kind: Kind) -> Option<Requ
             if !panel.can_advance() {
                 return None;
             }
-            Request::Next
+            if matches!(kind, Kind::Last)
+                && panel
+                    .reply
+                    .as_ref()
+                    .is_some_and(|r| r.total_pages.is_some())
+            {
+                Request::Last
+            } else {
+                Request::Next
+            }
         }
         Kind::Own => {
             panel.own_page()?;

@@ -52,7 +52,7 @@ pub(super) fn new_lines(previous: u64, received: u64, lines: &[ChatLine]) -> &[C
 /// How long a message stays: 60 ms per character, at least 3 s, doubled for a yell.
 pub(super) fn lifetime_ms(mode: ChatSpeechMode, text: &str) -> u64 {
     let base = (text.chars().count() as u64 * PER_CHAR_MS).max(MIN_LIFETIME_MS);
-    if mode == ChatSpeechMode::Yell {
+    if matches!(mode, ChatSpeechMode::Yell | ChatSpeechMode::MonsterYell) {
         base * 2
     } else {
         base
@@ -65,13 +65,13 @@ pub(super) fn header(mode: ChatSpeechMode, name: &str) -> String {
         ChatSpeechMode::Say => format!("{name} says:\n"),
         ChatSpeechMode::Whisper => format!("{name} whispers:\n"),
         ChatSpeechMode::Yell => format!("{name} yells:\n"),
-        ChatSpeechMode::MonsterSay => String::new(),
+        ChatSpeechMode::MonsterSay | ChatSpeechMode::MonsterYell => String::new(),
     }
 }
 
 pub(super) const fn colour(mode: ChatSpeechMode) -> [u8; 3] {
     match mode {
-        ChatSpeechMode::MonsterSay => [254, 101, 0],
+        ChatSpeechMode::MonsterSay | ChatSpeechMode::MonsterYell => [254, 101, 0],
         ChatSpeechMode::Say | ChatSpeechMode::Whisper | ChatSpeechMode::Yell => [239, 239, 0],
     }
 }

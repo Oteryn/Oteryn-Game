@@ -161,7 +161,7 @@ pub trait FreshAdmissionAuthority {
     fn mana_shield_remaining(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<u32>> {
+    ) -> impl Future<Output = Option<(u32, u32)>> {
         async { None }
     }
 

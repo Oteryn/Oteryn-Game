@@ -43,6 +43,9 @@ fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
         amount,
         price,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: true,
     }
 }

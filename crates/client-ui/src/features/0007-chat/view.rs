@@ -112,15 +112,14 @@ fn tab_text(
                 text: message,
                 ..
             } => {
-                let speaker_name =
-                    if *mode == oteryn_client_runtime::chat::ChatSpeechMode::MonsterSay {
-                        speaker_name.clone()
-                    } else {
-                        panel
-                            .console
-                            .metadata
-                            .name(panel.console.display, speaker_name)
-                    };
+                let speaker_name = if mode.is_monster() {
+                    speaker_name.clone()
+                } else {
+                    panel
+                        .console
+                        .metadata
+                        .name(panel.console.display, speaker_name)
+                };
                 if presentation.mode_labels {
                     let _ = writeln!(text, "[{mode:?}] {speaker_name}: {message}");
                 } else {

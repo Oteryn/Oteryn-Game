@@ -515,6 +515,14 @@ mod tests {
                 .is_some_and(|text| text.contains("Powerful Strike") && text.contains("20:00h"))
         );
         assert_eq!(field("Imbuement Slot 2"), Some("empty"));
+        let mut ending = metadata.clone();
+        ending.imbuements[0].remaining_ms = 9_001;
+        let short = details(&record, 0, 1, 1, Some(&ending), Some(12345)).ok_or("short")?;
+        assert!(
+            short
+                .attributes
+                .contains(&("Combat seconds 1".into(), "10".into()))
+        );
         let sword = active
             .native_gameplay()
             .ok_or("native")?

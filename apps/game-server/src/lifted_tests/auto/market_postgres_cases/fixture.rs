@@ -27,6 +27,8 @@ pub(super) fn offer(seed: u8, side: Side, account: u8, created: i64) -> Offer {
         state: OfferState::Open,
         escrow_gold: if side == Side::Buy { 1000 } else { 0 },
         held_credit_gold: 0,
+        holder_name: None,
+        occurred_at_us: None,
         matching_pending: false,
     }
 }

@@ -19,6 +19,7 @@ message StashFilterV1 {
   string trader = 3; // <=128 bytes; admitted buyer name substring (BuyFromPlayer offers)
   bool stock_order = 4; // quantity, with ascending pinned name for equal quantities
   bool stock_ascending = 5; // only with stock_order; omitted means descending
+  bool include_marketability = 6; // opt in to Market type admission per row
 }
 message StashRowV1 {
   bytes handle = 1;
@@ -27,6 +28,7 @@ message StashRowV1 {
   uint32 quantity = 4; // 1..1,000,000,000
   bool migration_required = 5;
   optional uint32 stack_maximum = 6; // capability 735 only; 1..100 units per output stack
+  optional bool marketable = 7; // requested by include_marketability, no custody permission
 }
 message StashReplyV1 {
   uint32 outcome = 1; // 1 opened, 2 committed, 3 no locker, 4 stale, 5 no room,

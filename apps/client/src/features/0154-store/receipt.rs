@@ -395,6 +395,7 @@ mod tests {
         wire::browse::Page {
             categories: Vec::new(),
             products: vec![wire::browse::Product {
+                details: None,
                 category: "items".into(),
                 revision: "revision".into(),
                 offer: wire::StoreOffer {

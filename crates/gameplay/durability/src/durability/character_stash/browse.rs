@@ -33,15 +33,20 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        let metadata =
-            serde_json::to_value(&catalogue.entries).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let metadata = serde_json::to_value(&catalogue.entries)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
         let restrictive = !filter.search.trim().is_empty()
             || !filter.category.trim().is_empty()
             || !filter.trader.trim().is_empty();
+        let include_marketability = filter.include_marketability;
         let stock = filter.stock_order;
         let ascending = filter.stock_ascending;
         let key_fallback = catalogue.key_fallback;
-        let excluded_keys: Vec<_> = catalogue.excluded_keys.iter().map(|&key| key.to_owned()).collect();
+        let excluded_keys: Vec<_> = catalogue
+            .excluded_keys
+            .iter()
+            .map(|&key| key.to_owned())
+            .collect();
         let search = filter.search.trim().to_lowercase();
         let mut context = native;
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, native| Box::pin(async move {
@@ -60,7 +65,13 @@ impl DurabilityRoot {
                 LIMIT 33 OFFSET $2
             "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).bind(excluded_keys).bind(ascending).fetch_all(&mut *tx).await?;
             let more = rows.len() > 32;
-            let rows = rows.into_iter().take(32).map(|row| stash_row(native, row)).collect::<Result<Vec<_>, DurabilityError>>()?;
+            let rows = rows.into_iter().take(32).map(|row| {
+                let mut row = stash_row(native, row)?;
+                if include_marketability {
+                    row.marketable = Some(!row.migration_required && native.marketable_definition(&row.definition_key, &row.definition_revision));
+                }
+                Ok(row)
+            }).collect::<Result<Vec<_>, DurabilityError>>()?;
             super::super::command_replay::finish_receipt_read(tx, deadline).await?;
             Ok((rows, more))
         })).await

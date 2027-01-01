@@ -90,11 +90,27 @@ impl Panel {
         self.catalogue_source_next = None;
         self.catalogue_source_definition = 0;
     }
+    pub fn ordered_items(&self) -> impl Iterator<Item = &InspectedItem> {
+        let mut rows: Vec<_> = self.catalogue.values().collect();
+        if matches!(
+            self.catalogue_items_query,
+            Some(catalogue::Query::Items {
+                alphabetical: true,
+                ..
+            })
+        ) {
+            rows.sort_by_cached_key(|row| (row.name.to_lowercase(), row.definition_ref));
+        }
+        rows.into_iter()
+    }
     pub fn select_item(&mut self, previous: bool) -> bool {
         if !self.selected || self.pending || self.catalogue.is_empty() {
             return false;
         }
-        let ids: Vec<_> = self.catalogue.keys().copied().collect();
+        let ids: Vec<_> = self
+            .ordered_items()
+            .map(|item| item.definition_ref)
+            .collect();
         let selected = self.catalogue_definition.parse::<u32>().ok();
         let index = ids
             .iter()
