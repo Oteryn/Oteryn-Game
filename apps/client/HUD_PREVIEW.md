@@ -133,6 +133,7 @@ The section `windows` of `ui.json` holds the parts of a window, their order and 
 
 | Window | Actions | Slots | An edit shows |
 | --- | --- | --- | --- |
+| `analytics_selector` | one for each analyser, such as `loot` | none | at once |
 | `manage_shortcuts` (Manage Buttons) | `show`, `hide`, `up`, `down`, `reset`, `close` | `available`, `displayed` | at once, also in the open window, which keeps its scroll positions |
 | `satellite_map` | `close`, `zoom_in`, `zoom_out`, `floor_up`, `floor_down` | `title`, `map` | at once, also in the open window |
 | `skills` | none | the rows by name with their `.value` and `.bar`; `skills` holds the trained skills | at once |

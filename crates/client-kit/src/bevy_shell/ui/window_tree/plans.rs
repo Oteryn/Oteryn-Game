@@ -3,6 +3,7 @@ use super::Plan;
 
 /// Every window of the file, in the order of their names.
 pub(super) static ALL: &[&Plan] = &[
+    &ANALYTICS_SELECTOR,
     &MANAGE_SHORTCUTS,
     &SATELLITE_MAP,
     &SIDE_PANEL,
@@ -80,4 +81,25 @@ pub static VIP_ROW: Plan = Plan {
     id: "vip_row",
     actions: &[],
     slots: &["icon", "icon_text", "name", "menu"],
+};
+/// The analytics selector widget: one button for each analyser.
+pub static ANALYTICS_SELECTOR: Plan = Plan {
+    id: "analytics_selector",
+    actions: &[
+        "session",
+        "loot",
+        "supply",
+        "impact",
+        "input",
+        "xp",
+        "loot-tracker",
+        "party",
+        "bosses",
+        "overview",
+        "hunting",
+        "damage",
+        "healing",
+        "kills",
+    ],
+    slots: &[],
 };

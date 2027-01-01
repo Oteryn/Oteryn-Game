@@ -2,17 +2,17 @@
 use super::*;
 use serde_json::Value;
 
-/// The named parts of a tree from top to bottom: `#` and the slot, or else the name.
+/// The parts of a tree from top to bottom: `#` and the slot, `!` and the action, or the name.
 fn outline(tree: &Item) -> Vec<String> {
     let mut world = World::new();
     let (root, slots) = {
         let mut commands = world.commands();
         let built = build(&mut commands, &skins(), tree);
-        let slots: BTreeMap<_, _> = built
-            .slots
-            .iter()
-            .map(|(name, slot)| (slot.entity, format!("#{name}")))
-            .collect();
+        let actions = built.buttons.iter();
+        let actions = actions.map(|(button, action)| (*button, format!("!{action}")));
+        let slots = built.slots.iter();
+        let slots = slots.map(|(name, slot)| (slot.entity, format!("#{name}")));
+        let slots: BTreeMap<_, _> = actions.chain(slots).collect();
         (built.root, slots)
     };
     world.flush();
@@ -85,6 +85,15 @@ fn a_contact_keeps_its_icon_its_name_and_its_menu() -> TestResult {
     keeps_and_moves(
         &VIP_ROW,
         "vip.entry #icon #icon_text #name #menu",
+        "/children",
+    )
+}
+#[test]
+fn the_analytics_selector_keeps_its_buttons_and_their_order() -> TestResult {
+    keeps_and_moves(
+        &ANALYTICS_SELECTOR,
+        "analytics.tools !session !loot !supply !impact !input !xp !loot-tracker !party \
+         !bosses !overview !hunting !damage !healing !kills",
         "/children",
     )
 }

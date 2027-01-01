@@ -94,6 +94,7 @@
   "vitals.bar": {"min_width": 0, "border": [1, 1, 1, 1], "border_color": [41, 41, 41, 255]},
   "vitals.resources": {"min_width": 0, "padding": [2, 3, 2, 3], "background": [24, 24, 24, 255]},
   "hud.status_text": {"left": 4, "top": 4, "right": 4},
+  "analytics.more": {"margin": [22, 0, 0, 0]},
   "analytics.tools": {"row_gap": 2},
   "monk.points": {"column_gap": 2},
   "Status bar mana shield": {"left": 0, "right": 0, "bottom": 0, "background": [30, 30, 30, 255]},
@@ -1568,6 +1569,25 @@
       {"kind": "place", "slot": "icon_text"},
       {"kind": "label", "name": "vip.name", "slot": "name", "grow": true},
       {"kind": "place", "slot": "menu"}
+    ]
+  },
+  "analytics_selector": {
+    "name": "analytics.tools", "flow": "column", "width": "100%", "fixed": true,
+    "children": [
+      {"kind": "button", "action": "session", "text": "Hunting Session", "pl": "Sesja polowania", "width": "100%"},
+      {"kind": "button", "action": "loot", "text": "Loot", "pl": "Analiza łupów", "width": "100%"},
+      {"kind": "button", "action": "supply", "text": "Supplies", "pl": "Analiza zapasów", "width": "100%"},
+      {"kind": "button", "action": "impact", "text": "Impact", "pl": "Obrażenia i leczenie", "width": "100%"},
+      {"kind": "button", "action": "input", "text": "Input", "pl": "Przyjęte obrażenia", "width": "100%"},
+      {"kind": "button", "action": "xp", "text": "Experience", "pl": "Analiza PD", "width": "100%"},
+      {"kind": "button", "action": "loot-tracker", "text": "Loot Tracker", "pl": "Śledzenie łupów", "width": "100%"},
+      {"kind": "button", "action": "party", "text": "Party Hunt", "pl": "Polowanie drużyny", "width": "100%"},
+      {"kind": "button", "action": "bosses", "text": "Boss Tracker", "pl": "Czasy bossów", "width": "100%"},
+      {"kind": "button", "name": "analytics.more", "action": "overview", "text": "Overview", "pl": "Podsumowanie", "width": "100%"},
+      {"kind": "button", "action": "hunting", "text": "Hunting", "pl": "Polowanie", "width": "100%"},
+      {"kind": "button", "action": "damage", "text": "Damage", "pl": "Zadane obrażenia", "width": "100%"},
+      {"kind": "button", "action": "healing", "text": "Healing", "pl": "Leczenie", "width": "100%"},
+      {"kind": "button", "action": "kills", "text": "Kill Tracker", "pl": "Licznik zabójstw", "width": "100%"}
     ]
   }
 },

@@ -1,7 +1,7 @@
 //! HUD widget setup and the combat control column.
 use super::*;
 use crate::bevy_shell::local_art::{Art, skin::Dress};
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_tree};
 
 /// The player's own pictures of the health and mana bars, empty and full.
 const VITAL_TRACK: Art = Art::new("images/hitpoints-manapoints-bar-border.png", 94, 11);
@@ -32,6 +32,7 @@ pub fn setup(
     overlay: Res<DevOverlay>,
     hierarchy: Query<&ChildOf>,
     children: Query<&Children>,
+    live: Option<Res<window_tree::Live>>,
 ) {
     commands.entity(regions.vitals).try_insert(sheet::styled(
         "vitals",
@@ -254,82 +255,81 @@ pub fn setup(
             .id();
         commands.entity(regions.world).add_child(status);
     }
-    // The analytics selector widget: one button per analyser and its report.
-    let Some(sidebar) = sidebar else {
-        return;
-    };
-    use super::super::{
-        hud_panes::{BORDER, HEADER},
-        otui,
-    };
-    let tools = commands
-        .spawn(sheet::styled(
-            "analytics.tools",
-            Node {
-                width: percent(100.),
-                max_width: px(otui::SELECTOR_BUTTON_W + otui::SELECTOR_X - BORDER),
-                padding: UiRect {
-                    top: px(otui::SELECTOR_Y - HEADER),
-                    left: px(otui::SELECTOR_X - BORDER),
-                    ..default()
-                },
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
-    for (index, tool) in selector_tools().into_iter().enumerate() {
-        let selector = button(
-            &mut commands,
-            &skins,
-            0,
-            Command::Analyser(tool),
-            super::super::analyser::title(tool),
-            78.,
-        );
-        commands
-            .entity(selector)
-            .try_insert(super::super::AnalyserSelector(tool))
-            .entry::<Node>()
-            .and_modify(move |mut node| {
-                node.width = percent(100.);
-                node.height = px(otui::SELECTOR_BUTTON_H);
-                node.min_height = px(otui::SELECTOR_BUTTON_H);
-                node.flex_shrink = 0.;
-                // Keep Oteryn's additional reports below the first scroll viewport.
-                if index == 9 {
-                    node.margin.top = px(22.);
-                }
-            });
-        commands.entity(tools).add_child(selector);
+    if let Some(sidebar) = sidebar {
+        let tools = analytics_selector(&mut commands, &skins, live.as_deref());
+        commands.entity(sidebar.analytics).add_child(tools);
     }
-    commands.entity(sidebar.analytics).add_child(tools);
 }
 
-/// The analytics selector's buttons: the reference client's set in its order, then the
-/// tools only Oteryn has.
-pub(super) fn selector_tools() -> Vec<oteryn_client_ui::analyser::Tool> {
+/// The analytics selector with the edit of the file that it shows.
+#[derive(Component)]
+pub(super) struct Selector(u64);
+
+/// Builds the analytics selector again after an edit of its layout.
+pub(super) fn follow_layout(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    live: Option<Res<window_tree::Live>>,
+    shown: Query<(Entity, &Selector, &ChildOf)>,
+    children: Query<&Children>,
+) {
+    let (edit, _) = window_tree::ANALYTICS_SELECTOR.tree(live.as_deref());
+    for (old, _, parent) in shown.iter().filter(|(_, shown, _)| shown.0 != edit) {
+        let index = children
+            .get(parent.parent())
+            .ok()
+            .and_then(|children| children.iter().position(|child| child == old))
+            .unwrap_or_default();
+        commands.entity(old).despawn();
+        let tools = analytics_selector(&mut commands, &skins, live.as_deref());
+        commands
+            .entity(parent.parent())
+            .insert_children(index, &[tools]);
+    }
+}
+
+/// The analytics selector widget: one button per analyser and its report.
+fn analytics_selector(
+    commands: &mut Commands,
+    skins: &Skins,
+    live: Option<&window_tree::Live>,
+) -> Entity {
+    use super::super::hud_panes::{BORDER, HEADER};
     use oteryn_client_ui::analyser::Tool;
-    const REFERENCE: [Tool; 9] = [
-        Tool::Session,
-        Tool::Loot,
-        Tool::Supplies,
-        Tool::Impact,
-        Tool::Input,
-        Tool::Experience,
-        Tool::LootTracker,
-        Tool::Party,
-        Tool::Bosses,
-    ];
-    REFERENCE
-        .into_iter()
-        .chain(
-            Tool::ALL
-                .into_iter()
-                .filter(|tool| !REFERENCE.contains(tool)),
-        )
-        .collect()
+    let (edit, tree) = window_tree::ANALYTICS_SELECTOR.tree(live);
+    let built = window_tree::build(commands, skins, tree);
+    commands
+        .entity(built.root)
+        .try_insert(Selector(edit))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.max_width = px(otui::SELECTOR_BUTTON_W + otui::SELECTOR_X - BORDER);
+            node.padding = UiRect {
+                top: px(otui::SELECTOR_Y - HEADER),
+                left: px(otui::SELECTOR_X - BORDER),
+                ..default()
+            };
+        });
+    for (button, action) in built.buttons {
+        let Some(tool) = Tool::ALL.into_iter().find(|tool| tool.key() == action) else {
+            continue;
+        };
+        commands
+            .entity(button)
+            .try_insert((
+                super::HudAction {
+                    generation: 0,
+                    command: Command::Analyser(tool),
+                },
+                super::super::AnalyserSelector(tool),
+            ))
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.height = px(otui::SELECTOR_BUTTON_H);
+                node.min_height = px(otui::SELECTOR_BUTTON_H);
+            });
+    }
+    built.root
 }
 
 // OTUI anchors touch the last pixel of the previous control, unlike CSS grid gaps.

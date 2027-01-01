@@ -592,7 +592,12 @@ fn button(commands: &mut Commands, skins: &Skins, item: &Item) -> Entity {
         .spawn(source::button_width(skins.buttons.clone(), width))
         .id();
     if let Some(name) = &item.name {
-        commands.entity(entity).try_insert(Name::new(name.clone()));
+        let rule = name.clone();
+        commands
+            .entity(entity)
+            .try_insert((Name::new(name.clone()), sheet::Styled))
+            .entry::<Node>()
+            .and_modify(move |mut node| *node = sheet::layout(&rule, node.clone()));
     }
     if item.text.is_some() {
         let caption = commands

@@ -171,6 +171,10 @@ pub fn install(app: &mut App) {
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<ColorMaterial>>();
     vip::install(app);
+    app.add_systems(
+        PreUpdate,
+        layout::follow_layout.run_if(resource_exists::<crate::bevy_shell::ui::window_tree::Live>),
+    );
     app.add_systems(Update, (monk_points::attach, monk_points::project).chain());
     app.add_systems(
         Startup,
