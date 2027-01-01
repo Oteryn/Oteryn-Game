@@ -5,7 +5,8 @@ impl PlayLink {
     }
 }
 
-/// Exiva permissions for the shared frontend; a mode button toggles that one permission.
+/// Exiva permissions for the shared frontend. The marked permissions wait for Apply, which also
+/// adds the typed names; the other buttons ask at once.
 /// Until the list is read only Refresh is offered; it keeps the first place, so a press
 /// made before the list arrived never lands on another button.
 pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
@@ -20,17 +21,20 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
     ];
     crate::play::feature_0115_mail::view::form::Form {
         title: tr!("Exiva permissions"),
-        labels: &["Player name to add", "Player row to remove (from 1)"],
+        labels: &[
+            "Player name to add",
+            "Player row to remove (from 1)",
+            "Marked permissions",
+            "Guild",
+        ],
         buttons: if lock(&link.mailbox).exiva.list.is_some() {
             &[
                 "Refresh",
                 "Add name",
                 "Remove selected",
-                "Allow everyone",
-                "Allow player list",
-                "Allow own guild",
-                "Allow own party",
-                "Allow VIP list",
+                "Apply",
+                "Allow guild",
+                "Remove guild",
             ]
         } else {
             &["Refresh"]
@@ -56,17 +60,31 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 panel.open && !mailbox.quest_shutdown,
                 // Refresh stays usable after a refused read; the other buttons need the list.
                 panel.pending || !panel.selected,
-                vec![String::new(); 2],
+                vec![
+                    String::new(),
+                    String::new(),
+                    panel.unapplied().map_or_else(String::new, |modes| modes.to_string()),
+                    String::new(),
+                ],
                 text,
             )
         },
-        set_open: |mailbox, value| mailbox.exiva.open = value,
+        set_open: |mailbox, value| {
+            mailbox.exiva.open = value;
+            mailbox.exiva.draft = None;
+        },
         submit: |mailbox, commands, action, values| {
             use crate::play::feature_0115_mail::view::form::field;
             if action != 0 && mailbox.exiva.list.is_none() {
                 mailbox.exiva.error = Some(tr!("Exiva request refused; refresh the list"));
                 return;
             }
+            // Refresh shows the server's permissions again; the other buttons keep the marks.
+            mailbox.exiva.draft = if action == 0 {
+                None
+            } else {
+                field(&values, 2).parse().ok()
+            };
             // A pasted list has a name in each line, or commas between them.
             let names: Vec<String> = field(&values, 0)
                 .split(['\n', '\r', ',', ';'])
@@ -74,6 +92,10 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .collect();
+            if action == 3 {
+                apply(mailbox, commands, names);
+                return;
+            }
             if action == 1 && names.len() > 1 {
                 add_names(mailbox, commands, names);
                 return;
@@ -101,11 +123,17 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                     }
                     payload
                 }
-                3..=7 => mailbox
-                    .exiva
-                    .list
-                    .as_ref()
-                    .map(|list| vec![0, list.modes ^ (1 << (action - 3))]),
+                // The first byte asks to allow the guild, or to take that back.
+                4 | 5 => match crate::play::feature_0115_mail::protocol::uuid(field(&values, 3)) {
+                    Ok(guild) => {
+                        let operation = if action == 4 { 3 } else { 4 };
+                        Some([&[operation][..], &guild].concat())
+                    }
+                    Err(_) => {
+                        mailbox.exiva.error = Some(tr!("Choose a guild from the list first"));
+                        None
+                    }
+                },
                 _ => None,
             };
             if let Some(payload) = payload
@@ -125,27 +153,61 @@ fn add_names(
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     names: Vec<String>,
 ) {
-    use crate::combat_input::PlayCommand;
-    let panel = &mut mailbox.exiva;
-    let payloads: Vec<Vec<u8>> = names
-        .iter()
-        .map(|name| [&[6][..], name.as_bytes()].concat())
+    let changes = names
+        .into_iter()
+        .map(|name| ([&[6][..], name.as_bytes()].concat(), name))
         .collect();
-    if !names
+    change(mailbox, commands, changes);
+}
+
+/// Sends the marked permissions and then the typed names.
+fn apply(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    names: Vec<String>,
+) {
+    let mut changes = Vec::new();
+    if let Some(modes) = mailbox.exiva.unapplied() {
+        changes.push((vec![0, modes], tr!("the permissions").to_owned()));
+    }
+    changes.extend(
+        names
+            .into_iter()
+            .map(|name| ([&[6][..], name.as_bytes()].concat(), name)),
+    );
+    if changes.is_empty() {
+        mailbox.exiva.error = Some(tr!("There is nothing to apply"));
+        return;
+    }
+    change(mailbox, commands, changes);
+}
+
+/// Sends these payloads in order; a refusal is told with the name that stands beside it.
+fn change(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    changes: Vec<(Vec<u8>, String)>,
+) {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_ui::exiva_settings::{request, valid_name};
+    let panel = &mut mailbox.exiva;
+    let (payloads, names): (Vec<Vec<u8>>, Vec<String>) = changes.into_iter().unzip();
+    let valid = payloads
         .iter()
-        .all(|name| oteryn_client_ui::exiva_settings::valid_name(name))
-    {
+        .zip(&names)
+        .all(|(payload, name)| payload.first() != Some(&6) || valid_name(name));
+    if !valid {
         panel.error = Some(tr!("Enter a valid character name"));
         return;
     }
     let mut payloads = payloads.into_iter();
-    let Some(first) = payloads
-        .next()
-        .and_then(|first| oteryn_client_ui::exiva_settings::request(panel, first))
-    else {
+    let Some(first) = payloads.next().and_then(|first| request(panel, first)) else {
         return;
     };
-    panel.adding = names;
+    // A single change needs no name in its answer.
+    if names.len() > 1 {
+        panel.adding = names;
+    }
     for payload in std::iter::once(first).chain(payloads) {
         if commands.send(PlayCommand::Exiva(payload)).is_err() {
             panel.adding.clear();

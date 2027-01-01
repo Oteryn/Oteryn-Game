@@ -1914,5 +1914,19 @@
  "Choose a display kind": "Wähle eine Art der Ausstellung",
  "Choose a direction": "Wähle eine Richtung",
  "Invalid preview draft": "Ungültiger Vorschauentwurf",
- "Renown appearance editing is unavailable in this session": "Das Aussehen kann in dieser Sitzung nicht bearbeitet werden"
+ "Renown appearance editing is unavailable in this session": "Das Aussehen kann in dieser Sitzung nicht bearbeitet werden",
+ "Exiva settings saved; refresh the list": "Exiva-Einstellungen gespeichert; aktualisiere die Liste",
+ "Characters on the list": "Charaktere auf der Liste",
+ "Allow only these groups and characters:": "Nur diese Gruppen und Charaktere erlauben:",
+ "The server refused:": "Der Server hat abgelehnt:",
+ "Names of the characters to add, one in each line": "Namen der Charaktere, einer pro Zeile",
+ "Changes saved": "Änderungen gespeichert",
+ "Allow guild": "Gilde erlauben",
+ "Remove guild": "Gilde entfernen",
+ "Choose a guild from the list first": "Wähle zuerst eine Gilde aus der Liste",
+ "There is nothing to apply": "Es gibt nichts anzuwenden",
+ "the permissions": "die Berechtigungen",
+ "Press Apply to save the marked permissions": "Drücke Anwenden, um die Auswahl zu speichern",
+ "Guilds that invited you or let you into their chat are listed here": "Hier stehen Gilden, die dich eingeladen oder in ihren Chat gelassen haben",
+ "The server does not tell which guilds you have allowed": "Der Server teilt nicht mit, welche Gilden du erlaubt hast"
 }

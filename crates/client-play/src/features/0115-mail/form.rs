@@ -374,6 +374,16 @@ impl crate::play::Outbox {
         mailbox.chat.selected = true;
     }
 
+    /// The player holds an open invitation of this guild.
+    pub fn bevy_guild_invitation(&self, guild: [u8; 16], name: &str) {
+        let invitation = oteryn_client_ui::guild::guild::GuildInvitation {
+            guild,
+            name: name.into(),
+            expires_at_unix_ms: 1,
+        };
+        lock(&self.0).guild.invitations.push(invitation);
+    }
+
     /// Admits capability 87 with the server's confirmed modes and combat state.
     pub fn bevy_pvp_expert_confirmed(
         &self,

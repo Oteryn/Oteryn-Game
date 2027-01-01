@@ -10,8 +10,18 @@ pub struct ExivaPanel {
     pub adding: Vec<String>,
     /// The names among them that the server refused.
     pub refused: Vec<String>,
+    /// The permissions the player has marked but not yet applied.
+    pub draft: Option<u8>,
+    /// The server took the last change.
+    pub saved: bool,
 }
 impl ExivaPanel {
+    /// The marked permissions while they differ from the server's.
+    #[must_use]
+    pub fn unapplied(&self) -> Option<u8> {
+        let list = self.list.as_ref()?;
+        self.draft.filter(|modes| *modes != list.modes)
+    }
     /// An answer has come; the window waits until each of the names has its own.
     pub fn answered(&mut self, accepted: bool) {
         if !self.adding.is_empty() {

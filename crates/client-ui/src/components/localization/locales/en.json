@@ -1914,5 +1914,19 @@
  "Choose a display kind": "Choose a display kind",
  "Choose a direction": "Choose a direction",
  "Invalid preview draft": "Invalid preview draft",
- "Renown appearance editing is unavailable in this session": "Renown appearance editing is unavailable in this session"
+ "Renown appearance editing is unavailable in this session": "Renown appearance editing is unavailable in this session",
+ "Exiva settings saved; refresh the list": "Exiva settings saved; refresh the list",
+ "Characters on the list": "Characters on the list",
+ "Allow only these groups and characters:": "Allow only these groups and characters:",
+ "The server refused:": "The server refused:",
+ "Names of the characters to add, one in each line": "Names of the characters to add, one in each line",
+ "Changes saved": "Changes saved",
+ "Allow guild": "Allow guild",
+ "Remove guild": "Remove guild",
+ "Choose a guild from the list first": "Choose a guild from the list first",
+ "There is nothing to apply": "There is nothing to apply",
+ "the permissions": "the permissions",
+ "Press Apply to save the marked permissions": "Press Apply to save the marked permissions",
+ "Guilds that invited you or let you into their chat are listed here": "Guilds that invited you or let you into their chat are listed here",
+ "The server does not tell which guilds you have allowed": "The server does not tell which guilds you have allowed"
 }

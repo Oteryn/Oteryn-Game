@@ -1914,5 +1914,19 @@
  "Choose a display kind": "Välj en typ av utställning",
  "Choose a direction": "Välj en riktning",
  "Invalid preview draft": "Ogiltigt förhandsutkast",
- "Renown appearance editing is unavailable in this session": "Utseendet kan inte redigeras i den här sessionen"
+ "Renown appearance editing is unavailable in this session": "Utseendet kan inte redigeras i den här sessionen",
+ "Exiva settings saved; refresh the list": "Exiva-inställningarna är sparade; uppdatera listan",
+ "Characters on the list": "Karaktärer på listan",
+ "Allow only these groups and characters:": "Tillåt bara dessa grupper och karaktärer:",
+ "The server refused:": "Servern nekade:",
+ "Names of the characters to add, one in each line": "Karaktärernas namn, ett per rad",
+ "Changes saved": "Ändringarna är sparade",
+ "Allow guild": "Tillåt gille",
+ "Remove guild": "Ta bort gille",
+ "Choose a guild from the list first": "Välj först ett gille i listan",
+ "There is nothing to apply": "Det finns inget att verkställa",
+ "the permissions": "behörigheterna",
+ "Press Apply to save the marked permissions": "Tryck på Verkställ för att spara behörigheterna",
+ "Guilds that invited you or let you into their chat are listed here": "Här visas gillen som har bjudit in dig eller släppt in dig i sin chatt",
+ "The server does not tell which guilds you have allowed": "Servern talar inte om vilka gillen du har tillåtit"
 }

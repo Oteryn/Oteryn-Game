@@ -278,8 +278,9 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
         assert!(commands.try_recv().is_err(), "row {row:?} was removed");
         assert!(summary(&mut app).contains("Enter a player row from the list"));
     }
-    for (action, bit) in (3..=7).zip(0..) {
-        click(&mut app, Some(action))?;
+    for bit in 0..5 {
+        set(&mut app, 2, &(2 ^ (1 << bit)).to_string());
+        click(&mut app, Some(3))?;
         assert_eq!(
             commands.try_recv()?,
             PlayCommand::Exiva(vec![0, 2 ^ (1 << bit)])

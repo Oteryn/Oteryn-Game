@@ -1,5 +1,5 @@
 //! The Exiva window: who may find the character, by group and by name.
-use super::*;
+use super::{guild::GUILD, *};
 use crate::{
     bevy_shell::click_harness::{SIZES, scenario},
     combat_input::PlayCommand,
@@ -48,18 +48,21 @@ fn a_player_is_picked_from_the_list_and_removed() -> TestResult {
             remove.extend([4; 16]);
             assert_eq!(sent(&mut client)?, remove);
             answer(&client, 2)?;
-            press(&mut client, "Allow own party")?;
-            assert_eq!(sent(&mut client)?, vec![0, 2 ^ 8]);
-            answer(&client, 3)?;
-            client.wait("everyone", |app| {
-                button(app, Some(3))
-                    .is_some_and(|row| app.world().get::<bevy::ui::Checked>(row).is_some())
-            })?;
-            // The chosen radio row stays chosen; the next change is the first thing sent.
-            client.drain();
-            client.option_press("everyone", |app| button(app, Some(3)))?;
-            press(&mut client, "Allow own party")?;
-            assert_eq!(sent(&mut client)?, vec![0, 3 ^ 8]);
+            // A mark waits for Apply, and the other group's mark joins it.
+            press_own(&mut client, "Allow own party")?;
+            reads(&mut client, "Press Apply to save the marked permissions")?;
+            press_own(&mut client, "Allow everyone")?;
+            press_own(&mut client, "Allow everyone")?;
+            press(&mut client, "Apply")?;
+            // The first request since the marks: a mark is not sent by itself.
+            assert_eq!(sent(&mut client)?, vec![0, 2 | 8 | 1]);
+            answer(&client, 11)?;
+            press_own(&mut client, "Allow only these groups and characters:")?;
+            press(&mut client, "Apply")?;
+            assert_eq!(sent(&mut client)?, vec![0, 2 | 8]);
+            answer(&client, 10)?;
+            press(&mut client, "Apply")?;
+            reads(&mut client, "There is nothing to apply")?;
             press(&mut client, "Close")?;
             client.wait("closed", |app| window(app).is_none())?;
         }
@@ -92,5 +95,52 @@ fn several_names_are_added_at_once_and_a_refused_one_is_told() -> TestResult {
         reads(&mut client, "Waiting for the server")?;
         answer(&client, 2)?;
         reads(&mut client, "The server refused: Cedric")
+    })
+}
+
+#[test]
+fn apply_sends_the_marks_and_the_pasted_names_together() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |_, outbox| {
+            outbox.bevy_feature_form_capabilities();
+            Ok(())
+        })?;
+        let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
+        client.link()?.bevy_feature_form_open(form);
+        answer(&client, 2)?;
+        reads(&mut client, "(2/100)")?;
+        client.drain();
+        press_own(&mut client, "Allow own guild")?;
+        fill(&mut client, 0, "Cedric, Dora")?;
+        press(&mut client, "Apply")?;
+        assert_eq!(sent(&mut client)?, vec![0, 2 | 4]);
+        assert_eq!(sent(&mut client)?, b"\x06Cedric");
+        assert_eq!(sent(&mut client)?, b"\x06Dora");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_guild_is_allowed_only_after_it_is_picked() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |_, outbox| {
+            outbox.bevy_feature_form_capabilities();
+            outbox.bevy_guild_invitation(GUILD, "Black Thorn");
+            Ok(())
+        })?;
+        let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
+        client.link()?.bevy_feature_form_open(form);
+        answer(&client, 2)?;
+        reads(&mut client, "Guilds you know")?;
+        client.drain();
+        press(&mut client, "Allow guild")?;
+        reads(&mut client, "Choose a guild from the list first")?;
+        pick(&mut client, "Black Thorn")?;
+        press(&mut client, "Allow guild")?;
+        assert_eq!(sent(&mut client)?, [&[3][..], &GUILD].concat());
+        answer(&client, 2)?;
+        press(&mut client, "Remove guild")?;
+        assert_eq!(sent(&mut client)?, [&[4][..], &GUILD].concat());
+        Ok(())
     })
 }

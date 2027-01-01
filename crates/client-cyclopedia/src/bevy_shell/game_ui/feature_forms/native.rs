@@ -226,13 +226,6 @@ struct Step {
     field: usize,
     by: i32,
 }
-/// The second choice of a pair that one form button switches; it acts only while it is off.
-#[derive(Component)]
-pub(super) struct Echo {
-    pub(super) action: usize,
-    mark: usize,
-}
-
 #[derive(Resource, Default)]
 pub struct State {
     model: Option<Model>,
@@ -553,34 +546,6 @@ fn step(
     put(&mut fields, &mut state.held, step.field, &next.to_string());
 }
 
-fn echo(
-    event: On<Activate>,
-    echoes: Query<&Echo>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    mut window: ResMut<FormWindow>,
-) {
-    let Ok(echo) = echoes.get(event.entity) else {
-        return;
-    };
-    let off = state
-        .model
-        .as_ref()
-        .is_some_and(|model| model.marks.get(echo.mark) == Some(&false));
-    if !off || !guard.allows(event.entity) || owner.input_locked() {
-        return;
-    }
-    if let Some((root, pending)) = window
-        .shown
-        .as_ref()
-        .map(|shown| (shown.root, shown.pending))
-        && !pending
-    {
-        window.request = Some((root, echo.action));
-    }
-}
-
 /// The window a body is built for.
 #[derive(Clone, Copy)]
 pub struct Target {
@@ -807,18 +772,6 @@ impl Body<'_, '_, '_> {
             .try_insert(Choice(choice))
             .observe(choose);
         entity
-    }
-
-    /// The other radio row of a pair that one form button switches.
-    pub fn echo(&mut self, parent: Entity, label: &str, action: usize, mark: usize) {
-        if action >= self.layout.buttons.len() {
-            return;
-        }
-        let entity = self.marked(parent, label, mark, true);
-        self.commands
-            .entity(entity)
-            .try_insert(Echo { action, mark })
-            .observe(echo);
     }
 
     /// The text field of this form value.

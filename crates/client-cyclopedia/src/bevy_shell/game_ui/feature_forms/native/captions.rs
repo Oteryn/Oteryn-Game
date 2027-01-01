@@ -30,11 +30,8 @@ pub(super) fn caption(label: &'static str) -> &'static str {
         // Who may use Exiva.
         "Add name" => "Dodaj gracza",
         "Remove selected" => "Usuń wybranego",
-        "Allow everyone" => "Zezwól wszystkim",
-        "Allow player list" => "Zezwól graczom z listy",
-        "Allow own guild" => "Zezwól własnej gildii",
-        "Allow own party" => "Zezwól własnej drużynie",
-        "Allow VIP list" => "Zezwól graczom z listy VIP",
+        "Allow guild" => "Zezwól gildii",
+        "Remove guild" => "Cofnij gildii",
         // The podium.
         "Projection" => "Stan z serwera",
         "Set" => "Zapisz",
