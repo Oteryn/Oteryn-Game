@@ -1,6 +1,7 @@
 //! Buttons that show a picture of the player's own folder in place of their words.
 use super::{local::Wanted, *};
 use crate::bevy_shell::local_art::{Art, LocalArt};
+use crate::bevy_shell::ui::sheet;
 use bevy::ui::InteractionDisabled;
 
 /// The usable and the unusable picture of a button and the button's size with them. The words
@@ -58,12 +59,15 @@ pub fn resolve(
         commands.spawn((
             ImageNode::new(pictures[0].clone()),
             Shown(pictures),
-            Node {
-                width: px(usable.width as f32),
-                height: px(usable.height as f32),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "part.symbol",
+                Node {
+                    width: px(usable.width as f32),
+                    height: px(usable.height as f32),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(entity),
         ));
@@ -131,12 +135,15 @@ pub(super) fn tiles(
                 rect: Some(Rect::from_corners(min, min + drawn)),
                 ..ImageNode::new(image)
             },
-            Node {
-                width: px(drawn.x),
-                height: px(drawn.y),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "part.row_symbol",
+                Node {
+                    width: px(drawn.x),
+                    height: px(drawn.y),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(entity),
         ));

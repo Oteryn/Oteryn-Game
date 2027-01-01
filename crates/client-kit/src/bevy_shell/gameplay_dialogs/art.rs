@@ -1,4 +1,5 @@
 //! Named Tibia Global art slots; a short caption stands in while the extracted file is absent.
+use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 
 /// One icon from the Tibia Global client sheets, loaded from the UI asset directory.
@@ -55,14 +56,17 @@ pub fn icon(commands: &mut Commands, slot: ArtSlot, font: Handle<Font>, size: Ve
                 ..default()
             },
             Pickable::IGNORE,
-            Node {
-                width: px(size.x),
-                height: px(size.y),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "gameplay_dialog.icon",
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(fallback);

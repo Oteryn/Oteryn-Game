@@ -30,25 +30,30 @@ pub fn spawn(
     let travel = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(THUMB),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "part.slider.travel",
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(THUMB),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let thumb = commands
         .spawn((
             SliderThumb,
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(THUMB),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "part.slider.thumb",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(THUMB),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             ChildOf(travel),
         ))
         .id();

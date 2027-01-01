@@ -2,6 +2,7 @@
 //! client. A pane belongs to a window number of the session, so what the player opens there next
 //! keeps its place, height and minimised state, also after the next login.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use std::collections::BTreeMap;
 
 /// The window numbers of a session and, after them, the opened corpse.
@@ -114,11 +115,14 @@ pub(super) fn holder(commands: &mut Commands, parent: Entity, view: u8, part: Pa
     let node = commands
         .spawn((
             ContainerPart(view, part),
-            Node {
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "containers.part",
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

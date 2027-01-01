@@ -1,5 +1,6 @@
 //! chsw (capability 512): the Change Channel window inside the gameplay dialog overlay.
 use super::{Choice, HostOwner, Request, Skin, projection::button};
+use crate::bevy_shell::ui::sheet;
 use bevy::prelude::*;
 use oteryn_client_ui_bevy as source;
 
@@ -60,10 +61,13 @@ pub(super) fn refresh_rows(
 fn dialog_text(commands: &mut Commands, skin: &Skin, parent: Entity, text: &str) -> Entity {
     let text = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert(Node {
-            width: percent(100.),
-            ..default()
-        })
+        .insert(sheet::styled(
+            "channel_switch.text",
+            Node {
+                width: percent(100.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(text);
     text

@@ -1,6 +1,7 @@
 //! A picture from the player's own folder over a built-in one.
 use super::*;
 use crate::bevy_shell::local_art::{Art, LocalArt};
+use crate::bevy_shell::ui::sheet;
 
 /// A picture of `OTERYN_LOCAL_ART`, or one cell of a strip.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,11 +131,14 @@ pub fn local_over(
 }
 
 fn in_place(commands: &mut Commands, parent: Entity, room: Node, wanted: Wanted) -> Entity {
-    let room = Node {
-        display: Display::None,
-        flex_shrink: 0.,
-        ..room
-    };
+    let room = sheet::styled(
+        "part.local_picture",
+        Node {
+            display: Display::None,
+            flex_shrink: 0.,
+            ..room
+        },
+    );
     commands
         .spawn((Pickable::IGNORE, room, wanted, ChildOf(parent)))
         .id()
@@ -162,20 +166,23 @@ pub(super) fn spawn(
     let entity = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                // Without a built-in picture an absent file takes no room.
-                display: if *built_in == Picture::None {
-                    Display::None
-                } else {
-                    Display::Flex
+            sheet::styled(
+                "part.local_picture",
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    // Without a built-in picture an absent file takes no room.
+                    display: if *built_in == Picture::None {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    ..default()
                 },
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -231,12 +238,15 @@ pub fn resolve(
                 image_mode: bevy::ui::widget::NodeImageMode::Stretch,
                 ..ImageNode::new(image)
             },
-            Node {
-                width: px(drawn.x * scale),
-                height: px(drawn.y * scale),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "part.local_picture.image",
+                Node {
+                    width: px(drawn.x * scale),
+                    height: px(drawn.y * scale),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(entity),
         ));
     }

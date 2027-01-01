@@ -1,6 +1,7 @@
 //! What the client knows of an item from its definition alone: its picture and its name. The
 //! lists of the shop, the stash, the shrine and quick looting carry no more than that.
 use super::projection::ItemArtwork;
+use crate::bevy_shell::ui::sheet;
 use crate::play::PlayLink;
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -60,7 +61,6 @@ pub fn picture(
 ) -> Entity {
     let picture = commands
         .spawn((
-            Name::new("item.picture"),
             ItemArtwork {
                 key: (appearance, count, 0),
                 show_count,
@@ -69,12 +69,13 @@ pub fn picture(
                 color: Color::NONE,
                 ..default()
             },
-            Node {
-                width: px(32.),
-                height: px(32.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "item.picture",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

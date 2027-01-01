@@ -1,4 +1,5 @@
 //! Load pinned appearance pixels away from the game schedule.
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_0150_house_podium::view::preview_assets::Assets as Artwork;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -82,12 +83,15 @@ fn attach(commands: &mut Commands, parent: Entity, name: String, portrait: Portr
             Name::new(name),
             portrait,
             Pickable::IGNORE,
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled_as(
+                "part.portrait",
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).insert_children(0, &[entity]);

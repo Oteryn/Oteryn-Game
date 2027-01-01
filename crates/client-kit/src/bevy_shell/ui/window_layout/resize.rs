@@ -1,6 +1,7 @@
 //! Eight resize handles, like a desktop window: four edges and four corners.
 //! The opposite edge stays where it was; the layout registry clamps the size.
 use super::{Layout, WindowId, WindowLayouts, viewport};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     picking::{
         events::{PointerDrag, PointerDragEnd, PointerDragStart},
@@ -76,7 +77,7 @@ pub fn spawn(commands: &mut Commands, window: Entity) {
                 ResizeCursor(cursor),
                 Hovered::default(),
                 Name::new(format!("window.resize.{name}")),
-                handle(side),
+                sheet::styled_as("window.resize", handle(side)),
                 ChildOf(window),
             ))
             .observe(start)

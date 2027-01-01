@@ -2,6 +2,7 @@
 //! picture of their own, radio buttons and check boxes that cannot be changed.
 use super::{Art, LocalArt, skin::CHECKED};
 use crate::bevy_shell::ui::Skins;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     ui::{Checked, InteractionDisabled, UiSystems},
@@ -298,12 +299,15 @@ fn signs(
                 flip_x: sign.mirrored,
                 ..ImageNode::new(picture)
             },
-            Node {
-                width: px(size.x),
-                height: px(size.y),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "part.sign",
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(entity),
         ));
     }

@@ -467,18 +467,21 @@ pub fn frame(
     let body = commands
         .spawn((
             Body(widget),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::right(px(if scrollable {
-                    super::otui::SCROLL_W
-                } else {
-                    0.
-                })),
-                overflow: Overflow::scroll_y(),
-                height: widget.content_height().map_or(Val::Auto, px),
-                ..default()
-            },
+            sheet::styled(
+                "widget.body",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::right(px(if scrollable {
+                        super::otui::SCROLL_W
+                    } else {
+                        0.
+                    })),
+                    overflow: Overflow::scroll_y(),
+                    height: widget.content_height().map_or(Val::Auto, px),
+                    ..default()
+                },
+            ),
             bevy::ui_widgets::ScrollArea,
         ))
         .id();
@@ -496,13 +499,15 @@ pub fn frame(
         let filters = commands
             .spawn((
                 BattleFilterHost,
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: 1.,
-                    ..default()
-                },
+                sheet::styled(
+                    "battle.filters.host",
+                    Node {
+                        width: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 1.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let rows = commands
@@ -510,21 +515,23 @@ pub fn frame(
                 // `battle::menu` opens here instead of the window menu.
                 crate::bevy_shell::ui::window_layout::ContentMenu,
                 bevy::ui_widgets::ScrollArea,
-                Node {
-                    width: percent(100.),
-                    flex_basis: px(22.),
-                    flex_grow: 1.,
-                    flex_shrink: 0.,
-                    min_height: px(22.),
-                    padding: UiRect {
-                        top: px(super::otui::BATTLE_FIRST + super::otui::BATTLE_TOP),
-                        right: px(super::otui::SCROLL_W),
+                sheet::styled(
+                    "battle.list",
+                    Node {
+                        width: percent(100.),
+                        flex_basis: px(22.),
+                        flex_grow: 1.,
+                        flex_shrink: 0.,
+                        padding: UiRect {
+                            top: px(super::otui::BATTLE_FIRST + super::otui::BATTLE_TOP),
+                            right: px(super::otui::SCROLL_W),
+                            ..default()
+                        },
+                        flex_direction: FlexDirection::Column,
+                        overflow: Overflow::scroll_y(),
                         ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
+                ),
             ))
             .id();
         commands.entity(body).add_children(&[filters, rows]);
@@ -541,13 +548,15 @@ pub fn frame(
                 widget,
                 gesture: None,
             },
-            Name::new("Resize widget"),
-            Node {
-                width: percent(100.),
-                height: px(BORDER),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "Resize widget",
+                Node {
+                    width: percent(100.),
+                    height: px(BORDER),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .observe(resize_start)
         .observe(resize)

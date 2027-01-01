@@ -1,4 +1,5 @@
 //! The map cursor has a dark outline so it stays visible on bright terrain.
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -142,11 +143,14 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.spawn((
         GameCursor,
         ImageNode::default(),
-        Node {
-            position_type: PositionType::Absolute,
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "hints.cursor",
+            Node {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                ..default()
+            },
+        ),
         GlobalZIndex(i32::MAX),
         Pickable::IGNORE,
     ));

@@ -59,14 +59,17 @@ pub fn picture(
     if let Picture::Local(wanted, built_in) = picture {
         return local::spawn(commands, skins, parent, *wanted, built_in, size);
     }
-    let node = Node {
-        width: px(size),
-        height: px(size),
-        flex_shrink: 0.,
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..default()
-    };
+    let node = sheet::styled(
+        "part.picture",
+        Node {
+            width: px(size),
+            height: px(size),
+            flex_shrink: 0.,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
     let body = match picture {
         Picture::Creature(key) => portraits::Portrait::of_creature(key),
         Picture::Look(look) => Some(portraits::Portrait::new(false, *look)),
@@ -91,12 +94,15 @@ pub fn picture(
             let entity = commands
                 .spawn((node, Pickable::IGNORE, ChildOf(parent)))
                 .id();
-            let square = Node {
-                width: px(*edge),
-                height: px(*edge),
-                flex_shrink: 0.,
-                ..default()
-            };
+            let square = sheet::styled(
+                "part.picture.swatch",
+                Node {
+                    width: px(*edge),
+                    height: px(*edge),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            );
             mark(commands, entity, square, *color);
             return entity;
         }
@@ -228,15 +234,15 @@ pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) 
 /// Lies over the whole tile: the picture's own children are rebuilt by its projection.
 fn cover(commands: &mut Commands, tile: Entity, fill: Color, edge: Color, layer: i32) {
     commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(0.),
-            width: percent(100.),
-            height: percent(100.),
-            border: px(1.).all(),
-            ..default()
-        },
+        sheet::styled(
+            "part.tile.cover",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        ),
         BackgroundColor(fill),
         BorderColor::all(edge),
         ZIndex(layer),

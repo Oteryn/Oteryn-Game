@@ -2,6 +2,7 @@
 //!
 //! As OTClient's `UIPopupMenu`: one menu at a time; a choice, a press outside, Escape, a window
 //! resize and the end of the session close it.
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{gameplay_dialogs::popup, owner::HostOwner, ui::Skins};
 use bevy::{
     ecs::observer::IntoEntityObserver, picking::events::PointerPress, prelude::*,
@@ -123,17 +124,20 @@ pub fn spawn(
             super::super::GameModal,
             GlobalZIndex(200),
             CursorAnchor(pointer),
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::Grid,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Start,
-                align_content: AlignContent::Start,
-                grid_template_columns: tracks(anchor.x),
-                grid_template_rows: tracks(anchor.y),
-                ..default()
-            },
+            sheet::styled(
+                "context_menu.layer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::Grid,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Start,
+                    align_content: AlignContent::Start,
+                    grid_template_columns: tracks(anchor.x),
+                    grid_template_rows: tracks(anchor.y),
+                    ..default()
+                },
+            ),
         ))
         .add_children(&[menu.scrim, menu.root])
         .id();

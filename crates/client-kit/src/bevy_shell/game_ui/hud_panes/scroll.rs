@@ -95,35 +95,39 @@ pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, tar
                 Name::new(if up { "Scroll up" } else { "Scroll down" }),
                 Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: px(otui::SCROLL_W),
-                    height: px(otui::SCROLL_W),
-                    right: px(right),
-                    top: if up { px(top) } else { Val::Auto },
-                    bottom: if up { Val::Auto } else { px(bottom) },
-                    border: UiRect::all(px(1.)),
-                    flex_direction: if up {
-                        FlexDirection::Column
-                    } else {
-                        FlexDirection::ColumnReverse
+                sheet::styled_as(
+                    "scroll.button",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(otui::SCROLL_W),
+                        height: px(otui::SCROLL_W),
+                        right: px(right),
+                        top: if up { px(top) } else { Val::Auto },
+                        bottom: if up { Val::Auto } else { px(bottom) },
+                        flex_direction: if up {
+                            FlexDirection::Column
+                        } else {
+                            FlexDirection::ColumnReverse
+                        },
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
                     },
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                ),
                 BackgroundColor::default(),
                 BorderColor::default(),
             ))
             .with_children(|parts| {
                 for w in [2., 4., 6., 8.] {
                     parts.spawn((
-                        Node {
-                            width: px(w),
-                            height: px(1.),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb_u8(22, 22, 22)),
+                        sheet::styled(
+                            "scroll.button.mark",
+                            Node {
+                                width: px(w),
+                                ..default()
+                            },
+                        ),
+                        sheet::background("scroll.button.mark"),
                         Pickable::IGNORE,
                     ));
                 }

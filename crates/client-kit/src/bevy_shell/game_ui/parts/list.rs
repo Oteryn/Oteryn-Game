@@ -102,25 +102,30 @@ pub struct Opened {
 /// A list that fills its parent. The player's choice arrives as `ValueChange<usize>`.
 pub fn list(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
     let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            height: px(0.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "part.list.content",
+            Node {
+                width: percent(100.),
+                height: px(0.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     let viewport = commands
         .spawn((
             ScrollArea,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "part.list.viewport",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    height: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .add_child(content)
         .id();

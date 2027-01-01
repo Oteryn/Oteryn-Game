@@ -116,12 +116,15 @@ pub(super) fn project(
         };
         let popup = super::popup::spawn(&mut commands, &look, pointer.position(), &items);
         let layer = commands
-            .spawn(Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "gameplay_dialog.context_layer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ))
             .add_children(&[popup.scrim, popup.root])
             .id();
         commands.entity(overlay).add_child(layer);

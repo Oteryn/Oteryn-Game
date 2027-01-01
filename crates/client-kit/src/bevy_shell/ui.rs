@@ -452,15 +452,18 @@ pub fn setup(
             Dialog,
             super::game_ui::GameModal,
             GlobalZIndex(100),
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                position_type: PositionType::Absolute,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "shell.dialog.overlay",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
         ))
         .id();

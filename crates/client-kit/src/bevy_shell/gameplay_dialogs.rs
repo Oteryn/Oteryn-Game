@@ -3,6 +3,7 @@ use super::{
     game_ui::{inspect_player, party_target, rule_violation_target},
     owner::{HostOwner, Phase},
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{FocusCause, InputFocus, tab_navigation::TabGroup},
     prelude::*,
@@ -623,15 +624,18 @@ fn setup(
         Overlay,
         super::game_ui::GameModal,
         GlobalZIndex(DIALOG_LAYER),
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            position_type: PositionType::Absolute,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "gameplay_dialog.overlay",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                position_type: PositionType::Absolute,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+        ),
         BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
     ));
 }
