@@ -1,5 +1,6 @@
 //! The layout of OTClient's `game_market`: the catalogue on the left, the offers of the chosen
 //! item on the right, and the pages in the bottom row.
+pub(super) use super::terms::term;
 use super::{
     super::{
         parts::{self, Combo, HoverText, SearchSpec},
@@ -8,6 +9,7 @@ use super::{
     tables::Table,
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ValueChange,
 };
@@ -28,16 +30,15 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> (E
             // Tibia Global market: 1000 wide over a 600px content area. At 1024 it still fits.
             crate::bevy_shell::ui::window_layout::window(
                 "market",
-                Node {
-                    max_width: percent(100.),
-                    max_height: percent(94.),
-                    padding: UiRect {
-                        top: px(29.),
-                        ..px(16.).all()
+                sheet::layout(
+                    "market.window",
+                    Node {
+                        max_width: percent(100.),
+                        max_height: percent(94.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                ),
             ),
         ))
         .id();
@@ -82,14 +83,16 @@ pub(super) fn render(
     if panel.view == MarketView::Browse {
         let content = commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    column_gap: px(10.),
-                    ..default()
-                },
+                sheet::styled(
+                    "market.content",
+                    Node {
+                        width: percent(100.),
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_height: px(0.),
+                        ..default()
+                    },
+                ),
                 ChildOf(root),
             ))
             .id();
@@ -161,11 +164,16 @@ fn footer(
     );
     // The caption follows the sum, so it is drawn anew over the kept button. As in the original
     // the sum ends at the coin at the right end of its field.
-    commands.entity(gold).despawn_children().try_insert(Node {
-        justify_content: JustifyContent::FlexEnd,
-        column_gap: px(2.),
-        ..button_node(130.)
-    });
+    commands
+        .entity(gold)
+        .despawn_children()
+        .try_insert(sheet::layout(
+            "market.funds",
+            Node {
+                justify_content: JustifyContent::FlexEnd,
+                ..button_node(130.)
+            },
+        ));
     tables::text(commands, skin, gold, &sum, None);
     let coin = parts::LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
     parts::icon(commands, skin, gold, coin, 9.);
@@ -259,13 +267,15 @@ fn catalogue(
     let filter = state.want.as_ref().unwrap_or(&panel.details.filter);
     let categories = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: px(137.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "market.categories_box",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(left),
         ))
         .id();
@@ -289,11 +299,13 @@ fn catalogue(
     );
     filters(commands, skin, left, key, panel, filter, drafts);
     let items = label(commands, skin, left, "Items:");
-    commands.entity(items).try_insert(Node {
-        margin: UiRect::top(px(3.)),
-        flex_shrink: 0.,
-        ..default()
-    });
+    commands.entity(items).try_insert(sheet::styled(
+        "market.items_title",
+        Node {
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     let open = state
         .selected
         .as_ref()
@@ -374,14 +386,14 @@ fn catalogue(
                 .entity(entity)
                 .try_insert((
                     Search,
-                    Name::new("market.search"),
-                    Node {
-                        width: percent(100.),
-                        height: px(16.),
-                        // The clear button lies inside the field, at its right end.
-                        padding: UiRect::new(px(4.), px(17.), px(1.), px(1.)),
-                        ..default()
-                    },
+                    // The clear button lies inside the field, at its right end.
+                    sheet::styled(
+                        "market.search",
+                        Node {
+                            width: percent(100.),
+                            ..default()
+                        },
+                    ),
                 ))
                 .observe(typed);
             entity
@@ -397,16 +409,15 @@ fn catalogue(
         "X",
         14.,
     );
-    commands.entity(clear).try_insert(Node {
-        position_type: PositionType::Absolute,
-        right: px(1.),
-        top: px(1.),
-        width: px(14.),
-        height: px(14.),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..default()
-    });
+    commands.entity(clear).try_insert(sheet::styled(
+        "market.search.clear",
+        Node {
+            position_type: PositionType::Absolute,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    ));
     search
 }
 
@@ -723,16 +734,15 @@ fn box_of_lines(
     label(commands, skin, head, title);
     let field = commands
         .spawn((
-            Name::new(name),
-            Node {
-                width: percent(100.),
-                height: px(160.),
-                min_height: px(0.),
-                margin: UiRect::bottom(px(9.)),
-                border: px(1.).all(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::styled(
+                name,
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    ..default()
+                },
+            ),
+            sheet::background(name),
             BorderColor {
                 top: Color::srgb_u8(22, 22, 22),
                 left: Color::srgb_u8(22, 22, 22),
@@ -745,16 +755,17 @@ fn box_of_lines(
     // Lines of 13 pixels, 15 from one to the next.
     let lines = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                padding: px(5.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "market.details.lines",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             bevy::ui_widgets::ScrollArea,
             ChildOf(field),
         ))
@@ -825,13 +836,15 @@ pub(super) fn spaced(commands: &mut Commands, parent: Entity, width: Val, gap: f
 pub fn line(commands: &mut Commands, parent: Entity) -> Entity {
     commands
         .spawn((
-            Node {
-                width: percent(100.),
-                column_gap: px(5.),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "market.line",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -839,16 +852,17 @@ pub fn line(commands: &mut Commands, parent: Entity) -> Entity {
 /// The two-pixel line between the parts of a window; `margin` adds to the gap above and below.
 pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
     commands.spawn((
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            margin: px(margin).vertical(),
-            border: UiRect::bottom(px(1.)),
-            flex_shrink: 0.,
-            ..default()
-        },
-        BackgroundColor(Color::srgb_u8(32, 32, 32)),
-        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        sheet::styled(
+            "market.separator",
+            Node {
+                width: percent(100.),
+                margin: px(margin).vertical(),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::background("market.separator"),
+        sheet::border_color("market.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(parent),
     ));
@@ -913,79 +927,5 @@ pub(super) fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
         commands.entity(entity).try_remove::<InteractionDisabled>();
     } else {
         commands.entity(entity).try_insert(InteractionDisabled);
-    }
-}
-
-pub(super) fn term(value: &str) -> &str {
-    use oteryn_client_ui::localization::{Language, current};
-    if current() != Language::Pl {
-        return value;
-    }
-    match value {
-        "Required level" => "Wymagany poziom",
-        "Forge class" | "Class" => "Klasa",
-        "Tier" => "Stopień",
-        "Market" => "Rynek",
-        "All" => "Wszystkie",
-        "None" => "Brak",
-        "Level" => "Poz.",
-        "Voc." => "Prof.",
-        "Show Locker only" => "Tylko depozyt",
-        "Items:" => "Przedmioty:",
-        "No items found" => "Brak przedmiotów",
-        "Unknown item" => "Nieznany przedmiot",
-        "Select an item" => "Wybierz przedmiot",
-        "Search:" => "Szukaj:",
-        "Item" => "Przedmiot",
-        "Amount" => "Ilość",
-        "Amount:" => "Ilość:",
-        "Piece Price" => "Cena za szt.",
-        "Piece Price:" => "Cena za szt.:",
-        "Total" | "Total Price" => "Łącznie",
-        "Total Price:" => "Łącznie:",
-        "Price:" => "Cena:",
-        "Fee:" => "Opłata:",
-        "Gross Profit:" => "Przychód:",
-        "Total Profit:" => "Zysk:",
-        "Status" => "Stan",
-        "Active" => "Aktywna",
-        "Accepted" => "Przyjęta",
-        "Cancelled" => "Anulowana",
-        "Expired" => "Wygasła",
-        "Ended" => "Zakończona",
-        "Accept" => "Przyjmij",
-        "Create" => "Utwórz",
-        "Create Offer:" => "Nowa oferta:",
-        "Cancel Offer" => "Anuluj ofertę",
-        "Sell" => "Sprzedaż",
-        "Buy" => "Kupno",
-        "Anonymous" => "Anonimowo",
-        "Offers" => "Oferty",
-        "Details" => "Szczegóły",
-        "Details:" => "Szczegóły:",
-        "Statistics:" => "Statystyki:",
-        "Number of Transactions" => "Liczba transakcji",
-        "Highest Price" => "Najwyższa cena",
-        "Average Price" => "Średnia cena",
-        "Lowest Price" => "Najniższa cena",
-        "My Offers" => "Moje oferty",
-        "Current Offers" => "Bieżące oferty",
-        "Offer History" => "Historia ofert",
-        "Get Coins" => "Kup monety",
-        "Coin Market" => "Rynek monet",
-        "Close" => "Zamknij",
-        "Sell Offers" => "Oferty sprzedaży",
-        "Buy Offers" => "Oferty kupna",
-        "Sell Offers:" => "Oferty sprzedaży:",
-        "Buy Offers:" => "Oferty kupna:",
-        "gold" => "złota",
-        "Cash" => "Gotówka",
-        "Bank" => "Bank",
-        "Get Potions" => "Kup mikstury",
-        "Piece price is far from the market average." => "Cena odbiega od średniej rynkowej.",
-        "Counting the items in your depot…" => "Liczenie przedmiotów w depozycie…",
-        "Market is unavailable in this session" => "Rynek niedostępny w tej sesji",
-        "Waiting for the server…" => "Oczekiwanie na serwer…",
-        _ => value,
     }
 }
