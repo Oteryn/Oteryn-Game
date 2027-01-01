@@ -2,6 +2,7 @@
 #[path = "tutorial/vocation.rs"]
 pub mod vocation;
 use super::{GameRegions, modal::ModalGuard};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::tutorial_notices::{NoticePanel, hint_text};
@@ -108,17 +109,16 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
     let panel = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(108.),
-                left: percent(20.),
-                width: px(360.),
-                max_width: percent(60.),
-                padding: UiRect::all(px(8.)),
-                row_gap: px(8.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "tutorial.window",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(20.),
+                    max_width: percent(60.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             GlobalZIndex(100),
         ))
         .id();
@@ -138,10 +138,7 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
         .id();
     commands.entity(panel).add_child(text);
     let controls = commands
-        .spawn(Node {
-            column_gap: px(8.),
-            ..default()
-        })
+        .spawn(sheet::styled("tutorial.controls", Node::default()))
         .id();
     commands.entity(panel).add_child(controls);
     for (caption, next) in [(tr!("Next"), true), (tr!("Close"), false)] {

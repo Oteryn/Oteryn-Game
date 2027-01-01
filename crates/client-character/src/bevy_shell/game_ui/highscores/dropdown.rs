@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::{Button, ScrollArea};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,12 +25,14 @@ pub(super) fn selector(
     let anchor = commands
         .spawn((
             ChildOf(parent),
-            Node {
-                width: px(WIDTH),
-                height: px(20.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "highscores.selector",
+                Node {
+                    width: px(WIDTH),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let trigger = widgets::button(
@@ -110,15 +113,16 @@ pub(super) fn open(
         .spawn((
             ScrollArea,
             ZIndex(1),
-            BackgroundColor(Color::srgb_u8(34, 34, 34)),
-            Node {
-                width: percent(100.),
-                max_height: px(166.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                padding: px(2.).all(),
-                ..default()
-            },
+            sheet::background("highscores.menu"),
+            sheet::styled(
+                "highscores.menu",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(popup).add_child(list);

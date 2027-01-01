@@ -3,6 +3,7 @@
 pub mod starter;
 
 use super::super::{GameModal, modal::ModalGuard};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::{
@@ -112,19 +113,18 @@ fn project(
     }
     let root = commands
         .spawn((
-            Name::new("Choose your vocation"),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                position_type: PositionType::Absolute,
-                top: percent(12.),
-                left: percent(20.),
-                width: px(620.),
-                max_width: percent(70.),
-                padding: UiRect::all(px(12.)),
-                row_gap: px(8.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "Choose your vocation",
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: percent(12.),
+                    left: percent(20.),
+                    max_width: percent(70.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             GlobalZIndex(150),
         ))
         .id();
@@ -146,22 +146,20 @@ fn project(
         };
         let spells = format!("{first} · {second}");
         let row = commands
-            .spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: px(4.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "tutorial.vocation.row",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(root).add_child(row);
         for cell in [first_cell, second_cell] {
             let image = commands
                 .spawn((
                     super::super::spell_art::image(&assets, cell),
-                    Node {
-                        width: px(32.),
-                        height: px(32.),
-                        ..default()
-                    },
+                    sheet::styled("tutorial.vocation.spell", Node::default()),
                 ))
                 .id();
             commands.entity(row).add_child(image);

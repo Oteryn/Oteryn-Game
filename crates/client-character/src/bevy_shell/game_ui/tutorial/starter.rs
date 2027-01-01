@@ -1,4 +1,5 @@
 //! The things a new character gets with its vocation, from the kit that the server hands out.
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::parts::{Picture, Tile, tile},
     ui::Skins,
@@ -68,11 +69,13 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, card: Entity, vocati
     let row = commands
         .spawn((
             StartingItems(vocation),
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "tutorial.vocation.items",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(card),
         ))
         .id();

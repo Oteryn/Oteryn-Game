@@ -1,6 +1,7 @@
 //! Bug reports over the retained report owner: a text and Send, with the category, the position,
 //! the build details and a review of the exact report behind Details.
 use super::{GameModal, modal::ModalGuard};
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     gameplay_dialogs::popup::context_caption as caption,
     owner::HostOwner,
@@ -299,21 +300,16 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             },
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(500.),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(25.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+            sheet::styled(
+                "bug_report.window",
+                Node {
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -360,13 +356,15 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
                 TextCursorStyle::default(),
                 TabIndex(0),
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    min_height: px(if index == 1 { 80. } else { 26. }),
-                    flex_shrink: 0.,
-                    padding: px(4.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "bug_report.field",
+                    Node {
+                        width: percent(100.),
+                        min_height: px(if index == 1 { 80. } else { 26. }),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(panel).add_child(field);
@@ -384,14 +382,16 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
         caption("Details", "Szczegóły"),
     );
     let details = commands
-        .spawn(Node {
-            display: Display::None,
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "bug_report.details",
+            Node {
+                display: Display::None,
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(details);
     let categories = std::array::from_fn(|category| {

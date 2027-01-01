@@ -7,6 +7,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_0076_player_report::input::CONVERSATION_FIELD;
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabGroup},
@@ -164,42 +165,37 @@ fn project(
     let window = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(super::otui::RULEVIOLATION[0]),
-                height: px(super::otui::RULEVIOLATION[1]),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(36.),
-                    bottom: px(16.),
-                    left: px(16.),
-                    right: px(16.),
+            sheet::styled(
+                "ruleViolationWindow",
+                Node {
+                    width: px(super::otui::RULEVIOLATION[0]),
+                    height: px(super::otui::RULEVIOLATION[1]),
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(window);
-    commands.entity(window).try_insert((
-        Name::new("ruleViolationWindow"),
-        crate::bevy_shell::window_drag::DraggableDialog,
-    ));
+    commands
+        .entity(window)
+        .try_insert(crate::bevy_shell::window_drag::DraggableDialog);
     let caption = commands
         .spawn((
             source::DialogCaption,
             Pickable::IGNORE,
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(2.),
-                left: px(3.),
-                right: px(3.),
-                height: px(21.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::background("rule_violation.title"),
+            sheet::styled(
+                "rule_violation.title",
+                Node {
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .with_child(source::text(
             tr("Rule Violation", "Naruszenie zasad"),
@@ -332,12 +328,14 @@ fn project(
     let feedback = commands
         .spawn((
             ScrollArea,
-            Node {
-                height: px(31.),
-                flex_shrink: 0.,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.feedback",
+                Node {
+                    flex_shrink: 0.,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(body).add_child(feedback);
@@ -377,15 +375,17 @@ fn project(
 }
 pub fn row(commands: &mut Commands, parent: Entity, height: f32, gap: f32) -> Entity {
     let line = commands
-        .spawn(Node {
-            height: px(height),
-            column_gap: px(5.),
-            margin: UiRect::top(px(gap)),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::End,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "rule_violation.row",
+            Node {
+                height: px(height),
+                margin: UiRect::top(px(gap)),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(line);
     line
@@ -393,15 +393,16 @@ pub fn row(commands: &mut Commands, parent: Entity, height: f32, gap: f32) -> En
 fn choices(commands: &mut Commands, parent: Entity, id: &'static str, height: f32) -> Entity {
     let outer = commands
         .spawn((
-            Name::new(id),
-            BackgroundColor(Color::srgb_u8(99, 99, 99)),
-            BorderColor::all(Color::srgb_u8(31, 31, 31)),
-            Node {
-                height: px(height),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::background(id),
+            sheet::border_color(id),
+            sheet::styled(
+                id,
+                Node {
+                    height: px(height),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let list = commands
@@ -427,25 +428,27 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str, ga
     let label = commands
         .spawn((
             source::text(value, source::font(skins.font.clone(), false)),
-            Node {
-                height: px(15.),
-                margin: UiRect::top(px(gap)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.label",
+                Node {
+                    margin: UiRect::top(px(gap)),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(label);
 }
 pub fn input_node() -> Node {
-    Node {
-        height: px(16.),
-        min_width: px(0.),
-        flex_shrink: 0.,
-        border: px(1.).all(),
-        padding: UiRect::horizontal(px(1.)),
-        ..default()
-    }
+    sheet::layout(
+        "rule_violation.input",
+        Node {
+            min_width: px(0.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    )
 }
 pub fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, value: &str) {
     let mut text = EditableText::new(value);
@@ -500,14 +503,16 @@ fn option(
             bevy::input_focus::tab_navigation::TabIndex(0),
             Control { generation, kind },
             BackgroundColor(Color::NONE),
-            Node {
-                height: px(if suggestion { 20. } else { 16. }),
-                flex_shrink: 0.,
-                flex_grow: if suggestion { 1. } else { 0. },
-                align_items: AlignItems::Center,
-                padding: UiRect::horizontal(px(2.)),
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.option",
+                Node {
+                    height: px(if suggestion { 20. } else { 16. }),
+                    flex_shrink: 0.,
+                    flex_grow: if suggestion { 1. } else { 0. },
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(activate)
         .id();
