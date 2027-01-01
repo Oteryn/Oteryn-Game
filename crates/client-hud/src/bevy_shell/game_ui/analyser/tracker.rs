@@ -1,5 +1,6 @@
 //! Drop Tracker selection over confirmed loot, independent of session counters.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::{EditableText, TextCursorStyle},
@@ -131,23 +132,26 @@ pub(super) fn build(
             TextCursorStyle::default(),
             TabIndex(0),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(25.),
-                padding: px(4.).all(),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "analyser.item_field",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(panel).add_child(field);
     let row = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(8.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "analyser.item_buttons",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(row);
     button(

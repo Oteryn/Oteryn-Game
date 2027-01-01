@@ -18,6 +18,7 @@ use super::{
     parts::{self, Picture, picture},
     toggle_cyclopedia_tracker as toggle, tracker_layout_id as layout_id,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::{
     bevy_shell::gameplay_dialogs::popup::context_caption as loc,
     play::{TrackerOrder, TrackerSort},
@@ -304,13 +305,14 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
     let header = commands
         .spawn((
             ChildOf(root),
-            BackgroundColor(Color::srgb_u8(36, 36, 36)),
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(2.),
-                padding: UiRect::left(px(4.)),
-                ..default()
-            },
+            sheet::background("cyclopedia_tracker.tools"),
+            sheet::styled(
+                "cyclopedia_tracker.tools",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     parts::icon(
@@ -397,19 +399,19 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
                 crate::bevy_shell::ui::window_layout::ContentMenu,
                 Hovered::default(),
                 BorderColor::all(Color::NONE),
-                Node {
-                    width: percent(100.),
-                    height: px(ROW_HEIGHT),
-                    margin: UiRect::bottom(px(ROW_GAP)),
-                    border: px(1.).all(),
-                    padding: px(1.).all(),
-                    row_gap: px(1.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia_tracker.row",
+                    Node {
+                        width: percent(100.),
+                        height: px(ROW_HEIGHT),
+                        margin: UiRect::bottom(px(ROW_GAP)),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
             ))
             .observe(menu::click_row)
             .id();
@@ -436,11 +438,13 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
         commands.spawn((
             ChildOf(line),
             Pickable::IGNORE,
-            Node {
-                width: px(5.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia_tracker.bar",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ));
         let kills = format!("{}/{}", row.kills, row.goals[2]);
         let length = 18_usize.saturating_sub(kills.len()).max(11);

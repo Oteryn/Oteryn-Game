@@ -1,6 +1,7 @@
 //! Equipment and container slot grids.
 use super::*;
 use crate::bevy_shell::local_art::skin::slot_frame;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::container_tree::pages::PageAction;
 
 /// The places of the weapon and the shield among the equipment slots.
@@ -453,12 +454,14 @@ fn part_row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
         .spawn((
             Projection,
-            Node {
-                column_gap: px(2.),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "inventory.part_row",
+                Node {
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

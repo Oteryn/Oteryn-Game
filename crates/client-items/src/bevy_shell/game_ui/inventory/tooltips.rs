@@ -1,5 +1,6 @@
 //! Inventory hover facts use current item identity and retained, server-confirmed templates.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, window::PrimaryWindow};
 use oteryn_client_ui_bevy as source;
 use std::time::Duration;
@@ -16,13 +17,15 @@ pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, ite
                 summary(item, None, None),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                padding: UiRect::all(px(6.)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.tooltip",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
             GlobalZIndex(100),
         ))

@@ -66,5 +66,22 @@
   "Sidebar scrollbar": {"border": [1, 1, 1, 1], "background": [40, 40, 40, 255], "border_color": [19, 19, 19, 255]},
   "Toolbar separator": {"width": 2, "border": [0, 1, 0, 0], "background": [33, 33, 32, 255], "border_color": [95, 95, 93, 255]},
   "sidebar": {"background": [67, 67, 66, 255]},
-  "sidebar.toolbar": {"min_height": 24}
+  "sidebar.toolbar": {"min_height": 24},
+  "prey.tracker.rows": {"row_gap": 2},
+  "prey.tracker.title": {"padding": [2, 4, 2, 4], "background": [40, 40, 40, 255]},
+  "task_tracker": {"padding": [4, 4, 4, 4]},
+  "task_tracker.text": {"min_width": 0, "padding": [0, 0, 2, 0]},
+  "cyclopedia_tracker.tools": {"padding": [0, 0, 0, 4], "column_gap": 2, "background": [36, 36, 36, 255]},
+  "cyclopedia_tracker.row": {"padding": [1, 1, 1, 1], "border": [1, 1, 1, 1], "row_gap": 1},
+  "cyclopedia_tracker.bar": {"width": 5},
+  "quest_tracker.actions": {"row_gap": 2, "column_gap": 2},
+  "quest_tracker.body": {"height": 75, "min_height": 0, "max_height": 200, "padding": [2, 2, 2, 2], "row_gap": 2, "background": [54, 54, 54, 255]},
+  "analyser.item_field": {"height": 25, "padding": [4, 4, 4, 4]},
+  "analyser.item_buttons": {"column_gap": 8},
+  "imbuement_tracker.list": {"min_height": 0, "padding": [3, 3, 3, 3]},
+  "inventory.view": {"row_gap": 2},
+  "inventory.container": {"padding": [3, 3, 3, 3], "row_gap": 3},
+  "inventory.container.title": {"height": 14},
+  "inventory.part_row": {"column_gap": 2},
+  "inventory.tooltip": {"padding": [6, 6, 6, 6]}
 }

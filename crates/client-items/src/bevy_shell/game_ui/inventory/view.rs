@@ -3,6 +3,7 @@ use super::super::{GameRegions, ItemIcon};
 use super::dialogs::context;
 use super::extras::ItemExtras;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::Button;
 use oteryn_client_ui_bevy as source;
 
@@ -269,13 +270,15 @@ pub fn project(
     let equipment = commands
         .spawn((
             Projection,
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.view",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(regions.equipment).add_child(equipment);
@@ -468,24 +471,22 @@ pub fn panel(commands: &mut Commands, skins: &Skins, parent: Entity, title: &str
         .spawn((
             Projection,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                padding: UiRect::all(px(3.)),
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.container",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);
     let title = commands
         .spawn((
             source::text(title, source::font(skins.font.clone(), false)),
-            Node {
-                height: px(14.),
-                ..default()
-            },
+            sheet::styled("inventory.container.title", Node::default()),
         ))
         .try_insert(TextColor(source::TEXT_COLOR))
         .id();

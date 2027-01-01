@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::{localization::Language, prey::prey::Slot};
 
 /// The session, the language, the slots and the pictures the rows were last drawn from.
@@ -99,24 +100,27 @@ pub(super) fn project(
     let column = commands
         .spawn((
             ChildOf(root),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "prey.tracker.rows",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     *body = Some(column);
     let title = label(&mut commands, &skins, column, local("Prey", "Ofiary"));
     commands.entity(title).try_insert((
-        Name::new("prey.tracker.title"),
-        BackgroundColor(Color::srgb_u8(40, 40, 40)),
-        Node {
-            width: percent(100.),
-            padding: UiRect::axes(px(4.), px(2.)),
-            ..default()
-        },
+        sheet::background("prey.tracker.title"),
+        sheet::styled(
+            "prey.tracker.title",
+            Node {
+                width: percent(100.),
+                ..default()
+            },
+        ),
     ));
     // A locked slot has no row, as in OTClient's tracker.
     let open = next.2.iter().filter(|slot| slot.state != 0);

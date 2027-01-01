@@ -4,6 +4,7 @@ use super::{
     Sidebar,
     modal::ModalGuard,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     ui_widgets::{Activate, Button},
@@ -282,13 +283,15 @@ fn project(
             Tracker(owner.generation()),
             Button,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                padding: UiRect::all(px(4.)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "task_tracker",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .observe(open_board)
         .id();
@@ -299,13 +302,14 @@ fn project(
             // Keep the 11 px face's original 13 px leading, including wrapped
             // lines when the live editor changes the font size.
             bevy::text::LineHeight::RelativeToFont(13. / 11.),
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                flex_shrink: 0.,
-                padding: UiRect::bottom(px(2.)),
-                ..default()
-            },
+            sheet::styled(
+                "task_tracker.text",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(label);
