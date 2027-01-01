@@ -64,7 +64,7 @@ pub(super) struct MailboxState {
     stamina: Option<u16>,
     offline_training: Option<u16>,
     skills_speed: Option<u16>,
-    level: Option<u32>,
+    pub(crate) level: Option<u32>,
     vocation: Option<u8>,
     combat: [Option<Vec<skills_stats::CombatLine>>; 3],
     combat_pending: [bool; 3],
