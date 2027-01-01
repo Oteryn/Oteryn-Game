@@ -17,9 +17,9 @@ class ToolbarPages(unittest.TestCase):
 
     def test_native_registry(self):
         ids = registry()
-        self.assertEqual(len(ids), 81)
+        self.assertEqual(len(ids), 83)
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual([len(g) for g in self.groups], [8] * 10 + [1])
+        self.assertEqual([len(g) for g in self.groups], [8] * 10 + [3])
         self.assertEqual(sum(self.groups, []), ids)
         self.assertNotIn("shell.options", ids)
         self.assertNotIn("store", ids)
