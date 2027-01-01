@@ -94,6 +94,7 @@
   "vitals.bar": {"min_width": 0, "border": [1, 1, 1, 1], "border_color": [41, 41, 41, 255]},
   "vitals.resources": {"min_width": 0, "padding": [2, 3, 2, 3], "background": [24, 24, 24, 255]},
   "hud.status_text": {"left": 4, "top": 4, "right": 4},
+  "analytics.more": {"margin": [22, 0, 0, 0]},
   "analytics.tools": {"row_gap": 2},
   "monk.points": {"column_gap": 2},
   "Status bar mana shield": {"left": 0, "right": 0, "bottom": 0, "background": [30, 30, 30, 255]},
@@ -1461,6 +1462,132 @@
       {"slot": "vitals", "flow": "column", "width": "100%", "fixed": true},
       {"slot": "equipment", "flow": "column", "width": "100%", "fixed": true},
       {"name": "sidebar.toolbar", "slot": "toolbar", "flow": "column", "width": "100%", "fixed": true}
+    ]
+  },
+  "skills": {
+    "name": "skills.content", "flow": "column", "width": "100%", "fixed": true,
+    "children": [
+      {"name": "Skills base", "slot": "header", "flow": "column", "width": "100%", "children": [
+        {"name": "skills.head", "slot": "level", "flow": "column", "width": "100%", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Level", "pl": "Poziom"},
+            {"kind": "label", "name": "skills.value", "slot": "level.value", "max_width": "65%", "fixed": true}
+          ]},
+          {"kind": "place", "slot": "level.bar"}
+        ]},
+        {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+          {"kind": "label", "name": "skills.label", "text": "Experience", "pl": "Doświadczenie"},
+          {"kind": "label", "name": "skills.value", "slot": "experience.value", "max_width": "65%", "fixed": true}
+        ]},
+        {"name": "skills.resource", "slot": "xp_rate", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "XP Gain Rate", "pl": "Tempo PD"},
+            {"kind": "label", "name": "skills.value", "slot": "xp_rate.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "xp_boost", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "XP Boost", "pl": "Premia PD"},
+            {"kind": "label", "name": "skills.value", "slot": "xp_boost.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "hit_points", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Hit Points", "pl": "Punkty uderzeń"},
+            {"kind": "label", "name": "skills.value", "slot": "hit_points.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "mana", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Mana", "pl": "Mana"},
+            {"kind": "label", "name": "skills.value", "slot": "mana.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "soul", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Soul Points", "pl": "Punkty duszy"},
+            {"kind": "label", "name": "skills.value", "slot": "soul.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "capacity", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Capacity", "pl": "Udźwig"},
+            {"kind": "label", "name": "skills.value", "slot": "capacity.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "speed", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Speed", "pl": "Prędkość"},
+            {"kind": "label", "name": "skills.value", "slot": "speed.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "food", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Food", "pl": "Jedzenie"},
+            {"kind": "label", "name": "skills.value", "slot": "food.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "stamina", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Stamina", "pl": "Wytrzymałość"},
+            {"kind": "label", "name": "skills.value", "slot": "stamina.value", "max_width": "65%", "fixed": true}
+          ]},
+          {"kind": "place", "slot": "stamina.bar"}
+        ]},
+        {"name": "skills.resource", "slot": "offline_training", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Offline Training", "pl": "Trening offline"},
+            {"kind": "label", "name": "skills.value", "slot": "offline_training.value", "max_width": "65%", "fixed": true}
+          ]},
+          {"kind": "place", "slot": "offline_training.bar"}
+        ]}
+      ]},
+      {"kind": "place", "slot": "skills"}
+    ]
+  },
+  "skills_row": {
+    "name": "skills.slot", "flow": "column", "width": "100%",
+    "children": [
+      {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+        {"kind": "label", "name": "skills.label", "slot": "label"},
+        {"kind": "label", "name": "skills.value", "slot": "value", "max_width": "65%", "fixed": true}
+      ]},
+      {"kind": "place", "slot": "bar"}
+    ]
+  },
+  "vip": {"children": [
+    {"kind": "scroll", "name": "vip.list", "slot": "list", "flow": "column", "width": "100%", "children": [
+      {"name": "vip.groups", "slot": "groups", "flow": "column", "width": "100%"},
+      {"name": "vip.consent", "slot": "consent", "flow": "column", "width": "100%"}
+    ]},
+    {"kind": "label", "name": "vip.notice", "slot": "message", "small": true, "width": "100%"}
+  ]},
+  "vip_row": {
+    "name": "vip.entry", "width": "100%", "align": "center", "fixed": true,
+    "children": [
+      {"name": "vip.icon", "slot": "icon", "fixed": true},
+      {"kind": "place", "slot": "icon_text"},
+      {"kind": "label", "name": "vip.name", "slot": "name", "grow": true},
+      {"kind": "place", "slot": "menu"}
+    ]
+  },
+  "analytics_selector": {
+    "name": "analytics.tools", "flow": "column", "width": "100%", "fixed": true,
+    "children": [
+      {"kind": "button", "action": "session", "text": "Hunting Session", "pl": "Sesja polowania", "width": "100%"},
+      {"kind": "button", "action": "loot", "text": "Loot", "pl": "Analiza łupów", "width": "100%"},
+      {"kind": "button", "action": "supply", "text": "Supplies", "pl": "Analiza zapasów", "width": "100%"},
+      {"kind": "button", "action": "impact", "text": "Impact", "pl": "Obrażenia i leczenie", "width": "100%"},
+      {"kind": "button", "action": "input", "text": "Input", "pl": "Przyjęte obrażenia", "width": "100%"},
+      {"kind": "button", "action": "xp", "text": "Experience", "pl": "Analiza PD", "width": "100%"},
+      {"kind": "button", "action": "loot-tracker", "text": "Loot Tracker", "pl": "Śledzenie łupów", "width": "100%"},
+      {"kind": "button", "action": "party", "text": "Party Hunt", "pl": "Polowanie drużyny", "width": "100%"},
+      {"kind": "button", "action": "bosses", "text": "Boss Tracker", "pl": "Czasy bossów", "width": "100%"},
+      {"kind": "button", "name": "analytics.more", "action": "overview", "text": "Overview", "pl": "Podsumowanie", "width": "100%"},
+      {"kind": "button", "action": "hunting", "text": "Hunting", "pl": "Polowanie", "width": "100%"},
+      {"kind": "button", "action": "damage", "text": "Damage", "pl": "Zadane obrażenia", "width": "100%"},
+      {"kind": "button", "action": "healing", "text": "Healing", "pl": "Leczenie", "width": "100%"},
+      {"kind": "button", "action": "kills", "text": "Kill Tracker", "pl": "Licznik zabójstw", "width": "100%"}
     ]
   }
 },

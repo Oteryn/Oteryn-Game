@@ -1,6 +1,6 @@
 //! SkillWidgetEntry.qml: right-aligned values and a five-pixel progress line.
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_tree};
 use bevy::picking::hover::Hovered;
 #[path = "skills_interaction.rs"]
 mod interaction;
@@ -90,6 +90,10 @@ pub fn install(app: &mut App) {
     interaction::install(app);
     app.add_systems(Update, (resources.after(project), fit_columns))
         .add_systems(Startup, setup.after(super::setup))
+        .add_systems(
+            PreUpdate,
+            follow_layout.run_if(resource_exists::<window_tree::Live>),
+        )
         .add_systems(Update, project.after(super::project));
 }
 pub(super) fn skill_caption(label: &'static str) -> &'static str {
@@ -132,190 +136,172 @@ pub(super) fn skill_caption(label: &'static str) -> &'static str {
         _ => tr(label),
     }
 }
-fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins: Res<Skins>) {
-    let mut font = source::font(skins.font.clone(), false);
-    font.font_size = bevy::text::FontSize::Px(11.);
-    font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
-    // The title bar already supplies the upper inset.
-    let root = commands
-        .spawn(sheet::styled(
-            "skills.content",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
+/// The rows of `skill_resource_values` by the names that they have in the file.
+const RESOURCES: [&str; 10] = [
+    "xp_rate",
+    "xp_boost",
+    "hit_points",
+    "mana",
+    "soul",
+    "capacity",
+    "speed",
+    "food",
+    "stamina",
+    "offline_training",
+];
+/// The content of the widget with the edit of the file that it shows.
+#[derive(Component)]
+struct Content(u64);
+static LAYOUT: [&window_tree::Plan; 2] = [&window_tree::SKILLS, &window_tree::SKILLS_ROW];
+
+fn setup(
+    mut commands: Commands,
+    regions: Res<super::super::GameRegions>,
+    skins: Res<Skins>,
+    live: Option<Res<window_tree::Live>>,
+) {
+    let root = content(&mut commands, &skins, live.as_deref());
+    commands.entity(regions.skills).add_child(root);
+}
+/// Builds the content again after an edit of its layout. It runs before the systems that fill it.
+fn follow_layout(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    live: Option<Res<window_tree::Live>>,
+    shown: Query<(Entity, &Content, &ChildOf)>,
+    children: Query<&Children>,
+) {
+    let edit = window_tree::edits(live.as_deref(), &LAYOUT);
+    for (old, _, parent) in shown.iter().filter(|(_, content, _)| content.0 != edit) {
+        let index = children
+            .get(parent.parent())
+            .ok()
+            .and_then(|children| children.iter().position(|child| child == old))
+            .unwrap_or_default();
+        commands.entity(old).despawn();
+        let root = content(&mut commands, &skins, live.as_deref());
+        commands
+            .entity(parent.parent())
+            .insert_children(index, &[root]);
+    }
+}
+
+fn content(commands: &mut Commands, skins: &Skins, live: Option<&window_tree::Live>) -> Entity {
+    let (_, tree) = window_tree::SKILLS.tree(live);
+    let built = window_tree::build(commands, skins, tree);
+    commands
+        .entity(built.root)
+        .try_insert(Content(window_tree::edits(live, &LAYOUT)));
+    for label in &built.labels {
+        commands.entity(*label).try_insert(SkillColumn);
+    }
     // The level and experience rows; hovering them shows the XP estimate tooltip.
-    let header = commands
-        .spawn((
-            Header,
-            // The skills menu opens here; the window's own menu would cover it.
+    commands.entity(built.slot("header").entity).try_insert((
+        Header,
+        // The skills menu opens here; the window's own menu would cover it.
+        crate::bevy_shell::ui::window_layout::ContentMenu,
+        Hovered::default(),
+        Pickable::default(),
+    ));
+    for (index, name) in ["level.value", "experience.value"].into_iter().enumerate() {
+        commands
+            .entity(built.slot(name).entity)
+            .try_insert(Base(index));
+    }
+    let red = BackgroundColor(Color::srgb_u8(198, 40, 35));
+    commands
+        .entity(built.slot("level").entity)
+        .try_insert(HeadRow(SkillsBar::Level));
+    let (track, fill) = progress(commands);
+    commands.entity(fill).try_insert((LevelFill, red));
+    commands
+        .entity(track)
+        .try_insert(HeadTrack(SkillsBar::Level));
+    built.put(commands, "level.bar", &[track]);
+    for (index, name) in RESOURCES.into_iter().enumerate() {
+        commands
+            .entity(built.slot(&format!("{name}.value")).entity)
+            .try_insert(ResourceValue(index));
+        commands
+            .entity(built.slot(name).entity)
+            .try_insert(ResourceRow(index))
+            .entry::<Node>()
+            .and_modify(|mut node| node.display = Display::None);
+    }
+    for (name, bar) in [
+        ("stamina", SkillsBar::Stamina),
+        ("offline_training", SkillsBar::OfflineTraining),
+    ] {
+        let (track, fill) = progress(commands);
+        if bar == SkillsBar::Stamina {
+            commands
+                .entity(fill)
+                .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60, true))));
+        } else {
+            commands.entity(fill).try_insert((OfflineFill, red));
+        }
+        commands.entity(track).try_insert(HeadTrack(bar));
+        built.put(commands, &format!("{name}.bar"), &[track]);
+        // The pointer on the row reads its own tooltip.
+        commands
+            .entity(built.slot(name).entity)
+            .try_insert((HeadRow(bar), Hovered::default()));
+    }
+    let (_, row) = window_tree::SKILLS_ROW.tree(live);
+    let slots: [Entity; 8] = std::array::from_fn(|index| trained_row(commands, skins, row, index));
+    built.put(commands, "skills", &slots);
+    built.root
+}
+/// One of the eight rows of the trained skills.
+fn trained_row(
+    commands: &mut Commands,
+    skins: &Skins,
+    tree: &window_tree::Item,
+    index: usize,
+) -> Entity {
+    let built = window_tree::build(commands, skins, tree);
+    commands
+        .entity(built.root)
+        .try_insert((
+            Slot(index),
             crate::bevy_shell::ui::window_layout::ContentMenu,
             Hovered::default(),
-            Pickable::default(),
+        ))
+        .entry::<Node>()
+        .and_modify(|mut node| node.display = Display::None);
+    for label in &built.labels {
+        commands.entity(*label).try_insert(SkillColumn);
+    }
+    commands
+        .entity(built.slot("label").entity)
+        .try_insert(Label(index));
+    commands
+        .entity(built.slot("value").entity)
+        .try_insert(Value(index));
+    let (track, fill) = progress(commands);
+    let icon = commands
+        .spawn((
+            SkillIcon(index),
+            ImageNode::default(),
             sheet::styled(
-                "Skills base",
+                "skills.icon",
                 Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
+                    position_type: PositionType::Absolute,
+                    left: px(-15.),
+                    top: px(-3.),
                     ..default()
                 },
             ),
+            Pickable::IGNORE,
         ))
         .id();
-    for (index, caption) in ["Level", "Experience"].into_iter().enumerate() {
-        let line = row_line(&mut commands);
-        let label = commands
-            .spawn(source::text(skill_caption(caption), font.clone()))
-            .id();
-        let value = commands
-            .spawn((Base(index), source::text("", font.clone())))
-            .id();
-        populate_line(&mut commands, line, label, value);
-        if index == 0 {
-            let (track, fill) = progress(&mut commands);
-            commands
-                .entity(fill)
-                .try_insert((LevelFill, BackgroundColor(Color::srgb_u8(198, 40, 35))));
-            commands
-                .entity(track)
-                .try_insert(HeadTrack(SkillsBar::Level));
-            let row = commands
-                .spawn((
-                    HeadRow(SkillsBar::Level),
-                    sheet::styled(
-                        "skills.head",
-                        Node {
-                            width: percent(100.),
-                            flex_direction: FlexDirection::Column,
-                            ..default()
-                        },
-                    ),
-                ))
-                .add_children(&[line, track])
-                .id();
-            commands.entity(header).add_child(row);
-        } else {
-            commands.entity(header).add_child(line);
-        }
-    }
-    for (index, caption) in [
-        "XP Gain Rate",
-        "XP Boost",
-        "Hit Points",
-        "Mana",
-        "Soul Points",
-        "Capacity",
-        "Speed",
-        "Food",
-        "Stamina",
-        "Offline Training",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let line = row_line(&mut commands);
-        let label = commands
-            .spawn(source::text(skill_caption(caption), font.clone()))
-            .id();
-        let value = commands
-            .spawn((ResourceValue(index), source::text("", font.clone())))
-            .id();
-        let container = commands
-            .spawn((
-                ResourceRow(index),
-                sheet::styled(
-                    "skills.resource",
-                    Node {
-                        display: Display::None,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ),
-            ))
-            .id();
-        populate_line(&mut commands, line, label, value);
-        commands.entity(container).add_child(line);
-        let bar = match index {
-            8 => Some(SkillsBar::Stamina),
-            OFFLINE => Some(SkillsBar::OfflineTraining),
-            _ => None,
-        };
-        if let Some(bar) = bar {
-            let (track, fill) = progress(&mut commands);
-            if bar == SkillsBar::Stamina {
-                commands
-                    .entity(fill)
-                    .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60, true))));
-            } else {
-                commands
-                    .entity(fill)
-                    .try_insert((OfflineFill, BackgroundColor(Color::srgb_u8(198, 40, 35))));
-            }
-            commands.entity(track).try_insert(HeadTrack(bar));
-            // The pointer on the row reads its own tooltip.
-            commands
-                .entity(container)
-                .try_insert((HeadRow(bar), Hovered::default()))
-                .add_child(track);
-        }
-        commands.entity(header).add_child(container);
-    }
-    commands.entity(root).add_child(header);
-    for index in 0..8 {
-        let slot = commands
-            .spawn((
-                Slot(index),
-                crate::bevy_shell::ui::window_layout::ContentMenu,
-                Hovered::default(),
-                sheet::styled(
-                    "skills.slot",
-                    Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        display: Display::None,
-                        ..default()
-                    },
-                ),
-            ))
-            .id();
-        let line = row_line(&mut commands);
-        let label = commands
-            .spawn((Label(index), source::text("", font.clone())))
-            .id();
-        let value = commands
-            .spawn((Value(index), source::text("", font.clone())))
-            .id();
-        let (track, fill) = progress(&mut commands);
-        let icon = commands
-            .spawn((
-                SkillIcon(index),
-                ImageNode::default(),
-                sheet::styled(
-                    "skills.icon",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(-15.),
-                        top: px(-3.),
-                        ..default()
-                    },
-                ),
-                Pickable::IGNORE,
-            ))
-            .id();
-        commands
-            .entity(track)
-            .try_insert(Track(index))
-            .add_child(icon);
-        commands.entity(fill).try_insert(Fill(index));
-        populate_line(&mut commands, line, label, value);
-        commands.entity(slot).add_children(&[line, track]);
-        commands.entity(root).add_child(slot);
-    }
-    commands.entity(regions.skills).add_child(root);
+    commands
+        .entity(track)
+        .try_insert(Track(index))
+        .add_child(icon);
+    commands.entity(fill).try_insert(Fill(index));
+    built.put(commands, "bar", &[track]);
+    built.root
 }
 #[derive(Component)]
 struct SkillColumn;
@@ -700,7 +686,7 @@ fn resources(
     owner: NonSend<HostOwner>,
     #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
     mut last: Local<Option<ShownResources>>,
-    mut rows: Query<(&ResourceRow, &mut Node)>,
+    mut rows: Query<(Ref<ResourceRow>, &mut Node)>,
     mut values: Query<(&ResourceValue, &mut Text, &mut TextColor)>,
     mut fills: Query<(&mut Node, Has<StaminaFill>), IsFill>,
     mut stamina_tint: Query<&mut BackgroundColor, With<StaminaFill>>,
@@ -723,6 +709,10 @@ fn resources(
     };
     #[cfg(not(feature = "live-ui"))]
     let (known, offline) = live();
+    // The rows of an edited layout are empty.
+    if rows.iter().any(|(row, _)| row.is_added()) {
+        *last = None;
+    }
     let next: [Option<i64>; 10] =
         std::array::from_fn(|index| known.get(index).copied().unwrap_or(offline));
     let alerts = play.link.skill_resource_alerts();

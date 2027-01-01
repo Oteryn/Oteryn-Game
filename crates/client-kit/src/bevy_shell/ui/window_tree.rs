@@ -15,13 +15,16 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::LazyLock,
 };
+mod plans;
 #[cfg(test)]
 mod tests;
+pub use plans::*;
 
 /// The most parts of one window.
 const MAX_PARTS: usize = 512;
 
-/// What the code of a window offers to its tree. Every name must be used.
+/// What the code of a window offers to its tree. Every name must be used. The template of a
+/// repeated row is a plan of its own, and the code builds its tree once for each row.
 pub struct Plan {
     pub id: &'static str,
     /// What a button can do.
@@ -29,26 +32,6 @@ pub struct Plan {
     /// The parts that the code fills or changes; each stands in the tree once.
     pub slots: &'static [&'static str],
 }
-pub static MANAGE_SHORTCUTS: Plan = Plan {
-    id: "manage_shortcuts",
-    actions: &["show", "hide", "up", "down", "reset", "close"],
-    slots: &["available", "displayed"],
-};
-pub static SATELLITE_MAP: Plan = Plan {
-    id: "satellite_map",
-    actions: &["close", "zoom_in", "zoom_out", "floor_up", "floor_down"],
-    slots: &["title", "map"],
-};
-/// The upper part of the right side bar. It is built once, so an edit shows after a restart.
-pub static SIDE_PANEL: Plan = Plan {
-    id: "side_panel",
-    actions: &[],
-    slots: &["minimap", "vitals", "equipment", "toolbar"],
-};
-fn plans() -> [&'static Plan; 3] {
-    [&MANAGE_SHORTCUTS, &SATELLITE_MAP, &SIDE_PANEL]
-}
-
 #[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
@@ -58,6 +41,8 @@ enum Kind {
     Label,
     Button,
     Picture,
+    /// No node of its own: the code puts the nodes that it builds itself here (`Built::put`).
+    Place,
 }
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -128,6 +113,8 @@ pub struct Item {
     /// A text of the language catalogue. `pl` is the Polish text of one that is not in it.
     text: Option<String>,
     pl: Option<String>,
+    /// The small letters of a label.
+    small: bool,
     /// A key of the fixed art slots.
     art: Option<String>,
     frame: Option<Skin>,
@@ -153,6 +140,18 @@ type Trees = BTreeMap<String, Item>;
 impl Item {
     fn check(&self) -> Result<(), &'static str> {
         let button = self.kind == Kind::Button;
+        if self.kind == Kind::Place {
+            let bare = Self {
+                kind: Kind::Place,
+                slot: self.slot.clone(),
+                ..Self::default()
+            };
+            return if self.slot.is_some() && *self == bare {
+                Ok(())
+            } else {
+                Err("a place has a slot and nothing else")
+            };
+        }
         if !self.children.is_empty() && matches!(self.kind, Kind::Label | Kind::Picture) {
             return Err("a label or a picture holds no parts");
         }
@@ -174,6 +173,9 @@ impl Item {
             && localization::known(text).is_none()
         {
             return Err("the text is not in the language catalogue and has no `pl`");
+        }
+        if self.small && self.kind != Kind::Label {
+            return Err("only a label has small letters");
         }
         if self.pl.is_some() && self.text.is_none() {
             return Err("`pl` without a text");
@@ -274,6 +276,9 @@ impl Item {
 
 impl Plan {
     fn check(&self, tree: &Item) -> Result<(), String> {
+        if tree.kind == Kind::Place {
+            return Err("a window is no place".into());
+        }
         let mut actions = BTreeSet::new();
         let mut slots = BTreeSet::new();
         let mut parts = 0;
@@ -320,27 +325,38 @@ impl Plan {
     }
 }
 
+/// The number of the edits of several trees that are built together.
+pub fn edits(live: Option<&Live>, plans: &[&Plan]) -> u64 {
+    plans.iter().map(|plan| plan.tree(live).0).sum()
+}
+
+/// The trees of a file. A window that it leaves out, such as one that is newer than the
+/// player's file, is the compiled one.
 pub(super) fn read(raw: &str) -> Result<Trees, String> {
-    let trees: Trees = serde_json::from_str(raw).map_err(|error| error.to_string())?;
-    if let Some(id) = trees
-        .keys()
-        .find(|id| plans().iter().all(|plan| plan.id != id.as_str()))
-    {
-        return Err(format!("{id}: there is no such window"));
+    let mut trees = read_given(raw)?;
+    for (id, tree) in COMPILED.iter() {
+        if !trees.contains_key(id) {
+            trees.insert(id.clone(), tree.clone());
+        }
     }
-    for plan in plans() {
-        trees
-            .get(plan.id)
-            .ok_or_else(|| "the window is missing".to_owned())
-            .and_then(|tree| plan.check(tree))
-            .map_err(|error| format!("{}: {error}", plan.id))?;
+    Ok(trees)
+}
+fn read_given(raw: &str) -> Result<Trees, String> {
+    let trees: Trees = serde_json::from_str(raw).map_err(|error| error.to_string())?;
+    for (id, tree) in &trees {
+        plans::ALL
+            .iter()
+            .find(|plan| plan.id == id)
+            .ok_or_else(|| "there is no such window".to_owned())
+            .and_then(|plan| plan.check(tree))
+            .map_err(|error| format!("{id}: {error}"))?;
     }
     Ok(trees)
 }
 
-/// The checked-in trees. A test proves that they are valid.
+/// The checked-in trees. A test proves that they are valid and that none is missing.
 static COMPILED: LazyLock<Trees> =
-    LazyLock::new(|| read(Section::Windows.compiled()).unwrap_or_default());
+    LazyLock::new(|| read_given(Section::Windows.compiled()).unwrap_or_default());
 
 /// The edited trees of a `live-ui` build, each with the number of its edit. Other builds have none.
 #[derive(Resource, Default)]
@@ -399,6 +415,10 @@ pub struct Built<'a> {
     slots: BTreeMap<&'a str, Slot>,
     /// Every button with the name of its action.
     pub buttons: Vec<(Entity, &'a str)>,
+    /// Every label, with or without a slot.
+    pub labels: Vec<Entity>,
+    /// What `fill` hung in the node of the code, apart from nodes of a `place`.
+    pub outer: Vec<Entity>,
 }
 impl Built<'_> {
     /// A slot of the window's plan; a checked tree has each of them.
@@ -409,14 +429,51 @@ impl Built<'_> {
             index: 0,
         })
     }
+
+    /// Hangs nodes of the window's own code at a `place` of the tree, in this order. Call it once
+    /// for each place; without nodes the place stays empty.
+    pub fn put(&self, commands: &mut Commands, name: &str, nodes: &[Entity]) {
+        let Some(Slot { entity, parent, .. }) = self.slots.get(name).copied() else {
+            return;
+        };
+        let mut nodes = nodes.to_vec();
+        commands.queue(move |world: &mut World| {
+            nodes.retain(|node| world.get_entity(*node).is_ok());
+            for node in &nodes {
+                // A part that was built under the same parent would shift the index.
+                if let Ok(mut node) = world.get_entity_mut(*node) {
+                    node.remove::<ChildOf>();
+                }
+            }
+            let index = world
+                .get::<Children>(parent)
+                .and_then(|children| children.iter().position(|child| child == entity));
+            if let Some(index) = index
+                && let Ok(mut parent) = world.get_entity_mut(parent)
+            {
+                parent.insert_children(index, &nodes);
+            }
+            if let Ok(place) = world.get_entity_mut(entity) {
+                place.despawn();
+            }
+        });
+    }
+}
+
+impl Built<'_> {
+    fn new(root: Entity) -> Self {
+        Self {
+            root,
+            slots: BTreeMap::new(),
+            buttons: Vec::new(),
+            labels: Vec::new(),
+            outer: Vec::new(),
+        }
+    }
 }
 
 pub fn build<'a>(commands: &mut Commands, skins: &Skins, tree: &'a Item) -> Built<'a> {
-    let mut built = Built {
-        root: Entity::PLACEHOLDER,
-        slots: BTreeMap::new(),
-        buttons: Vec::new(),
-    };
+    let mut built = Built::new(Entity::PLACEHOLDER);
     built.root = part(commands, skins, tree, &mut built);
     if let Some(name) = tree.slot.as_deref() {
         let slot = Slot {
@@ -426,6 +483,14 @@ pub fn build<'a>(commands: &mut Commands, skins: &Skins, tree: &'a Item) -> Buil
         };
         built.slots.insert(name, slot);
     }
+    built
+}
+
+/// Builds the parts of a tree in a node that the code has already, such as the body of a docked
+/// widget. Of the tree's own fields only `children` counts.
+pub fn fill<'a>(commands: &mut Commands, skins: &Skins, tree: &'a Item, root: Entity) -> Built<'a> {
+    let mut built = Built::new(root);
+    built.outer = inside(commands, skins, tree, root, &mut built);
     built
 }
 
@@ -444,10 +509,26 @@ fn part<'a>(
             let size = item.picture_size().unwrap_or_default();
             art::spawn(commands, &skins.font, key, art::fallback(key), size)
         }
+        Kind::Place => commands.spawn_empty().id(),
     };
     if let Some(action) = item.action.as_deref() {
         built.buttons.push((entity, action));
     }
+    if item.kind == Kind::Label {
+        built.labels.push(entity);
+    }
+    inside(commands, skins, item, entity, built);
+    entity
+}
+
+fn inside<'a>(
+    commands: &mut Commands,
+    skins: &Skins,
+    item: &'a Item,
+    entity: Entity,
+    built: &mut Built<'a>,
+) -> Vec<Entity> {
+    let mut nodes = Vec::with_capacity(item.children.len());
     for (index, child) in item.children.iter().enumerate() {
         let inner = part(commands, skins, child, built);
         commands.entity(entity).add_child(inner);
@@ -459,8 +540,11 @@ fn part<'a>(
             };
             built.slots.insert(name, slot);
         }
+        if child.kind != Kind::Place {
+            nodes.push(inner);
+        }
     }
-    entity
+    nodes
 }
 
 fn space(commands: &mut Commands, skins: &Skins, item: &Item) -> Entity {
@@ -491,7 +575,7 @@ fn space(commands: &mut Commands, skins: &Skins, item: &Item) -> Entity {
 }
 
 fn label(commands: &mut Commands, skins: &Skins, item: &Item) -> Entity {
-    let font = source::font(skins.font.clone(), false);
+    let font = source::font(skins.font.clone(), item.small);
     let mut label = commands.spawn((source::text(item.words(), font), item.node()));
     if let Some(name) = &item.name {
         label.try_insert((
@@ -508,7 +592,12 @@ fn button(commands: &mut Commands, skins: &Skins, item: &Item) -> Entity {
         .spawn(source::button_width(skins.buttons.clone(), width))
         .id();
     if let Some(name) = &item.name {
-        commands.entity(entity).try_insert(Name::new(name.clone()));
+        let rule = name.clone();
+        commands
+            .entity(entity)
+            .try_insert((Name::new(name.clone()), sheet::Styled))
+            .entry::<Node>()
+            .and_modify(move |mut node| *node = sheet::layout(&rule, node.clone()));
     }
     if item.text.is_some() {
         let caption = commands

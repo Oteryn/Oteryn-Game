@@ -1,6 +1,5 @@
 //! Incoming grants use server consent handles and outgoing grants use contact entries.
 use super::*;
-use crate::bevy_shell::ui::sheet;
 
 #[derive(Component)]
 pub struct Section;
@@ -32,24 +31,6 @@ impl Action {
     }
 }
 
-pub fn setup(mut commands: Commands, list: Query<Entity, With<List>>) {
-    let Ok(list) = list.single() else { return };
-    let section = commands
-        .spawn((
-            Section,
-            sheet::styled(
-                "vip.consent",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands.entity(list).add_child(section);
-}
-
 #[derive(PartialEq, Eq)]
 pub struct Projection {
     generation: u64,
@@ -63,12 +44,16 @@ pub fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
-    sections: Query<Entity, With<Section>>,
+    sections: Query<(Entity, Ref<Section>)>,
     mut old: Local<Option<Projection>>,
 ) {
-    let Ok(section) = sections.single() else {
+    let Ok((section, fresh)) = sections.single() else {
         return;
     };
+    // The section of an edited layout is empty.
+    if fresh.is_added() {
+        *old = None;
+    }
     let next = owner.play.as_ref().and_then(|play| {
         let panel = play.link.vip_panel();
         if !panel.selected {
