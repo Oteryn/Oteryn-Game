@@ -3082,6 +3082,7 @@ fn scenario_case(
                     | "qengine-rewards-l6-citizen-rook-story"
                     | "qengine-rewards-l7-assassin-story"
                     | "qengine-rewards-l7-druid-story"
+                    | "qengine-rewards-l7-knight-story"
                     | "qengine-rewards-quest-slice-bloody-tusks"
             )
             || name.starts_with("engoutfit-source")

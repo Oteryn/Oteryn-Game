@@ -58,10 +58,42 @@ const VAT_APPROACH: Position = Position {
     floor: -8,
 };
 
+const SUGAR: Position = Position {
+    x: 32596,
+    ..VAT_APPROACH
+};
+const SUGAR_APPROACH: Position = Position {
+    x: SUGAR.x - 1,
+    ..SUGAR
+};
+const FOUNTAIN: Position = Position {
+    x: 32565,
+    y: 31574,
+    floor: -8,
+};
+const FOUNTAIN_APPROACH: Position = Position {
+    x: FOUNTAIN.x + 1,
+    ..FOUNTAIN
+};
+
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    super::qc_pinned_world::crop(native, START, &[CELLAR, HUNT, MOULD, VAT_APPROACH])
+    super::qc_pinned_world::crop(
+        native,
+        START,
+        &[
+            CELLAR,
+            HUNT,
+            MOULD,
+            MOULD_APPROACH,
+            VAT_APPROACH,
+            SUGAR,
+            SUGAR_APPROACH,
+            FOUNTAIN,
+            FOUNTAIN_APPROACH,
+        ],
+    )
 }
 
 fn tile(pos: Position) -> TilePos {
@@ -438,16 +470,6 @@ pub(super) async fn exercise(
         y: 31570,
         ..VAT_APPROACH
     };
-    let sugar = Position {
-        x: 32596,
-        y: 31569,
-        floor: -8,
-    };
-    let fountain = Position {
-        x: 32565,
-        y: 31574,
-        floor: -8,
-    };
     let bucket = "oteryn:item.tibia.i2873";
     let sugar_item = "oteryn:item.tibia.i12275";
     let state = || async {
@@ -466,9 +488,9 @@ pub(super) async fn exercise(
         state().await?.0.batch.phase,
         Phase::Interrupted(Supply::Sugar)
     );
-    arrive(owner, admitted, tile(Position { x: 32595, ..sugar })).await?;
+    arrive(owner, admitted, tile(SUGAR_APPROACH)).await?;
     for first in [true, false] {
-        let pile = object_target(owner, tile(sugar), 1)?;
+        let pile = object_target(owner, tile(SUGAR), 1)?;
         let command = admitted.continuity.next_command_id;
         let result = super::questpc8_authored_programmes_fixtures::use_target(
             owner, admitted, command, &pile,
@@ -489,7 +511,7 @@ pub(super) async fn exercise(
         owner,
         fence.item_fence(),
         &oteryn_gameplay_quests::quest::world_callbacks::Offering {
-            position: Position { x: 32595, ..sugar },
+            position: SUGAR_APPROACH,
             item: bucket.into(),
             count: 1,
         },
@@ -497,17 +519,9 @@ pub(super) async fn exercise(
         true,
     )
     .await?;
-    arrive(
-        owner,
-        admitted,
-        tile(Position {
-            x: 32566,
-            ..fountain
-        }),
-    )
-    .await?;
+    arrive(owner, admitted, tile(FOUNTAIN_APPROACH)).await?;
     assert_eq!(
-        use_supply(owner, admitted, bucket, fountain, 1).await?,
+        use_supply(owner, admitted, bucket, FOUNTAIN, 1).await?,
         UseDisposition::Committed
     );
     arrive(owner, admitted, tile(VAT_APPROACH)).await?;

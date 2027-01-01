@@ -3032,9 +3032,23 @@ pub(super) async fn exercise(
             None
         };
         let before = counts(h).await?;
-        let (result, catalogues, command) =
+        let (result, catalogues, command) = if callback.key == "oteryn:quest-reward/l7-knight-helmet-start" {
+            // Gregor selects the task offer from the in-memory Premium projection.
+            owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            super::qengine_rewards_fixtures::wire_conversation(
+                owner, admitted, npc, callback, true, vec!["hi", "outfit", "task", "yes", "yes"],
+            )
+            .await?
+        } else {
             super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, true)
-                .await?;
+                .await?
+        };
         assert_eq!(result, NpcIntentDisposition::Ok, "hand-in {}", callback.key);
         let after = counts(h).await?;
         assert_eq!(

@@ -17,7 +17,9 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
     encode_item_use_intent,
 };
-use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection, encode_step_intent,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -151,6 +153,24 @@ fn placements(content: &Path) -> TestResult<NpcPlacementTable> {
     Ok(NpcPlacementTable { npcs })
 }
 
+// Arrange travel to a walkable neighbour. The action itself still targets the
+// authored placement, even where a wall blocks one side.
+fn approach(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    target: Position,
+) -> TestResult<Position> {
+    let Position { x, y, floor } = target;
+    [
+        position(x, y - 1, floor),
+        position(x + 1, y, floor),
+        position(x, y + 1, floor),
+        position(x - 1, y, floor),
+    ]
+    .into_iter()
+    .find(|&cell| super::classic_quest_native_fixtures::walkable(owner, cell))
+    .ok_or_else(|| format!("no walkable neighbour for {target:?}").into())
+}
+
 pub(super) async fn relocate(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: &AdmittedSession,
@@ -177,7 +197,7 @@ pub(super) async fn relocate(
         false,
         &doors,
     )
-    .map_err(debug)?;
+    .map_err(|error| format!("Explorer approach {at:?}: {error:?}"))?;
     runtime.commit_source_step(proof).map_err(debug)?;
     Ok(())
 }
@@ -309,7 +329,8 @@ fn map_object(
             y: at.y,
             floor: at.floor,
         },
-        if at == MUSIC {
+        // The native orc-powder chest and ice music selectors both use ordinal 2.
+        if at == MUSIC || at == POWDER {
             2
         } else if at == SOUTH || at == NORTH {
             0
@@ -517,7 +538,12 @@ async fn state(
     if let Some((name, expected)) = mission {
         assert_eq!(value(name), expected, "{name} at course phase {phase}");
     }
-    assert_eq!(value("calassa_quest"), i64::from(phase == 20));
+    // The field course remains at 20 while the separate Calassa mission advances.
+    let calassa = match mission {
+        Some(("the_astral_portals", 56)) => 3,
+        _ => i64::from(phase == 20),
+    };
+    assert_eq!(value("calassa_quest"), calassa);
     let items: Vec<(String, i64)> = sqlx::query_as(
         "SELECT i.definition_production_key,sum(i.quantity)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 GROUP BY 1"
     ).bind(id(41).as_slice()).bind(id(42).as_slice()).fetch_all(&h.pool).await?;
@@ -809,7 +835,19 @@ pub(super) async fn exercise(
     session.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             &offered,
-            &[3, 4, 6, 11, 12, 13, 15, 16, 17, 18],
+            &[
+                3,
+                4,
+                6,
+                11,
+                12,
+                13,
+                15,
+                16,
+                17,
+                18,
+                CAPABILITY_DIAGONAL_MOVEMENT_V1,
+            ],
         )
         .ok_or("Explorer route capabilities")?;
 
@@ -1120,10 +1158,13 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     state(h, 14, Some((plant, 20)), &[4872]).await?;
+    // The topic keyword can receive an ordinary reply. It is the confirmation
+    // that must refuse a premature or already completed assignment.
     assert_eq!(
-        talk(owner, session, angus, "lizard urn").await?,
+        conversation(owner, session, angus, &["hi", "lizard urn", "yes"]).await?,
         NpcIntentDisposition::Rejected
     );
+    state(h, 14, Some((urn, 0)), &[4872]).await?;
     for (target, stage) in [(CAULDRON, 23), (ROSE, 26)] {
         assert_eq!(
             talk(owner, session, angus, "plant collection").await?,
@@ -1162,9 +1203,10 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     assert_eq!(
-        talk(owner, session, angus, "elven poetry").await?,
+        conversation(owner, session, angus, &["hi", "elven poetry", "yes"]).await?,
         NpcIntentDisposition::Rejected
     );
+    state(h, 17, Some((poetry, 0)), &[4872]).await?;
     for name in ["orc powder", "bonelord secrets"] {
         assert_eq!(
             conversation(owner, session, angus, &["hi", name, "yes"]).await?,
@@ -1189,7 +1231,8 @@ pub(super) async fn exercise(
         .await?;
         assert_eq!(
             map_use(owner, session, target).await?,
-            UseDisposition::Committed
+            UseDisposition::Committed,
+            "{name} at {target:?}"
         );
         relocate(owner, session, angus_side).await?;
         assert_eq!(
@@ -1230,7 +1273,7 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     assert_eq!(
-        talk(owner, session, angus, "elven book").await?,
+        conversation(owner, session, angus, &["hi", "elven book", "yes"]).await?,
         NpcIntentDisposition::Rejected
     );
     state(h, 20, Some((poetry, 38)), &[4872]).await?;
@@ -1315,9 +1358,11 @@ pub(super) async fn exercise(
     let flask = index
         .definition_ref("Item", "oteryn:item.tibia.i4852", "definition-r1")
         .ok_or("container")?;
-    let ghost = index
-        .definition_ref("Item", "oteryn:item.tibia.i4094", "definition-r1")
-        .ok_or("remains")?;
+    let corpse: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_corpse_source_races WHERE race_key='oteryn:creature.ghost'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(NonZeroU64::MIN),
         use_with: None,
@@ -1325,15 +1370,42 @@ pub(super) async fn exercise(
         use_with_position: None,
     })
     .map_err(debug)?;
-    for age in [0_i64, 10_000] {
-        // Move the fixture mint clock, keeping the native corpse and death provenance intact.
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        let rows=sqlx::query("UPDATE game_item_mint_receipts m SET materialized_at=floor(extract(epoch FROM statement_timestamp())*1000)::bigint-$1 FROM game_corpse_source_races r WHERE m.item_instance_id=r.item_instance_id AND r.mint_transaction_id=m.transaction_id AND r.race_key='oteryn:creature.ghost'").bind(age).execute(&mut *tx).await?;
-        assert_eq!(rows.rows_affected(), 1);
-        tx.commit().await?;
+    // A freshly killed ghost is 5993. Only the first scheduled decay makes
+    // it a 4094 ectoplasm target. Advance both clocks as in srx2_scavenge.
+    for (age, key) in [
+        (0_i64, "oteryn:item.tibia.i5993"),
+        (10_000, "oteryn:item.tibia.i4094"),
+    ] {
+        if age > 0 {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            let rows = sqlx::query("UPDATE game_item_mint_receipts SET materialized_at=materialized_at-$2 WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(&corpse).bind(age).execute(&mut *tx).await?;
+            assert_eq!(rows.rows_affected(), 1);
+            let deadlines = sqlx::query("UPDATE game_spell_field_temporal_schedules SET expires_at_unix_ms=expires_at_unix_ms-$2 WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(&corpse).bind(age).execute(&mut *tx).await?;
+            assert_eq!(deadlines.rows_affected(), 4);
+            tx.commit().await?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .next_item_deadline_pass_us = 0;
+            owner.drain_source_item_deadlines().await;
+        }
+        let current: String = sqlx::query_scalar(
+            "SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(&corpse)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(current, key);
+        let ghost = index
+            .definition_ref("Item", key, "definition-r1")
+            .ok_or("remains")?;
         allow_next_action(owner)?;
         let cmd = session.continuity.next_command_id;
         let (next, result, actual) = super::rust_lottery_fixtures::exchange(
@@ -1407,7 +1479,9 @@ pub(super) async fn exercise(
         map_use(owner, session, LOGBOOK).await?,
         UseDisposition::Committed
     );
-    speak!(berenice, position(32359, 32811, -7), "calassa", "yes");
+    // The tiles north of Berenice and Lurik carry a counter and a wall.
+    // Approach from the open floor immediately east of each NPC.
+    speak!(berenice, position(32360, 32812, -7), "calassa", "yes");
     // Ice Islands is an external prerequisite. Nothing in the Society line is seeded.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h,
@@ -1423,16 +1497,16 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(session.game_session_id, false)
         .await;
-    let north_base = position(32318, 31133, -7);
+    let north_base = position(32319, 31134, -7);
     speak!(lurik, north_base, "mission", "yes");
-    relocate(owner, session, position(32321, 31454, -9)).await?;
+    relocate(owner, session, approach(owner, DRAGON)?).await?;
     assert_eq!(
         map_use(owner, session, DRAGON).await?,
         UseDisposition::Committed
     );
     speak!(lurik, north_base, "mission");
     speak!(lurik, north_base, "mission");
-    relocate(owner, session, position(32079, 31217, -7)).await?;
+    relocate(owner, session, approach(owner, MUSIC)?).await?;
     tool_use(owner, session, 7242, Some(MUSIC)).await?;
     speak!(lurik, north_base, "mission");
     speak!(lurik, north_base, "mission", "yes");
@@ -1441,8 +1515,14 @@ pub(super) async fn exercise(
         super::m39_bone_journey_fixtures::stage(h, &trench).await?,
         Some(1)
     );
-    relocate(owner, session, position(32358, 31394, -12)).await?;
-    step(owner, session, StepDirection::North, TRENCH).await?;
+    // The bare ice southeast of the frozen human is the approach to the step trigger.
+    relocate(
+        owner,
+        session,
+        position(TRENCH.x + 1, TRENCH.y + 1, TRENCH.floor),
+    )
+    .await?;
+    step(owner, session, StepDirection::NorthWest, TRENCH).await?;
     assert_eq!(
         super::m39_bone_journey_fixtures::stage(h, &trench).await?,
         Some(2)

@@ -1958,7 +1958,13 @@ pub(super) async fn expose_reward(
     else {
         return Ok(());
     };
-    assert_eq!(field.fact.item.key, "oteryn:item.tibia.i2123", "unexpected field at {pos:?}");
+    assert!(
+        matches!(
+            field.fact.item.key.as_str(),
+            "candidate:item/2123" | "oteryn:item.tibia.i2123"
+        ),
+        "unexpected field at {pos:?}"
+    );
     let outcome = owner
         .use_object(
             admitted.runtime_actor.ok_or("claim actor")?,

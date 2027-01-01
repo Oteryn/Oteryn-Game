@@ -175,7 +175,9 @@ pub(super) async fn exercise(
             }
             4 => {
                 super::uneasy_route::supply(owner, a, "oteryn:item.tibia.i2948", 9813).await?;
-                visit(owner, a, 33298, 31388, 7).await?;
+                // Foul Spirits requires standing on the blood spot (2696),
+                // one tile north of the impassable dry solstice tree (9996).
+                visit(owner, a, 33298, 31387, 7).await?;
                 play(owner, a).await?;
                 assert_eq!(stage(h, TASK).await?, Some(6));
                 assert_eq!(carried(h, 2948).await?, 1);
@@ -183,24 +185,55 @@ pub(super) async fn exercise(
             }
             _ => return Err("unhandled assignment".into()),
         }
-        let mut last = id + 600;
-        let report = if task <= 2 { "yes" } else { "task" };
-        for text in ["hi", "task", "yes"]
-            .into_iter()
-            .take(if task <= 2 { 3 } else { 2 })
+        // A repeated report is a duplicate wire command. Calling the NPC owner
+        // directly would evaluate the dialogue again after the topic has closed.
         {
-            last += 1;
-            assert_eq!(talk(owner, a, npc, last, text).await?, Accepted);
+            use oteryn_protocol_oteryn::npc_service as wire;
+            let words: &[&str] = if task <= 2 {
+                &["hi", "task", "yes"]
+            } else {
+                &["hi", "task"]
+            };
+            let _clock = owner.freeze_owner_clock_for_test();
+            let clock = &owner.states.test_owner_time;
+            super::super::admitted_wire_fixtures::drive(owner, a, async |peer| {
+                for (i, text) in words.iter().enumerate() {
+                    clock.fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
+                    let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+                        npc_actor: npc,
+                        text: (*text).into(),
+                    })
+                    .map_err(debug)?;
+                    let command = peer.next;
+                    let kind = wire::COMMAND_TYPE_NPC_TALK_INTENT;
+                    let result = peer.send(command, kind, &payload).await?;
+                    assert_eq!(wire::decode_npc_intent_result(&result), Ok(Accepted));
+                    if i + 1 == words.len() {
+                        assert_eq!(peer.send(command, kind, &payload).await?, result);
+                        assert_eq!(peer.next, command + 1);
+                    }
+                }
+                Ok(())
+            })
+            .await?;
+            // Keep the following direct talks ahead of the last wire frame.
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(
+                    2 * u64::try_from(words.len())?,
+                ))
+                .ok_or("report clock")?;
         }
         assert_eq!(stage(h, TASK).await?, Some(0));
         let saved = stage(h, LAST).await?.ok_or("missing cooldown")?;
         let counter = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed";
         assert_eq!(stage(h, counter).await?, Some(task));
         let after = (before.0 + xp, before.1 + gp);
-        assert_eq!(balance(h).await?, after);
-        assert_eq!(talk(owner, a, npc, last, report).await?, Accepted);
-        assert_eq!(stage(h, counter).await?, Some(task));
-        assert_eq!(balance(h).await?, after);
+        assert_eq!(
+            balance(h).await?,
+            after,
+            "report and replay pay exactly once"
+        );
         if task == 2 {
             assert_eq!(carried(h, 10219).await?, 0);
         }

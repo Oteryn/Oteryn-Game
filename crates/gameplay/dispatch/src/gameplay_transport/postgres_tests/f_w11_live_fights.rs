@@ -7,6 +7,7 @@ use super::soul_war_fixtures::current;
 use super::srx3_activity_source_fixture::{
     SourceScene, drive_native_cycle, install_scene, prepare_player,
 };
+use super::srx3_rotten_area_think_fixtures::import_area_charges;
 use super::{ComposedFreshAdmission, TestResult, reset};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, captured_boss_levers,
@@ -79,18 +80,6 @@ fn f_w11_native_boss_fights_award_pinned_experience_and_render_live_handoffs() -
         );
         Ok(())
     })
-}
-
-// These fights start after the area hunts. Keep the actual NPC access and
-// handoff paths, importing only the historical balances like the SRX3 cases.
-async fn import_area_charges(h: &Harness, boss: &str) -> TestResult {
-    let mut prior = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *prior)
-        .await?;
-    super::srx3_rotten_area_think_fixtures::import_balances(&mut prior, boss).await?;
-    prior.commit().await?;
-    Ok(())
 }
 
 async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {

@@ -65,9 +65,9 @@ async fn play(h: &Harness) -> TestResult {
         y: sailor.y,
         floor: sailor.floor,
     };
-    let route = service["routes"]
-        .as_array()
-        .ok_or("routes")?
+    let routes = service["routes"].as_array().ok_or("routes")?;
+    let service_key = service["service"].as_str().ok_or("travel service")?;
+    let route = routes
         .iter()
         .find(|r| r["key"] == "camp")
         .ok_or("Raider Camp")?;
@@ -315,10 +315,30 @@ async fn play(h: &Harness) -> TestResult {
     travel(owner, admitted, start).await?;
     Box::pin(trials::journey_with(owner, admitted, h, [sven, dankwart])).await?;
     travel(owner, admitted, beside).await?;
+    // The fishing journey loads only the camp landing. Buddel's diversion is
+    // tested separately. Choose a real, undiverted receipt before booking.
+    let mut confirmation = None;
+    for command in 906..906 + 1024 {
+        let occurrence = crate::gameplay_transport::npc_trade_command::derived(
+            b"oteryn:npc-travel:v1:0",
+            admitted.game_session_id,
+            command,
+        );
+        if h.root
+            .ferry_diversion(fence.character_id, occurrence, service_key, routes.len())
+            .await
+            .map_err(debug)?
+            .is_none()
+        {
+            confirmation = Some(command);
+            break;
+        }
+    }
+    let confirmation = confirmation.ok_or("no direct passage to Raider Camp")?;
     talk(owner, admitted, buddel, 904, "hi").await?;
     let quote = talk(owner, admitted, buddel, 905, "camp").await?.join(" ");
     assert!(quote.contains(&format!("{fare} gold")), "{quote}");
-    talk(owner, admitted, buddel, 906, "yes").await?;
+    talk(owner, admitted, buddel, confirmation, "yes").await?;
     let arrived = owner
         .runtime
         .lock()
@@ -329,7 +349,7 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(arrived, world::local(camp));
     let receipt: (i64, bool) = sqlx::query_as(
         "SELECT fare_gold_units, arrived_at IS NOT NULL FROM game_newhaven_travel_receipts WHERE route=$1"
-    ).bind(format!("{}/camp", service["service"].as_str().ok_or("travel service")?))
+    ).bind(format!("{service_key}/camp"))
     .fetch_one(&h.pool).await?;
     assert_eq!(receipt, (fare, true));
     travel(owner, admitted, document.start).await?;
