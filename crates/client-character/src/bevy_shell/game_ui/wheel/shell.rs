@@ -116,7 +116,7 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
         skins.font.clone(),
     );
     let row = |commands: &mut Commands, name: &'static str, height: f32| {
-        let row = group(
+        group(
             commands,
             panel,
             sheet::styled(
@@ -129,8 +129,7 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
                     ..default()
                 },
             ),
-        );
-        row
+        )
     };
     let tabs = row(commands, "wheel.tabs", TABS);
     // A window made smaller by the player scrolls its main area.
