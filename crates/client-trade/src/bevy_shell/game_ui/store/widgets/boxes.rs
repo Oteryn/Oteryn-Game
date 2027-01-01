@@ -7,6 +7,7 @@ use super::super::{
     offers,
 };
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ValueChange;
 use std::sync::Arc;
 
@@ -40,17 +41,20 @@ fn window(
     // The shade covers the frame of the Store too, whose padding holds `root`.
     let shade = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(-16.),
-                right: px(-16.),
-                top: px(-29.),
-                bottom: px(-16.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0., 0., 0., 0.4)),
+            sheet::styled(
+                "store.box.shade",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(-16.),
+                    right: px(-16.),
+                    top: px(-29.),
+                    bottom: px(-16.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("store.box.shade"),
             ZIndex(20),
             ChildOf(root),
         ))
@@ -58,31 +62,29 @@ fn window(
     let frame = commands
         .spawn((
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(width),
-                max_width: percent(96.),
-                max_height: percent(96.),
-                padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(10.),
-                    right: px(10.),
+            sheet::styled(
+                "store.box",
+                Node {
+                    width: px(width),
+                    max_width: percent(96.),
+                    max_height: percent(96.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            ),
             ChildOf(shade),
         ))
         .id();
     source::dialog_caption(commands, frame, title, skin.font.clone());
     let body = commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
+            sheet::styled(
+                "store.box.body",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(frame),
         ))
         .id();

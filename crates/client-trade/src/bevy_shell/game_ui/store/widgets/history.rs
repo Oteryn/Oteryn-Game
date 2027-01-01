@@ -2,6 +2,7 @@
 //! coin ledger.
 use super::super::offers;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 struct Row {
     date: u64,
@@ -262,13 +263,15 @@ fn entry(
 ) -> Entity {
     let row = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(if fill == HEADER { 16. } else { 15. }),
-                padding: UiRect::right(px(5.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "store.history.row",
+                Node {
+                    width: percent(100.),
+                    min_height: px(if fill == HEADER { 16. } else { 15. }),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BackgroundColor(fill),
             ChildOf(parent),
         ))
@@ -276,25 +279,29 @@ fn entry(
     for (index, text) in texts.into_iter().enumerate() {
         let entity = label(commands, skin, row, text);
         let node = match index {
-            0 => Node {
-                width: px(150.),
-                padding: UiRect::new(px(2.), px(5.), px(0.), px(0.)),
-                flex_shrink: 0.,
-                ..default()
-            },
-            1 => Node {
-                width: px(90.),
-                padding: UiRect::new(px(2.), px(5.), px(0.), px(0.)),
-                flex_shrink: 0.,
-                ..default()
-            },
-            _ => Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                padding: UiRect::left(px(2.)),
-                ..default()
-            },
+            0 => sheet::styled(
+                "store.history.date",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            1 => sheet::styled(
+                "store.history.balance",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            _ => sheet::styled(
+                "store.history.text",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    ..default()
+                },
+            ),
         };
         commands.entity(entity).try_insert(node);
         if index == 1 {
