@@ -365,7 +365,7 @@ impl Live {
 #[cfg(feature = "live-ui")]
 pub(super) fn watch(app: &mut App) {
     use super::live_file;
-    let path = live_file::checked_in("window_tree/windows.json");
+    let path = live_file::source("window_tree/windows.json", FILE);
     let mut live = Live::default();
     // The side panel is built before the first poll. The thread reports an invalid file.
     if let Some(Ok(trees)) = live_file::Reader::new(path.clone(), read).poll() {

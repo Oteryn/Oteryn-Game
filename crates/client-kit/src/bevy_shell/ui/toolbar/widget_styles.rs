@@ -15,7 +15,7 @@ use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
 #[cfg(test)]
 mod tests;
 
-const FILE: &str = include_str!("widget_defaults.json");
+pub(super) const FILE: &str = include_str!("widget_defaults.json");
 pub(super) const MAX_RULES: usize = 4096;
 const MAX_BYTES: usize = 1 << 20;
 
