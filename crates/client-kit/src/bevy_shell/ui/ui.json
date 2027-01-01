@@ -1553,6 +1553,22 @@
       ]},
       {"kind": "place", "slot": "bar"}
     ]
+  },
+  "vip": {"children": [
+    {"kind": "scroll", "name": "vip.list", "slot": "list", "flow": "column", "width": "100%", "children": [
+      {"name": "vip.groups", "slot": "groups", "flow": "column", "width": "100%"},
+      {"name": "vip.consent", "slot": "consent", "flow": "column", "width": "100%"}
+    ]},
+    {"kind": "label", "name": "vip.notice", "slot": "message", "small": true, "width": "100%"}
+  ]},
+  "vip_row": {
+    "name": "vip.entry", "width": "100%", "align": "center", "fixed": true,
+    "children": [
+      {"name": "vip.icon", "slot": "icon", "fixed": true},
+      {"kind": "place", "slot": "icon_text"},
+      {"kind": "label", "name": "vip.name", "slot": "name", "grow": true},
+      {"kind": "place", "slot": "menu"}
+    ]
   }
 },
 

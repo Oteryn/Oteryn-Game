@@ -76,3 +76,15 @@ fn a_trained_skill_keeps_its_line_and_its_bar() -> TestResult {
         "/children",
     )
 }
+#[test]
+fn the_vip_list_stands_over_its_message() -> TestResult {
+    keeps_and_moves(&VIP, "#list #groups #consent #message", "/children")
+}
+#[test]
+fn a_contact_keeps_its_icon_its_name_and_its_menu() -> TestResult {
+    keeps_and_moves(
+        &VIP_ROW,
+        "vip.entry #icon #icon_text #name #menu",
+        "/children",
+    )
+}

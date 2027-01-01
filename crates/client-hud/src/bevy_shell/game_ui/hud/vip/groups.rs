@@ -40,22 +40,6 @@ pub fn current(panel: &oteryn_client_ui::vip::VipPanel, draft: Option<&Draft>) -
         Draft::Rename(expected) => groups.contains(expected),
     })
 }
-pub fn setup(commands: &mut Commands, list: Entity) {
-    let catalog = commands
-        .spawn((
-            Catalog,
-            sheet::styled(
-                "vip.groups",
-                Node {
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands.entity(list).add_child(catalog);
-}
 pub fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

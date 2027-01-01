@@ -1,16 +1,19 @@
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_tree};
 pub(super) fn spawn(
     commands: &mut Commands,
-    skins: &Skins,
+    (skins, tree): (&Skins, &window_tree::Item),
     list: Entity,
     (generation, revision): (u64, u64),
     entry: &Contact,
     group: Option<u8>,
     add_description: bool,
 ) {
-    let row = commands
-        .spawn((
+    let built = window_tree::build(commands, skins, tree);
+    let row = built.root;
+    commands
+        .entity(row)
+        .try_insert((
             Row {
                 group,
                 generation,
@@ -25,19 +28,9 @@ pub(super) fn spawn(
             Hovered::default(),
             TabIndex(0),
             crate::bevy_shell::primary_button::KeyActivated,
-            sheet::styled(
-                "vip.entry",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
         ))
         .observe(input::activate)
-        .observe(row_click)
-        .id();
+        .observe(row_click);
     let glyph = commands
         .spawn((
             VipMetadata {
@@ -83,43 +76,24 @@ pub(super) fn spawn(
             GlobalZIndex(280),
         ));
     }
-    let mut font = source::font(skins.font.clone(), false);
-    font.font_size = bevy::text::FontSize::Px(11.);
-    let name = commands
-        .spawn((
+    commands
+        .entity(built.slot("name").entity)
+        .try_insert((
             VipNameLabel {
                 group,
                 generation,
                 entry: entry.entry,
             },
-            source::text(&entry.name, font),
-            sheet::styled(
-                "vip.name",
-                Node {
-                    flex_grow: 1.,
-                    overflow: Overflow::clip_x(),
-                    ..default()
-                },
-            ),
+            Text::new(&entry.name),
+            TextLayout::linebreak(bevy::text::LineBreak::NoWrap),
         ))
-        .id();
-    commands
-        .entity(name)
-        .try_insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
-    let icon = commands
-        .spawn((
-            presentation::Icon(entry.entry),
-            ImageNode::default(),
-            sheet::styled(
-                "vip.icon",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ),
-            Pickable::IGNORE,
-        ))
-        .id();
+        .entry::<Node>()
+        .and_modify(|mut node| node.overflow = Overflow::clip_x());
+    commands.entity(built.slot("icon").entity).try_insert((
+        presentation::Icon(entry.entry),
+        ImageNode::default(),
+        Pickable::IGNORE,
+    ));
     let context = button(
         commands,
         skins,
@@ -143,8 +117,7 @@ pub(super) fn spawn(
             node.flex_shrink = 0.;
             node.padding = UiRect::all(px(0.));
         });
-    commands
-        .entity(row)
-        .add_children(&[icon, glyph, name, context]);
+    built.put(commands, "icon_text", &[glyph]);
+    built.put(commands, "menu", &[context]);
     commands.entity(list).add_child(row);
 }

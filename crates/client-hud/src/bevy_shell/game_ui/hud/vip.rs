@@ -129,9 +129,10 @@ pub fn install(app: &mut App) {
                 .after(super::super::setup)
                 .after(crate::bevy_shell::ui::setup),
         )
+        .add_systems(Startup, presentation::setup.after(view::setup))
         .add_systems(
-            Startup,
-            (consent::setup, presentation::setup).after(view::setup),
+            PreUpdate,
+            view::follow_layout.run_if(resource_exists::<crate::bevy_shell::ui::window_tree::Live>),
         )
         .add_systems(
             Update,

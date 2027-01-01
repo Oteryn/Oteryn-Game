@@ -1,48 +1,65 @@
 #[path = "contact_row.rs"]
 mod contact_row;
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_tree};
 use bevy::picking::{events::PointerClick, hover::Hovered, pointer::PointerButton};
 use oteryn_session::VipPresenceStatus;
+/// A part of the widget with the edit of the file that it shows.
+#[derive(Component)]
+pub(super) struct Content(u64);
+static LAYOUT: [&window_tree::Plan; 2] = [&window_tree::VIP, &window_tree::VIP_ROW];
+
 pub fn setup(
     mut commands: Commands,
     regions: Res<super::super::super::GameRegions>,
     skins: Res<Skins>,
+    live: Option<Res<window_tree::Live>>,
 ) {
-    // VipWidget.qml: no header row; every action lives in a right-click menu.
-    let list = commands
-        .spawn((
-            List,
-            crate::bevy_shell::ui::window_layout::ContentMenu,
-            ScrollArea,
-            sheet::styled(
-                "vip.list",
-                Node {
-                    width: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .observe(menu::click)
-        .id();
-    groups::setup(&mut commands, list);
-    let message = commands
-        .spawn((
-            Message,
-            source::text("", source::font(skins.font.clone(), true)),
-            sheet::styled(
-                "vip.notice",
-                Node {
-                    width: percent(100.),
-                    ..default()
-                },
-            ),
-        ))
-        .try_insert(TextLayout::default())
-        .id();
-    commands.entity(regions.vip).add_children(&[list, message]);
+    content(&mut commands, &skins, regions.vip, live.as_deref());
+}
+/// Builds the widget again after an edit of its layout. It runs before the systems that fill it.
+pub(super) fn follow_layout(
+    mut commands: Commands,
+    regions: Res<super::super::super::GameRegions>,
+    skins: Res<Skins>,
+    live: Option<Res<window_tree::Live>>,
+    shown: Query<(Entity, &Content)>,
+) {
+    let edit = window_tree::edits(live.as_deref(), &LAYOUT);
+    if shown.iter().all(|(_, content)| content.0 == edit) {
+        return;
+    }
+    for (part, _) in &shown {
+        commands.entity(part).despawn();
+    }
+    content(&mut commands, &skins, regions.vip, live.as_deref());
+}
+// VipWidget.qml: no header row; every action lives in a right-click menu.
+fn content(
+    commands: &mut Commands,
+    skins: &Skins,
+    region: Entity,
+    live: Option<&window_tree::Live>,
+) {
+    let (_, tree) = window_tree::VIP.tree(live);
+    let built = window_tree::fill(commands, skins, tree, region);
+    let edit = window_tree::edits(live, &LAYOUT);
+    for part in &built.outer {
+        commands.entity(*part).try_insert(Content(edit));
+    }
+    commands
+        .entity(built.slot("list").entity)
+        .try_insert((List, crate::bevy_shell::ui::window_layout::ContentMenu))
+        .observe(menu::click);
+    commands
+        .entity(built.slot("groups").entity)
+        .try_insert(groups::Catalog);
+    commands
+        .entity(built.slot("consent").entity)
+        .try_insert(consent::Section);
+    commands
+        .entity(built.slot("message").entity)
+        .try_insert((Message, TextLayout::default()));
 }
 // The retained entry list, action state and labels are independently mutable ECS roles.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -64,6 +81,7 @@ pub fn project(
         (Without<VipNameLabel>, Without<Message>),
     >,
     guard: ModalGuard,
+    live: Option<Res<window_tree::Live>>,
 ) {
     let generation = owner.generation();
     if state.generation != Some(generation) || owner.play.is_none() {
@@ -188,13 +206,14 @@ pub fn project(
             .filter(|(_, role, _, _)| role.description && role.generation == generation)
             .map(|(_, role, _, _)| role.entry)
             .collect();
+        let (_, tree) = window_tree::VIP_ROW.tree(live.as_deref());
         for (entry, group) in projected
             .into_iter()
             .filter(|(entry, group)| !retained.contains(&(entry.entry, *group)))
         {
             contact_row::spawn(
                 &mut commands,
-                &skins,
+                (&skins, tree),
                 list,
                 (generation, panel.revision),
                 entry,

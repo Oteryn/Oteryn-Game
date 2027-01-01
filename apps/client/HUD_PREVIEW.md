@@ -138,6 +138,8 @@ The section `windows` of `ui.json` holds the parts of a window, their order and 
 | `skills` | none | the rows by name with their `.value` and `.bar`; `skills` holds the trained skills | at once |
 | `skills_row` (one trained skill) | none | `label`, `value`, `bar` | at once |
 | `side_panel` (upper part of the right side bar) | none | `minimap`, `vitals`, `equipment`, `toolbar` | after a restart, without a build |
+| `vip` (VIP list) | none | `list` with `groups` and `consent`, `message` | at once |
+| `vip_row` (one contact) | none | `icon`, `icon_text`, `name`, `menu` | at once |
 
 A part is an object. Every field is optional:
 

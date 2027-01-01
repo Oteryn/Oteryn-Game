@@ -8,6 +8,8 @@ pub(super) static ALL: &[&Plan] = &[
     &SIDE_PANEL,
     &SKILLS,
     &SKILLS_ROW,
+    &VIP,
+    &VIP_ROW,
 ];
 
 pub static MANAGE_SHORTCUTS: Plan = Plan {
@@ -66,4 +68,16 @@ pub static SKILLS_ROW: Plan = Plan {
     id: "skills_row",
     actions: &[],
     slots: &["label", "value", "bar"],
+};
+/// The parts of the VIP list in the body of its docked widget.
+pub static VIP: Plan = Plan {
+    id: "vip",
+    actions: &[],
+    slots: &["list", "groups", "consent", "message"],
+};
+/// The template of one contact in the VIP list.
+pub static VIP_ROW: Plan = Plan {
+    id: "vip_row",
+    actions: &[],
+    slots: &["icon", "icon_text", "name", "menu"],
 };

@@ -417,6 +417,8 @@ pub struct Built<'a> {
     pub buttons: Vec<(Entity, &'a str)>,
     /// Every label, with or without a slot.
     pub labels: Vec<Entity>,
+    /// What `fill` hung in the node of the code, apart from nodes of a `place`.
+    pub outer: Vec<Entity>,
 }
 impl Built<'_> {
     /// A slot of the window's plan; a checked tree has each of them.
@@ -465,6 +467,7 @@ impl Built<'_> {
             slots: BTreeMap::new(),
             buttons: Vec::new(),
             labels: Vec::new(),
+            outer: Vec::new(),
         }
     }
 }
@@ -487,7 +490,7 @@ pub fn build<'a>(commands: &mut Commands, skins: &Skins, tree: &'a Item) -> Buil
 /// widget. Of the tree's own fields only `children` counts.
 pub fn fill<'a>(commands: &mut Commands, skins: &Skins, tree: &'a Item, root: Entity) -> Built<'a> {
     let mut built = Built::new(root);
-    inside(commands, skins, tree, root, &mut built);
+    built.outer = inside(commands, skins, tree, root, &mut built);
     built
 }
 
@@ -524,7 +527,8 @@ fn inside<'a>(
     item: &'a Item,
     entity: Entity,
     built: &mut Built<'a>,
-) {
+) -> Vec<Entity> {
+    let mut nodes = Vec::with_capacity(item.children.len());
     for (index, child) in item.children.iter().enumerate() {
         let inner = part(commands, skins, child, built);
         commands.entity(entity).add_child(inner);
@@ -536,7 +540,11 @@ fn inside<'a>(
             };
             built.slots.insert(name, slot);
         }
+        if child.kind != Kind::Place {
+            nodes.push(inner);
+        }
     }
+    nodes
 }
 
 fn space(commands: &mut Commands, skins: &Skins, item: &Item) -> Entity {
