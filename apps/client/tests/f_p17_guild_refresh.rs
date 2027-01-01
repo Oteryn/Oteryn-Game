@@ -105,15 +105,13 @@ fn exiva_guild_permission_edit_stays_saved_when_refresh_is_refused() -> TestResu
                         "Refresh",
                         "Add name",
                         "Remove selected",
-                        "Allow everyone",
-                        "Allow player list",
-                        "Allow own guild",
-                        "Allow own party",
-                        "Allow VIP list"
+                        "Apply",
+                        "Allow guild",
+                        "Remove guild"
                     ]
                 );
                 assert!(view.text.contains("[ ] Allow own guild"));
-                link.feature_form_submit(form, 5, Vec::new());
+                link.feature_form_submit(form, 3, vec![String::new(), String::new(), "30".into()]);
 
                 let panel = wait_for(&link, |panel| !panel.pending).await?;
                 assert!(panel.list.is_none());

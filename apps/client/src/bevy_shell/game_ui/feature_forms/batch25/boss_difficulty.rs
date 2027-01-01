@@ -1,6 +1,6 @@
 //! The Boss difficulty window: the typed difficulty is previewed and started for the boss the
 //! server opened, and the window shows the difficulty and the bonus the server confirms.
-use super::{fill, fits, id, press, press_own, reads};
+use super::{fill, fits, id, pick, press, press_own, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
@@ -120,10 +120,7 @@ fn opened(size: [u32; 2]) -> TestResult<Played> {
     played.client.click("the Encounter tab", encounter_icon)?;
     played.reads("Selected boss: Faceless Bane")?;
     played.press("Boss difficulty")?;
-    reads(
-        &mut played.client,
-        "Enter a boss id and open its server window",
-    )?;
+    reads(&mut played.client, "Choose a boss and open its difficulty")?;
     Ok(played)
 }
 
@@ -134,8 +131,8 @@ fn sent(played: &mut Played, request: &Request) -> TestResult {
     Ok(())
 }
 
-fn open_boss(played: &mut Played, boss: &str) -> TestResult {
-    fill(&mut played.client, 0, boss)?;
+fn open_boss(played: &mut Played, name: &str, boss: &str) -> TestResult {
+    pick(&mut played.client, name)?;
     press(&mut played.client, "Open")?;
     sent(
         played,
@@ -150,12 +147,12 @@ fn another_difficulty_is_previewed_and_started_as_far_as_it_is_unlocked() -> Tes
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            open_boss(&mut played, "oteryn:boss.nobody")?;
+            open_boss(&mut played, "Maior Domus", "oteryn:boss.maior_domus")?;
             reads(
                 &mut played.client,
                 "This boss is unavailable for difficulty selection",
             )?;
-            open_boss(&mut played, BOSS)?;
+            open_boss(&mut played, "Mimar Haffar", BOSS)?;
             reads(
                 &mut played.client,
                 "Selected difficulty: 1\nPersonal highest: 3\nUnlocked difficulty: 4 / 25",
@@ -216,7 +213,7 @@ fn cancel_closes_the_context_and_a_difficulty_above_every_boss_is_not_sent() -> 
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            open_boss(&mut played, BOSS)?;
+            open_boss(&mut played, "Mimar Haffar", BOSS)?;
             reads(&mut played.client, "Selected difficulty: 1")?;
             // 28 is the highest maximum of any boss.
             fill(&mut played.client, 2, "29")?;

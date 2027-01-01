@@ -29,7 +29,6 @@ fn listed(link: &PlayLink) {
     lock(&link.mailbox).quest.state.list = (1..=3)
         .map(|quest_index| QuestListEntry {
             quest_index,
-            name: format!("Quest {quest_index}"),
             completed: false,
         })
         .collect();

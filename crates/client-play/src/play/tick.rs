@@ -107,6 +107,7 @@ impl PlayView {
         self.drop_replaced_cursor_spell(link);
         link.pump_store_inbox_refresh();
         link.pump_direct_wrap();
+        link.pump_podium_list();
         link.cyclopedia_atlas_pump();
         self.present_cyclopedia_discovery(link);
         self.project_arena_hazards(link, std::time::Instant::now())

@@ -1,4 +1,5 @@
 //! What the server knows of a character and the titles that a character can wear.
+use super::super::known::{hex, known_players};
 use super::*;
 use oteryn_client_runtime::character_info_panel::CharacterTitle;
 use oteryn_client_ui::character_info::{Panel, TitleFilter, title_rows};
@@ -17,6 +18,8 @@ pub(super) static TITLES: Window = Window {
     build: build_titles,
     adjust: None,
 };
+/// The form's field for the other player.
+const PLAYER: usize = 2;
 const COLUMNS: &[f32] = &[0., 90., 90.];
 const FILTERS: [TitleFilter; 5] = [
     TitleFilter::All,
@@ -101,7 +104,7 @@ fn answer(panel: &Panel) -> String {
     }
 }
 
-fn info(link: &PlayLink, _: &FormView, _: &Held) -> Model {
+fn info(link: &PlayLink, view: &FormView, held: &Held) -> Model {
     let panel = link.character_info_panel();
     let own = panel.own_titles.clone().unwrap_or_default();
     let mut all = CharacterTitle::ALL.to_vec();
@@ -117,11 +120,35 @@ fn info(link: &PlayLink, _: &FormView, _: &Held) -> Model {
         let worn = own.selected == Some(title);
         title_row(title, earned, worn, (3, title.id().to_string()))
     });
+    let picked = held.value(view, PLAYER).replace('-', "");
+    let players: Vec<Row> = known_players(link)
+        .into_iter()
+        .map(|(player, name)| {
+            let player = hex(&player);
+            Row {
+                chosen: player == picked,
+                values: vec![(PLAYER, player.clone())],
+                key: player,
+                cells: vec![name],
+                ..default()
+            }
+        })
+        .collect();
+    let note = if players.is_empty() {
+        local(
+            "Open your guild or your Exiva list to choose a player here",
+            "Otwórz swoją gildię albo listę Exiva, aby wybrać tu gracza",
+        )
+    } else {
+        ""
+    };
     Model {
         status: answer(&panel),
+        texts: vec![note.into()],
         lists: vec![
             facts(&panel.summary),
             std::iter::once(none).chain(titles).collect(),
+            players,
         ],
         ..default()
     }
@@ -143,17 +170,23 @@ fn build_info(body: &mut Body, page: Entity) {
     }
     let line = body.row(page, 5.);
     body.label(line, local("Another player:", "Inny gracz:"));
-    let player = body.field(line, 2, px(150.));
-    body.hover(
-        player,
-        local(
-            "The player must stand in your view",
-            "Gracz musi stać w twoim polu widzenia",
-        ),
-    );
     for action in [1, 2] {
         body.button(line, Some(action));
     }
+    let players = Rows {
+        list: 2,
+        columns: &[0.],
+        icon: 0.,
+    };
+    let players = body.list(page, 62., Cells::Rows(16.), players);
+    body.hover(
+        players,
+        local(
+            "Your guild and your Exiva list. The player must allow it in their VIP settings",
+            "Twoja gildia i twoja lista Exiva. Gracz musi na to zezwolić w ustawieniach VIP",
+        ),
+    );
+    body.live(page, 0);
     let table = Rows {
         list: 0,
         columns: &[170., 0.],

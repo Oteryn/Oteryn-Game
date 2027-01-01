@@ -233,7 +233,9 @@ impl FeatureForm {
             "guildhall" => p::feature_0099_guildhall::view::form,
             "hireling" => p::feature_0165_hireling::view::form,
             "house_move_out" => p::feature_0059_house_move_out::view::form,
+            "house_podium" => p::feature_0150_house_podium::view::form,
             "house_transfer" => p::feature_0086_house_transfer::view::form,
+            "item_hotkeys" => p::feature_0179_hotkey_equip::view::form,
             "memorial" => p::feature_0025_appearance::view::memorial::form,
             "party_effects" => p::feature_0280_party_effects::protocol::form,
             "potions" => p::feature_0381_potion_durations::protocol::form,
@@ -370,6 +372,16 @@ impl crate::play::Outbox {
         mailbox.properties.house_podium.selected = true;
         mailbox.chat_private.selected = true;
         mailbox.chat.selected = true;
+    }
+
+    /// The player holds an open invitation of this guild.
+    pub fn bevy_guild_invitation(&self, guild: [u8; 16], name: &str) {
+        let invitation = oteryn_client_ui::guild::guild::GuildInvitation {
+            guild,
+            name: name.into(),
+            expires_at_unix_ms: 1,
+        };
+        lock(&self.0).guild.invitations.push(invitation);
     }
 
     /// Admits capability 87 with the server's confirmed modes and combat state.

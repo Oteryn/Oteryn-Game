@@ -26,6 +26,7 @@ mod batch32_public_channels;
 mod batch32_raids;
 mod batch32_rotation;
 mod batch34_status;
+mod batch36_picked;
 mod boss_difficulty;
 mod boss_rewards;
 mod channels;

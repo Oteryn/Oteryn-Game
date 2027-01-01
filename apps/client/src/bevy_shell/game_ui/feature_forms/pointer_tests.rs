@@ -145,7 +145,8 @@ fn exiva_permission_and_add_clicks_queue_their_requests() -> TestResult {
             );
             client.outbox.bevy_exiva_result(&list);
             client.drain();
-            point(&mut client, "the first permission", 3)?;
+            set(&mut client.app, 2, "3");
+            point(&mut client, "Apply", 3)?;
             let exiva = |command| match command {
                 PlayCommand::Exiva(payload) => Some(payload),
                 _ => None,

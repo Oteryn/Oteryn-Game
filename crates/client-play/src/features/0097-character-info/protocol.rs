@@ -40,14 +40,20 @@ fn operation(panel: &Panel, intent: Intent) -> Result<wire::CharacterInfoOperati
                 .ok_or_else(|| tr!("Unknown title ID").to_owned())
         }
     };
+    let player = || {
+        if panel.fields[2].trim().is_empty() {
+            return Err(tr!("Choose a player from the list first").to_owned());
+        }
+        uuid(&panel.fields[2])
+    };
     Ok(match intent {
         Intent::Query => Op::QuerySelf(page()?),
         Intent::Visible => Op::QueryVisible {
-            character: uuid(&panel.fields[2])?,
+            character: player()?,
             page: page()?,
         },
         Intent::Look => Op::LookVisible {
-            character: uuid(&panel.fields[2])?,
+            character: player()?,
         },
         Intent::Unlock => Op::Unlock(title()?.ok_or(tr!("Choose a title to unlock"))?),
         Intent::Select => Op::Select(title()?),

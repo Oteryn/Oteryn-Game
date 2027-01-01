@@ -255,6 +255,9 @@ impl Mailbox {
                 );
             }
             GuildCommand::GuestRooms => self.chat.console.guests.refresh(),
+            GuildCommand::SetMessage(_) if std::mem::take(&mut self.guild.messaging) => {
+                settle(&mut self.guild.pending, &mut self.guild.feedback, text);
+            }
             GuildCommand::SetMessage(_) => {
                 settle(&mut self.chat.pending, &mut self.chat.feedback, text);
             }

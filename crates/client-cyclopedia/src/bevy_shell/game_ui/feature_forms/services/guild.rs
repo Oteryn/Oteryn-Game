@@ -12,12 +12,11 @@ const RANKS: usize = 2;
 const NAME: usize = 0;
 const LEVEL: usize = 1;
 const NUMBER: usize = 2;
+const MESSAGE: usize = 3;
 /// The button that joins the guild of the chosen invitation.
 const JOIN: usize = 4;
 
-pub(super) fn hex(id: &[u8]) -> String {
-    id.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+pub(super) use super::super::known::hex;
 
 /// The last answer, or why there is none.
 pub(super) fn status(selected: bool, pending: bool, feedback: &str) -> String {
@@ -52,7 +51,10 @@ pub(super) fn members(body: &mut Body) {
     body.buttons(row, &[9, 7, 8]);
     let row = body.row(body.panel);
     body.buttons(row, &[14, 15, 11]);
-    body.log(body.panel, 3, 72.);
+    let row = body.row(body.panel);
+    body.labelled(row, MESSAGE, 340.);
+    body.button(row, 16);
+    body.log(body.panel, 3, 50.);
     let row = body.row(body.panel);
     body.buttons(row, &[12, 13]);
     body.line(body.panel, 4);
@@ -259,6 +261,8 @@ pub(super) fn wars(body: &mut Body) {
     body.line(body.panel, 0);
     body.label(body.panel, "Wars of this session");
     body.list(body.panel, 0, &[0.], 78.);
+    body.label(body.panel, "Guilds you know");
+    body.list(body.panel, 1, &[0.], 62.);
     let row = body.row(body.panel);
     body.labelled(row, 0, 260.);
     let row = body.row(body.panel);
@@ -277,25 +281,40 @@ pub(super) fn wars(body: &mut Body) {
 
 pub(super) fn wars_content(link: &PlayLink) -> Content {
     let panel = link.guild_war_panel();
+    let guilds = super::super::known::known_guilds(link)
+        .into_iter()
+        .map(|(guild, name)| Row {
+            id: hex(&guild),
+            value: hex(&guild),
+            cells: vec![name],
+            ..default()
+        });
     Content {
         lines: vec![
             panel.summary.clone(),
             status(panel.selected, panel.pending, &panel.feedback),
         ],
-        lists: vec![Rows {
-            usage: Usage::Fills(0),
-            rows: panel
-                .wars
-                .iter()
-                .map(|war| Row {
-                    id: war.clone(),
-                    value: war.clone(),
-                    cells: vec![war.clone()],
-                    ..default()
-                })
-                .collect(),
-            ..default()
-        }],
+        lists: vec![
+            Rows {
+                usage: Usage::Fills(0),
+                rows: panel
+                    .wars
+                    .iter()
+                    .map(|war| Row {
+                        id: war.clone(),
+                        value: war.clone(),
+                        cells: vec![war.clone()],
+                        ..default()
+                    })
+                    .collect(),
+                ..default()
+            },
+            Rows {
+                usage: Usage::Fills(0),
+                rows: guilds.collect(),
+                ..default()
+            },
+        ],
     }
 }
 

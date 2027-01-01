@@ -12,12 +12,13 @@ impl Outbox {
             let mut mailbox = lock(&self.0);
             let panel = &mut mailbox.exiva;
             panel.answered(true);
+            panel.saved = true;
             if !refresh
                 .as_ref()
                 .is_ok_and(|result| accepted(result) && panel.apply(&result.payload))
             {
                 panel.list = None;
-                panel.error = Some("Exiva settings saved; refresh the list");
+                panel.error = Some(tr!("Exiva settings saved; refresh the list"));
             }
             // The edit is confirmed. A refresh left without an answer must not settle it again.
             return match refresh {

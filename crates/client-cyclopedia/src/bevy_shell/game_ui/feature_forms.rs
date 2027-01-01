@@ -14,7 +14,7 @@ use bevy::{
     },
     prelude::*,
     text::{EditableText, TextCursorStyle, TextReadWriteMode},
-    ui::{Checked, InteractionDisabled},
+    ui::InteractionDisabled,
     ui_widgets::{Activate, ScrollArea, TextInput},
 };
 use oteryn_client_ui_bevy as source;
@@ -282,23 +282,14 @@ fn despawn(
 
 fn activate(
     event: On<Activate>,
-    controls: Query<(&Control, Has<Checked>)>,
-    echoes: Query<&native::Echo>,
+    controls: Query<&Control>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     mut state: ResMut<FormWindow>,
 ) {
-    let Ok((control, chosen)) = controls.get(event.entity) else {
+    let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    // The chosen row of a pair that one button switches would choose the other row.
-    if chosen
-        && echoes
-            .iter()
-            .any(|echo| Some(echo.action) == control.action)
-    {
-        return;
-    }
     let Some(shown) = &state.shown else {
         return;
     };
@@ -810,6 +801,7 @@ fn hireling_preview(
     }
 }
 
+mod known;
 #[path = "feature_forms/podium.rs"]
 pub mod podium;
 pub mod services;
