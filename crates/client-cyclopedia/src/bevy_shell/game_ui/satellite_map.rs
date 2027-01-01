@@ -4,6 +4,7 @@ use super::super::{
     ui::{Skins, window_tree},
 };
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+use crate::bevy_shell::local_art::controls;
 use crate::bevy_shell::ui::sheet;
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::prelude::*;
@@ -276,16 +277,19 @@ fn project(
     if let Some((left, top)) = state.point(own.0, own.1, own.2) {
         let player = commands
             .spawn((
-                source::text("@", source::font(skins.font.clone(), false)),
+                controls::MAP_PLAYER,
                 sheet::styled(
                     "satellite_map.player",
                     Node {
                         left: px(left),
                         top: px(top),
+                        width: px(state.scale as f32),
+                        height: px(state.scale as f32),
                         ..default()
                     },
                 ),
             ))
+            .with_child(source::text("@", source::font(skins.font.clone(), false)))
             .id();
         commands.entity(canvas).add_child(player);
     }
@@ -334,6 +338,7 @@ pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Op
     let preview = commands
         .spawn((
             ChildOf(parent),
+            controls::map_mark(id),
             Pickable::IGNORE,
             sheet::styled(
                 "satellite_map.icon",
@@ -348,6 +353,7 @@ pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Op
     for (x, y) in icon.pixels() {
         commands.spawn((
             ChildOf(preview),
+            controls::BuiltIn,
             Pickable::IGNORE,
             sheet::styled_as(
                 "satellite_map.icon.pixel",

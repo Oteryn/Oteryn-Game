@@ -508,6 +508,10 @@ pub(super) fn build(
     let tint = layer("cyclopedia.map.tint");
     let marks = layer("cyclopedia.map.marks");
     let cross = layer("cyclopedia.map.player");
+    build.commands.entity(cross).try_insert((
+        crate::bevy_shell::local_art::controls::MAP_PLAYER,
+        sheet::styled_as("cyclopedia.map.cross", Node::default()),
+    ));
     for picture in [ground, tint] {
         build
             .commands
@@ -520,6 +524,7 @@ pub(super) fn build(
             .spawn((
                 absolute(bar),
                 BackgroundColor(Color::WHITE),
+                crate::bevy_shell::local_art::controls::BuiltIn,
                 Pickable::IGNORE,
                 ChildOf(cross),
             ))

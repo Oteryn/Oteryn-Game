@@ -3,6 +3,7 @@ use super::*;
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::shared::palette_color, gameplay_dialogs::popup::context_caption as caption,
+    local_art::controls,
 };
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::ui::Checked;
@@ -254,12 +255,14 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
             .spawn((
                 ChildOf(button),
                 sheet::styled("minimap.marker.icon", Node::default()),
+                controls::map_mark(id as u8),
                 Pickable::IGNORE,
             ))
             .id();
         for (x, y) in icon.pixels() {
             commands.spawn((
                 ChildOf(preview),
+                controls::BuiltIn,
                 Pickable::IGNORE,
                 sheet::styled(
                     "minimap.marker.pixel",

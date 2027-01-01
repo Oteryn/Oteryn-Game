@@ -76,6 +76,8 @@ pub const RIGHT: ButtonArt = ButtonArt::new(
     20,
     20,
 );
+/// The cross in a line that its button takes out of a list.
+pub const REMOVE: Sign = Sign::new("images/skin/classic/exit-button-small-up.png", 12, 12);
 /// Empties a field.
 pub const CLEAR: ButtonArt = ButtonArt::new(
     [
@@ -128,6 +130,20 @@ impl Sign {
         }
     }
 }
+/// The marks of the maps in the order of their numbers, each in a cell of its own.
+pub const MAP_MARKS: Art = Art::new("images/minimap/markers.png", 440, 11);
+/// The cell of a mark that a player sets on a map.
+pub fn map_mark(id: u8) -> Sign {
+    Sign {
+        picture: MAP_MARKS,
+        cell: Some([u32::from(id) * 11, 0, 11, 11]),
+        disabled: None,
+        mirrored: false,
+        width: Some(11.),
+    }
+}
+/// The player on a large map.
+pub const MAP_PLAYER: Sign = Sign::new("images/icon-map-player.png", 31, 31);
 /// Moves a line of a list up or down.
 pub const MOVE: [Sign; 2] = [
     Sign {

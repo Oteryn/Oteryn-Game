@@ -1781,7 +1781,9 @@
   "options.row.choices": {"flow": "column", "background": [46, 46, 46, 255]},
   "hotkeys.map_picker": {"position": "absolute", "width": "100%", "height": "100%"},
   "diagnostics.console": {"height": "100%", "justify": "center", "width": "100%", "position": "absolute", "align": "center", "background": [5, 5, 8, 82]},
-  "diagnostics.status": {"width": "100%", "shrink": 0}
+  "diagnostics.status": {"width": "100%", "shrink": 0},
+  "cyclopedia.map.cross": {"position": "absolute", "width": 11, "height": 11},
+  "minimap.map.picture": {"position": "absolute"}
 },
 
 "windows": {
@@ -1990,6 +1992,7 @@
   "images/automap-button-zoomin-up.png": "images/automap-button-zoomin-up.png",
   "images/automap-button-zoomout-down.png": "images/automap-button-zoomout-down.png",
   "images/automap-button-zoomout-up.png": "images/automap-button-zoomout-up.png",
+  "images/automap-crosshair-light.png": "images/automap-crosshair-light.png",
   "images/automap-indicator-maplayers.png": "images/automap-indicator-maplayers.png",
   "images/automap-indicator-slider-left.png": "images/automap-indicator-slider-left.png",
   "images/automap-rose-idle.png": "images/automap-rose-idle.png",
@@ -2190,6 +2193,7 @@
   "images/icon-locked.png": "images/icon-locked.png",
   "images/icon-loot-container.png": "images/icon-loot-container.png",
   "images/icon-map-house.png": "images/icon-map-house.png",
+  "images/icon-map-player.png": "images/icon-map-player.png",
   "images/icon-map-pointofinterest.png": "images/icon-map-pointofinterest.png",
   "images/icon-marketchest.png": "images/icon-marketchest.png",
   "images/icon-menu.png": "images/icon-menu.png",
@@ -2263,6 +2267,7 @@
   "images/inventory-torso.png": "images/inventory-torso.png",
   "images/mana-bar-filled.png": "images/mana-bar-filled.png",
   "images/mana-symbol.png": "images/mana-symbol.png",
+  "images/minimap/markers.png": "images/minimap/markers.png",
   "images/minor-charm-echoes.png": "images/minor-charm-echoes.png",
   "images/monster-bonus-effects.png": "images/monster-bonus-effects.png",
   "images/monster-icon-armor.png": "images/monster-icon-armor.png",
@@ -2457,6 +2462,7 @@
   "images/skin/classic/icon-imbuementtracker-button.png": "images/skin/classic/icon-imbuementtracker-button.png",
   "images/skin/classic/icon-imbuementtracker-widget.png": "images/skin/classic/icon-imbuementtracker-widget.png",
   "images/skin/classic/icon-impactanalyser-widget.png": "images/skin/classic/icon-impactanalyser-widget.png",
+  "images/skin/classic/icon-killtracker-widget.png": "images/skin/classic/icon-killtracker-widget.png",
   "images/skin/classic/icon-lenshelp.png": "images/skin/classic/icon-lenshelp.png",
   "images/skin/classic/icon-lootanalyser-widget.png": "images/skin/classic/icon-lootanalyser-widget.png",
   "images/skin/classic/icon-loottracker-widget.png": "images/skin/classic/icon-loottracker-widget.png",
