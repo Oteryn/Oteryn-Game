@@ -201,7 +201,7 @@ mod tests {
             let id = format!("module.container.{view}");
             assert_eq!(size(&id), Some((176., None, [176., 56.])), "{id}");
         }
-        assert_eq!(WINDOWS.len(), 33 + 16 + 3);
+        assert_eq!(WINDOWS.len(), 33 + 16 + 3 + 3);
     }
 
     #[test]

@@ -118,7 +118,7 @@ pub fn setup(
     );
     let label = localized("Show Advanced Options").chars().count() as f32;
     let mut node = source::checkbox_row(true);
-    node.width = px((26. + 6.65 * label).ceil());
+    node.width = px((30. + 7.2 * label).ceil());
     node.margin.right = Val::Auto;
     commands.entity(advanced).try_insert(node);
     commands.entity(footer).add_child(advanced);

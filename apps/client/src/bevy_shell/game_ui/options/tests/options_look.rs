@@ -263,3 +263,29 @@ fn the_captions_of_lists_and_sliders_stay_in_one_line() -> TestResult {
         Ok(())
     })
 }
+
+/// The player pulls the lower right corner, as in every other window.
+#[test]
+fn the_corner_of_the_options_window_stretches_it_and_its_page() -> TestResult {
+    scenario(|| {
+        let mut client = opened(&[])?;
+        let before = places(&mut client, ["options.panel", "options.page_frame"])?;
+        let grip = |app: &mut App| named(app, "window.resize.se");
+        let to = before[0].max - Vec2::new(66., 56.);
+        client.hold_drag_to(("the corner", grip), to)?;
+        client.drop_held()?;
+        for _ in 0..3 {
+            client.app.update();
+        }
+        let after = places(&mut client, ["options.panel", "options.page_frame"])?;
+        for (old, new) in before.iter().zip(&after) {
+            assert!(
+                (new.min - old.min).abs().max_element() <= 1.,
+                "{old:?} {new:?}"
+            );
+            let change = old.size() - new.size() - Vec2::new(60., 50.);
+            assert!(change.abs().max_element() <= 1., "{old:?} {new:?}");
+        }
+        Ok(())
+    })
+}
