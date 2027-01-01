@@ -914,6 +914,7 @@
   "trade.slot": {"width": 37, "height": 37},
   "tutorial.controls": {"column_gap": 8},
   "tutorial.vocation.items": {"column_gap": 2},
+  "tutorial.vocation.list": {"row_gap": 8},
   "tutorial.vocation.row": {"column_gap": 4},
   "tutorial.vocation.spell": {"width": 32, "height": 32},
   "tutorial.window": {"top": 108, "width": 360, "padding": [8, 8, 8, 8], "row_gap": 8},

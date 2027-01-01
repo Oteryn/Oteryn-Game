@@ -3,9 +3,14 @@
 pub mod starter;
 
 use super::super::{GameModal, modal::ModalGuard};
+use crate::bevy_shell::game_ui::parts::scrollbar;
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{
+    prelude::*,
+    ui::ScrollPosition,
+    ui_widgets::{Activate, ScrollArea},
+};
 use oteryn_client_ui::{
     lfmt,
     localization::tr,
@@ -26,6 +31,8 @@ struct State {
     /// The confirmed choice and its name until the server has answered it.
     submitted: Option<(u8, String)>,
     panel: Option<Entity>,
+    /// The scrolled offers of the panel.
+    list: Option<Entity>,
     rendered: Option<VocationPanel>,
 }
 #[derive(Component)]
@@ -51,6 +58,7 @@ fn project(
     assets: Res<AssetServer>,
     time: Res<Time<Real>>,
     mut state: ResMut<State>,
+    scrolled: Query<&ScrollPosition>,
 ) {
     if state.generation != owner.generation() {
         if let Some(panel) = state.panel.take() {
@@ -100,6 +108,8 @@ fn project(
     if state.rendered.as_ref() == Some(&panel) {
         return;
     }
+    let list = state.list.take();
+    let scrolled = list.and_then(|list| scrolled.get(list).ok().cloned());
     if let Some(panel) = state.panel.take() {
         commands.entity(panel).despawn();
     }
@@ -121,6 +131,7 @@ fn project(
                     top: percent(12.),
                     left: percent(20.),
                     max_width: percent(70.),
+                    max_height: percent(86.),
                     flex_direction: FlexDirection::Column,
                     ..default()
                 },
@@ -138,6 +149,13 @@ fn project(
         ))
         .id();
     commands.entity(root).add_child(title);
+    let list = if offered.is_empty() {
+        root
+    } else {
+        let list = offers(&mut commands, root, scrolled.unwrap_or_default());
+        state.list = Some(list);
+        list
+    };
     for (id, title) in offered {
         let Some([(first, first_cell), (second, second_cell)]) =
             super::super::spell_art::vocation_spells(id)
@@ -154,7 +172,7 @@ fn project(
                 },
             ))
             .id();
-        commands.entity(root).add_child(row);
+        commands.entity(list).add_child(row);
         for cell in [first_cell, second_cell] {
             let image = commands
                 .spawn((
@@ -212,7 +230,7 @@ fn project(
                 ChildOf(about),
             ));
         }
-        starter::spawn(&mut commands, &skins, root, id);
+        starter::spawn(&mut commands, &skins, list, id);
     }
     if let Some(feedback) = panel.feedback {
         let feedback = commands
@@ -249,6 +267,43 @@ fn project(
     }
     state.panel = Some(root);
 }
+
+/// The list of the offers; it scrolls where the window is not high enough for all five.
+fn offers(commands: &mut Commands, root: Entity, scrolled: ScrollPosition) -> Entity {
+    let body = commands
+        .spawn((
+            sheet::styled(
+                "tutorial.vocation.body",
+                Node {
+                    min_height: px(0.),
+                    ..default()
+                },
+            ),
+            ChildOf(root),
+        ))
+        .id();
+    let list = commands
+        .spawn((
+            ScrollArea,
+            scrolled,
+            Pickable::default(),
+            sheet::styled(
+                "tutorial.vocation.list",
+                Node {
+                    flex_grow: 1.,
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
+            ChildOf(body),
+        ))
+        .id();
+    scrollbar(commands, body, list);
+    list
+}
+
 /// What the vocation is in a fight and what it fights with.
 fn role_of(vocation: u8) -> (&'static str, &'static str) {
     match vocation {
@@ -652,9 +707,32 @@ mod tests {
             .find(|(_, c)| c.id == 4)
             .ok_or("choice")?
             .0;
+        let offers = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<ScrollArea>>()
+                .single(world)
+        };
+        let list = offers(&mut app)?;
+        assert!(
+            std::iter::successors(Some(entity), |at| {
+                app.world().get::<ChildOf>(*at).map(ChildOf::parent)
+            })
+            .any(|above| above == list),
+            "a low window scrolls to the last offer"
+        );
+        app.world_mut()
+            .entity_mut(list)
+            .insert(ScrollPosition(Vec2::new(0., 40.)));
         app.world_mut().trigger(Activate { entity });
         assert!(rx.try_recv().is_err(), "preview must await confirmation");
         app.update();
+        let list = offers(&mut app)?;
+        assert_eq!(
+            app.world().get::<ScrollPosition>(list).map(|at| at.0.y),
+            Some(40.),
+            "picking an offer keeps the place in the list"
+        );
         let confirm = app
             .world_mut()
             .query::<(Entity, &Name)>()
