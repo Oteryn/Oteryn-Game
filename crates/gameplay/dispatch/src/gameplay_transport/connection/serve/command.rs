@@ -1650,6 +1650,7 @@ where
                 session,
                 command,
                 arrived_while_buffered,
+                buffered_original.then_some(received_at),
             )),
         )
         .await
