@@ -242,7 +242,7 @@ fn a_running_drag_shows_the_item_the_target_cursor_and_the_slot_under_the_pointe
 
 #[test]
 fn a_refused_action_speaks_in_the_status_line_and_leaves_the_slots_in_place() -> TestResult {
-    const REFUSED: &str = "Item move refused";
+    const REFUSED: &str = "Sorry, not possible.";
     scenario(|| {
         for size in SIZES {
             let mut client = client(size, None, vec![entry(7, 1)?])?;

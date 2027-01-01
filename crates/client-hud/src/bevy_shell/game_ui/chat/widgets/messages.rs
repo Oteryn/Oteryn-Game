@@ -329,6 +329,20 @@ impl RenderedRow {
             _ => None,
         }
     }
+
+    /// What the speaker said, without the time and the name of the shown line.
+    fn said(&self) -> Option<&str> {
+        use oteryn_session::ChatLine;
+        match self.line.as_ref()? {
+            ChatLine::Local { text, .. }
+            | ChatLine::Private { text, .. }
+            | ChatLine::Room { text, .. }
+            | ChatLine::Party { text, .. } => Some(text),
+            ChatLine::Guild(line) => Some(&line.text),
+            ChatLine::PrivateChannel(line) => Some(&line.text),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -898,7 +912,8 @@ fn message_action(
         }
         MessageAction::Report => {
             if let Some(name) = name {
-                play.link.rule_violation_open(name);
+                let said = control.message.row.said().unwrap_or_default();
+                play.link.rule_violation_open_quoting(name, said);
             }
         }
         MessageAction::Lists => play.link.chat_lists_open(name),

@@ -88,6 +88,9 @@ pub(in crate::play) fn edit(
     }
 }
 
+/// "Statement" of the report types that Canary numbers from zero.
+const STATEMENT: &str = "1";
+
 impl PlayLink {
     /// Begin a fresh report for the captured, server-named player.
     pub fn rule_violation_open(&self, target: &str) {
@@ -104,6 +107,27 @@ impl PlayLink {
         panel.summary.clear();
         panel.violation_reviewed = None;
         panel.open = true;
+    }
+    /// As `rule_violation_open`, for a line of the chat. The report has no field for the line
+    /// itself, so it opens as a report of a statement with the line in the comment.
+    pub fn rule_violation_open_quoting(&self, target: &str, line: &str) {
+        self.rule_violation_open(target);
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.player_report;
+        if !panel.open || panel.pending || panel.fields[2] != target {
+            return;
+        }
+        if line.trim().is_empty() {
+            return;
+        }
+        panel.fields[1] = STATEMENT.into();
+        // Half of the comment stays free for the player's own words.
+        let line = line.trim();
+        let end = (0..=line.len().min(oteryn_client_runtime::player_report::MAX_COMMENT_BYTES / 2))
+            .rev()
+            .find(|end| line.is_char_boundary(*end))
+            .unwrap_or_default();
+        panel.fields[4] = format!("\"{}\" ", line.get(..end).unwrap_or_default());
     }
     pub fn rule_violation_close(&self) {
         lock(&self.mailbox).properties.player_report.open = false;

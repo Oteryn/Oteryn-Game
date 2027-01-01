@@ -527,6 +527,24 @@ fn activate(
     }
 }
 #[allow(clippy::too_many_arguments)] // Fields, controls, colours and status of one form are separate queries.
+/// What the report still needs before it can be sent.
+fn missing(panel: &Panel) -> Option<&'static str> {
+    if panel.pending || !panel.feedback.is_empty() || !panel.summary.is_empty() {
+        None
+    } else if panel.fields[0].trim().is_empty() {
+        Some(tr("You must select a reason.", "Wybierz powód."))
+    } else if panel.fields[1].trim().is_empty() {
+        Some(tr(
+            "You must select an action.",
+            "Wybierz rodzaj zgłoszenia.",
+        ))
+    } else if panel.fields[4].trim().is_empty() {
+        Some(tr("You must enter a comment.", "Wpisz komentarz."))
+    } else {
+        None
+    }
+}
+
 pub fn sync(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -625,11 +643,17 @@ pub fn sync(
     for mut text in &mut status {
         let help = panel.reason_help();
         let evidence = help.lines().nth(1).unwrap_or_default();
-        let next = [panel.feedback.as_str(), panel.summary.as_str(), evidence]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let missing = missing(&panel).unwrap_or_default();
+        let next = [
+            panel.feedback.as_str(),
+            panel.summary.as_str(),
+            missing,
+            evidence,
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
         if text.0 != next {
             text.0 = next;
         }

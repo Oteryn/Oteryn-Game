@@ -442,10 +442,15 @@ fn query_handoff_continues(
                 .and_then(|info| info.description.as_deref()),
             Some("Destination")
         );
+        assert!(panel.info.get(&1).is_some_and(|info| {
+            info.group_cooldowns_ms
+                .iter()
+                .any(|(group, ms)| *group == 1 && *ms == 2000)
+        }));
         assert!(
             link.cooldown_bar_icons()
                 .iter()
-                .any(|icon| icon.group && icon.id == 1 && icon.cooldown_ms == Some(2000))
+                .any(|icon| icon.group && icon.id == 1)
         );
     }
     if capability == 182 {

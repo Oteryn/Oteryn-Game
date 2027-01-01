@@ -2,6 +2,7 @@
 mod memorial;
 pub use memorial::{MemorialGallery, MemorialOffer, MemorialTab};
 mod input;
+#[path = "state/names.rs"]
 mod names;
 mod protocol;
 mod state;

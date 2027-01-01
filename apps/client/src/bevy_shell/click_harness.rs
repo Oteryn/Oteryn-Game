@@ -216,13 +216,16 @@ impl Client {
             let place = find(&mut self.app)
                 .ok_or_else(|| "is missing or disabled".to_owned())
                 .and_then(|entity| Ok((entity, self.place(entity)?)));
+            let before = previous;
             if let Ok(place) = place
                 && previous.replace(place) == Some(place)
             {
                 return Ok(place);
             }
             if Instant::now() >= end && frames > 5 {
-                let fault = place.err().unwrap_or_else(|| "keeps moving".into());
+                let fault = place
+                    .err()
+                    .unwrap_or_else(|| format!("keeps moving from {before:?} to {previous:?}"));
                 return Err(format!("{}: {what} {fault}", self.size).into());
             }
             std::thread::yield_now();
