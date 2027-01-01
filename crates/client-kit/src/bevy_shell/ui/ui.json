@@ -450,7 +450,8 @@
   "hotkeys.modes": {"row_gap": 2, "column_gap": 4, "wrap": true},
   "hotkeys.objects": {"height": 100, "overflow": "scroll_y", "wrap": true},
   "hotkeys.row": {"min_height": 21, "align": "center", "width": "100%", "shrink": 0},
-  "hotkeys.rows": {"min_height": 0, "overflow": "scroll_y", "grow": 1, "flow": "column", "width": "100%"},
+  "hotkeys.rows_area": {"min_height": 0, "grow": 1, "width": "100%"},
+  "hotkeys.rows": {"min_width": 0, "min_height": 0, "overflow": "scroll_y", "grow": 1, "flow": "column", "width": "100%"},
   "hotkeys.table": {"height": 213, "padding": [2, 2, 2, 2], "flow": "column", "width": "100%", "shrink": 0},
   "hotkeys.toolbar": {"column_gap": 4, "wrap": true},
   "hud.chat_mirror": {"right": 0, "padding": [4, 12, 4, 4], "border": [1, 1, 1, 1], "overflow": "scroll", "position": "absolute", "width": "50%", "border_color": [114, 114, 114, 255], "background": [70, 71, 71, 255]},
@@ -514,6 +515,7 @@
   "manage_shortcuts.buttons": {"column_gap": 6},
   "manage_shortcuts.column": {"width": 210, "min_height": 0, "grow": 1, "row_gap": 4},
   "manage_shortcuts.list": {"height": 330, "min_height": 0, "grow": 1, "padding": [2, 2, 2, 2]},
+  "manage_shortcuts.rows": {"min_width": 0, "grow": 1},
   "manage_shortcuts.lists": {"column_gap": 8, "min_height": 0, "grow": 1},
   "manage_shortcuts.panel": {"width": 568, "padding": [29, 16, 16, 16], "row_gap": 12},
   "manage_shortcuts.row": {"height": 16, "padding": [1, 4, 1, 4], "align": "center", "width": "100%", "shrink": 0},
@@ -603,7 +605,8 @@
   "options.footer.line": {"height": 2, "width": "100%", "shrink": 0, "background": [33, 33, 33, 255]},
   "options.navigation": {"min_height": 0, "row_gap": 10, "flow": "column", "width": "100%", "shrink": 0},
   "options.navigation.frame": {"width": 129, "min_width": 90, "min_height": 0, "padding": [7, 7, 7, 7], "row_gap": 5, "overflow": "scroll_y", "height": "100%", "flow": "column", "shrink": 0},
-  "options.page": {"min_height": 0, "row_gap": 5, "overflow": "scroll_y", "grow": 1, "flow": "column", "width": "100%"},
+  "options.page_area": {"min_height": 0, "column_gap": 4, "grow": 1, "width": "100%"},
+  "options.page": {"min_width": 0, "min_height": 0, "row_gap": 5, "overflow": "scroll_y", "grow": 1, "flow": "column", "width": "100%"},
   "options.page_frame": {"min_width": 0, "min_height": 0, "padding": [7, 7, 7, 7], "row_gap": 5, "height": "100%", "flow": "column", "grow": 1},
   "options.panel": {"width": 685, "height": 550, "padding": [29, 12, 12, 12], "row_gap": 10, "overflow": "clip", "max_height": "98%", "flow": "column", "max_width": "98%"},
   "options.shortcuts.actions": {"row_gap": 4, "flow": "column"},
@@ -1375,7 +1378,7 @@
   "options.conditions.name": {"min_width": 0, "column_gap": 4, "align": "center"},
   "options.conditions.table": {"padding": [2, 2, 2, 2], "flow": "column", "width": "100%", "shrink": 0},
   "options.conditions.text": {"min_width": 0},
-  "options.field": {"height": 24, "width": "100%", "background": [26, 26, 26, 255]},
+  "options.field": {"height": 24, "padding": [5, 4, 4, 4], "width": "100%", "background": [26, 26, 26, 255]},
   "options.help": {"row_gap": 3, "flow": "column", "width": "100%", "shrink": 0},
   "options.help.line": {"column_gap": 5, "align": "center", "width": "100%", "shrink": 0},
   "options.help.sign": {"width": 12, "height": 12, "border": [1, 1, 1, 1], "background": [56, 56, 56, 255], "shrink": 0},
@@ -1832,7 +1835,9 @@
       {"name": "manage_shortcuts.lists", "width": "100%", "fixed": true, "children": [
         {"name": "manage_shortcuts.column", "flow": "column", "children": [
           {"kind": "label", "text": "Available buttons", "pl": "Dostępne przyciski"},
-          {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "available", "frame": "inset", "flow": "column"}
+          {"name": "manage_shortcuts.list", "frame": "inset", "children": [
+            {"kind": "scroll", "name": "manage_shortcuts.rows", "slot": "available", "flow": "column"}
+          ]}
         ]},
         {"name": "manage_shortcuts.arrows", "flow": "column", "justify": "center", "fixed": true, "children": [
           {"kind": "button", "name": "manage_shortcuts.show", "action": "show", "text": ">>", "width": 34},
@@ -1840,7 +1845,9 @@
         ]},
         {"name": "manage_shortcuts.column", "flow": "column", "children": [
           {"kind": "label", "text": "Displayed buttons", "pl": "Wyświetlane przyciski"},
-          {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "displayed", "frame": "inset", "flow": "column"}
+          {"name": "manage_shortcuts.list", "frame": "inset", "children": [
+            {"kind": "scroll", "name": "manage_shortcuts.rows", "slot": "displayed", "flow": "column"}
+          ]}
         ]},
         {"name": "manage_shortcuts.arrows", "flow": "column", "justify": "center", "fixed": true, "children": [
           {"kind": "button", "name": "manage_shortcuts.up", "action": "up", "text": "Up", "width": 58},

@@ -134,9 +134,9 @@ fn a_mark_stays_on_the_clicked_tile_after_a_restart() -> ClientResult {
 fn player_sign(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query::<(Entity, &Text)>()
+        .query::<(Entity, &Name)>()
         .iter(world)
-        .find_map(|(entity, text)| (text.0 == "@").then_some(entity))
+        .find_map(|(entity, name)| (name.as_str() == "satellite_map.player").then_some(entity))
 }
 
 #[test]

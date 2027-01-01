@@ -110,7 +110,10 @@ pub fn install(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(Update, audio_feedback::project.after(projection::project));
+        .add_systems(
+            Update,
+            (audio_feedback::project, widgets::page_bar).after(projection::project),
+        );
 }
 /// A new scale of the interface waits for the end of the drag, on every page that shows it: the
 /// slider would move away from under the pointer.

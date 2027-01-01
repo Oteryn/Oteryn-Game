@@ -196,9 +196,10 @@ fn the_manager_has_two_lists_with_their_arrows_and_two_buttons() -> TestResult {
     let columns = children(&world, lists);
     assert_eq!(columns.len(), 4);
     for (slot, column) in slots.iter().zip([columns[0], columns[2]]) {
-        assert_eq!((slot.parent, slot.index), (column, 1));
+        let frame = children(&world, column)[1];
+        assert_eq!((slot.parent, slot.index), (frame, 0));
         assert!(world.get::<ScrollArea>(slot.entity).is_some());
-        let node = world.get::<Node>(slot.entity).ok_or("a list has no node")?;
+        let node = world.get::<Node>(frame).ok_or("a list has no node")?;
         assert_eq!(node.height, px(330.), "both lists are equally high");
     }
     for (place, width) in [(columns[1], 34.), (columns[3], 58.)] {

@@ -240,13 +240,17 @@ pub(super) fn build(
         ],
         true,
     );
+    let area = commands
+        .spawn((sheet::named("hotkeys.rows_area"), ChildOf(panel)))
+        .id();
     let list = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
             sheet::named("hotkeys.rows"),
-            ChildOf(panel),
+            ChildOf(area),
         ))
         .id();
+    crate::bevy_shell::game_ui::parts::scrollbar(commands, area, list);
     for (index, binding) in bindings.iter().enumerate() {
         let picked = selected == Some(binding.id);
         let fill = if picked {

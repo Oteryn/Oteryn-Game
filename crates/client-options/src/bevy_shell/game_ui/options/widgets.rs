@@ -89,7 +89,10 @@ pub fn setup(
         "options.reset",
     );
     commands.entity(reset_row).add_child(reset);
-    commands.entity(right).add_children(&[page, reset_row]);
+    let area = commands.spawn(sheet::named("options.page_area")).id();
+    commands.entity(area).add_child(page);
+    crate::bevy_shell::game_ui::parts::scrollbar(&mut commands, area, page);
+    commands.entity(right).add_children(&[area, reset_row]);
     commands.entity(body).add_children(&[nav, right]);
     let feedback = commands
         .spawn((
@@ -441,6 +444,25 @@ fn spawn_row(
 pub(super) struct GraphicsStatus;
 
 /// Sample actual Bevy updates rather than displaying the configured cap as FPS.
+/// The page has its scroll bar only while it is longer than its place.
+pub(super) fn page_bar(
+    pages: Query<&ComputedNode, With<PageBody>>,
+    mut bars: Query<(&bevy::ui_widgets::Scrollbar, &mut Node)>,
+) {
+    for (bar, mut node) in &mut bars {
+        let Ok(page) = pages.get(bar.target) else {
+            continue;
+        };
+        let display = if page.content_size().y > page.size().y + 1. {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
 pub(super) fn graphics_status(
     mut labels: Query<&mut Text, With<GraphicsStatus>>,
     adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,

@@ -187,7 +187,11 @@ pub fn project_manager(
     commands.entity(root).add_child(built.root);
     let title = context_caption("Manage Buttons", "Zarządzaj przyciskami");
     source::dialog_caption(&mut commands, built.root, title, skins.font.clone());
-    let [available, displayed] = ["available", "displayed"].map(|name| built.slot(name).entity);
+    let [available, displayed] = ["available", "displayed"].map(|name| {
+        let slot = built.slot(name);
+        crate::bevy_shell::game_ui::parts::scrollbar(&mut commands, slot.parent, slot.entity);
+        slot.entity
+    });
     let [left, right] = scroll;
     commands
         .entity(available)
