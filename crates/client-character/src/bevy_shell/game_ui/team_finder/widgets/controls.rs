@@ -56,11 +56,14 @@ pub(super) fn label(commands: &mut Commands, skins: &Skins, parent: Entity, valu
     child
 }
 
-/// A line that takes no space until it has a text.
-pub(super) fn note(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
-    let note = label(commands, skins, parent, "");
-    visibility(commands, note, false);
-    note
+/// The row of an answer is there before the answer, so that a question does not move the page.
+pub(super) fn answer_row(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
+    let row = label(commands, skins, parent, "");
+    commands.entity(row).entry::<Node>().and_modify(|mut node| {
+        node.min_height = px(14.);
+        node.flex_shrink = 0.;
+    });
+    row
 }
 
 /// The caption of a field, right-aligned before it.

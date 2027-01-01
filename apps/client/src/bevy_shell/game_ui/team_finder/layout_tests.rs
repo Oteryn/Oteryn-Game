@@ -149,3 +149,46 @@ fn a_team_is_a_row_of_columns_and_the_filters_are_check_boxes() -> Result {
     assert!(rx.try_recv().is_err(), "a filter asked the server");
     Ok(())
 }
+
+#[test]
+fn the_answer_line_has_its_place_before_the_first_question() -> Result {
+    let (mut app, mut rx, outbox) = fixture_on(true, Some(UVec2::new(1920, 1080)))?;
+    let parts = |app: &mut App| -> Result<Vec<Rect>> {
+        let mut parts = vec![
+            place(app, "team_finder.teams")?,
+            place(app, "team_finder.info")?,
+        ];
+        let world = app.world_mut();
+        // The hint stands over the line of the answer.
+        let hint = world
+            .query::<(&Text, &ComputedNode, &UiGlobalTransform)>()
+            .iter(world)
+            .find(|(text, ..)| text.0.starts_with("Search this page"))
+            .map(|(_, node, place)| Rect::from_center_size(place.translation, node.size()))
+            .ok_or("hint")?;
+        parts.push(hint);
+        Ok(parts)
+    };
+    app.update();
+    let before = parts(&mut app)?;
+    click(&mut app, Kind::Browse(false))?;
+    command(&mut rx)?;
+    app.update();
+    app.update();
+    assert_eq!(parts(&mut app)?, before, "the question moved the page");
+    reply(
+        &outbox,
+        encode_result(&page(MemberStatus::None)).map_err(|error| format!("{error:?}"))?,
+    );
+    app.update();
+    app.update();
+    assert_eq!(parts(&mut app)?, before, "the answer moved the page");
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "Page received")
+    );
+    Ok(())
+}

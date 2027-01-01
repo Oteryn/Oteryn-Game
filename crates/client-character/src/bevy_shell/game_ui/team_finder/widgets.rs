@@ -13,7 +13,7 @@ use oteryn_client_ui_bevy as source;
 mod controls;
 mod table;
 use controls::{
-    TabIcon, active_tab, button, buttons, caption, check, groove, input, label, note, pane,
+    TabIcon, active_tab, answer_row, button, buttons, caption, check, groove, input, label, pane,
     right_caption, row, switch_tab, tab_bar,
 };
 use table::{APPLICANTS, Row, TEAMS, result_list};
@@ -272,7 +272,7 @@ fn join_page(
             "Search this page by leader name and level (blank = any level). Filters apply to each page."
         )
     });
-    let feedback = note(commands, skins, info);
+    let feedback = answer_row(commands, skins, info);
     let footer = footer_part(commands, footer);
     let [apply, cancel] = buttons(commands, skins, footer, 86.);
     space(commands, footer);
@@ -378,15 +378,7 @@ fn manage_page(
             width,
         );
     }
-    // The row of the answer is there before the answer, so that Publish does not move the page.
-    let leader_feedback = label(commands, skins, fields, "");
-    commands
-        .entity(leader_feedback)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.min_height = px(14.);
-            node.flex_shrink = 0.;
-        });
+    let leader_feedback = answer_row(commands, skins, fields);
     let actions = row(commands, form);
     commands
         .entity(actions)
@@ -411,7 +403,7 @@ fn manage_page(
         "team_finder.applicants",
         &APPLICANTS,
     );
-    let feedback = note(commands, skins, members);
+    let feedback = answer_row(commands, skins, members);
     let decisions = row(commands, members);
     let [invite, accept, decline] = buttons(commands, skins, decisions, 86.);
 
@@ -587,7 +579,9 @@ impl<const N: usize> Page<N> {
             ""
         };
         show_note(commands, self.status, status);
-        show_note(commands, self.feedback, &panel.feedback);
+        commands
+            .entity(self.feedback)
+            .try_insert(Text::new(&panel.feedback));
 
         // Grow with the page, then reuse the same row controls for later replies.
         while self.rows.len() < names.len() {
