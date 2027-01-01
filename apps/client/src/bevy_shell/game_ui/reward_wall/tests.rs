@@ -537,7 +537,8 @@ fn reward_wall_previews_both_tiers_without_collecting() -> TestResult {
             .iter(app.world())
             .filter(|control| matches!(control.kind, Kind::Preview(_)))
             .count();
-        assert_eq!(previews, 14);
+        // One tile a day shows both tiers.
+        assert_eq!(previews, 7);
         assert!(texts(&mut app).contains("bronią: 7%"));
         assert!(texts(&mut app).contains("Dzień 1 - dziś"));
         click(&mut app, Kind::Preview(2))?;
