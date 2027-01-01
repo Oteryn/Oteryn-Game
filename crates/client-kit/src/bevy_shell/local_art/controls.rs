@@ -5,9 +5,9 @@ use crate::bevy_shell::ui::Skins;
 use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
-    ui::{Checked, InteractionDisabled, UiSystems},
+    ui::{Checked, UiSystems},
 };
-use oteryn_client_ui_bevy as source;
+use oteryn_client_ui_bevy::{self as source, DrawnDisabled};
 
 pub const CHECKED_OFF: Art = Art::new("images/skin/classic/checkbox-checked-disabled.png", 12, 12);
 pub const RADIO_ON: Art = Art::new("images/skin/classic/radiobutton-checked.png", 12, 12);
@@ -314,7 +314,7 @@ fn signs(
 }
 
 fn sign_states(
-    disabled: Query<(), With<InteractionDisabled>>,
+    disabled: Query<(), DrawnDisabled>,
     mut pictures: Query<(&ChildOf, &SignPicture, &mut ImageNode)>,
 ) {
     for (parent, SignPicture([on, off]), mut image) in &mut pictures {
@@ -336,7 +336,7 @@ fn dimmed(
     skins: Option<Res<Skins>>,
     local: Option<ResMut<LocalArt>>,
     images: Option<ResMut<Assets<Image>>>,
-    fixed: Query<&Children, (With<Checked>, With<InteractionDisabled>)>,
+    fixed: Query<&Children, (With<Checked>, DrawnDisabled)>,
     shown: Query<Entity, With<Dimmed>>,
     mut marks: Marks,
 ) {
@@ -374,7 +374,7 @@ fn radios(
     skins: Option<Res<Skins>>,
     local: Option<ResMut<LocalArt>>,
     images: Option<ResMut<Assets<Image>>>,
-    rows: Query<(), With<InteractionDisabled>>,
+    rows: Query<(), DrawnDisabled>,
     mut marks: Query<(&ChildOf, &mut ImageNode), With<RadioMark>>,
 ) {
     let (Some(skins), Some(mut local), Some(mut images)) = (skins, local, images) else {

@@ -35,9 +35,8 @@ fn enter_offer(app: &mut App) -> TestResult {
     Ok(())
 }
 
-#[test]
-fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
-    let (mut app, mut commands, outbox, _) = app()?;
+/// The market and the coin market as the client shows them.
+fn dress(app: &mut App) {
     app.world_mut().non_send_mut::<HostOwner>().phase = Phase::Playing;
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
@@ -52,8 +51,14 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
             font: Handle::default(),
         })
         .add_systems(Update, project);
-    coin_market::install(&mut app);
+    coin_market::install(app);
     app.world_mut().resource_mut::<State>().seen = None;
+}
+
+#[test]
+fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
+    let (mut app, mut commands, outbox, _) = app()?;
+    dress(&mut app);
     app.update();
     let open = named(&mut app, "market.operations.coins")?;
     app.world_mut().trigger(Activate { entity: open });
@@ -252,5 +257,72 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
             .0
             .contains("Junior characters cannot trade coins. Use a character that has graduated.")
     );
+    Ok(())
+}
+
+#[test]
+fn an_answer_keeps_the_coin_market_and_an_equal_one_its_buttons() -> TestResult {
+    const NAMES: [&str; 3] = [
+        "coin_market.overlay",
+        "coin_market.panel",
+        "coin_market.close",
+    ];
+    fn answer(outbox: &Outbox, command_id: u64, price: u64) -> TestResult {
+        let offers = serde_json::json!({"result": "ok", "offers": [{
+            "offer": "07070707-0707-7007-8007-070707070707",
+            "remaining": 5, "price": price, "side": "sell", "state": 1,
+        }]});
+        outbox.bevy_coin_market_response(&GatedCommandResult {
+            command_id,
+            server_sequence: command_id,
+            status: CommandStatus::Accepted,
+            payload: coin_wire::encode_reply(&offers.to_string())
+                .map_err(|error| format!("{error:?}"))?,
+        });
+        Ok(())
+    }
+    fn entities(app: &mut App) -> Result<Vec<Entity>, Box<dyn std::error::Error>> {
+        NAMES.iter().map(|name| named(app, name)).collect()
+    }
+    fn stopped(app: &mut App) -> Result<bool, Box<dyn std::error::Error>> {
+        let book = named(app, "coin_market.action.0")?;
+        Ok(app
+            .world()
+            .get::<bevy::ui::InteractionDisabled>(book)
+            .is_some())
+    }
+    let (mut app, mut commands, outbox, _) = app()?;
+    dress(&mut app);
+    app.update();
+    let open = named(&mut app, "market.operations.coins")?;
+    app.world_mut().trigger(Activate { entity: open });
+    request(&mut commands)?;
+    answer(&outbox, 1, 100)?;
+    app.update();
+    let shown = entities(&mut app)?;
+    let book = named(&mut app, "coin_market.action.0")?;
+    assert!(!stopped(&mut app)?);
+
+    // The question stops the buttons where they are, and the same book frees them.
+    app.world_mut().trigger(Activate { entity: book });
+    request(&mut commands)?;
+    app.update();
+    assert_eq!(entities(&mut app)?, shown);
+    assert!(stopped(&mut app)?);
+    answer(&outbox, 2, 100)?;
+    app.update();
+    assert_eq!(entities(&mut app)?, shown);
+    assert!(!stopped(&mut app)?);
+
+    app.world_mut().trigger(Activate { entity: book });
+    request(&mut commands)?;
+    answer(&outbox, 3, 777)?;
+    app.update();
+    let label = named(&mut app, "coin_market.server")?;
+    let text = app.world().get::<Text>(label).ok_or("coin market text")?;
+    assert!(text.0.contains("777"));
+    let changed = entities(&mut app)?;
+    assert_eq!(changed[..2], shown[..2]);
+    assert_ne!(changed[2], shown[2]);
     Ok(())
 }

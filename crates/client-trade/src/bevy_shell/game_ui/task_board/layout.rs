@@ -116,7 +116,8 @@ const TASK: [f32; 2] = [144., 100.];
 const TALISMAN: f32 = 122.;
 const PATH: f32 = 224.;
 
-pub(super) fn panes(commands: &mut Commands, skins: &Skins, tab: Tab) -> Panes {
+/// The overlay and the window with its caption, which stay while the content is drawn again.
+pub(super) fn window(commands: &mut Commands, skins: &Skins) -> Entity {
     let root = commands
         .spawn((
             Root,
@@ -157,6 +158,10 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins, tab: Tab) -> Panes {
         ))
         .id();
     source::dialog_caption(commands, frame, tr!("Task Board"), skins.font.clone());
+    frame
+}
+
+pub(super) fn panes(commands: &mut Commands, skins: &Skins, frame: Entity, tab: Tab) -> Panes {
     let tabs = commands
         .spawn((
             sheet::styled(

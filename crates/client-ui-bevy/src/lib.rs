@@ -336,12 +336,21 @@ pub fn caption_state(
     (Color::srgba_u8(r, g, b, a), offset)
 }
 
+/// Beside [`InteractionDisabled`] on a control that waits for the server and nothing else. It
+/// does not act, but keeps its look, so that a window does not blink with every question.
+#[derive(Component)]
+pub struct Waiting;
+
+/// The controls that are drawn as disabled.
+pub type DrawnDisabled = (With<InteractionDisabled>, Without<Waiting>);
+
 type ButtonState = (
     Option<&'static bevy::picking::hover::Hovered>,
     Has<Pressed>,
     Has<Checked>,
     Has<InteractionDisabled>,
     Option<&'static FramePalette>,
+    Has<Waiting>,
 );
 
 type StyledCaption = (With<ButtonCaption>, Without<CustomCaption>);
@@ -353,8 +362,10 @@ fn button_captions(
     mut captions: Query<(&ChildOf, &mut Node, &mut TextColor), StyledCaption>,
 ) {
     for (parent, mut node, mut color) in &mut captions {
-        if let Ok((interaction, pressed, checked, disabled, palette)) = buttons.get(parent.parent())
+        if let Ok((interaction, pressed, checked, disabled, palette, waiting)) =
+            buttons.get(parent.parent())
         {
+            let disabled = disabled && !waiting;
             if let Some(style) = &style
                 && palette.is_none()
             {

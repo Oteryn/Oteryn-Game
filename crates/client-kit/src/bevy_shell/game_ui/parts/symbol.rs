@@ -2,7 +2,7 @@
 use super::{local::Wanted, *};
 use crate::bevy_shell::local_art::{Art, LocalArt};
 use crate::bevy_shell::ui::sheet;
-use bevy::ui::InteractionDisabled;
+use oteryn_client_ui_bevy::DrawnDisabled;
 
 /// The usable and the unusable picture of a button and the button's size with them. The words
 /// move to the hover text. Without both pictures the button keeps its caption and size.
@@ -152,7 +152,7 @@ pub(super) fn tiles(
 
 /// A button may lose or regain its use while it is shown.
 pub(super) fn states(
-    disabled: Query<(), With<InteractionDisabled>>,
+    disabled: Query<(), DrawnDisabled>,
     mut shown: Query<(&ChildOf, &Shown, &mut ImageNode)>,
 ) {
     for (button, Shown(pictures), mut image) in &mut shown {

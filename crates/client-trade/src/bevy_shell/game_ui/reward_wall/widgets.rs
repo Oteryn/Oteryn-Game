@@ -40,15 +40,8 @@ fn bonus(streak: u32) -> String {
     )
 }
 
-pub(super) fn build(
-    commands: &mut Commands,
-    skin: &Skins,
-    panel: &DailyRewardPanel,
-    history: bool,
-    help: Option<Help>,
-    (preview, asking): (Option<u8>, bool),
-    control: Control,
-) -> Entity {
+/// The overlay and the window with its caption, which stay while the content is drawn again.
+pub(super) fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
     let root = commands
         .spawn((
             GameModal,
@@ -101,6 +94,18 @@ pub(super) fn build(
         local("Reward Wall", "Ściana nagród"),
         skin.font.clone(),
     );
+    (root, window)
+}
+
+pub(super) fn build(
+    commands: &mut Commands,
+    skin: &Skins,
+    window: Entity,
+    panel: &DailyRewardPanel,
+    (history, help): (bool, Option<Help>),
+    (preview, asking): (Option<u8>, bool),
+    control: Control,
+) {
     let scroll = commands
         .spawn((
             ScrollArea,
@@ -362,7 +367,7 @@ pub(super) fn build(
     }
     if asking {
         question(commands, skin, window, control);
-        return root;
+        return;
     }
     let actions = controls(commands, window, JustifyContent::FlexEnd);
     // The separator over the lowest line.
@@ -451,7 +456,6 @@ pub(super) fn build(
         local("Close", "Zamknij"),
         true,
     );
-    root
 }
 /// `game_rewardwall.lua:1383`: the token is spent only after a yes.
 fn question(commands: &mut Commands, skin: &Skins, window: Entity, control: Control) {

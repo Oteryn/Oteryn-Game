@@ -7,6 +7,7 @@ use super::{
         ui::Skins,
     },
     GameModal,
+    dialog::{Controls, clear_frame, hold},
     modal::ModalGuard,
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
@@ -94,7 +95,11 @@ struct State {
     generation: u64,
     revision: u64,
     snapshot: Option<DailyRewardPanel>,
+    /// What the window shows of the snapshot.
+    drawn: Option<DailyRewardPanel>,
     root: Option<Entity>,
+    /// The window in the overlay; it stays while its content is drawn again.
+    frame: Option<Entity>,
     history: bool,
     rendered_history: bool,
     help: Option<Help>,
@@ -108,7 +113,7 @@ struct State {
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project, update_clock).chain());
+        .add_systems(Update, (keyboard, project, wait, update_clock).chain());
 }
 fn preview_only(panel: &DailyRewardPanel, preview: Option<u8>) -> bool {
     preview.is_some_and(|day| {
@@ -132,6 +137,23 @@ fn inside(mut entity: Option<Entity>, root: Entity, parents: &Query<&ChildOf>) -
         entity = parents.get(current).ok().map(ChildOf::parent);
     }
     false
+}
+/// The panel as the window shows it. A question on its way changes nothing in a wall that is
+/// already there; `wait` stops its buttons.
+fn displayed(panel: &DailyRewardPanel) -> DailyRewardPanel {
+    let mut shown = panel.clone();
+    shown.details_attempted = false;
+    shown.returner_pending = None;
+    shown.returner_notified = None;
+    shown.returner_open = false;
+    if shown.wall.is_some() && shown.details.is_some() {
+        shown.pending = false;
+        shown.details_pending = false;
+        shown.feedback = shown
+            .feedback
+            .filter(|feedback| !super::shared::says_waiting(feedback));
+    }
+    shown
 }
 fn project(
     mut commands: Commands,
@@ -157,21 +179,31 @@ fn project(
         .filter(|panel| panel.open);
     let polish =
         oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
+    let drawn = panel.as_ref().map(displayed);
     if state.generation == owner.generation()
-        && state.snapshot == panel
+        && state.drawn == drawn
         && state.history == state.rendered_history
         && state.help == state.rendered_help
         && state.preview == state.rendered_preview
         && state.asking == state.rendered_asking
         && state.rendered_polish == polish
     {
+        // The controls act on what the server said last.
+        state.snapshot = panel;
         return;
     }
-    if let Some(root) = state.root.take() {
+    if let Some(root) = state.root {
         if inside(focus.get(), root, &parents) {
             focus.clear();
         }
-        commands.entity(root).despawn();
+        if state.generation != owner.generation()
+            || panel.is_none()
+            || state.rendered_polish != polish
+        {
+            commands.entity(root).despawn();
+            state.root = None;
+            state.frame = None;
+        }
     }
     if state.generation != owner.generation() || panel.is_none() {
         state.history = false;
@@ -203,21 +235,42 @@ fn project(
     state.snapshot = panel;
     state.rendered_history = state.history;
     state.rendered_help = state.help;
-    if let Some(panel) = &state.snapshot {
-        state.root = Some(widgets::build(
+    state.drawn = drawn;
+    if state.drawn.is_some() {
+        if let Some(frame) = state.frame {
+            clear_frame(&mut commands, frame);
+        } else {
+            let (root, frame) = widgets::shell(&mut commands, &skins);
+            state.root = Some(root);
+            state.frame = Some(frame);
+        }
+    }
+    if let (Some(panel), Some(frame)) = (&state.drawn, state.frame) {
+        widgets::build(
             &mut commands,
             &skins,
+            frame,
             panel,
-            state.history,
-            state.help,
+            (state.history, state.help),
             (state.preview, state.asking),
             Control {
                 generation: state.generation,
                 revision,
                 kind: Kind::Close,
             },
-        ));
+        );
     }
+}
+/// The buttons that ask the server wait for its last answer.
+fn wait(mut commands: Commands, state: Res<State>, controls: Controls<Control>) {
+    let pending = state.snapshot.as_ref().is_some_and(|panel| panel.pending);
+    hold(&mut commands, &controls, |control| {
+        pending
+            && matches!(
+                control.kind,
+                Kind::Collect | Kind::CollectRemotely | Kind::Refresh
+            )
+    });
 }
 fn perform(owner: &HostOwner, state: &mut State, control: Control) {
     if control.generation != owner.generation()

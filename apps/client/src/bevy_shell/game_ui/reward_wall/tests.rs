@@ -578,3 +578,49 @@ fn a_question_does_not_resize_the_reward_wall() -> TestResult {
     assert!(texts(&mut app).contains("Refused"));
     Ok(())
 }
+
+#[test]
+fn an_answer_keeps_the_reward_wall_and_an_equal_one_its_buttons() -> TestResult {
+    let (mut app, _, outbox) = fixture()?;
+    outbox.bevy_reward_wall(panel());
+    app.update();
+    let named = |app: &mut App, wanted: &str| {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == wanted).then_some(entity))
+            .ok_or("named entity missing")
+    };
+    let refresh = |app: &mut App| {
+        app.world_mut()
+            .query::<(Entity, &Control)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| (control.kind == Kind::Refresh).then_some(entity))
+            .ok_or("refresh missing")
+    };
+    let root = named(&mut app, "reward_wall")?;
+    let window = named(&mut app, "reward_wall.window")?;
+    let caption = named(&mut app, "dialog.caption")?;
+    let button = refresh(&mut app)?;
+    let mut asked = panel();
+    asked.pending = true;
+    asked.details_attempted = false;
+    asked.feedback = Some(oteryn_client_ui::tr!("Waiting for the server"));
+    for next in [asked, panel()] {
+        outbox.bevy_reward_wall(next);
+        app.update();
+        assert_eq!(refresh(&mut app)?, button);
+    }
+    let mut changed = panel();
+    if let Some(wall) = &mut changed.wall {
+        wall.streak = 31;
+    }
+    outbox.bevy_reward_wall(changed);
+    app.update();
+    assert!(texts(&mut app).contains("Streak: 31"));
+    assert!(!texts(&mut app).contains("Streak: 9"));
+    assert_eq!(named(&mut app, "reward_wall")?, root);
+    assert_eq!(named(&mut app, "reward_wall.window")?, window);
+    assert_eq!(named(&mut app, "dialog.caption")?, caption);
+    Ok(())
+}
