@@ -10,7 +10,6 @@ pub fn spawn(
     row: &WorldSpatialEntity,
     disabled: bool,
     panel: &oteryn_client_ui::battle::BattlePanel,
-    live_status: (bool, bool),
     parent: Entity,
 ) -> Entity {
     let entry = commands
@@ -59,7 +58,6 @@ pub fn spawn(
             Pickable::IGNORE,
         ))
         .id();
-    let player_status = live_status.0 && row.kind == oteryn_session::EntityKind::Player;
     let caption_row = commands
         .spawn((
             Pickable::IGNORE,
@@ -67,7 +65,6 @@ pub fn spawn(
                 "battle.row.head",
                 Node {
                     left: px(BAR_LEFT),
-                    right: px(if player_status { 44. } else { 1. }),
                     ..default()
                 },
             ),
@@ -87,9 +84,10 @@ pub fn spawn(
             TextColor(marks::row_colors(row.entity, target, None, false).0),
         ))
         .id();
+    let emblem = glyphs::emblem(commands, row.entity);
     commands
         .entity(caption_row)
-        .add_children(&[shield, skull, caption]);
+        .add_children(&[shield, skull, emblem, caption]);
     commands.entity(entry).add_children(&[icon, caption_row]);
     if row.kind == oteryn_session::EntityKind::Creature {
         for slot in 0..glyphs::ICON_SLOTS {
@@ -100,9 +98,6 @@ pub fn spawn(
     if !oteryn_client_ui::creature_health_hidden::hidden(row) {
         let track = health_track(commands, row);
         commands.entity(entry).add_child(track);
-    }
-    if player_status || live_status.1 {
-        super::live_status::spawn(commands, skins, entry, generation, row, player_status);
     }
     commands.entity(parent).add_child(entry);
     entry

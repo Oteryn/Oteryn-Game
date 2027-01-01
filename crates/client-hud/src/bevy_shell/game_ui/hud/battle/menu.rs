@@ -104,7 +104,7 @@ pub fn button(
         &mut rows,
         generation,
         Item::entry(context_caption("Edit Name", "Edytuj nazwę")),
-        Command::BattleListEditor,
+        Command::BattleListRename,
     );
     entry(
         &mut rows,

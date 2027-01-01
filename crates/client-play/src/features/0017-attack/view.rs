@@ -1,5 +1,5 @@
 #[path = "editor.rs"]
-pub(in crate::play) mod editor;
+mod editor;
 #[path = "metadata.rs"]
 mod metadata;
 use crate::play::{PlayLink, mailbox::lock};
@@ -11,8 +11,17 @@ pub use preferences::BattleSort;
 pub use preferences::health;
 pub(crate) use preferences::next_edit;
 pub use preferences::{
-    BattleListPreferences, BattleListsState, GuildFilter, default_lists, validate_lists,
+    BattleListPreferences, BattleListsState, GuildFilter, default_lists, has_default_name,
+    validate_lists,
 };
+#[cfg(bevy_shell)]
+impl crate::play::PlayView {
+    /// The place in Tibia's strip of guild emblems of the one beside this player, from 1.
+    pub fn guild_emblem(&self, entity: oteryn_session::EntityRef) -> Option<u8> {
+        oteryn_client_ui::guild_emblem::emblem_of(&self.guild_emblems, entity)
+            .map(|emblem| emblem as u8)
+    }
+}
 impl PlayLink {
     pub fn battle_panel(&self) -> oteryn_client_ui::battle::BattlePanel {
         let mut panel = lock(&self.mailbox).battle.clone();

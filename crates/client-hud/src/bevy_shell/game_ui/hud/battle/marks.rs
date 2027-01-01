@@ -54,6 +54,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     mut frames: Query<(&TargetFrame, &mut BorderColor, &ChildOf)>,
     mut marks: Query<(&glyphs::Mark, &mut ImageNode, &mut Node)>,
     mut icons: Query<(&glyphs::IconSlot, &mut ImageNode, &mut Node), Without<glyphs::Mark>>,
+    mut emblems: glyphs::EmblemSlots,
     mut glyphs: Local<glyphs::Glyphs>,
     mut images: ResMut<Assets<Image>>,
     own: Option<Res<crate::bevy_shell::game_ui::art::LocalIcons>>,
@@ -70,6 +71,11 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
         own.as_deref(),
         &time,
         &mut marks,
+    );
+    glyphs.guild_emblems(
+        |entity| play.view.guild_emblem(entity),
+        &mut images,
+        &mut emblems,
     );
     glyphs.creature_icons(&panel.visible_actors, &mut images, &mut icons);
     let target = panel.combat.and_then(|combat| combat.target);
@@ -237,7 +243,14 @@ pub fn hover(
             + play.view.drawn_camera().map_or(Vec2::ZERO, Vec2::from)
             + ((size - clip) * 0.5).floor()
             - size * 0.5;
+        let (color, _) = row_colors(
+            target,
+            panel.combat.and_then(|combat| combat.target),
+            play.link.actor_live_state().follow_target(),
+            true,
+        );
         Some((
+            color,
             at,
             scene.view().tile_px() as f32,
             ((size - clip) * 0.5).floor() - size * 0.5,
@@ -285,7 +298,7 @@ pub fn hover(
                 .id(),
         );
     }
-    let Some((at, side, origin, clip)) = target else {
+    let Some((color, at, side, origin, clip)) = target else {
         for e in borders.drain(..) {
             commands.entity(e).try_despawn();
         }
@@ -296,9 +309,15 @@ pub fn hover(
     let (mesh, material) = strip.get_or_insert_with(|| {
         (
             assets.0.add(Rectangle::new(1., 1.)),
-            assets.1.add(ColorMaterial::from(Color::WHITE)),
+            assets.1.add(ColorMaterial::from(color)),
         )
     });
+    // `setStaticSquare` takes the colour of the row.
+    if assets.1.get(&*material).is_some_and(|old| old.color != color)
+        && let Some(mut material) = assets.1.get_mut(&*material)
+    {
+        material.color = color;
+    }
     for (i, (offset, size)) in [
         (Vec2::ZERO, Vec2::new(side, 1.)),
         (Vec2::Y * (side - 1.), Vec2::new(side, 1.)),

@@ -76,20 +76,32 @@ pub fn default_lists() -> Vec<BattleListPreferences> {
     vec![BattleListPreferences::default()]
 }
 
+/// Far more than a title shows; it only bounds what the settings file holds.
+pub(super) const MAX_NAME_CHARS: usize = 255;
+
+/// Whether the player has not named this list. The saved name keeps the language, and the
+/// translation, of the day the list was made; the first list was once called "Nearby".
+pub fn has_default_name(list: usize, name: &str) -> bool {
+    use oteryn_client_ui::localization::{Language, translate};
+    let is = |key| {
+        Language::ALL
+            .into_iter()
+            .any(|language| name == translate(language, key))
+    };
+    is("Battle List") || list == 0 && (name == "blisko" || is("Nearby"))
+}
+
 pub fn validate_lists(lists: &[BattleListPreferences]) -> bool {
     (1..=4).contains(&lists.len())
-        && lists.iter().enumerate().all(|(i, list)| {
+        && lists.iter().all(|list| {
             !list.name.trim().is_empty()
-                && list.name.len() <= 32
+                && list.name.chars().count() <= MAX_NAME_CHARS
                 && !list.name.chars().any(char::is_control)
                 && list.search.len() <= 64
                 && !list.search.chars().any(char::is_control)
                 && list.max_health <= 100
                 && list.hidden_vocations.iter().all(|v| *v <= 5)
                 && list.vocation.is_none_or(|family| family <= 5)
-                && !lists[..i]
-                    .iter()
-                    .any(|other| other.name.eq_ignore_ascii_case(&list.name))
         })
 }
 
@@ -177,8 +189,8 @@ pub struct BattleListsState {
     pub dirty: bool,
     pub edit: u64,
     pub active: usize,
-    /// The list editor window is open; it always edits the active list.
-    pub editing: bool,
+    /// The player is asked for a new name of the active list.
+    pub naming: bool,
     /// The numbers of the lists that the player closed; their windows still have to follow.
     pub closed: Vec<usize>,
 }
@@ -190,7 +202,7 @@ impl Default for BattleListsState {
             dirty: false,
             edit: 0,
             active: 0,
-            editing: false,
+            naming: false,
             closed: Vec::new(),
         }
     }

@@ -37,8 +37,9 @@ pub enum Command {
     Secure(bool),
     Expert(u8),
     ToggleExpert,
-    BattleListEditor,
-    /// The name of this list, in the list editor.
+    /// The name of the active battle list.
+    BattleListRename,
+    /// The name of this list.
     BattleListName(usize),
     BattleListNew,
     BattleListClear(usize),
@@ -188,7 +189,6 @@ pub fn install(app: &mut App) {
             layout::project_inventory,
             death_report::project,
             battle::project,
-            battle::live_status::project,
             (remember_minimised, expert_key, project_expert_group).chain(),
             battle::marks::captions,
             battle::marks::hover,
@@ -208,6 +208,7 @@ pub fn install(app: &mut App) {
     .add_observer(activate)
     .add_observer(battle::menu::button)
     .add_observer(battle::menu::window);
+    battle::rename::install(app);
 }
 /// The developer overlay over the game window (status line, world and channel ids, combat
 /// state); it is shown only when `OTERYN_DEV_OVERLAY=1`.
@@ -365,10 +366,10 @@ fn activate(
             toggle_expert(&owner, offline, &mut expert_visibility, &mut equipment);
         }
         Command::Expert(mode) => battle::request_pvp(&play.link, None, Some(mode)),
-        Command::BattleListEditor => play.link.battle_list_editor_open(),
+        Command::BattleListRename => play.link.battle_list_name_edit(),
         Command::BattleListName(index) => {
             if play.link.battle_select_list(index) {
-                play.link.battle_list_editor_open();
+                play.link.battle_list_name_edit();
             }
         }
         Command::BattleListNew => play.link.battle_list_add(),

@@ -7,14 +7,14 @@ mod filters;
 #[path = "battle/glyphs.rs"]
 pub mod glyphs;
 pub(in crate::bevy_shell::game_ui) use glyphs::Glyphs;
-#[path = "battle/live_status.rs"]
-pub(super) mod live_status;
 #[path = "battle/marks.rs"]
 pub mod marks;
 #[path = "battle/menu.rs"]
 pub mod menu;
 #[path = "battle/portrait.rs"]
 pub mod portrait;
+#[path = "battle/rename.rs"]
+pub mod rename;
 #[path = "battle/row_widget.rs"]
 pub mod row_widget;
 #[derive(Component)]
@@ -46,8 +46,8 @@ pub fn battle_label(source: &'static str) -> &'static str {
 /// What the battle lists were last drawn from.
 #[derive(Default)]
 pub struct Snapshot {
-    /// What all lists share: the session, the monk filter, the language and the live status.
-    shared: Option<(u64, bool, Language, (bool, bool))>,
+    /// What all lists share: the session, the monk filter and the language.
+    shared: Option<(u64, bool, Language)>,
     drawn: Vec<Drawn>,
 }
 /// One list as it stands in its window.
@@ -76,7 +76,6 @@ struct RowKey {
     target: EntityRef,
     kind: oteryn_session::EntityKind,
     name: String,
-    live_status: (bool, bool),
 }
 /// Quick filters in the battle header. The list editor holds the full filter set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -489,9 +488,6 @@ pub fn project(
         }
     }
     let panel = play.link.battle_panel();
-    let (player_status, _) = play.link.player_status_panel();
-    let actor = play.link.actor_live_state();
-    let live_status = (player_status, actor.selected);
     let pvp = play.link.pvp_expert_panel();
     let groups: Vec<_> = (0..lists.len())
         .map(|index| play.link.filtered_battle_rows(index))
@@ -580,7 +576,7 @@ pub fn project(
     let show_monk = preview.is_none();
     #[cfg(not(feature = "live-ui"))]
     let show_monk = true;
-    let shared = Some((generation, show_monk, language, live_status));
+    let shared = Some((generation, show_monk, language));
     let same = shown.shared == shared;
     shown.shared = shared;
     let docked = !header.is_empty();
@@ -610,7 +606,6 @@ pub fn project(
                 target: row.entity,
                 kind: row.kind,
                 name: name(row),
-                live_status,
             })
             .collect();
         previous.retain(|(key, _)| keys.contains(key));
@@ -651,7 +646,6 @@ pub fn project(
                         row,
                         row_disabled(row.entity),
                         &panel,
-                        live_status,
                         page,
                     )
                 });

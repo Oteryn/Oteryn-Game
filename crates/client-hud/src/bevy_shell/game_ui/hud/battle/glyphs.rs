@@ -6,7 +6,7 @@ use bevy::{
     image::ImageSampler,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use oteryn_client_assets::tibia_graphics::{ICON_PX, SHIELD_ICONS, SKULL_ICONS, TibiaGraphics};
+use oteryn_client_assets::tibia_graphics::{GUILD_ICONS, ICON_PX, SHIELD_ICONS, SKULL_ICONS, TibiaGraphics};
 use oteryn_client_runtime::party_skull::PartyIcon;
 use std::sync::Arc;
 
@@ -19,12 +19,36 @@ pub enum Kind {
 #[derive(Component)]
 pub struct Mark(pub EntityRef, pub Kind);
 
+/// The guild emblem of the player, right of the skull.
+#[derive(Component)]
+pub struct EmblemSlot(pub EntityRef);
+
 /// A place of a row for one of the creature's own icons, counted from the right.
 #[derive(Component)]
 pub struct IconSlot(pub EntityRef, pub usize);
 
 /// `iconsMonsterSlot1` to `3` of OTClient's `creaturebutton.otui`.
 pub(super) const ICON_SLOTS: usize = 3;
+
+pub(super) fn emblem(commands: &mut Commands, actor: EntityRef) -> Entity {
+    commands
+        .spawn((
+            Name::new("Battle guild emblem"),
+            EmblemSlot(actor),
+            ImageNode::default(),
+            sheet::styled_as(
+                "battle.mark",
+                Node {
+                    display: Display::None,
+                    width: px(ICON_PX as f32),
+                    height: px(ICON_PX as f32),
+                    ..default()
+                },
+            ),
+            Pickable::IGNORE,
+        ))
+        .id()
+}
 
 pub(super) fn icon_slot(commands: &mut Commands, actor: EntityRef, slot: usize) -> Entity {
     commands
@@ -46,12 +70,24 @@ pub(super) fn icon_slot(commands: &mut Commands, actor: EntityRef, slot: usize) 
         .id()
 }
 
+pub(super) type EmblemSlots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static EmblemSlot,
+        &'static mut ImageNode,
+        &'static mut Node,
+    ),
+    (Without<Mark>, Without<IconSlot>),
+>;
+
 #[derive(Default)]
 pub(in crate::bevy_shell::game_ui) struct Glyphs {
     graphics: Option<Arc<TibiaGraphics>>,
     shields: [Option<Handle<Image>>; SHIELD_ICONS],
     skulls: [Option<Handle<Image>>; SKULL_ICONS],
     icons: Vec<((u8, u8), Handle<Image>)>,
+    emblems: [Option<Handle<Image>>; GUILD_ICONS],
 }
 
 pub fn spawn(commands: &mut Commands, actor: EntityRef, kind: Kind) -> Entity {
@@ -89,6 +125,7 @@ impl Glyphs {
             self.graphics = graphics;
             self.shields.fill(None);
             self.skulls.fill(None);
+            self.emblems.fill(None);
         }
     }
 
@@ -111,6 +148,39 @@ impl Glyphs {
                 .get_or_insert_with(|| images.add(glyph_image(pixels, Kind::Skull, value)))
                 .clone(),
         )
+    }
+
+    /// Shows the guild emblems, as `UICreatureButton:updateEmblem`. Called after [`Self::project`],
+    /// which follows the graphics bundle.
+    pub(super) fn guild_emblems(
+        &mut self,
+        emblem_of: impl Fn(EntityRef) -> Option<u8>,
+        images: &mut Assets<Image>,
+        slots: &mut EmblemSlots,
+    ) {
+        for (slot, mut image, mut node) in slots {
+            let value = emblem_of(slot.0);
+            let entry = value
+                .and_then(|value| usize::from(value).checked_sub(1))
+                .and_then(|index| self.emblems.get_mut(index));
+            let display = if let (Some(value), Some(entry)) = (value, entry) {
+                let pixels = self.graphics.as_ref().and_then(|art| art.guild(value));
+                let handle = entry.get_or_insert_with(|| {
+                    images.add(picture(
+                        pixels.map_or_else(|| emblem_fallback(value), <[u8]>::to_vec),
+                    ))
+                });
+                if image.image != *handle {
+                    image.image = handle.clone();
+                }
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
     }
 
     /// Shows the icons of the creatures, as `UICreatureButton:updateIcons` does for monsters.
@@ -231,6 +301,23 @@ fn picture(pixels: Vec<u8>) -> Image {
     );
     image.sampler = ImageSampler::nearest();
     image
+}
+
+/// The filled shield that the map draws where the graphics bundle is absent.
+fn emblem_fallback(value: u8) -> Vec<u8> {
+    let [r, g, b] = crate::play::feature_0023_presentation::view::emblem_rgb(value);
+    let mut pixels = vec![0; ICON_PX * ICON_PX * 4];
+    for (y, bits) in [0x7e_u8, 0x7e, 0x7e, 0x7e, 0x7e, 0x3c, 0x18, 0]
+        .into_iter()
+        .enumerate()
+    {
+        for x in (0..8).filter(|x| bits & (128 >> x) != 0) {
+            let offset = ((y + 1) * ICON_PX + x + 1) * 4;
+            pixels[offset..offset + 4]
+                .copy_from_slice(&[r * 51, g * 51, b * 51, 255]);
+        }
+    }
+    pixels
 }
 
 fn fallback(kind: Kind, value: u8) -> Vec<u8> {

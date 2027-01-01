@@ -72,7 +72,6 @@ const FORMS: &[FeatureForm] = &[
         crate::play::feature_0008_achievement_notices::view::form,
         None,
     ),
-    entry(crate::play::feature_0017_attack::view::editor::form, None),
     entry(
         crate::play::feature_0025_appearance::view::memorial::form,
         None,
