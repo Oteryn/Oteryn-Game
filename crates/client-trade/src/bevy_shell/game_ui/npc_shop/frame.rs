@@ -68,8 +68,7 @@ pub fn build(
     let mut part = |name: &'static str, node: Node| {
         commands
             .spawn((
-                Name::new(name),
-                node,
+                sheet::styled(name, node),
                 ZIndex(1),
                 Pickable::IGNORE,
                 ChildOf(panel),
@@ -90,8 +89,14 @@ pub fn build(
     );
     let bar = commands
         .spawn((
-            place(0., 7., Vec2::new(170., 17.)),
-            BackgroundColor(Color::srgb_u8(24, 40, 88)),
+            sheet::styled(
+                "npc-shop.ribbon.bar",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
+            sheet::background("npc-shop.ribbon.bar"),
             Pickable::IGNORE,
             ChildOf(ribbon),
         ))
@@ -99,18 +104,24 @@ pub fn build(
     local_over(commands, ribbon, bar, RIBBON, 170., Color::WHITE);
     // Without the picture the NPC stands on the frame itself.
     let ground = commands
-        .spawn((Node::default(), Pickable::IGNORE, ChildOf(podium)))
+        .spawn((
+            sheet::styled("npc-shop.podium.ground", Node::default()),
+            Pickable::IGNORE,
+            ChildOf(podium),
+        ))
         .id();
     local_over(commands, podium, ground, PODIUM, 67., Color::WHITE);
     // The feet of the outfit are in the lower right quarter of its picture.
     let portrait = commands
         .spawn((
-            Name::new("npc-shop.portrait"),
             ImageNode {
                 color: Color::NONE,
                 ..default()
             },
-            place(-40., -38., Vec2::splat(SIDE as f32)),
+            sheet::styled(
+                "npc-shop.portrait",
+                place(-40., -38., Vec2::splat(SIDE as f32)),
+            ),
             Pickable::IGNORE,
             ChildOf(podium),
         ))
@@ -121,8 +132,8 @@ pub fn build(
             ChildOf(title),
         ))
         .try_insert((
-            Name::new("npc-shop.name"),
-            TextColor(Color::srgb_u8(192, 192, 192)),
+            sheet::styled("npc-shop.name", Node::default()),
+            sheet::text_color("npc-shop.name"),
         ))
         .id();
     let mut button = |kind, caption, name, right| {

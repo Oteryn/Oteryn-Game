@@ -30,7 +30,7 @@ pub(in super::super) fn browse(
         return;
     };
     for (side, title) in ["Sell Offers:", "Buy Offers:"].into_iter().enumerate() {
-        let section = spaced(commands, parent, percent(100.), 5.);
+        let section = spaced(commands, "market.offers", parent, percent(100.), 5.);
         let head = line(commands, section);
         label(commands, skin, head, title);
         gap(commands, head);
@@ -47,7 +47,7 @@ pub(in super::super) fn browse(
                 )
             });
             label(commands, skin, head, "Amount:");
-            let holder = holder(commands, head, 430.);
+            let holder = holder(commands, "market.offer.amount_box", head, 430.);
             let entity = drafts.keep(
                 commands,
                 holder,
@@ -164,7 +164,7 @@ fn table(
     let Some(key) = state.key else {
         return;
     };
-    let frame = spaced(commands, parent, percent(100.), 0.);
+    let frame = spaced(commands, "market.table", parent, percent(100.), 0.);
     let headings = line(commands, frame);
     commands
         .entity(headings)
@@ -189,18 +189,19 @@ fn table(
             title,
             *width,
         );
-        commands.entity(heading).try_insert(Node {
-            height: px(16.),
-            border: px(1.).all(),
-            padding: tables::CELL,
-            align_items: AlignItems::Center,
-            justify_content: if tables::number(*column) {
-                JustifyContent::FlexEnd
-            } else {
-                JustifyContent::FlexStart
+        commands.entity(heading).try_insert(sheet::styled_as(
+            "market.heading",
+            Node {
+                padding: tables::CELL,
+                align_items: AlignItems::Center,
+                justify_content: if tables::number(*column) {
+                    JustifyContent::FlexEnd
+                } else {
+                    JustifyContent::FlexStart
+                },
+                ..tables::column(*width, index == 0)
             },
-            ..tables::column(*width, index == 0)
-        });
+        ));
     }
     let rows = state.rows(panel, side);
     let selected = state.chosen(panel, side).map(|(index, _)| index);
@@ -307,7 +308,7 @@ fn form(
     let amounts = line(commands, middle);
     caption(commands, skin, amounts, "Amount:");
     // The slider is 150 wide; the steps and the field stand beside it.
-    let holder = holder(commands, amounts, 266.);
+    let holder = holder(commands, "market.create.amount_box", amounts, 266.);
     drafts.keep(
         commands,
         holder,
@@ -328,13 +329,15 @@ fn form(
             commands
                 .entity(entity)
                 .try_insert((
-                    Name::new("market.create.amount"),
                     Quantity::Create,
                     // Its total is empty and takes no line.
-                    Node {
-                        width: percent(100.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "market.create.amount",
+                        Node {
+                            width: percent(100.),
+                            ..default()
+                        },
+                    ),
                 ))
                 .observe(change_amount);
             entity
@@ -442,9 +445,10 @@ fn part(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
 /// The caption before a field of the form ends where the field starts.
 fn caption(commands: &mut Commands, skin: &Skins, parent: Entity, title: &str) {
     let caption = label(commands, skin, parent, title);
-    commands
-        .entity(caption)
-        .try_insert((TextLayout::justify(Justify::Right), fixed(90.)));
+    commands.entity(caption).try_insert((
+        TextLayout::justify(Justify::Right),
+        sheet::styled("market.create.caption", fixed(90.)),
+    ));
 }
 
 pub const COIN: parts::LocalPicture = parts::LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
@@ -459,9 +463,10 @@ pub fn sum(
 ) -> Entity {
     let sums = line(commands, parent);
     let caption = label(commands, skin, sums, title);
-    commands
-        .entity(caption)
-        .try_insert((TextLayout::justify(Justify::Right), fixed(82.)));
+    commands.entity(caption).try_insert((
+        TextLayout::justify(Justify::Right),
+        sheet::styled("market.create.sum", fixed(82.)),
+    ));
     let value = tables::text(commands, skin, sums, "0", None);
     commands.entity(value).try_insert((
         preview,
@@ -481,15 +486,18 @@ fn fixed(width: f32) -> Node {
 }
 
 /// The amount control takes the width of its parent, and less where the window is narrow.
-fn holder(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
+fn holder(commands: &mut Commands, name: &'static str, parent: Entity, width: f32) -> Entity {
     commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 1.,
-                min_width: px(0.),
-                ..fixed(width)
-            },
+            sheet::styled(
+                name,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 1.,
+                    min_width: px(0.),
+                    ..fixed(width)
+                },
+            ),
             ChildOf(parent),
         ))
         .id()

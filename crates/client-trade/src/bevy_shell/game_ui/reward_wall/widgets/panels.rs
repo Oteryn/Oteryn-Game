@@ -13,10 +13,13 @@ pub(super) const PANEL: f32 = 249.;
 pub(super) fn streak_panel(commands: &mut Commands, skin: &Skins, columns: Entity) -> Entity {
     let side = commands
         .spawn((
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.side",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(columns),
         ))
         .id();
@@ -65,13 +68,13 @@ pub(super) fn streak_steps(commands: &mut Commands, skin: &Skins, parent: Entity
         let step = commands
             .spawn((
                 Name::new(format!("reward.streak.{level}")),
-                Node {
-                    width: px(30.),
-                    height: px(20.),
-                    align_items: AlignItems::Center,
-                    border: px(1.).all(),
-                    ..default()
-                },
+                sheet::styled_as(
+                    "reward_wall.streak.step",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 BorderColor::all(if active {
                     Color::srgb_u8(185, 149, 82)
                 } else {

@@ -215,17 +215,20 @@ fn build(
     }
     dock::header(commands, skins, root, generation, serial, state.fold);
     let menu = commands
-        .spawn(Node {
-            width: percent(100.),
-            display: if state.menu {
-                Display::Flex
-            } else {
-                Display::None
+        .spawn(sheet::styled(
+            "imbuement_tracker.menu",
+            Node {
+                width: percent(100.),
+                display: if state.menu {
+                    Display::Flex
+                } else {
+                    Display::None
+                },
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
             },
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        })
+        ))
         .id();
     commands.entity(root).add_child(menu);
     for (label, kind) in [
@@ -311,12 +314,15 @@ fn build(
     let grid = commands
         .spawn((
             dock::Grid,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "imbuement_tracker.grid",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(body).add_child(grid);
@@ -325,17 +331,19 @@ fn build(
         .spawn((
             Timers,
             source::text(text, source::font(skins.font.clone(), true)),
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                display: if state.rows.is_empty() || state.details {
-                    Display::Flex
-                } else {
-                    Display::None
+            sheet::styled(
+                "imbuement_tracker.timers",
+                Node {
+                    width: percent(100.),
+                    display: if state.rows.is_empty() || state.details {
+                        Display::Flex
+                    } else {
+                        Display::None
+                    },
+                    flex_shrink: 0.,
+                    ..default()
                 },
-                flex_shrink: 0.,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(text).try_insert(TextLayout::default());

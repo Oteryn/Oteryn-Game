@@ -78,7 +78,7 @@ pub(super) fn render(
     if let Some(caption) = state.caption {
         title(commands, caption, panel.view);
     }
-    let root = spaced(commands, frame, percent(100.), 10.);
+    let root = spaced(commands, "market.body", frame, percent(100.), 10.);
     let mut search = None;
     if panel.view == MarketView::Browse {
         let content = commands
@@ -96,16 +96,16 @@ pub(super) fn render(
                 ChildOf(root),
             ))
             .id();
-        let left = spaced(commands, content, px(160.), 5.);
+        let left = spaced(commands, "market.catalogue", content, px(160.), 5.);
         search = Some(catalogue(commands, skin, left, key, panel, state, drafts));
-        let right = spaced(commands, content, Val::Auto, 10.);
+        let right = spaced(commands, "market.page", content, Val::Auto, 10.);
         if state.details_tab && panel.book_definition().is_some() {
             details(commands, skin, right, panel, state);
         } else {
             offers::browse(commands, skin, right, panel, state, drafts);
         }
     } else {
-        let content = spaced(commands, root, percent(100.), 10.);
+        let content = spaced(commands, "market.personal", root, percent(100.), 10.);
         offers::personal(commands, skin, content, panel, state, drafts);
     }
     messages(commands, skin, root, panel);
@@ -323,7 +323,7 @@ fn catalogue(
         .filter_map(|index| state.wares.get(*index))
         .map(|ware| (ware.definition, ware.depot_units))
         .collect();
-    let items = spaced(commands, left, percent(100.), 4.);
+    let items = spaced(commands, "market.items_column", left, percent(100.), 4.);
     tables::list(
         commands,
         drafts,
@@ -361,7 +361,7 @@ fn catalogue(
         TextLayout::default(),
         tables::column(100., true),
     ));
-    let field = spaced(commands, chosen, Val::Auto, 5.);
+    let field = spaced(commands, "market.search_part", chosen, Val::Auto, 5.);
     label(commands, skin, field, "Search:");
     let row = line(commands, field);
     let search = drafts.keep(
@@ -495,11 +495,14 @@ fn filters(
             0.,
         );
         // Four equal buttons over the 160 pixels of the column.
-        commands.entity(toggle).try_insert(Node {
-            flex_basis: px(0.),
-            flex_grow: 1.,
-            ..button_node(0.)
-        });
+        commands.entity(toggle).try_insert(sheet::styled_as(
+            "market.toggle",
+            Node {
+                flex_basis: px(0.),
+                flex_grow: 1.,
+                ..button_node(0.)
+            },
+        ));
         check(commands, toggle, checked);
         enable(commands, toggle, usable);
     }
@@ -634,14 +637,15 @@ fn details(
 ) {
     let page = commands
         .spawn((
-            Name::new("market.details"),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "market.details",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -812,23 +816,32 @@ pub(super) fn button_node(width: f32) -> Node {
 }
 
 /// A column that shares the height its parent has left, with this much between its parts.
-pub(super) fn spaced(commands: &mut Commands, parent: Entity, width: Val, gap: f32) -> Entity {
+pub(super) fn spaced(
+    commands: &mut Commands,
+    name: &'static str,
+    parent: Entity,
+    width: Val,
+    gap: f32,
+) -> Entity {
     commands
         .spawn((
-            Node {
-                width,
-                flex_grow: if matches!(width, Val::Px(_)) { 0. } else { 1. },
-                flex_basis: if matches!(width, Val::Percent(_)) {
-                    px(0.)
-                } else {
-                    Val::Auto
+            sheet::styled(
+                name,
+                Node {
+                    width,
+                    flex_grow: if matches!(width, Val::Px(_)) { 0. } else { 1. },
+                    flex_basis: if matches!(width, Val::Percent(_)) {
+                        px(0.)
+                    } else {
+                        Val::Auto
+                    },
+                    min_width: px(0.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(gap),
+                    ..default()
                 },
-                min_width: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(gap),
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id()
@@ -870,10 +883,13 @@ pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
 /// Pushes what follows in a line to its right end.
 pub(super) fn gap(commands: &mut Commands, parent: Entity) {
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "market.gap",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(parent),
     ));
 }

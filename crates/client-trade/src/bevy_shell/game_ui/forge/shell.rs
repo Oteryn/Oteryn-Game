@@ -1,6 +1,6 @@
 //! The frame of the window: the tabs, the line with the server's word and the resource bar.
 use super::{
-    parts::{HoverText, LocalPicture, TabsSpec, Tile, mark, tabs, tile},
+    parts::{HoverText, LocalPicture, TabsSpec, Tile, tabs, tile},
     wording::{CORE, DUST, GOLD, SLIVER, Slot, grouped, status},
     *,
 };
@@ -120,14 +120,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "forge.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let panel = dialog(commands, skins, root, tr!("Exaltation Forge"), MAIN.x + 32.);
@@ -152,15 +155,16 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
     // A window made smaller by the player scrolls its main area.
     let main = commands
         .spawn((
-            Name::new("forge.page"),
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                height: px(MAIN.y),
-                min_height: px(0.),
-                overflow: Overflow::scroll(),
-                ..default()
-            },
+            sheet::styled(
+                "forge.page",
+                Node {
+                    width: percent(100.),
+                    height: px(MAIN.y),
+                    overflow: Overflow::scroll(),
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -289,14 +293,17 @@ impl Window {
                 let holder = group(
                     commands,
                     bar,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(left),
-                        top: px(0.),
-                        height: percent(100.),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "forge.tab.picture",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(left),
+                            top: px(0.),
+                            height: percent(100.),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                 );
                 commands
                     .entity(holder)
@@ -390,12 +397,15 @@ impl Window {
             let pictures = group(
                 commands,
                 body,
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "forge.result.pictures",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             );
             ResultWindow {
                 dialog: panel,
@@ -756,14 +766,16 @@ pub(super) fn description(
     let area = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                height: percent(100.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "forge.box.scroll",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    height: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             ChildOf(frame),
         ))
         .id();
@@ -866,12 +878,13 @@ pub fn draw_arrow(commands: &mut Commands, parent: Entity, filled: bool, sign: S
         .spawn((
             Arrow(filled),
             sign,
-            Node {
-                width: px(14.),
-                height: px(25.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "forge.arrow",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -883,19 +896,21 @@ pub fn draw_arrow(commands: &mut Commands, parent: Entity, filled: bool, sign: S
     };
     for column in 0_u8..13 {
         let column = f32::from(column);
-        mark(
-            commands,
-            shape,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(column),
-                top: px(column),
-                width: px(1.),
-                height: px(25. - 2. * column),
-                ..default()
-            },
-            color,
-        );
+        commands.spawn((
+            sheet::styled(
+                "forge.arrow.line",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(column),
+                    top: px(column),
+                    height: px(25. - 2. * column),
+                    ..default()
+                },
+            ),
+            BackgroundColor(color),
+            Pickable::IGNORE,
+            ChildOf(shape),
+        ));
     }
 }
 /// The built-in drawing of an arrow, which the player's own picture replaces.
@@ -903,11 +918,14 @@ fn shape(commands: &mut Commands, holder: Entity) -> Entity {
     let shape = group(
         commands,
         holder,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            ..default()
-        },
+        sheet::styled(
+            "forge.arrow.shape",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        ),
     );
     commands.entity(shape).try_insert(BuiltIn);
     shape
@@ -917,29 +935,32 @@ pub fn down(commands: &mut Commands, parent: Entity) {
     let holder = group(
         commands,
         parent,
-        Node {
-            width: px(25.),
-            height: px(14.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "forge.arrow.down",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands.entity(holder).try_insert(DOWN);
     let shape = shape(commands, holder);
     for row in 0_u8..13 {
         let row = f32::from(row);
-        mark(
-            commands,
-            shape,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(row),
-                top: px(row),
-                width: px(25. - 2. * row),
-                height: px(1.),
-                ..default()
-            },
-            Color::srgb_u8(210, 205, 193),
-        );
+        commands.spawn((
+            sheet::styled(
+                "forge.arrow.down.line",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(row),
+                    top: px(row),
+                    width: px(25. - 2. * row),
+                    ..default()
+                },
+            ),
+            sheet::background("forge.arrow.down.line"),
+            Pickable::IGNORE,
+            ChildOf(shape),
+        ));
     }
 }

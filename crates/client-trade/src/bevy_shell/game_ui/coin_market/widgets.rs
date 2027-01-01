@@ -15,14 +15,17 @@ pub(super) fn build(
         .spawn((
             GameModal,
             GlobalZIndex(160),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "coin_market.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
         ))
         .id();
@@ -94,12 +97,7 @@ pub(super) fn build(
                 TextCursorStyle::default(),
                 TabIndex(index as i32),
                 source::frame(skin.inset.clone(), [1.; 4]),
-                Node {
-                    width: px(200.),
-                    height: px(26.),
-                    padding: px(4.).all(),
-                    ..default()
-                },
+                sheet::styled_as("coin_market.field", Node::default()),
             ))
             .id();
         commands.entity(body).add_child(field);

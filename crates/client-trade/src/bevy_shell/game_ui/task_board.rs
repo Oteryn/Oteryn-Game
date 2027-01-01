@@ -370,10 +370,13 @@ fn widget(
             .spawn(source::text(text, source::font(skins.font.clone(), false)))
             .try_insert((
                 TextLayout::default(),
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "task_board.text",
+                    Node {
+                        max_width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id()
     };

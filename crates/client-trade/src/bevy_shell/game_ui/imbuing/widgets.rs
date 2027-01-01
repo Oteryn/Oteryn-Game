@@ -26,14 +26,17 @@ pub fn build(
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let height = if panel.window.is_some() && selection.picker.is_none() {
@@ -742,12 +745,14 @@ fn text(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) {
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.text",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);
@@ -799,10 +804,13 @@ fn button(
         .spawn(source::button_caption(label, skins.font.clone()))
         .try_insert((
             TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "imbuing.button.caption",
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(entity).add_child(caption);

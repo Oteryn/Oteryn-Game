@@ -13,6 +13,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::InteractionDisabled,
     ui_widgets::Activate,
@@ -230,15 +231,18 @@ fn setup(mut commands: Commands) {
         GameModal,
         crate::bevy_shell::ui::window_layout::WindowLayer("store"),
         GlobalZIndex(158),
-        Node {
-            display: Display::None,
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "store.overlay",
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     ));
 }
 // Projection jointly owns the hierarchy, snapshot and focus invalidation.

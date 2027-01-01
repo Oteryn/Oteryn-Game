@@ -211,14 +211,17 @@ fn unknown(commands: &mut Commands, skins: &Skins, parent: Entity, size: f32) ->
     let holder = group(
         commands,
         parent,
-        Node {
-            width: px(size + 2.),
-            height: px(size + 2.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "forge.unknown",
+            Node {
+                width: px(size + 2.),
+                height: px(size + 2.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     let picture = Picture::Local(QUESTION, Box::new(Picture::Unknown));
     parts::picture(commands, skins, holder, &picture, size);
@@ -390,10 +393,13 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     let way = group(
         commands,
         lower,
-        Node {
-            margin: UiRect::horizontal(Val::Auto),
-            ..default()
-        },
+        sheet::styled(
+            "forge.way",
+            Node {
+                margin: UiRect::horizontal(Val::Auto),
+                ..default()
+            },
+        ),
     );
     pointer(commands, way);
     let action = column(commands, lower, 128.);
@@ -696,12 +702,12 @@ impl View {
                     group(
                         commands,
                         option,
-                        Node {
+                        sheet::styled("forge.option.line", Node {
                             width: percent(100.),
                             justify_content: JustifyContent::SpaceBetween,
                             align_items: AlignItems::Center,
                             ..default()
-                        },
+                        }),
                     )
                 };
                 let text = line(commands);

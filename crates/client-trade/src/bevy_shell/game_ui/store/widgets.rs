@@ -244,10 +244,13 @@ fn footer(
         wallet(commands, skin, bar, &tokens, None);
     }
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "store.gap",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(bar),
     ));
     let (kind, enabled) = if state.page == Page::Products {
@@ -275,11 +278,13 @@ fn footer(
 fn scrolled(commands: &mut Commands, parent: Entity, role: u32, bar: bool) -> Entity {
     let line = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "store.scroll_line",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -362,11 +367,14 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> 
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "store.label",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);

@@ -28,13 +28,16 @@ pub fn build(
             Pickable::default(),
             ContentMenu,
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                // A short talk stands at the bottom of the list.
-                margin: UiRect::top(auto()),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "npc.transcript",
+                Node {
+                    width: percent(100.),
+                    // A short talk stands at the bottom of the list.
+                    margin: UiRect::top(auto()),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .observe(history::click)
         .observe(menu::open)

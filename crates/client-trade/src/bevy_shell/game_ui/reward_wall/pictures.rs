@@ -37,12 +37,15 @@ pub(super) fn summary(
 ) -> Entity {
     let line = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.streak.line",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();

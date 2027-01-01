@@ -123,14 +123,17 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins, tab: Tab) -> Panes {
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("task_board"),
             GlobalZIndex(159),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "task_board.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let frame = commands
@@ -169,32 +172,34 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins, tab: Tab) -> Panes {
         .id();
     let head = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "task_board.head",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(frame),
         ))
         .id();
     let page = commands
         .spawn((
             Page,
-            Name::new("task_board.page"),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                padding: px(GAP).all(),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::FlexStart,
-                row_gap: px(GAP),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "task_board.page",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexStart,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             bevy::ui_widgets::ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("task_board", tab as u32),
             ChildOf(frame),
@@ -353,10 +358,13 @@ pub fn footer(
         }
     }
     commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "task_board.gap",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
         ChildOf(bar),
     ));
     let close = Some(Kind::Close);
@@ -411,10 +419,7 @@ pub fn question(
     widget(commands, skins, panel, state, text, None);
     let answers = commands
         .spawn((
-            Node {
-                column_gap: px(GAP),
-                ..default()
-            },
+            sheet::styled("task_board.question.answers", Node::default()),
             ChildOf(panel),
         ))
         .id();
@@ -424,51 +429,58 @@ pub fn question(
 }
 
 fn group(commands: &mut Commands, skins: &Skins, page: Entity, kind: Group) -> Entity {
-    let mut node = Node {
-        width: percent(100.),
-        flex_wrap: FlexWrap::Wrap,
-        flex_shrink: 0.,
-        align_items: AlignItems::Stretch,
-        column_gap: px(GAP),
-        row_gap: px(GAP),
-        ..default()
+    let (name, justify_content, align_items) = match kind {
+        Group::Setup => (
+            "task_board.setup",
+            JustifyContent::DEFAULT,
+            AlignItems::Center,
+        ),
+        Group::Offers => (
+            "task_board.offers",
+            JustifyContent::Center,
+            AlignItems::Stretch,
+        ),
+        Group::Tasks => (
+            "task_board.group.tasks",
+            JustifyContent::DEFAULT,
+            AlignItems::Stretch,
+        ),
+        Group::TalismanTexts => (
+            "task_board.group.talisman_texts",
+            JustifyContent::Center,
+            AlignItems::Stretch,
+        ),
+        Group::TalismanPaths => (
+            "task_board.group.talisman_paths",
+            JustifyContent::SpaceBetween,
+            AlignItems::Stretch,
+        ),
+        Group::Grid => (
+            "task_board.group.grid",
+            JustifyContent::DEFAULT,
+            AlignItems::Stretch,
+        ),
     };
-    let name = match kind {
-        Group::Setup => {
-            node.min_height = px(58.);
-            node.align_items = AlignItems::Center;
-            Some("task_board.setup")
-        }
-        Group::Offers => {
-            node.justify_content = JustifyContent::Center;
-            node.margin = px(5.).top();
-            Some("task_board.offers")
-        }
-        Group::Tasks => {
-            node.column_gap = px(2.);
-            node.row_gap = px(4.);
-            None
-        }
-        Group::TalismanTexts => {
-            node.justify_content = JustifyContent::Center;
-            node.column_gap = px(24.);
-            None
-        }
-        Group::TalismanPaths => {
-            node.justify_content = JustifyContent::SpaceBetween;
-            node.column_gap = px(0.);
-            None
-        }
-        Group::Grid => None,
-    };
-    if name.is_some() {
-        node.padding = px(GAP).all();
-    }
-    let entity = commands.spawn((node, ChildOf(page))).id();
-    if let Some(name) = name {
+    let entity = commands
+        .spawn((
+            sheet::styled(
+                name,
+                Node {
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    justify_content,
+                    align_items,
+                    ..default()
+                },
+            ),
+            ChildOf(page),
+        ))
+        .id();
+    if matches!(kind, Group::Setup | Group::Offers) {
         commands
             .entity(entity)
-            .try_insert((source::frame(skins.inset.clone(), [1.; 4]), Name::new(name)));
+            .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
     }
     entity
 }
@@ -504,16 +516,16 @@ fn path_card(
 ) -> Entity {
     let entity = commands
         .spawn((
-            Node {
-                width: px(PATH),
-                padding: px(5.).horizontal(),
-                border: px(1.).left(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            sheet::styled(
+                "task_board.path",
+                Node {
+                    width: px(PATH),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::border_color("task_board.path"),
             ChildOf(parent),
         ))
         .id();
@@ -699,19 +711,21 @@ fn framed_card(
     let entity = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(width),
-                min_height: px(height),
-                padding: UiRect {
-                    top: px(if bounty { 6. } else { padding }),
-                    ..px(padding).all()
+            sheet::styled(
+                "task_board.card",
+                Node {
+                    width: px(width),
+                    min_height: px(height),
+                    padding: UiRect {
+                        top: px(if bounty { 6. } else { padding }),
+                        ..px(padding).all()
+                    },
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(4.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -752,10 +766,13 @@ fn framed_card(
     if let Some(caption) = &card.button {
         // The buttons of one row of cards stand at the same height.
         commands.spawn((
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
+            sheet::styled(
+                "task_board.card.gap",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             ChildOf(if weekly { column } else { entity }),
         ));
         let row = if shop {
