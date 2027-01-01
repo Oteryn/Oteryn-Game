@@ -1,21 +1,27 @@
-//! The look of named nodes: `widget_defaults.json` maps a node `Name` to sizes, spacing, colours
-//! and a font size. The file is compiled in and active in every build. A `live-ui` build also
+//! The look of named nodes: the section `look` of `ui.json` maps a node `Name` to sizes, spacing,
+//! the arrangement, colours and a font size. It is compiled in and active in every build. A `live-ui` build also
 //! reads edits of it, or the developer sheet next to `OTERYN_LIVE_SIDEBAR`, while the client runs.
 //!
 //! Code that spawns a node takes its look from here with `styled` and the colour functions, so a
-//! value exists in the file only. A field that the running game changes (a tracker's height, an
+//! value exists in that section only. A field that the running game changes (a tracker's height, an
 //! opened panel's `display`) must not get a rule: the sheet would compete with that code.
+#[cfg(feature = "live-ui")]
+use crate::bevy_shell::ui::live_file;
 use crate::bevy_shell::{
     gameplay_dialogs::scale::{self, ScaledFont},
-    ui::window_layout::{self, FontBase},
+    ui::{
+        one_file::Section,
+        window_layout::{self, FontBase},
+    },
 };
 use bevy::{ecs::query::QueryItem, prelude::*, text::FontSize};
 use oteryn_client_ui_bevy::{Frame, FrameFill};
 use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
+mod arrange;
 #[cfg(test)]
 mod tests;
+use arrange::{Align, Flow, Hidden, Justify, Order, Position, arrange};
 
-pub(super) const FILE: &str = include_str!("widget_defaults.json");
 pub(super) const MAX_RULES: usize = 4096;
 const MAX_BYTES: usize = 1 << 20;
 
@@ -63,6 +69,30 @@ pub struct Style {
     pub(super) background: Option<[u8; 4]>,
     #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
     border_color: Option<[u8; 4]>,
+    /// How the children stand: in a row or a column, or the other way round.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    flow: Option<Flow>,
+    /// The place of the children along the flow, and across it.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    justify: Option<Justify>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    align: Option<Align>,
+    /// The place of this node across the flow of its parent.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    align_self: Option<Align>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    wrap: Option<bool>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    hidden: Option<bool>,
+    /// `left`, `top`, `right` and `bottom` count at an absolute place.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    position: Option<Position>,
+    /// The share of the free room in the parent.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    grow: Option<f32>,
+    /// The place among the siblings; one without it counts as 0.
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    order: Option<i16>,
 }
 pub type Sheet = BTreeMap<String, Style>;
 
@@ -95,6 +125,7 @@ impl Style {
                 .flatten()
                 .all(|v| (-1024..=1024).contains(&v))
             && self.font_size.is_none_or(|v| (4..=96).contains(&v))
+            && self.grow.is_none_or(|v| (0.0..=16.).contains(&v))
     }
 
     /// Takes the fields that are absent here from `base`.
@@ -124,7 +155,16 @@ impl Style {
             font_size,
             text_rgb,
             background,
-            border_color
+            border_color,
+            flow,
+            justify,
+            align,
+            align_self,
+            wrap,
+            hidden,
+            position,
+            grow,
+            order
         );
     }
 }
@@ -147,7 +187,8 @@ pub fn parse(raw: &str) -> Option<Sheet> {
 }
 
 /// The checked-in sheet. A test proves that it is valid.
-static DEFAULTS: LazyLock<Sheet> = LazyLock::new(|| parse(FILE).unwrap_or_default());
+static DEFAULTS: LazyLock<Sheet> =
+    LazyLock::new(|| parse(Section::Look.compiled()).unwrap_or_default());
 
 fn sides<T: Into<f32>>([top, right, bottom, left]: [T; 4]) -> UiRect {
     UiRect {
@@ -260,7 +301,8 @@ impl Current {
 pub fn install_defaults(app: &mut App) {
     app.insert_resource(Current(DEFAULTS.clone())).add_systems(
         PostUpdate,
-        apply
+        (apply, arrange::keep_hidden, arrange::reorder)
+            .chain()
             .after(oteryn_client_ui_bevy::TypographyApplied)
             .before(window_layout::project)
             .before(bevy::ui::UiSystems::Layout),
@@ -277,9 +319,8 @@ pub(super) fn over_defaults(mut sheet: Sheet) -> Sheet {
 }
 
 #[cfg(feature = "live-ui")]
-pub(super) fn install(app: &mut App, path: std::path::PathBuf) {
-    use crate::bevy_shell::ui::live_file;
-    live_file::watch(app, "live-widget-styles", path, read);
+pub(super) fn install(app: &mut App, source: live_file::Source) {
+    live_file::watch(app, "live-widget-styles", source, read);
     app.add_systems(
         PostUpdate,
         receive
@@ -288,7 +329,7 @@ pub(super) fn install(app: &mut App, path: std::path::PathBuf) {
     );
 }
 #[cfg(feature = "live-ui")]
-fn receive(inbox: Res<crate::bevy_shell::ui::live_file::Inbox<Sheet>>, mut style: ResMut<Current>) {
+fn receive(inbox: Res<live_file::Inbox<Sheet>>, mut style: ResMut<Current>) {
     if let Some(next) = inbox.take().map(over_defaults)
         && style.0 != next
     {
@@ -334,6 +375,7 @@ type Widget = (
         Option<&'static FrameFill>,
         Has<DockHeight>,
         Has<Styled>,
+        Option<&'static Hidden>,
     ),
 );
 
@@ -356,33 +398,6 @@ fn apply(
     }
 }
 
-/// Writes the fields in which the rules `was` and `now` differ, apart from width and height.
-fn arrange(node: &mut Node, base: &Node, was: &Style, now: &Style) {
-    let size = |rule: Option<u16>, base: Val| rule.map_or(base, |v| px(f32::from(v)));
-    macro_rules! sizes {
-        ($($field:ident),*) => {$(
-            if was.$field != now.$field {
-                node.$field = size(now.$field, base.$field);
-            }
-        )*};
-    }
-    if node.position_type == PositionType::Absolute {
-        sizes!(left, top, right, bottom);
-    }
-    sizes!(
-        min_width, max_width, min_height, max_height, row_gap, column_gap
-    );
-    if was.padding != now.padding {
-        node.padding = now.padding.map_or(base.padding, sides);
-    }
-    if was.margin != now.margin {
-        node.margin = now.margin.map_or(base.margin, sides);
-    }
-    if was.border != now.border {
-        node.border = now.border.map_or(base.border, sides);
-    }
-}
-
 /// Only fields whose rule changed are written, so an edit elsewhere in the sheet never undoes
 /// what the running game did to this node.
 fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Widget>) {
@@ -394,7 +409,7 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         (font, zoomed, tagged),
         (text, background, border),
         saved,
-        (frame, fill, dock, styled),
+        (frame, fill, dock, styled, hidden),
     ) = widget;
     let name = shared.map_or(name.as_str(), |rule| rule.0);
     let rule = sheet.get(name);
@@ -427,6 +442,9 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
                 // A frame shows the background in its centre piece, which only the sheet sets.
                 background: rule.background.filter(|_| !frame),
                 font_size: None,
+                // These need more than the node that the code spawns.
+                hidden: None,
+                order: None,
                 ..rule.clone()
             })
             .unwrap_or_default(),
@@ -438,6 +456,14 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
     }
     let mut next = node.clone();
     arrange(&mut next, &base.node, &was, &now);
+    arrange::hide(commands, entity, &mut next, hidden, [&was, &now]);
+    if was.order != now.order {
+        if let Some(order) = now.order {
+            commands.entity(entity).try_insert(Order(order));
+        } else {
+            commands.entity(entity).remove::<Order>();
+        }
+    }
     // The zoom of a window or module owns the size of a scaled node; it follows its 100% size.
     if was.width != now.width {
         let value = now.width.map(f32::from);

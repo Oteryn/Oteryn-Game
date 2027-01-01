@@ -118,6 +118,21 @@ pub const CENTRED: &[(&str, [u32; 2], Art)] = &[
         Art::new("images/icon-downarrow.png", 9, 6),
     ),
     ("chat-float", [14, 14], ADDITIONAL),
+    (
+        "cyclo-character",
+        [32, 32],
+        Art::new("images/icon-cyclopedia-characterinfo.png", 31, 28),
+    ),
+    (
+        "cyclo-houses",
+        [32, 32],
+        Art::new("images/icon-cyclopedia-houses.png", 23, 29),
+    ),
+    (
+        "cyclo-map",
+        [32, 32],
+        Art::new("images/icon-cyclopedia-map.png", 31, 30),
+    ),
     ("minimap-float", [20, 20], ADDITIONAL),
     (
         "widget-container",
@@ -196,6 +211,103 @@ pub const BOOST: &[Pair] = &[(
     ],
 )];
 
+/// An arrow of the action bar: its key, the picture with the one for a button that is off, and
+/// whether the picture points the other way.
+pub type Arrow = (&'static str, [Art; 2], bool);
+const fn arrow(files: [&'static str; 2], width: u32, height: u32) -> [Art; 2] {
+    [
+        Art::new(files[0], width, height),
+        Art::new(files[1], width, height),
+    ]
+}
+const LEFT: [Art; 2] = arrow(
+    ["images/icon-arrow.png", "images/icon-arrow-disabled.png"],
+    6,
+    9,
+);
+const LEFT_SKIP: [Art; 2] = arrow(
+    [
+        "images/icon-arrowskip.png",
+        "images/icon-arrowskip-disabled.png",
+    ],
+    13,
+    9,
+);
+pub const ARROWS: [Arrow; 8] = [
+    ("bar-arrow-left", LEFT, false),
+    ("bar-arrow-right", LEFT, true),
+    (
+        "bar-arrow-up",
+        arrow(
+            [
+                "images/icon-uparrow.png",
+                "images/icon-uparrow-disabled.png",
+            ],
+            9,
+            6,
+        ),
+        false,
+    ),
+    (
+        "bar-arrow-down",
+        arrow(
+            [
+                "images/icon-downarrow.png",
+                "images/icon-downarrow-disabled.png",
+            ],
+            9,
+            6,
+        ),
+        false,
+    ),
+    ("bar-double-arrow-left", LEFT_SKIP, false),
+    ("bar-double-arrow-right", LEFT_SKIP, true),
+    (
+        "bar-double-arrow-up",
+        arrow(
+            [
+                "images/icon-uparrowskip.png",
+                "images/icon-uparrowskip-disabled.png",
+            ],
+            9,
+            13,
+        ),
+        false,
+    ),
+    (
+        "bar-double-arrow-down",
+        arrow(
+            [
+                "images/icon-downarrowskip.png",
+                "images/icon-downarrowskip-disabled.png",
+            ],
+            9,
+            13,
+        ),
+        false,
+    ),
+];
+/// The side of an arrow button; its sheet holds the released, the pressed and the off state.
+const ARROW: u32 = 17;
+fn arrow_sheet(local: &LocalArt, [on, off]: [Art; 2], mirrored: bool) -> Option<Image> {
+    let to = [(ARROW - on.width) / 2, (ARROW - on.height) / 2];
+    let part = |art: Art, row: u32, shift: u32| {
+        (
+            art,
+            [0, 0, art.width, art.height],
+            [to[0] + shift, to[1] + shift + row * ARROW],
+        )
+    };
+    let size = [ARROW, 3 * ARROW];
+    let mut sheet = local.sheet(size, &[part(on, 0, 0), part(on, 1, 1), part(off, 2, 0)])?;
+    if mirrored {
+        for row in sheet.data.as_mut()?.chunks_exact_mut((ARROW * 4) as usize) {
+            row.as_chunks_mut::<4>().0.reverse();
+        }
+    }
+    Some(sheet)
+}
+
 /// Pictures without a pressed state.
 pub const WHOLE: &[(&str, Art)] = &[
     ("bar-locked", Art::new("images/icon-locked.png", 8, 12)),
@@ -252,6 +364,28 @@ pub const WHOLE: &[(&str, Art)] = &[
         "combat-secure",
         Art::new("images/icon-secure-mode.png", 14, 14),
     ),
+    (
+        "cyclo-bestiary",
+        slot("images/icon-cyclopedia-monsterinfo.png"),
+    ),
+    (
+        "cyclo-bosstiary",
+        slot("images/icon-cyclopedia-bosstiary.png"),
+    ),
+    (
+        "cyclo-charms",
+        slot("images/icon-cyclopedia-monsterbonusinfo.png"),
+    ),
+    (
+        "cyclo-encounter",
+        Art::new("images/icon-character-battleresults.png", 13, 13),
+    ),
+    ("cyclo-items", slot("images/icon-cyclopedia-iteminfo.png")),
+    (
+        "cyclo-magic",
+        slot("images/icon-cyclopedia-magicalarchive.png"),
+    ),
+    ("cyclo-slots", slot("images/icon-cyclopedia-bossslots.png")),
     (
         "minimap-floor-knob",
         Art::new("images/automap-indicator-slider-left.png", 6, 7),
@@ -538,6 +672,16 @@ pub fn fill(
             if let Some(cell) = cell {
                 icons.set(key, cell, 0);
             }
+        }
+    }
+    let arrows = ARROWS.map(|(key, arts, mirrored)| {
+        let sheet = local.made(images, key, |local| arrow_sheet(local, arts, mirrored));
+        sheet.map(|sheet| (key, sheet))
+    });
+    // The action bar draws all of them or none.
+    if arrows.iter().all(Option::is_some) {
+        for (key, sheet) in arrows.into_iter().flatten() {
+            icons.set(key, sheet, 7);
         }
     }
     for (key, art) in WHOLE {

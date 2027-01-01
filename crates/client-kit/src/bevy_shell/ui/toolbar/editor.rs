@@ -115,22 +115,25 @@ fn save(path: &Path, old: &str, new: &str) -> std::io::Result<()> {
     res
 }
 
+/// Follows the look of the configuration file. The in-game editor of `OTERYN_LIVE_SIDEBAR` has a
+/// sheet of its own beside the sidebar, unless `OTERYN_UI_DIR` names the one file to edit.
 pub fn install(app: &mut App) {
+    use crate::bevy_shell::ui::{live_file, one_file::Section};
     let Some(path) = std::env::var_os("OTERYN_LIVE_SIDEBAR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     else {
-        // Without a developer sheet next to a live sidebar, the usual one is the live one.
-        let path = crate::bevy_shell::ui::live_file::source(
-            "toolbar/widget_defaults.json",
-            super::widget_styles::FILE,
-        );
-        super::widget_styles::install(app, path);
+        super::widget_styles::install(app, live_file::source(Section::Look));
         return;
     };
-    adjust::install(app);
+    let look = if live_file::own_folder().is_some() {
+        live_file::source(Section::Look)
+    } else {
+        path.with_file_name("widget-styles.json").into()
+    };
+    adjust::install(app, look.clone());
     catalog::install(app, path.with_file_name("otui-catalog.json"));
-    super::widget_styles::install(app, path.with_file_name("widget-styles.json"));
+    super::widget_styles::install(app, look);
     let style = theme(&fs::read_to_string(&path).unwrap_or_default());
     app.insert_resource(style)
         .insert_resource(Editor {

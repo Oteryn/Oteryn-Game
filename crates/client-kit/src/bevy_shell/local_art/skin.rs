@@ -204,6 +204,41 @@ fn colored_buttons(
     }
 }
 
+const PLAIN: &str = "plain frame";
+fn plain_frame(local: &mut LocalArt, images: &mut Assets<Image>) -> Option<Handle<Image>> {
+    local.made(images, PLAIN, |art| {
+        let [top, title] = [BEVEL as u32, TITLE as u32];
+        let body = FRAME.height - title;
+        art.sheet(
+            [FRAME.width, top + body],
+            &[
+                (FRAME, [0, 0, FRAME.width, top], [0, 0]),
+                (FRAME, [0, title, FRAME.width, body], [0, top]),
+            ],
+        )
+    })
+}
+const GROOVE: &str = "groove";
+fn groove(local: &mut LocalArt, images: &mut Assets<Image>) -> Option<Handle<Image>> {
+    local.made(images, GROOVE, |art| {
+        let line = [0, 0, DARK_LINE.width, 1];
+        art.sheet(
+            [DARK_LINE.width, 2],
+            &[(DARK_LINE, line, [0, 0]), (BRIGHT_LINE, line, [0, 1])],
+        )
+    })
+}
+/// Makes the pictures of this skin again that are in use and hold a changed one.
+#[cfg(any(test, feature = "live-ui"))]
+pub(in crate::bevy_shell) fn remake(local: &mut LocalArt, images: &mut Assets<Image>) {
+    if local.has_made(PLAIN) {
+        plain_frame(local, images);
+    }
+    if local.has_made(GROOVE) {
+        groove(local, images);
+    }
+}
+
 /// Panels without a title bar draw the window picture without its title rows.
 fn plain_frames(
     mut commands: Commands,
@@ -221,18 +256,7 @@ fn plain_frames(
         if image.image != window || frame.insets[1] >= TITLE {
             continue;
         }
-        let plain = local.made(&mut images, "plain frame", |art| {
-            let [top, title] = [BEVEL as u32, TITLE as u32];
-            let body = FRAME.height - title;
-            art.sheet(
-                [FRAME.width, top + body],
-                &[
-                    (FRAME, [0, 0, FRAME.width, top], [0, 0]),
-                    (FRAME, [0, title, FRAME.width, body], [0, top]),
-                ],
-            )
-        });
-        if let Some(plain) = plain {
+        if let Some(plain) = plain_frame(&mut local, &mut images) {
             image.image = plain;
             frame.insets = [BEVEL; 4];
             commands.entity(entity).try_insert(Original(window.clone()));
@@ -381,14 +405,7 @@ fn marked(
                 continue;
             }
             Dress::Groove => {
-                let groove = local.made(&mut images, "groove", |art| {
-                    let line = [0, 0, DARK_LINE.width, 1];
-                    art.sheet(
-                        [DARK_LINE.width, 2],
-                        &[(DARK_LINE, line, [0, 0]), (BRIGHT_LINE, line, [0, 1])],
-                    )
-                });
-                if let Some(groove) = groove {
+                if let Some(groove) = groove(&mut local, &mut images) {
                     commands.entity(entity).try_insert(stretched(groove));
                 }
                 continue;

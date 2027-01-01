@@ -45,14 +45,14 @@ fn children(world: &World, entity: Entity) -> Vec<Entity> {
 }
 
 fn compiled(plan: &Plan) -> Result<Item, Box<dyn std::error::Error>> {
-    Ok(read(FILE)?
+    Ok(read(Section::Windows.compiled())?
         .remove(plan.id)
         .ok_or("a window is missing in the file")?)
 }
 
 #[test]
 fn the_checked_in_file_is_valid() {
-    assert_eq!(read(FILE).err(), None);
+    assert_eq!(read(Section::Windows.compiled()).err(), None);
 }
 
 #[test]
@@ -108,10 +108,11 @@ fn a_tree_with_a_mistake_is_refused() -> TestResult {
 #[test]
 fn an_edit_changes_one_window_and_a_mistake_changes_none() -> TestResult {
     let mut live = Live::default();
-    live.accept(read(FILE)?);
+    live.accept(read(Section::Windows.compiled())?);
     assert_eq!(SATELLITE_MAP.tree(Some(&live)).0, 0, "nothing was edited");
-    let edited = FILE.replace(r#""width": 150"#, r#""width": 170"#);
-    assert_ne!(edited, FILE);
+    let file = Section::Windows.compiled();
+    let edited = file.replace(r#""width": 150"#, r#""width": 170"#);
+    assert_ne!(edited, file);
     live.accept(read(&edited)?);
     let (edit, tree) = MANAGE_SHORTCUTS.tree(Some(&live));
     assert_eq!(edit, 1);
@@ -119,7 +120,7 @@ fn an_edit_changes_one_window_and_a_mistake_changes_none() -> TestResult {
     assert_eq!(SATELLITE_MAP.tree(Some(&live)).0, 0);
     // The live file never delivers a content that `read` refuses, so the edit above stays.
     assert!(read(&edited.replace(r#""action": "close""#, r#""action": "buy""#)).is_err());
-    live.accept(read(FILE)?);
+    live.accept(read(Section::Windows.compiled())?);
     assert_eq!(MANAGE_SHORTCUTS.tree(Some(&live)).0, 2, "taken back");
     Ok(())
 }

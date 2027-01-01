@@ -1,6 +1,6 @@
 //! One place for each resizable window's size, minimum and content scale.
 //!
-//! The numbers are in `window_layout/window_sizes.json`; every window derives its sizes
+//! The numbers are in the section `sizes` of `ui.json`; every window derives its sizes
 //! from them and the saved layout state keeps what the player changed.
 use bevy::{
     input::mouse::AccumulatedMouseScroll,

@@ -1,10 +1,17 @@
 use super::super::widget_styles::{Current, MAX_RULES, Sheet, over_defaults, parse};
 use super::{Editor, Skins, save, source};
+use crate::bevy_shell::ui::{
+    live_file::Source,
+    one_file::{add_entry, entries, splice},
+};
 use bevy::{picking::events::PointerDrag, prelude::*, ui_widgets::Activate};
-use std::{fs, io::Write, path::Path};
+use serde::Serialize;
+use std::{fs, io, io::Write};
 
 #[derive(Resource, Default)]
 struct Edit {
+    /// Where the edited rules are saved.
+    target: Option<Source>,
     selection: usize,
     targets: Vec<String>,
     original: Option<Sheet>,
@@ -25,8 +32,12 @@ enum Tool {
     Save,
 }
 
-pub(super) fn install(app: &mut App) {
-    app.init_resource::<Edit>().add_systems(Update, refresh);
+pub(super) fn install(app: &mut App, target: Source) {
+    app.insert_resource(Edit {
+        target: Some(target),
+        ..default()
+    })
+    .add_systems(Update, refresh);
 }
 pub(super) fn spawn(c: &mut Commands, root: Entity, skin: &Skins) {
     let panel = c
@@ -154,25 +165,79 @@ fn refresh(
     }
 }
 
-fn persist(path: &Path, original: &Sheet, current: &Sheet) -> std::io::Result<()> {
-    let raw = serde_json::to_string(current)?;
-    if parse(&raw).as_ref() != Some(current) {
-        return Err(std::io::Error::other("invalid sheet"));
+/// JSON on one line with a space after each comma and colon, as the sheet is written by hand.
+struct Spaced;
+impl serde_json::ser::Formatter for Spaced {
+    fn begin_array_value<W: ?Sized + Write>(&mut self, out: &mut W, first: bool) -> io::Result<()> {
+        if first { Ok(()) } else { out.write_all(b", ") }
     }
-    match fs::read_to_string(path) {
-        Ok(old) if parse(&old).map(over_defaults).as_ref() == Some(original) => {
-            save(path, &old, &raw)
+    fn begin_object_key<W: ?Sized + Write>(&mut self, out: &mut W, first: bool) -> io::Result<()> {
+        if first { Ok(()) } else { out.write_all(b", ") }
+    }
+    fn begin_object_value<W: ?Sized + Write>(&mut self, out: &mut W) -> io::Result<()> {
+        out.write_all(b": ")
+    }
+}
+
+/// The text of a sheet with the rules in which `current` differs from `original`. The other
+/// rules keep their text.
+fn rewritten(raw: &str, original: &Sheet, current: &Sheet) -> Result<String, String> {
+    let mut raw = raw.to_owned();
+    for (name, rule) in current {
+        if original.get(name) == Some(rule) {
+            continue;
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+        let mut text = Vec::new();
+        rule.serialize(&mut serde_json::Serializer::with_formatter(
+            &mut text, Spaced,
+        ))
+        .map_err(|error| error.to_string())?;
+        let text = String::from_utf8(text).map_err(|error| error.to_string())?;
+        let present = entries(&raw)?.into_iter().rfind(|(known, _)| known == name);
+        raw = match present {
+            Some((_, place)) => splice(&raw, place, &text),
+            None => add_entry(&raw, "  ", name, &text)?,
+        };
+    }
+    Ok(raw)
+}
+
+fn persist(target: &Source, original: &Sheet, current: &Sheet) -> io::Result<()> {
+    let old = match fs::read_to_string(&target.path) {
+        Err(error) if target.section.is_none() && error.kind() == io::ErrorKind::NotFound => {
+            let raw = rewritten("{}", &Sheet::new(), current).map_err(io::Error::other)?;
+            if parse(&raw).as_ref() != Some(current) {
+                return Err(io::Error::other("invalid sheet"));
+            }
             let mut file = fs::OpenOptions::new()
                 .create_new(true)
                 .write(true)
-                .open(path)?;
+                .open(&target.path)?;
             file.write_all(raw.as_bytes())?;
-            file.sync_all()
+            return file.sync_all();
         }
-        _ => Err(std::io::Error::other("stale sheet")),
+        old => old?,
+    };
+    let sheet = match target.section {
+        Some(section) => section
+            .place(&old)
+            .map_err(io::Error::other)?
+            .and_then(|place| old.get(place))
+            .unwrap_or("{}"),
+        None => old.as_str(),
+    };
+    if parse(sheet).map(over_defaults).as_ref() != Some(original) {
+        return Err(io::Error::other("stale sheet"));
     }
+    let new = rewritten(sheet, original, current).map_err(io::Error::other)?;
+    if parse(&new).map(over_defaults) != Some(over_defaults(current.clone())) {
+        return Err(io::Error::other("invalid sheet"));
+    }
+    let new = match target.section {
+        Some(section) => section.replaced(&old, &new).map_err(io::Error::other)?,
+        None => new,
+    };
+    save(&target.path, &old, &new)
 }
 fn next(old: Option<[u8; 3]>) -> [u8; 3] {
     let palette = [
@@ -205,7 +270,6 @@ fn begin(edit: &mut Edit, current: &Current) -> Option<String> {
 fn click(
     event: On<Activate>,
     tools: Query<&Tool>,
-    ed: Res<Editor>,
     mut edit: ResMut<Edit>,
     mut current: ResMut<Current>,
 ) {
@@ -223,12 +287,10 @@ fn click(
         Tool::Save => {
             if let Some(old) = edit.original.as_ref() {
                 if edit.preview.as_ref() == Some(&current.0)
-                    && persist(
-                        &ed.path.with_file_name("widget-styles.json"),
-                        old,
-                        &current.0,
-                    )
-                    .is_ok()
+                    && edit
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| persist(target, old, &current.0).is_ok())
                 {
                     edit.original = None;
                     edit.preview = None;
@@ -318,13 +380,46 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oteryn-adjust-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("widget-styles.json");
+        let target = Source::from(path.clone());
         let original = Sheet::new();
         let mut sheet = original.clone();
         sheet.entry("Skills".into()).or_default().background = Some([41, 44, 55, 255]);
-        persist(&path, &original, &sheet).unwrap();
-        assert!(persist(&path, &original, &original).is_err());
+        persist(&target, &original, &sheet).unwrap();
+        assert!(persist(&target, &original, &original).is_err());
         assert_eq!(parse(&fs::read_to_string(&path).unwrap()), Some(sheet));
         fs::remove_file(path).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_changes_only_the_rule_in_the_look_of_the_one_file()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::bevy_shell::ui::one_file::Section;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("ui.json");
+        let raw = "{\n\"icons\" : {},\n\"look\": {\n  \"a\": {\"width\":1},\n  \
+                   \"b\":  {\"top\": 2}\n},\n\"sizes\":{ }\n}\n";
+        fs::write(&path, raw)?;
+        let target = Source {
+            path: path.clone(),
+            section: Some(Section::Look),
+        };
+        let original =
+            over_defaults(parse(r#"{"a":{"width":1},"b":{"top":2}}"#).ok_or("no sheet")?);
+        let mut sheet = original.clone();
+        sheet.entry("a".into()).or_default().left = Some(7);
+        sheet.entry("c".into()).or_default().text_rgb = Some([1, 2, 3]);
+        persist(&target, &original, &sheet)?;
+        let wanted = raw
+            .replace("{\"width\":1}", "{\"left\": 7, \"width\": 1}")
+            .replace(
+                "{\"top\": 2}",
+                "{\"top\": 2},\n  \"c\": {\"text_rgb\": [1, 2, 3]}",
+            );
+        assert_eq!(fs::read_to_string(&path)?, wanted);
+        // The sheet of the editor is older than the file now.
+        assert!(persist(&target, &original, &sheet).is_err());
+        assert_eq!(fs::read_to_string(&path)?, wanted);
+        Ok(())
     }
 }

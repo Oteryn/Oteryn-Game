@@ -25,13 +25,13 @@ python build_support/import_otui.py $env:OTERYN_OTUI_ROOT --out "$env:TEMP/otui-
 
 ## Window sizes and the look sheet
 
-Window sizes come from `window_layout/window_sizes.json` and other numbers and colours from `toolbar/widget_defaults.json`, both below `crates/client-kit/src/bevy_shell/ui/`. An imported OTUI tree no longer changes the compiled window sizes. The structure of some windows comes from `window_tree/windows.json` in the same folder; an imported OTUI tree does not change it. See *Edit window sizes, spacing and colours while the client runs* in `../HUD_PREVIEW.md`.
+Window sizes come from the section `sizes` and other numbers and colours from the section `look` of `crates/client-kit/src/bevy_shell/ui/ui.json`. An imported OTUI tree no longer changes the compiled window sizes. The structure of some windows comes from its section `windows`; an imported OTUI tree does not change it. See *Edit the whole interface in one file while the client runs* in `../HUD_PREVIEW.md`.
 
 ### What sidebar.otui is still for
 
-`src/bevy_shell/game_ui/sidebar.otui` holds only geometry that the client needs at build time: numbers that other numbers are computed from (the minimap, the vitals, the inventory, the store button and the menu grid, the heights of the docked widgets, the scrollbar, the analyser graph, the reward and boss grids, the chat tabs, the cooldown icons), the three minimap buttons with their actions, and the window sizes that some crates still read (the test checks that they agree with `window_sizes.json`). The build script checks that this geometry fits together. It is also the template of the importer.
+`src/bevy_shell/game_ui/sidebar.otui` holds only geometry that the client needs at build time: numbers that other numbers are computed from (the minimap, the vitals, the inventory, the store button and the menu grid, the heights of the docked widgets, the scrollbar, the analyser graph, the reward and boss grids, the chat tabs, the cooldown icons), the three minimap buttons with their actions, and the window sizes that some crates still read (the test checks that they agree with `sizes`). The build script checks that this geometry fits together. It is also the template of the importer.
 
-A plain size, gap, place or colour does not belong there. Put it in `widget_defaults.json` under the name of its node, where a live-ui build shows an edit at once. `no_look_value_is_also_a_build_constant` in `crates/client-kit/src/bevy_shell/game_ui/otui.rs` lists every constant that may exist, so a new one is a deliberate choice.
+A plain size, gap, place or colour does not belong there. Put it in the section `look` under the name of its node, where a live-ui build shows an edit at once. `no_look_value_is_also_a_build_constant` in `crates/client-kit/src/bevy_shell/game_ui/otui.rs` lists every constant that may exist, so a new one is a deliberate choice.
 
 ## Live window preview
 

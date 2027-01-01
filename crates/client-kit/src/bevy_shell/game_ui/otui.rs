@@ -7,7 +7,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// Geometry that the client computes with. A plain size, gap or colour belongs in
-    /// `widget_defaults.json`, the size of a window in `window_sizes.json`. `BATTLE_H`,
+    /// the section `look` of `ui.json`, the size of a window in `sizes`. `BATTLE_H`,
     /// `SELECTOR_H`, `SKILLS_H` and `VIP_H` give the body of a docked widget its first height;
     /// the rules of the same widgets set the frame.
     const GEOMETRY: &str = "
@@ -25,7 +25,8 @@ mod tests {
         SLOT_SIZE SMALL STORE_H STORE_LEFT STORE_TOP STORE_W TRACK_H VALUE_W VIP_H VITAL_GAP
         VITAL_H VITAL_TOP
     ";
-    /// Windows of other crates that still read a size here, with their id in `window_sizes.json`.
+    /// Windows of other crates that still read a size here, with their id in the section `sizes`
+    /// of `ui.json`.
     const WINDOW_COPIES: [(&str, &str, [f32; 2]); 10] = [
         ("CYCLOPEDIA", "cyclopedia", super::CYCLOPEDIA),
         ("HIGHSCORES", "highscores", super::HIGHSCORES),

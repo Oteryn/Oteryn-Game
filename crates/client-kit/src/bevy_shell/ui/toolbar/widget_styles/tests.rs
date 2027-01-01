@@ -89,7 +89,7 @@ fn live(app: &mut App, raw: &str) -> TestResult {
 
 #[test]
 fn the_checked_in_sheet_is_valid_and_survives_an_empty_edit() -> Result<(), String> {
-    let sheet = read(FILE)?;
+    let sheet = read(Section::Look.compiled())?;
     assert!(!sheet.is_empty());
     assert_eq!(*DEFAULTS, sheet);
     assert_eq!(over_defaults(Sheet::new()), sheet);

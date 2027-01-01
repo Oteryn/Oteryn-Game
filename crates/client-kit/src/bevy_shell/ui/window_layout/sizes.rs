@@ -1,18 +1,17 @@
-//! The window sizes of `window_sizes.json`: the initial size (no height follows the content) and
-//! the minimum at 100%. The file is compiled in; a `live-ui` build also follows its edits.
+//! The window sizes of the section `sizes` of `ui.json`: the initial size (no height follows the content) and
+//! the minimum at 100%. It is compiled in; a `live-ui` build also follows its edits.
 use super::Geometry;
 #[cfg(any(test, feature = "live-ui"))]
 use super::WindowLayouts;
+use crate::bevy_shell::ui::one_file::Section;
 use bevy::prelude::*;
 use std::{collections::BTreeMap, sync::LazyLock};
 
 pub type Sizes = Vec<(&'static str, Geometry)>;
 
-const FILE: &str = include_str!("window_sizes.json");
-
 /// Ordered by window id.
 pub static WINDOWS: LazyLock<Sizes> = LazyLock::new(|| {
-    read(FILE)
+    read(Section::Sizes.compiled())
         .map(|sizes| sizes.into_iter().collect())
         .unwrap_or_default()
 });
@@ -55,7 +54,7 @@ fn read(raw: &str) -> Result<BTreeMap<&str, Geometry>, String> {
         .collect()
 }
 
-/// An edited file. A window that it leaves out keeps its compiled size.
+/// An edited section. A window that it leaves out keeps its compiled size.
 #[cfg(any(test, feature = "live-ui"))]
 pub fn parse(raw: &str) -> Result<Sizes, String> {
     let mut sizes = WINDOWS.clone();
@@ -106,7 +105,7 @@ pub(super) fn watch(app: &mut App) {
     live_file::watch(
         app,
         "live-window-sizes",
-        live_file::source("window_layout/window_sizes.json", FILE),
+        live_file::source(Section::Sizes),
         parse,
     );
     app.add_systems(
