@@ -794,8 +794,8 @@ fn an_open_window_menu_takes_the_press_and_escape_and_goes_with_its_window() -> 
 fn a_window_without_its_own_layout_offers_no_zoom() -> TestResult {
     let mut app = app();
     app.insert_resource(skins());
-    let (options, panel) = window(&mut app, "options_dialog", 100);
-    show(&mut app, options)?;
+    let (blessings, panel) = window(&mut app, "blessings", 100);
+    show(&mut app, blessings)?;
     right_click(&mut app, panel);
     let world = app.world_mut();
     let entries: Vec<_> = world

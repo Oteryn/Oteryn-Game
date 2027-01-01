@@ -39,7 +39,7 @@ fn pushed_notices_are_reachable_from_play_and_refresh_while_open()
     lock(&link.mailbox).notices.open = false;
     assert!(!link.notices_panel().open);
     assert_eq!(link.notices_panel().tutorial.len(), 1);
-    assert_eq!(link.notices_panel().tutorial_ids, [HINT]);
+    assert_eq!(link.notices_panel().tutorial_ids, [2]);
     let (fresh, _, _) = play_channel();
     assert!(fresh.notices_panel().tutorial.is_empty());
     assert_eq!(fresh.notices_panel().save_minutes, None);

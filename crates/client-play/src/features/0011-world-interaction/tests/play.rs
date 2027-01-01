@@ -1,5 +1,6 @@
 use super::*;
 use oteryn_session::EntityKind;
+use oteryn_input_actions::Modifier;
 
 #[test]
 fn click_on_empty_ground_queues_a_server_target() -> Result<(), BatchError> {
