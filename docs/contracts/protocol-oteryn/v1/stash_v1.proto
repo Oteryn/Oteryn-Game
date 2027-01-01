@@ -17,7 +17,8 @@ message StashFilterV1 {
   string search = 1; // <=128 UTF-8 bytes, case-insensitive name/key substring
   string category = 2; // <=128 bytes; admitted item type, weapon type or equipment slot
   string trader = 3; // <=128 bytes; admitted buyer name substring (BuyFromPlayer offers)
-  bool stock_order = 4; // descending quantity; otherwise ascending pinned name
+  bool stock_order = 4; // quantity, with ascending pinned name for equal quantities
+  bool stock_ascending = 5; // only with stock_order; omitted means descending
 }
 message StashRowV1 {
   bytes handle = 1;
