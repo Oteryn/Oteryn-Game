@@ -1,12 +1,12 @@
 use super::*;
-fn find(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+pub(super) fn find(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
     app.world_mut()
         .query::<(Entity, &Name)>()
         .iter(app.world())
         .find_map(|(entity, value)| (value.as_str() == name).then_some(entity))
         .ok_or_else(|| format!("missing {name}").into())
 }
-fn offer() -> oteryn_client_runtime::market::market::MarketRow {
+pub(super) fn offer() -> oteryn_client_runtime::market::market::MarketRow {
     let mut id = [7; 16];
     id[6] = 0x70;
     id[8] = 0x80;
@@ -38,7 +38,7 @@ fn install_book_ui(app: &mut App) {
     app.world_mut().resource_mut::<State>().seen = None;
     app.update();
 }
-fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+pub(super) fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
     install_book_ui(app);
     choose_row(app, "market.items", 0)?;
     publish_book(app, commands, outbox, false)

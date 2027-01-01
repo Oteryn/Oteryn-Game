@@ -1,6 +1,6 @@
 //! Controls that stay while the window around them is drawn again: a slider keeps its drag, a
 //! field its cursor, a list its scroll position and a button its press.
-use super::{tables::Table, *};
+use super::{sections::Part, tables::Table, *};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DraftRole {
@@ -23,10 +23,16 @@ pub(super) enum DraftRole {
 pub struct Draft {
     role: DraftRole,
     stamp: u64,
+    /// The part of the window that holds the control.
+    pub part: Part,
 }
 
-#[derive(Default)]
-pub struct Drafts<'a>(pub Vec<(Entity, &'a Draft)>);
+pub struct Drafts<'a> {
+    /// The controls that wait for their place.
+    pub kept: Vec<(Entity, &'a Draft)>,
+    /// The part that is drawn.
+    pub part: Part,
+}
 
 /// Whether content differs from what a kept list last drew.
 pub(super) fn stamp(content: &impl std::fmt::Debug) -> u64 {
@@ -57,16 +63,19 @@ impl Drafts<'_> {
         stamp: u64,
         spawn: impl FnOnce(&mut Commands) -> Entity,
     ) -> (Entity, bool) {
-        if let Some(index) = self.0.iter().position(|(_, draft)| draft.role == role) {
-            let (entity, draft) = self.0.swap_remove(index);
+        let part = self.part;
+        if let Some(index) = self.kept.iter().position(|(_, draft)| draft.role == role) {
+            let (entity, draft) = self.kept.swap_remove(index);
             let changed = draft.stamp != stamp;
             commands
                 .entity(entity)
-                .try_insert((ChildOf(parent), Draft { role, stamp }));
+                .try_insert((ChildOf(parent), Draft { role, stamp, part }));
             return (entity, changed);
         }
         let entity = spawn(commands);
-        commands.entity(entity).try_insert(Draft { role, stamp });
+        commands
+            .entity(entity)
+            .try_insert(Draft { role, stamp, part });
         (entity, false)
     }
 }

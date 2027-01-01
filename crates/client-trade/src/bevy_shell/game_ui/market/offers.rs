@@ -1,7 +1,11 @@
 //! Taking, creating and cancelling offers. Every step uses the panel the player sees; the depot,
 //! the gold and the settlement stay with the server.
 pub mod widgets;
-use super::{super::parts::Amount, state::limit, *};
+use super::{
+    super::{dialog::Controls, parts::Amount},
+    state::limit,
+    *,
+};
 use crate::bevy_shell::pending_text::editing;
 use bevy::{ecs::system::SystemParam, ui::InteractionDisabled, ui_widgets::ValueChange};
 use oteryn_client_ui::market::{details::DepotCount, market};
@@ -64,7 +68,8 @@ pub fn install(app: &mut App) {
             .after(bevy::text::EditableTextSystems),
     );
 }
-pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<MarketPanel> {
+/// The panel of an open window that the player can use, with or without a request on its way.
+fn usable(owner: &HostOwner, state: &State, key: Key) -> Option<MarketPanel> {
     let play = owner.play.as_ref()?;
     let panel = play.link.market_panel();
     (state.key == Some(key)
@@ -73,12 +78,17 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
         && !owner.input_locked()
         && !play.view.gameplay_input_blocked(&play.link)
         && panel.open
-        && panel.selected
-        && !play.link.market_shortcut_busy()
-        && panel.pending.is_none()
-        && panel.details.pending.is_none()
-        && state.seen.as_ref() == Some(&panel))
-    .then_some(panel)
+        && panel.selected)
+        .then_some(panel)
+}
+pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<MarketPanel> {
+    let play = owner.play.as_ref()?;
+    usable(owner, state, key).filter(|panel| {
+        !play.link.market_shortcut_busy()
+            && panel.pending.is_none()
+            && panel.details.pending.is_none()
+            && state.seen.as_ref() == Some(panel)
+    })
 }
 /// The open item owns the form; the listed page can hold other wares. A chosen ware
 /// whose book is still opening owns the title already, so nothing can be offered yet.
@@ -332,7 +342,7 @@ fn validate(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
-    controls: Query<(Entity, &Control, Has<InteractionDisabled>)>,
+    controls: Controls<Control>,
     fields: Query<&EditableText, With<Price>>,
     mut amounts: Query<(Entity, &Quantity, &mut Amount)>,
     mut preview: Query<(&Preview, &mut Text)>,
@@ -342,6 +352,10 @@ fn validate(
         return;
     };
     let panel = current(&owner, &state, key);
+    // The sums and the hints stay while the server is asked; only the buttons wait.
+    let shown = usable(&owner, &state, key)
+        .and_then(|_| state.shown.clone())
+        .or_else(|| panel.clone());
     let price = fields
         .single()
         .ok()
@@ -357,7 +371,9 @@ fn validate(
         play.link.market_request_sale_stock(panel);
         return;
     }
-    if let Some(panel) = &panel {
+    if panel.is_some()
+        && let Some(panel) = &shown
+    {
         let maximum = creatable(&state, panel, price.unwrap_or(0));
         if let Some((entity, _, mut amount)) = amounts
             .iter_mut()
@@ -370,7 +386,7 @@ fn validate(
             state.create_amount = amount.value();
         }
     }
-    let drafted = panel
+    let drafted = shown
         .as_ref()
         .zip(price)
         .and_then(|(panel, price)| draft(&state, panel, price).map(|request| (panel, request)));
@@ -384,7 +400,7 @@ fn validate(
         }
     });
     // With none in the depot the amount stays at zero, so there is no complete offer to check.
-    let none_owned = panel.as_ref().is_some_and(|panel| {
+    let none_owned = shown.as_ref().is_some_and(|panel| {
         price.is_some()
             && selling(&state)
             && open_item(&state, panel)
@@ -403,7 +419,7 @@ fn validate(
         }
     });
     // With too little gold the amount stays at zero, so there is no complete offer either.
-    let short = panel.as_ref().is_some_and(|panel| {
+    let short = shown.as_ref().is_some_and(|panel| {
         !none_owned
             && open_item(&state, panel).is_some()
             && price.is_some_and(|price| {
@@ -430,7 +446,7 @@ fn validate(
                 }
             }
             Preview::Hint => hint.unwrap_or_default().into(),
-            Preview::Warning => panel
+            Preview::Warning => shown
                 .as_ref()
                 .zip(price)
                 .and_then(|(panel, price)| warning(&state, panel, price))
@@ -441,15 +457,31 @@ fn validate(
             text.0 = next;
         }
     }
-    for (entity, control, disabled) in &controls {
-        let enabled = control.key == key
-            && panel
-                .as_ref()
-                .is_some_and(|panel| enabled(&state, panel, control.operation, price));
-        if enabled && disabled {
-            commands.entity(entity).remove::<InteractionDisabled>();
-        } else if !enabled && !disabled {
-            commands.entity(entity).try_insert(InteractionDisabled);
+    for (entity, control, disabled, waiting) in &controls {
+        let allows = |panel: &Option<MarketPanel>| {
+            control.key == key
+                && panel
+                    .as_ref()
+                    .is_some_and(|panel| enabled(&state, panel, control.operation, price))
+        };
+        if allows(&panel) {
+            if disabled || waiting {
+                commands
+                    .entity(entity)
+                    .try_remove::<(InteractionDisabled, source::Waiting)>();
+            }
+        } else if panel.is_none() && allows(&shown) {
+            // It waits for the answer and looks the same.
+            if !disabled || !waiting {
+                commands
+                    .entity(entity)
+                    .try_insert((InteractionDisabled, source::Waiting));
+            }
+        } else if !disabled || waiting {
+            commands
+                .entity(entity)
+                .try_insert(InteractionDisabled)
+                .try_remove::<source::Waiting>();
         }
     }
 }

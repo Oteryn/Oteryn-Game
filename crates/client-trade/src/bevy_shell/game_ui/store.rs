@@ -250,8 +250,8 @@ fn setup(mut commands: Commands) {
     ));
 }
 /// The snapshot as the window shows it. A question on its way changes nothing around products or
-/// transactions that are already there; `widgets::wait` stops the buttons. A purchase, a gift and a new name have
-/// boxes that say how far they are.
+/// transactions that are already there; `widgets::wait` stops the buttons. A purchase, a gift
+/// and a new name have boxes that say how far they are.
 fn displayed(state: &State, snapshot: &Snapshot) -> Snapshot {
     let mut shown = snapshot.clone();
     let store = &mut shown.store;

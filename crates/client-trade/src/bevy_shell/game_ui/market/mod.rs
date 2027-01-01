@@ -5,6 +5,7 @@ pub mod driver;
 pub mod offers;
 pub mod purse;
 pub mod refresh;
+pub mod sections;
 pub mod shortcut;
 pub mod state;
 mod tables;
@@ -158,14 +159,15 @@ pub fn project(
         }
         panel = play.link.market_panel();
     }
-    if let Some(play) = &owner.play {
-        purse::follow(play, &mut state);
-    }
-    if same_session && state.seen.as_ref() == Some(&panel) && !state.dirty {
+    let paid = owner
+        .play
+        .as_ref()
+        .is_some_and(|play| purse::follow(play, &mut state));
+    let changed = std::mem::take(&mut state.changed) | paid;
+    if same_session && state.seen.as_ref() == Some(&panel) && !state.dirty && !changed {
         return;
     }
-    let mut drafts = Drafts(previous.iter().filter(|_| same_session).collect());
-    state.dirty = false;
+    let mut rebuild = std::mem::take(&mut state.dirty) || !same_scope;
     let revision = state.key.map_or(0, |key| key.revision.wrapping_add(1));
     if state.key.is_none_or(|key| key.generation != generation) {
         if let Some(root) = state.root.take() {
@@ -199,37 +201,38 @@ pub fn project(
             state.dirty = false;
         }
     }
-    let key = Key {
-        generation,
-        revision,
-    };
-    state.key = Some(key);
-    state.pending = None;
-    let opened = state.root.is_none();
-    let root = match state.root {
-        Some(root) => root,
-        None => {
-            let (root, caption) = widgets::build(&mut commands, &skin, overlay);
-            state.caption = Some(caption);
-            root
-        }
-    };
-    state.root = Some(root);
-    if let Some(body) = state.body.take() {
-        // Retain live editors while the old scroll areas publish their final offsets.
-        for (field, _) in &drafts.0 {
-            commands.entity(*field).remove::<ChildOf>();
-        }
-        commands.entity(body).despawn();
+    let shown = state.displayed(&panel);
+    let next = sections::Look::of(&state, &shown);
+    rebuild |= !state
+        .sections
+        .as_ref()
+        .is_some_and(|drawn| drawn.holds(&next));
+    let changes = sections::changes(&state, &next, rebuild);
+    if changes.is_empty() {
+        // The buttons act on what the server said last.
+        state.seen = Some(panel);
+        state.shown = Some(shown);
+        return;
     }
-    let (body, search) =
-        widgets::render(&mut commands, &skin, root, key, &panel, &state, &mut drafts);
-    state.body = Some(body);
+    let kept = previous
+        .iter()
+        .filter(|(_, draft)| same_session && changes.contains(&draft.part))
+        .collect();
+    let opened = state.root.is_none();
+    let search = sections::draw(
+        &mut commands,
+        &skin,
+        overlay,
+        &mut state,
+        (&shown, next),
+        rebuild.then_some(Key {
+            generation,
+            revision,
+        }),
+        (changes.as_slice(), kept),
+    );
     if let Some(search) = search.filter(|_| opened && !arrived) {
         focus.set(search, FocusCause::Navigated);
-    }
-    for (obsolete, _) in drafts.0 {
-        commands.entity(obsolete).despawn();
     }
     if let Some(entity) = focus.get().filter(|id| fields.contains(*id)) {
         commands.queue(move |world: &mut World| {
@@ -241,6 +244,7 @@ pub fn project(
         });
     }
     state.seen = Some(panel);
+    state.shown = Some(shown);
 }
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
