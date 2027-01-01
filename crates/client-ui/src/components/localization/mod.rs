@@ -81,27 +81,27 @@ pub fn known(source: &str) -> Option<&'static str> {
 pub fn tr(source: &'static str) -> &'static str {
     translate(current(), source)
 }
-/// The current language's words for a text built at run time, when the catalog knows it.
-pub fn known(source: &str) -> Option<&'static str> {
-    CATALOG
-        .binary_search_by_key(&source, |(entry, _)| *entry)
-        .ok()
-        .map(|index| CATALOG[index].1[current() as usize])
+/// The current language's words for a text built at run time, when the catalogue knows it.
+fn words(source: &str) -> Option<&'static str> {
+    known(source).map(tr)
 }
+// The macros of this file are in reach only below it.
+include!(concat!(env!("OUT_DIR"), "/localized_messages.rs"));
+
 /// What an action answered: a known text, or `action: outcome`, `action refused` and
 /// `action unavailable` with known parts. Anything else, such as the server's words, stays.
 pub fn feedback(text: &str) -> String {
-    if let Some(whole) = known(text) {
+    if let Some(whole) = words(text) {
         return whole.to_owned();
     }
     let parts = text
         .split_once(": ")
-        .and_then(|(action, outcome)| Some(format!("{}: {}", known(action)?, known(outcome)?)));
-    let refused = || Some(lfmt!("{} refused", known(text.strip_suffix(" refused")?)?));
+        .and_then(|(action, outcome)| Some(format!("{}: {}", words(action)?, words(outcome)?)));
+    let refused = || Some(lfmt!("{} refused", words(text.strip_suffix(" refused")?)?));
     let unavailable = || {
         Some(lfmt!(
             "{} unavailable",
-            known(text.strip_suffix(" unavailable")?)?
+            words(text.strip_suffix(" unavailable")?)?
         ))
     };
     parts
@@ -109,8 +109,6 @@ pub fn feedback(text: &str) -> String {
         .or_else(unavailable)
         .unwrap_or_else(|| text.to_owned())
 }
-
-include!(concat!(env!("OUT_DIR"), "/localized_messages.rs"));
 
 #[cfg(test)]
 #[test]
