@@ -11,15 +11,15 @@ use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::lfmt;
 
 /// The coins of the Store page read last, and whether the shop for more can be opened.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Purse {
     /// Every coin, and the transferable ones where the server tells them.
     coins: Option<(u64, Option<u64>)>,
     shop: bool,
 }
 
-/// Reads the coins once for each opening of the window and draws it again when they change.
-pub(super) fn follow(play: &ActivePlay, state: &mut State) {
+/// Reads the coins once for each opening of the window and tells whether they changed.
+pub(super) fn follow(play: &ActivePlay, state: &mut State) -> bool {
     if std::mem::take(&mut state.coins_due) {
         play.link.store_reload_page();
     }
@@ -27,10 +27,7 @@ pub(super) fn follow(play: &ActivePlay, state: &mut State) {
         coins: play.link.store_coins(),
         shop: play.link.coin_checkout_available(),
     };
-    if state.purse != purse {
-        state.purse = purse;
-        state.dirty = true;
-    }
+    std::mem::replace(&mut state.purse, purse) != purse
 }
 
 pub(super) fn draw(

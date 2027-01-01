@@ -238,7 +238,7 @@ fn fill(
 }
 
 fn offer(commands: &mut Commands, skin: &Skins, state: &mut State, event: &FillCell, side: usize) {
-    let Some(panel) = state.seen.clone() else {
+    let Some(panel) = state.shown.clone().or_else(|| state.seen.clone()) else {
         return;
     };
     let rows = state.rows(&panel, side);

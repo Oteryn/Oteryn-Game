@@ -30,6 +30,8 @@ pub fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
         if play.link.market_refresh_funds() {
             return;
         }
+        // No answer comes, so the old sum may not stay.
+        state.changed = true;
     }
     if busy(&panel) {
         return;

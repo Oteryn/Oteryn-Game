@@ -592,6 +592,7 @@ mod batch16_clicks;
 mod batch23_details;
 mod batch26_coins;
 mod batch7_trading;
+mod calm;
 mod coins;
 mod confirmed_values;
 mod layout;

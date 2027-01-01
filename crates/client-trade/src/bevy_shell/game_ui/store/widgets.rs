@@ -100,10 +100,12 @@ pub(super) fn wait(
         return;
     };
     let busy = !idle(&seen.store);
+    let listing = busy || seen.history.pending || seen.store.coin_history.pending;
     hold(&mut commands, &sorters, |_| busy);
     hold(&mut commands, &actions, |action| match action.kind {
-        Kind::Close | Kind::Cancel | Kind::Dismiss | Kind::HistoryBack => false,
-        Kind::History(_) => busy || seen.history.pending,
+        Kind::Close | Kind::Cancel | Kind::Dismiss => false,
+        Kind::History(true) | Kind::Ledger(true) | Kind::HistoryBack | Kind::Filter => listing,
+        Kind::History(false) => busy || seen.history.pending,
         _ => busy,
     });
 }

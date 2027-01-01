@@ -30,7 +30,6 @@ pub(super) fn apply(link: &crate::play::PlayLink, state: &mut State) -> bool {
     let zone = TimeZone::system();
     let range = range(&zone, &state.fields[SINCE], &state.fields[UNTIL]);
     state.misdated = range.is_none();
-    state.dirty = true;
     let Some((from, through)) = range else {
         return false;
     };

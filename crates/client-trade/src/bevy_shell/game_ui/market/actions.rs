@@ -108,7 +108,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             if state.dirty {
                 return false;
             }
-            let rows = state.rows(&panel, side);
+            let rows = state.rows(state.shown.as_ref().unwrap_or(&panel), side);
             let (Some(row), true) = (rows.get(index), side < state.offers.len()) else {
                 return false;
             };
@@ -147,7 +147,6 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             filter.forge_tier = None;
             state.search_epoch += 1;
             drop_hands(play, &panel, &filter);
-            state.dirty = true;
         }
         Kind::Depot(only) => filter.depot_only = only,
         Kind::Class(option) => filter.forge_class = option_value(option),
@@ -255,7 +254,7 @@ fn look_up(play: &ActivePlay, state: &mut State, panel: &MarketPanel, filter: Fi
         return false;
     }
     state.asked_items = None;
-    state.dirty = true;
+    state.changed = true;
     if busy(panel) {
         state.want = Some(filter);
         return true;

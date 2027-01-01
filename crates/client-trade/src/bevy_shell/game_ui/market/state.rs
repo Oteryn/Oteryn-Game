@@ -15,6 +15,13 @@ pub(super) const SIDES: [u8; 2] = [2, 1];
 pub struct State {
     pub key: Option<Key>,
     pub seen: Option<MarketPanel>,
+    /// What the window shows of `seen`: a read on its way takes nothing away.
+    pub shown: Option<MarketPanel>,
+    pub sections: Option<sections::Sections>,
+    /// What the server said last, as it stands above the bottom row.
+    pub said: Vec<&'static str>,
+    /// The catalogue has no item for the filter.
+    pub nothing: bool,
     pub selected: Option<Ware>,
     /// The item whose offer the player writes.
     pub form_item: Option<u32>,
@@ -27,7 +34,10 @@ pub struct State {
     pub sell: Option<bool>,
     pub anonymous: bool,
     pub create_amount: u32,
+    /// The whole window has to be drawn again.
     pub dirty: bool,
+    /// A choice changed, so the window looks for the parts that show it.
+    pub changed: bool,
     pub details_tab: bool,
     pub bootstrap_catalogue: bool,
     pub root: Option<Entity>,
@@ -129,7 +139,8 @@ impl State {
                 self.asked_personal = 0;
             }
         }
-        if !busy(panel) {
+        // A refused trade empties the book until it is read again; the choices wait for it.
+        if !busy(panel) && !panel.accept_refresh_due() {
             for side in 0..SIDES.len() {
                 self.settle(panel, side);
             }
@@ -148,6 +159,50 @@ impl State {
         self.listed = (0..self.wares.len())
             .filter(|index| panel.matches_hand_filter(self.wares[*index].definition))
             .collect();
+        let asking = details.pending.is_some() || panel.hand_pending.is_some();
+        self.nothing = self.listed.is_empty() && (self.nothing || !asking);
+        self.said = sections::said(self, panel);
+    }
+
+    /// The panel as the window shows it. The open book and the gold stay while they are read
+    /// again.
+    pub(super) fn displayed(&self, panel: &MarketPanel) -> MarketPanel {
+        let mut shown = panel.clone();
+        shown.pending = None;
+        shown.details.pending = None;
+        let Some(before) = self
+            .shown
+            .as_ref()
+            .filter(|before| before.scope == panel.scope)
+        else {
+            return shown;
+        };
+        let definition = panel.book_definition();
+        let reading = match &panel.details.pending {
+            Some(MarketQuery::Book {
+                definition: asked, ..
+            }) => Some(*asked) == definition,
+            _ => panel.accept_refresh_due(),
+        };
+        if reading
+            && (panel.view, before.view) == (MarketView::Browse, MarketView::Browse)
+            && before.book_definition() == definition
+        {
+            if shown.rows.is_empty() {
+                shown.rows.clone_from(&before.rows);
+            }
+            if shown.details.statistics.is_none() {
+                shown
+                    .details
+                    .statistics
+                    .clone_from(&before.details.statistics);
+            }
+        }
+        let counting = panel.funds_pending || self.trading || self.funds_due;
+        if counting && shown.funds.is_none() && shown.funds_feedback.is_none() {
+            shown.funds = before.funds;
+        }
+        shown
     }
 
     /// The chosen offer stays chosen while it is listed. Another offer in its place, or another

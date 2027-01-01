@@ -4,7 +4,7 @@ pub(super) use super::terms::term;
 use super::{
     super::{
         parts::{self, Combo, HoverText, SearchSpec},
-        shared::{grouped, says_waiting},
+        shared::grouped,
     },
     tables::Table,
     *,
@@ -16,7 +16,7 @@ use bevy::{
 use oteryn_client_ui::market::details::Filter;
 use std::time::Duration;
 
-/// The window and its title, which `render` keeps to the page that is open.
+/// The window and its title, which `sections::draw` keeps to the page that is open.
 pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> (Entity, Entity) {
     let root = commands
         .spawn((
@@ -39,107 +39,16 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> (E
     (root, caption)
 }
 
-/// The own offers and the history have titles of their own.
-fn title(commands: &mut Commands, caption: Entity, view: MarketView) {
-    let title = term(match view {
-        MarketView::Browse => "Market",
-        MarketView::Own => "My Offers",
-        MarketView::History => "Offer History",
-    })
-    .to_owned();
-    commands.queue(move |world: &mut World| {
-        let text = world
-            .get::<Children>(caption)
-            .and_then(|children| children.first().copied());
-        if let Some(mut text) = text.and_then(|text| world.get_mut::<Text>(text)) {
-            text.0 = title;
-        }
-    });
-}
-
-/// Draws the window's body and returns it with the search field, if this page has one.
-pub(super) fn render(
+/// Fills the bottom row.
+pub(super) fn footer(
     commands: &mut Commands,
     skin: &Skins,
-    frame: Entity,
-    key: Key,
-    panel: &MarketPanel,
-    state: &State,
-    drafts: &mut Drafts,
-) -> (Entity, Option<Entity>) {
-    if let Some(caption) = state.caption {
-        title(commands, caption, panel.view);
-    }
-    let root = spaced(commands, "market.body", frame, percent(100.), 10.);
-    let mut search = None;
-    if panel.view == MarketView::Browse {
-        let content = commands
-            .spawn((sheet::named("market.content"), ChildOf(root)))
-            .id();
-        let left = spaced(commands, "market.catalogue", content, px(160.), 5.);
-        search = Some(catalogue(commands, skin, left, key, panel, state, drafts));
-        let right = spaced(commands, "market.page", content, Val::Auto, 10.);
-        if state.details_tab && panel.book_definition().is_some() {
-            details(commands, skin, right, panel, state);
-        } else {
-            offers::browse(commands, skin, right, panel, state, drafts);
-        }
-    } else {
-        let content = spaced(commands, "market.personal", root, percent(100.), 10.);
-        offers::personal(commands, skin, content, panel, state, drafts);
-    }
-    messages(commands, skin, root, panel);
-    separator(commands, root, 0.);
-    footer(commands, skin, root, key, panel, state, drafts);
-    (root, search)
-}
-
-fn messages(commands: &mut Commands, skin: &Skins, root: Entity, panel: &MarketPanel) {
-    if !panel.selected {
-        label(
-            commands,
-            skin,
-            root,
-            "Market is unavailable in this session",
-        );
-    }
-    for answer in answers(panel, panel.book_definition().is_some()) {
-        label(commands, skin, root, answer);
-    }
-}
-
-/// What the server said last. The offers that are already `listed` stay as tall while it is
-/// asked, so only an empty page says that it waits.
-fn answers(panel: &MarketPanel, listed: bool) -> Vec<&'static str> {
-    let mut shown = Vec::new();
-    for feedback in [panel.details.feedback, panel.feedback, panel.funds_feedback]
-        .into_iter()
-        .flatten()
-        .filter(|feedback| !listed || !says_waiting(feedback))
-    {
-        if !shown.contains(&feedback) {
-            shown.push(feedback);
-        }
-    }
-    if panel.trade_pending() && shown.is_empty() && !listed {
-        shown.push("Waiting for the server…");
-    }
-    shown
-}
-
-fn footer(
-    commands: &mut Commands,
-    skin: &Skins,
-    root: Entity,
+    footer: Entity,
     key: Key,
     panel: &MarketPanel,
     state: &State,
     drafts: &mut Drafts,
 ) {
-    let footer = line(commands, root);
-    commands
-        .entity(footer)
-        .try_insert(Name::new("market.footer"));
     let sum = state::gold(panel).map_or_else(|| "?".to_owned(), grouped);
     let gold = button(
         commands,
@@ -243,7 +152,8 @@ fn footer(
     }
 }
 
-fn catalogue(
+/// Fills the left column and returns its search field.
+pub(super) fn catalogue(
     commands: &mut Commands,
     skin: &Skins,
     left: Entity,
@@ -306,7 +216,7 @@ fn catalogue(
         selected,
         &listed,
     );
-    if listed.is_empty() && panel.details.pending.is_none() && panel.hand_pending.is_none() {
+    if state.nothing {
         label(commands, skin, left, "No items found");
     }
     let ware = state.selected.as_ref();
@@ -585,7 +495,7 @@ fn typed(
 }
 
 /// OTClient's details page: what the item is, and the completed prices of both sides.
-fn details(
+pub(super) fn details(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
@@ -858,18 +768,4 @@ pub(super) fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
     } else {
         commands.entity(entity).try_insert(InteractionDisabled);
     }
-}
-
-#[cfg(test)]
-#[test]
-fn a_question_adds_no_line_below_the_listed_offers() {
-    let waiting = oteryn_client_ui::tr!("Waiting for the server");
-    let mut panel = MarketPanel {
-        feedback: Some(waiting),
-        ..Default::default()
-    };
-    assert_eq!(answers(&panel, false), [waiting]);
-    assert!(answers(&panel, true).is_empty());
-    panel.feedback = Some("Refused");
-    assert_eq!(answers(&panel, true), ["Refused"]);
 }
