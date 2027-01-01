@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    super::hud_panes::tracker::{self as tracker_chrome, Tool},
+    *,
+};
 use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::{localization::Language, prey::prey::Slot};
 
@@ -17,7 +20,7 @@ pub(super) fn project(
     sidebar: Option<Res<super::super::Sidebar>>,
     contents: Query<Entity, With<Contents>>,
     mut seen: Local<Option<Shown>>,
-    mut body: Local<Option<Entity>>,
+    mut body: Local<Option<[Entity; 2]>>,
     mut restored: Local<Option<u64>>,
 ) {
     let generation = owner.play.as_ref().map(|_| owner.generation());
@@ -71,11 +74,10 @@ pub(super) fn project(
             .spawn((
                 Contents,
                 Name::new("prey.tracker"),
-                source::frame(skins.inset.clone(), [1.; 4]),
+                tracker_chrome::panel(&skins),
                 Node {
                     width: percent(100.),
-                    min_height: px(68.),
-                    padding: px(2.).all(),
+                    padding: UiRect::new(px(4.), px(4.), px(0.), px(4.)),
                     flex_direction: FlexDirection::Column,
                     flex_shrink: 0.,
                     ..default()
@@ -94,9 +96,10 @@ pub(super) fn project(
         entity
     };
     // Only the content column is replaced. The nine frame pieces belong to the root.
-    if let Some(old) = body.take() {
+    for old in body.take().into_iter().flatten() {
         commands.entity(old).try_despawn();
     }
+    let bar = title_bar(&mut commands, &skins, root);
     let column = commands
         .spawn((
             ChildOf(root),
@@ -110,18 +113,7 @@ pub(super) fn project(
             ),
         ))
         .id();
-    *body = Some(column);
-    let title = label(&mut commands, &skins, column, local("Prey", "Ofiary"));
-    commands.entity(title).try_insert((
-        sheet::background("prey.tracker.title"),
-        sheet::styled(
-            "prey.tracker.title",
-            Node {
-                width: percent(100.),
-                ..default()
-            },
-        ),
-    ));
+    *body = Some([bar, column]);
     // A locked slot has no row, as in OTClient's tracker.
     let open = next.2.iter().filter(|slot| slot.state != 0);
     if open.clone().next().is_none() {
@@ -139,6 +131,44 @@ pub(super) fn project(
         render_slot(&mut commands, &skins, column, slot, cards);
     }
     *seen = Some(next);
+}
+
+fn title_bar(commands: &mut Commands, skins: &Skins, root: Entity) -> Entity {
+    let bar = tracker_chrome::bar(
+        commands,
+        skins,
+        root,
+        LocalPicture::whole("images/skin/classic/icon-preydialogue.png", 14, 13),
+        local("Prey", "Ofiary"),
+    );
+    let open = Tool("widget-float", "»", local("Open Prey", "Otwórz ofiary"));
+    let open = tracker_chrome::tool(commands, skins, bar, open, ());
+    commands.entity(open).observe(open_prey);
+    tracker_chrome::fold_tool(commands, skins, bar);
+    let close = Tool("widget-close", "×", local("Close", "Zamknij"));
+    let close = tracker_chrome::tool(
+        commands,
+        skins,
+        bar,
+        close,
+        (
+            Name::new("prey.tracker.close"),
+            super::super::hud_panes::room::DockClose,
+        ),
+    );
+    commands.entity(close).observe(close_tracker);
+    bar
+}
+
+fn close_tracker(
+    event: On<Activate>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    mut tracker: ResMut<PreyTracker>,
+) {
+    if !owner.input_locked() && guard.allows(event.entity) {
+        tracker.visible = None;
+    }
 }
 
 /// What happens when the time of a slot ends, and whether the cards suffice for it.
@@ -254,7 +284,8 @@ fn offline_tracker_has_separate_text_and_survives_reopen() -> Result<(), Box<dyn
             .filter(|(_, t)| !t.0.is_empty())
             .map(|(id, _)| id)
             .collect::<Vec<_>>();
-        assert_eq!(texts.len(), 2);
+        // The title, the empty list and the three buttons of the title bar.
+        assert_eq!(texts.len(), 5);
         app.update();
         assert!(
             texts

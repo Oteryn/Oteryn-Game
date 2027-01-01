@@ -3,6 +3,7 @@ use super::*;
 use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{GameModal, modal::ModalGuard},
+    gameplay_dialogs::popup::context_caption,
     ui::{Skins, window_tree},
 };
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::Activate};
@@ -12,22 +13,35 @@ use oteryn_client_ui_bevy as source;
 pub struct Manager {
     pub open: bool,
     root: Option<Entity>,
-    /// The play session, the order shown and the edit of the window's tree.
-    snapshot: Option<(u64, Option<Vec<String>>, u64)>,
+    /// The button chosen in one of the two lists.
+    picked: Option<&'static str>,
+    snapshot: Option<Snapshot>,
 }
-/// The scrolled button list, rebuilt after each change.
-#[derive(Component)]
-pub struct ManagerList;
+/// The play session, the order shown, the edit of the window's tree and the chosen button.
+type Snapshot = (u64, Option<Vec<String>>, u64, Option<&'static str>);
+/// The scrolled button lists, rebuilt after each change.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum ManagerList {
+    Available,
+    Displayed,
+}
 #[derive(Component, Clone, Copy)]
 enum Edit {
-    Toggle(&'static str),
-    Move(&'static str, bool),
+    Pick(&'static str),
+    /// Puts the chosen button beside the game, or takes it away.
+    Show(bool),
+    /// Moves the chosen button towards the start of the row, or towards its end.
+    Move(bool),
     Reset,
     Close,
 }
 /// The actions of `window_tree::MANAGE_SHORTCUTS`.
 fn action(name: &str) -> Option<Edit> {
     match name {
+        "show" => Some(Edit::Show(true)),
+        "hide" => Some(Edit::Show(false)),
+        "up" => Some(Edit::Move(true)),
+        "down" => Some(Edit::Move(false)),
         "reset" => Some(Edit::Reset),
         "close" => Some(Edit::Close),
         _ => None,
@@ -64,23 +78,27 @@ fn edit(
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
-    if matches!(action, Edit::Close) {
-        state.open = false;
-        return;
-    }
     let mut ids = order(&owner);
-    match *action {
-        Edit::Toggle(id) => {
-            if let Some(index) = ids.iter().position(|entry| entry == id) {
-                ids.remove(index);
-            } else {
-                ids.push(id.into());
-            }
+    let place = |id: &str| ids.iter().position(|entry| entry == id);
+    match (*action, state.picked) {
+        (Edit::Close, _) => {
+            state.open = false;
+            return;
         }
-        Edit::Move(id, up) => {
-            let Some(index) = ids.iter().position(|entry| entry == id) else {
-                return;
-            };
+        (Edit::Pick(id), _) => {
+            state.picked = Some(id);
+            return;
+        }
+        (Edit::Reset, _) => {}
+        (Edit::Show(show), Some(id)) => match (place(id), show) {
+            (None, true) => ids.push(id.into()),
+            (Some(index), false) => {
+                ids.remove(index);
+            }
+            _ => return,
+        },
+        (Edit::Move(up), Some(id)) => {
+            let Some(index) = place(id) else { return };
             let next = if up {
                 index.checked_sub(1)
             } else {
@@ -89,7 +107,7 @@ fn edit(
             let Some(next) = next else { return };
             ids.swap(index, next);
         }
-        Edit::Reset | Edit::Close => {}
+        (Edit::Show(_) | Edit::Move(_), None) => return,
     }
     let mut preferences = owner.settings.preferences.clone();
     preferences.toolbar_order = if matches!(action, Edit::Reset) {
@@ -109,7 +127,7 @@ pub fn project_manager(
     guard: ModalGuard,
     mut state: ResMut<Manager>,
     mut focus: ResMut<bevy::input_focus::InputFocus>,
-    lists: Query<&ScrollPosition, With<ManagerList>>,
+    lists: Query<(&ManagerList, &ScrollPosition)>,
     live: Option<Res<window_tree::Live>>,
 ) {
     let (edited, tree) = window_tree::MANAGE_SHORTCUTS.tree(live.as_deref());
@@ -126,18 +144,30 @@ pub fn project_manager(
         owner.generation(),
         owner.settings.preferences.toolbar_order.clone(),
         edited,
+        state.picked,
     );
     if state.open && state.snapshot.as_ref() == Some(&snapshot) {
         return;
     }
-    // The rebuild after a change keeps the scroll offset.
-    let scroll = lists.iter().next().cloned().unwrap_or_default();
+    // The rebuild after a change keeps the scroll offsets.
+    let scroll = |wanted: ManagerList| {
+        lists
+            .iter()
+            .find(|(list, _)| **list == wanted)
+            .map(|(_, scroll)| scroll.clone())
+            .unwrap_or_default()
+    };
+    let scroll = [
+        scroll(ManagerList::Available),
+        scroll(ManagerList::Displayed),
+    ];
     if let Some(root) = state.root.take() {
         focus.clear();
         commands.entity(root).despawn();
     }
     state.snapshot = None;
     if !state.open {
+        state.picked = None;
         return;
     }
     let root = commands
@@ -162,73 +192,94 @@ pub fn project_manager(
         .id();
     let built = window_tree::build(&mut commands, &skins, tree);
     commands.entity(root).add_child(built.root);
-    let list = built.slot("list").entity;
-    commands.entity(list).try_insert((ManagerList, scroll));
+    let title = context_caption("Manage Buttons", "Zarządzaj przyciskami");
+    source::dialog_caption(&mut commands, built.root, title, skins.font.clone());
+    let [available, displayed] = ["available", "displayed"].map(|name| built.slot(name).entity);
+    let [left, right] = scroll;
+    commands
+        .entity(available)
+        .try_insert((ManagerList::Available, left));
+    commands
+        .entity(displayed)
+        .try_insert((ManagerList::Displayed, right));
     let ids = order(&owner);
+    let place = |id: &str| ids.iter().position(|entry| entry == id);
     let mut entries: Vec<_> = grid::entries().collect();
-    entries
-        .sort_by_key(|(_, entry, _)| ids.iter().position(|id| id == entry).unwrap_or(usize::MAX));
+    entries.sort_by_key(|(_, entry, _)| place(entry).unwrap_or(usize::MAX));
     for (caption, id, _) in entries {
-        let caption = crate::bevy_shell::ui::toolbar::shortcut_label(caption);
-        let visible = ids.iter().any(|entry| entry == id);
-        let row = commands
-            .spawn(sheet::styled(
-                "manage_shortcuts.row",
-                Node {
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
-        commands.entity(list).add_child(row);
-        button(
-            &mut commands,
-            &skins,
-            row,
-            Edit::Toggle(id),
-            &format!("{} {caption}", if visible { "[x]" } else { "[ ]" }),
-            290.,
-        );
-        if visible {
-            button(&mut commands, &skins, row, Edit::Move(id, true), "Up", 65.);
-            button(
-                &mut commands,
-                &skins,
-                row,
-                Edit::Move(id, false),
-                "Down",
-                65.,
-            );
-        }
+        let list = if place(id).is_some() {
+            displayed
+        } else {
+            available
+        };
+        let picked = state.picked == Some(id);
+        row(&mut commands, &skins, list, (id, caption), picked);
     }
+    let chosen = state.picked.map(place);
     for (entity, name) in built.buttons {
         if let Some(action) = action(name) {
             commands.entity(entity).try_insert(action).observe(edit);
+            let possible = match (action, chosen) {
+                (Edit::Show(show), Some(place)) => show == place.is_none(),
+                (Edit::Move(up), Some(Some(index))) => {
+                    if up {
+                        index > 0
+                    } else {
+                        index + 1 < ids.len()
+                    }
+                }
+                (Edit::Show(_) | Edit::Move(_), _) => false,
+                _ => true,
+            };
+            if !possible {
+                commands
+                    .entity(entity)
+                    .try_insert(bevy::ui::InteractionDisabled);
+            }
         }
     }
     state.root = Some(root);
     state.snapshot = Some(snapshot);
 }
-fn button(
+/// One line of a list; a click chooses it.
+fn row(
     commands: &mut Commands,
     skins: &Skins,
-    parent: Entity,
-    action: Edit,
-    caption: &str,
-    width: f32,
+    list: Entity,
+    (id, caption): (&'static str, &str),
+    picked: bool,
 ) {
-    let button = commands
-        .spawn((source::button(skins.buttons.clone(), width), action))
+    let row = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            Edit::Pick(id),
+            sheet::styled(
+                "manage_shortcuts.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            BackgroundColor(if picked {
+                Color::srgb_u8(88, 88, 88)
+            } else {
+                Color::NONE
+            }),
+            ChildOf(list),
+        ))
         .observe(edit)
         .id();
-    let text = commands
-        .spawn(source::button_caption(
+    commands.spawn((
+        source::text(
             crate::bevy_shell::ui::toolbar::shortcut_label(caption),
-            skins.font.clone(),
-        ))
-        .id();
-    commands.entity(button).add_child(text);
-    commands.entity(parent).add_child(button);
+            source::font(skins.font.clone(), false),
+        ),
+        Pickable::IGNORE,
+        ChildOf(row),
+    ));
 }
 
 #[cfg(test)]

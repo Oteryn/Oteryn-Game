@@ -135,7 +135,7 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
         line,
         format!(
             "{}: {}% {}: {}%",
-            caption("Equipment Loot Bonus", "Premia do wyposażenia"),
+            caption("Equipment Loot Bonus", "Premia łupu"),
             slots.bonus,
             caption("Next", "Następna"),
             slots.bonus.saturating_add(1)
@@ -293,8 +293,8 @@ fn slot(
                 )
             } else {
                 caption(
-                    "Unlocks at 1500 Boss Points",
-                    "Odblokujesz je za 1500 punktów bossów",
+                    "Unlocks at\n1500 Boss Points",
+                    "Odblokujesz je za\n1500 punktów bossów",
                 )
             };
             let text = paragraph(commands, skins, place, text);
@@ -390,7 +390,7 @@ fn slot(
             body(commands, skins, base, boss.as_ref());
             let text = format!(
                 "{}: {bonus}%",
-                caption("Equipment loot bonus", "Premia do wyposażenia")
+                caption("Equipment loot bonus", "Premia łupu")
             );
             label(commands, skins, base, text, GREY);
             node(

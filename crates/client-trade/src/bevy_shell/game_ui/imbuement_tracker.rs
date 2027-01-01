@@ -180,7 +180,7 @@ fn build(
     let root = commands
         .spawn((
             Name::new("imbuement_tracker.window"),
-            source::frame(skins.frame.clone(), [2.; 4]),
+            super::hud_panes::tracker::panel(skins),
             Node {
                 position_type: if state.pane.is_some() {
                     PositionType::Relative
@@ -202,9 +202,9 @@ fn build(
                 } else {
                     px(176.)
                 },
-                height: px(if state.fold { 21. } else { 218. }),
+                height: px(if state.fold { 19. } else { 218. }),
                 flex_shrink: 0.,
-                padding: UiRect::all(px(2.)),
+                padding: UiRect::new(px(4.), px(4.), px(0.), px(4.)),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },

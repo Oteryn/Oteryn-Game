@@ -31,20 +31,9 @@ fn row(client: &mut Client) -> TestResult<Vec<&'static str>> {
     Ok(shown.into_iter().map(|(_, id)| id).collect())
 }
 
-/// The button with this caption in the window's row of the entry.
-fn beside(app: &mut App, entry: &str, caption: &str) -> Option<Entity> {
-    let toggle = button_captioned(app, entry)?;
-    let world = app.world();
-    let row = world.get::<ChildOf>(toggle)?.parent();
-    world.get::<Children>(row)?.iter().find(|button| {
-        world.get::<Children>(*button).is_some_and(|texts| {
-            texts.iter().any(|text| {
-                world
-                    .get::<Text>(text)
-                    .is_some_and(|text| text.0 == caption)
-            })
-        })
-    })
+/// The line of a button in one of the two lists.
+fn line(app: &mut App, entry: &str) -> Option<Entity> {
+    button_captioned(app, entry)
 }
 
 fn saved(client: &mut Client) -> TestResult {
@@ -63,12 +52,10 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
         assert_eq!(row(&mut client)?, DEFAULT);
 
         client.click("Manage", |app| find(app, MANAGE))?;
-        client.click_scrolled("the box of the VIP button", |app| {
-            beside(app, "[x] VIP", "[x] VIP")
-        })?;
-        client.click_scrolled("Down of the Battle button", |app| {
-            beside(app, "[x] Battle", "Down")
-        })?;
+        client.click_scrolled("the VIP line", |app| line(app, "VIP"))?;
+        client.click("<<", |app| button_captioned(app, "<<"))?;
+        client.click_scrolled("the Battle line", |app| line(app, "Battle"))?;
+        client.click("Down", |app| button_captioned(app, "Down"))?;
         client.click("Close", |app| button_captioned(app, "Close"))?;
         client.wait("the closed window", |app| {
             !app.world().resource::<Manager>().open

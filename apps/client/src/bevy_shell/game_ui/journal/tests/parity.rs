@@ -164,6 +164,7 @@ fn tracker_automation_controls_drive_mission_mode() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     tracker::install(&mut app);
     app.update();
+    open_tracker_menu(&mut app)?;
 
     let world = app.world_mut();
     let mut text = world.query::<&Text>();
@@ -225,6 +226,13 @@ fn tracker_auto_remove_untracks_completed_quests_after_confirmation() -> Result 
     tracker_automation(true)
 }
 
+fn open_tracker_menu(app: &mut App) -> Result {
+    let entity = tracker_control(app, tracker::Control::Menu).ok_or("tracker menu")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
 fn tracker_automation(remove: bool) -> Result {
     use oteryn_client_runtime::quest_log::encode_quest_log;
     use oteryn_session::{AppliedDelta, SessionEvent};
@@ -277,6 +285,7 @@ fn tracker_automation(remove: bool) -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     tracker::install(&mut app);
     app.update();
+    open_tracker_menu(&mut app)?;
     let option = if remove {
         "Auto-untrack completed quests"
     } else {
@@ -397,6 +406,7 @@ fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
         app.update();
         Ok(())
     };
+    click(&mut app, tracker::Control::Menu)?;
     let original = app
         .world_mut()
         .query_filtered::<Entity, With<tracker::Window>>()

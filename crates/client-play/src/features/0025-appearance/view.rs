@@ -3,6 +3,22 @@ impl PlayLink {
     pub fn appearance_panel(&self) -> oteryn_client_ui::appearance::Panel {
         lock(&self.mailbox).properties.appearance.clone()
     }
+    /// The look type and the colour indices the own character has on the map. A character that
+    /// never chose an outfit has these alone.
+    pub fn own_look(&self) -> Option<(u32, [u16; 4])> {
+        let mailbox = lock(&self.mailbox);
+        let own = mailbox.bar_actions.own_actor.as_ref()?.entity;
+        mailbox
+            .appearance_state
+            .iter()
+            .find(|visible| visible.entity.entity == own)
+            .and_then(|visible| match visible.look {
+                Some(oteryn_session::Look::Outfit {
+                    look_type, colours, ..
+                }) => Some((look_type, colours)),
+                _ => None,
+            })
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]

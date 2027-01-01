@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    super::hud_panes::{
+        context_menu,
+        tracker::{self as chrome, Tool},
+    },
+    *,
+};
 use crate::bevy_shell::ui::sheet;
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use oteryn_client_ui::quest_log::QuestLine;
@@ -15,6 +21,10 @@ pub enum Control {
     AutoRemove,
     Close,
     Journal,
+    /// Opens the menu with the three above and the next one.
+    Menu,
+    /// Takes every quest out of the tracker, or only the completed ones.
+    Clean(bool),
     Mission(u32, u32),
 }
 #[derive(Component)]
@@ -147,7 +157,7 @@ fn project(
                 .spawn((
                     Window { index, generation },
                     BackgroundColor(Color::srgb_u8(65, 65, 65)),
-                    crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
+                    chrome::panel(&skins),
                     sheet::layout(
                         "quest_tracker.window",
                         Node {
@@ -163,7 +173,7 @@ fn project(
                         },
                     ),
                 ))
-                .observe(window_menu(generation))
+                .observe(window_menu(generation, index))
                 .id();
             #[cfg(feature = "live-ui")]
             let offline = preview.is_some();
@@ -205,29 +215,7 @@ fn project(
             }
             entity
         };
-        let caption = source::dialog_caption(
-            &mut commands,
-            root,
-            crate::bevy_shell::ui::toolbar::shortcut_label("Quest tracker"),
-            skins.font.clone(),
-        );
-        crate::bevy_shell::game_ui::parts::caption_icon(
-            &mut commands,
-            &skins,
-            caption,
-            "images/skin/classic/icon-questtracker-widget.png",
-        );
-        let actions = commands
-            .spawn(sheet::styled(
-                "quest_tracker.actions",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                },
-            ))
-            .id();
+        title_bar(&mut commands, &skins, root, generation, index);
         let body = commands
             .spawn((
                 bevy::ui_widgets::ScrollArea,
@@ -243,35 +231,20 @@ fn project(
                 ),
             ))
             .id();
-        commands.entity(root).add_children(&[actions, body]);
-        let button = |commands: &mut Commands, kind, label: &str| {
-            let mission = matches!(kind, Control::Mission(..));
-            let compact = matches!(kind, Control::Add | Control::Close);
+        commands.entity(root).add_child(body);
+        let button = |commands: &mut Commands, quest, mission, label: &str| {
             let entity = commands
                 .spawn((
                     ButtonAction {
-                        kind,
+                        kind: Control::Mission(quest, mission),
                         generation,
                         index,
                     },
-                    source::button(
-                        skins.buttons.clone(),
-                        if compact {
-                            83.
-                        } else if mission {
-                            160.
-                        } else {
-                            168.
-                        },
-                    ),
+                    source::button(skins.buttons.clone(), 160.),
                 ))
                 .observe(activate)
+                .observe(mission_menu(generation, quest, mission))
                 .id();
-            if matches!(kind, Control::Close) {
-                commands
-                    .entity(entity)
-                    .try_insert(super::super::hud_panes::room::DockClose);
-            }
             commands
                 .entity(entity)
                 .entry::<Node>()
@@ -283,14 +256,7 @@ fn project(
                     node.min_height = px(20.);
                 });
             let text = commands
-                .spawn(source::button_caption(
-                    if mission {
-                        label
-                    } else {
-                        crate::bevy_shell::ui::toolbar::shortcut_label(label)
-                    },
-                    skins.font.clone(),
-                ))
+                .spawn(source::button_caption(label, skins.font.clone()))
                 .id();
             commands
                 .entity(text)
@@ -304,43 +270,8 @@ fn project(
                 },
             ));
             commands.entity(entity).add_child(text);
-            if let Control::Mission(quest, mission) = kind {
-                commands
-                    .entity(entity)
-                    .observe(mission_menu(generation, quest, mission));
-            } else {
-                // A button keeps its clicks, so the menu of the window hangs on it too.
-                commands.entity(entity).observe(window_menu(generation));
-            }
-            commands
-                .entity(if mission { body } else { actions })
-                .add_child(entity);
+            commands.entity(body).add_child(entity);
         };
-        button(&mut commands, Control::Journal, "Open quest journal");
-        if let Some((auto_add, auto_remove)) = automation {
-            button(
-                &mut commands,
-                Control::AutoAdd,
-                if auto_add {
-                    "Auto-track new quests: On"
-                } else {
-                    "Auto-track new quests: Off"
-                },
-            );
-            button(
-                &mut commands,
-                Control::AutoRemove,
-                if auto_remove {
-                    "Auto-untrack completed quests: On"
-                } else {
-                    "Auto-untrack completed quests: Off"
-                },
-            );
-        }
-        if !full {
-            button(&mut commands, Control::Add, "New tracker window");
-        }
-        button(&mut commands, Control::Close, "Close tracker");
         let small_font = || {
             let mut font = source::font(skins.font.clone(), false);
             font.font_size = bevy::text::FontSize::Px(11.);
@@ -385,7 +316,8 @@ fn project(
             for mission in &line.missions {
                 button(
                     &mut commands,
-                    Control::Mission(line.quest_index, mission.mission_index),
+                    line.quest_index,
+                    mission.mission_index,
                     &mission.name,
                 );
                 if !mission.text.is_empty() {
@@ -411,6 +343,51 @@ fn project(
                 }
             }
         }
+    }
+}
+/// The title bar of one window. What the player chooses seldom is in its menu.
+fn title_bar(commands: &mut Commands, skins: &Skins, root: Entity, generation: u64, index: usize) {
+    use crate::bevy_shell::{
+        gameplay_dialogs::popup::context_caption, ui::toolbar::shortcut_label,
+    };
+    let bar = chrome::bar(
+        commands,
+        skins,
+        root,
+        super::super::parts::LocalPicture::whole(
+            "images/skin/classic/icon-questtracker-widget.png",
+            12,
+            12,
+        ),
+        shortcut_label("Quest tracker"),
+    );
+    let action = |kind| ButtonAction {
+        kind,
+        generation,
+        index,
+    };
+    let journal = Tool("widget-float", "»", shortcut_label("Open quest journal"));
+    let options = Tool("widget-menu", "...", context_caption("Options", "Opcje"));
+    let close = Tool("widget-close", "×", shortcut_label("Close tracker"));
+    let journal = chrome::tool(commands, skins, bar, journal, action(Control::Journal));
+    let options = chrome::tool(commands, skins, bar, options, action(Control::Menu));
+    chrome::fold_tool(commands, skins, bar);
+    let close = chrome::tool(
+        commands,
+        skins,
+        bar,
+        close,
+        (
+            action(Control::Close),
+            super::super::hud_panes::room::DockClose,
+        ),
+    );
+    for button in [journal, options, close] {
+        // A button keeps its clicks, so the menu of the window hangs on it too.
+        commands
+            .entity(button)
+            .observe(activate)
+            .observe(window_menu(generation, index));
     }
 }
 /// What the entries of the trackers' menus need to act and to open.
@@ -461,44 +438,89 @@ fn mission_menu(
         }
     }
 }
-/// The right button elsewhere on the tracker: all of it, or what is completed.
-fn window_menu(generation: u64) -> impl Fn(On<PointerClick>, Menu) + Send + Sync + 'static {
-    move |mut event, mut menu| {
-        let entries = menu.open(
-            &event,
-            &[
-                labels::caption("Remove all quests"),
-                labels::caption("Remove completed quests"),
-            ],
-        );
-        for (entry, completed) in entries.into_iter().zip([false, true]) {
-            event.propagate(false);
-            menu.commands.entity(entry).observe(
-                move |_: On<Activate>, owner: NonSend<HostOwner>| {
-                    if owner.generation() == generation
-                        && let Some(play) = &owner.play
-                    {
-                        play.link.quest_clean_tracker(completed);
-                    }
-                },
-            );
+/// The right button elsewhere on the tracker opens the menu of its title bar.
+fn window_menu(
+    generation: u64,
+    index: usize,
+) -> impl Fn(On<PointerClick>, Menu, Res<Windows>) + Send + Sync + 'static {
+    move |mut event, mut menu, windows| {
+        if event.button != PointerButton::Secondary
+            || menu.owner.input_locked()
+            || !menu.guard.allows(event.entity)
+        {
+            return;
         }
+        event.propagate(false);
+        let at = event.pointer.location().position;
+        open_window_menu(&mut menu, &windows, at, generation, index);
+    }
+}
+/// The settings of the tracker, one more window, and taking out all of it or what is completed.
+fn open_window_menu(menu: &mut Menu, windows: &Windows, at: Vec2, generation: u64, index: usize) {
+    use crate::bevy_shell::ui::toolbar::shortcut_label;
+    let mut entries = Vec::new();
+    if let Some((auto_add, auto_remove)) = windows.automation {
+        entries.push((
+            shortcut_label(if auto_add {
+                "Auto-track new quests: On"
+            } else {
+                "Auto-track new quests: Off"
+            }),
+            Control::AutoAdd,
+        ));
+        entries.push((
+            shortcut_label(if auto_remove {
+                "Auto-untrack completed quests: On"
+            } else {
+                "Auto-untrack completed quests: Off"
+            }),
+            Control::AutoRemove,
+        ));
+    }
+    if !windows.full {
+        entries.push((shortcut_label("New tracker window"), Control::Add));
+    }
+    entries.push((labels::caption("Remove all quests"), Control::Clean(false)));
+    entries.push((
+        labels::caption("Remove completed quests"),
+        Control::Clean(true),
+    ));
+    let captions: Vec<_> = entries.iter().map(|(caption, _)| *caption).collect();
+    let opened = super::super::row_menu::open(
+        &mut menu.commands,
+        &menu.skins,
+        menu.scale.as_deref(),
+        at,
+        generation,
+        &captions,
+    );
+    for (entry, (_, kind)) in opened.into_iter().zip(entries) {
+        menu.commands
+            .entity(entry)
+            .try_insert(ButtonAction {
+                kind,
+                generation,
+                index,
+            })
+            .observe(activate);
     }
 }
 fn activate(
     event: On<Activate>,
     actions: Query<&ButtonAction>,
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
+    places: Query<(&ComputedNode, &UiGlobalTransform)>,
+    mut menu: Menu,
     mut windows: ResMut<Windows>,
 ) {
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
-    let Some(play) = &owner.play else { return };
-    if !guard.allows(event.entity)
-        || owner.input_locked()
-        || action.generation != owner.generation()
+    let Some(play) = &menu.owner.play else {
+        return;
+    };
+    if !menu.guard.allows(event.entity)
+        || menu.owner.input_locked()
+        || action.generation != menu.owner.generation()
         || !play.link.quest_tracker_visible()
         || !windows.slots[action.index]
     {
@@ -523,6 +545,13 @@ fn activate(
         Control::Journal => {
             play.link.spellbook_set_open(false);
             play.link.open_quest_log(true);
+        }
+        Control::Clean(completed) => play.link.quest_clean_tracker(completed),
+        Control::Menu => {
+            if let Ok((node, place)) = places.get(event.entity) {
+                let at = context_menu::below(node, place, menu.scale.as_deref());
+                open_window_menu(&mut menu, &windows, at, action.generation, action.index);
+            }
         }
         Control::Mission(q, m) => {
             play.link.spellbook_set_open(false);

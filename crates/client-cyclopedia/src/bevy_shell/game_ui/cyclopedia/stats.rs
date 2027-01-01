@@ -68,29 +68,22 @@ impl Facts {
         }
         let skills = link.skill_progress_panel().complete;
         let appearance = link.appearance_panel();
-        let look = appearance
-            .confirmed
-            .as_ref()
-            .zip(appearance.catalogue.as_ref())
-            .and_then(|(worn, catalogue)| {
-                let outfit = &worn.selection.outfit_key;
-                catalogue.outfits.iter().find(|row| row.key == *outfit)
+        let catalogue = appearance.catalogue.as_ref();
+        let worn = appearance.confirmed.as_ref().and_then(|worn| {
+            let key = &worn.selection.outfit_key;
+            let outfit = catalogue?.outfits.iter().find(|row| row.key == *key)?;
+            Some((outfit.look_type, worn.selection.colours))
+        });
+        let (look, dye) = worn
+            .or_else(|| link.own_look())
+            .map(|(look, colours)| {
+                let colour = |part: u16| catalogue?.palette.get(usize::from(part)).copied();
+                let [head, primary, secondary, detail] = colours.map(colour);
+                let dye = || Some([head?, primary?, secondary?, detail?]);
+                (look, dye())
             })
-            .map(|outfit| outfit.look_type);
-        let dye = appearance
-            .confirmed
-            .as_ref()
-            .zip(appearance.catalogue.as_ref())
-            .and_then(|(worn, catalogue)| {
-                let colour = |part: u16| catalogue.palette.get(usize::from(part)).copied();
-                let [head, primary, secondary, detail] = worn.selection.colours;
-                Some([
-                    colour(head)?,
-                    colour(primary)?,
-                    colour(secondary)?,
-                    colour(detail)?,
-                ])
-            });
+            .unzip();
+        let dye = dye.flatten();
         let mut worn = Vec::new();
         if let Some(inventory) = link.inventory_panel().inventory {
             let picture = |appearance: u16, count: u32| {

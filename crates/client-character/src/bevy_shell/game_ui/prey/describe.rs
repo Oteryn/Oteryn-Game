@@ -263,7 +263,7 @@ pub(super) fn show_prices(
 pub(super) fn short_time(free_at: u64, server_time: Option<Duration>) -> String {
     match reroll_remaining(free_at, server_time) {
         None => "?".to_owned(),
-        Some(left) if left.is_zero() => context_caption("Free", "Za darmo").to_owned(),
+        Some(left) if left.is_zero() => context_caption("Free", "Gratis").to_owned(),
         Some(left) => {
             let minutes = left.as_secs().div_ceil(60);
             format!("{}:{:02}", minutes / 60, minutes % 60)

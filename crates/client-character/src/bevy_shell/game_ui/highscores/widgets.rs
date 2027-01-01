@@ -241,10 +241,9 @@ pub(super) fn body(
                 choices,
                 action,
                 Kind::WorldType(kind),
-                kind.map_or(
-                    local("All World types", "Wszystkie typy światów"),
-                    |kind| term(kind.label()),
-                ),
+                kind.map_or(local("All World types", "Wszystkie światy"), |kind| {
+                    term(kind.label())
+                }),
                 150.,
                 panel.catalogue_loaded,
             );
@@ -569,7 +568,7 @@ fn table_body(
         );
     }
 }
-pub(super) const COLUMNS: [f32; 6] = [42., 227., 118., 86., 42., 151.];
+pub(super) const COLUMNS: [f32; 6] = [42., 217., 118., 86., 52., 151.];
 
 pub fn cells(
     commands: &mut Commands,
@@ -654,7 +653,13 @@ fn field_label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str
             "highscores.label",
             Node {
                 width: px(width),
-                padding: UiRect::left(px(if width == 77. { 13. } else { 2. })),
+                padding: UiRect::left(px(if width != 77. {
+                    2.
+                } else if polish() {
+                    4.
+                } else {
+                    13.
+                })),
                 min_width: px(0.),
                 ..default()
             },

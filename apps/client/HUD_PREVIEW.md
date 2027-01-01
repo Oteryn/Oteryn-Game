@@ -81,7 +81,7 @@ Still compiled: behaviour, percentages and flexible sizes, two-tone edges, the v
 
 | Window | Actions | Slots | An edit shows |
 | --- | --- | --- | --- |
-| `manage_shortcuts` (Manage Buttons) | `reset`, `close` | `list` | at once, also in the open window, which keeps its scroll position |
+| `manage_shortcuts` (Manage Buttons) | `show`, `hide`, `up`, `down`, `reset`, `close` | `available`, `displayed` | at once, also in the open window, which keeps its scroll positions |
 | `satellite_map` | `close`, `zoom_in`, `zoom_out`, `floor_up`, `floor_down` | `title`, `map` | at once, also in the open window |
 | `side_panel` (upper part of the right side bar) | none | `minimap`, `vitals`, `equipment`, `toolbar` | after a restart, without a build |
 

@@ -569,7 +569,7 @@ pub(super) fn project(
                         root,
                         local(
                             "After a purchase, reopen Prey and Refresh to check access.",
-                            "Po zakupie otwórz ponownie okno i odśwież dane.",
+                            "Po zakupie odśwież okno.",
                         ),
                     );
                 }
@@ -630,14 +630,14 @@ pub(super) fn project(
                                 .spawn((
                                     Name::new(format!("prey.candidate.{id}.{index}")),
                                     describe::Describes(describe::creature(slot, &name)),
-                                    source::button(skin.buttons.clone(), 68.),
+                                    source::button(skin.buttons.clone(), 66.),
                                     Action {
                                         generation,
                                         panel: panel.clone(),
                                         kind: Kind::Select(id, index),
                                     },
                                 ))
-                                .try_insert(sheet::layout(
+                                .try_insert(sheet::styled_as(
                                     "prey.candidate",
                                     Node {
                                         flex_shrink: 0.,

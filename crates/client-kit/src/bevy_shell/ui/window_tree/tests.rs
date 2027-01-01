@@ -145,27 +145,32 @@ fn the_side_panel_keeps_its_parts_and_their_order() -> TestResult {
 }
 
 #[test]
-fn the_manager_has_a_title_the_list_and_two_buttons() -> TestResult {
+fn the_manager_has_two_lists_with_their_arrows_and_two_buttons() -> TestResult {
     let tree = compiled(&MANAGE_SHORTCUTS)?;
-    let (world, root, slots) = built(&tree, &["list"]);
-    let parts = children(&world, root);
-    assert_eq!(parts.len(), 4);
-    assert!(world.get::<Text>(parts[0]).is_some());
-    assert_eq!(parts[1], slots[0].entity);
-    assert!(world.get::<ScrollArea>(parts[1]).is_some());
-    for (entity, width) in [(parts[2], 150.), (parts[3], 90.)] {
-        assert!(world.get::<Button>(entity).is_some());
-        assert_eq!(
-            world.get::<Node>(entity).map(|node| node.width),
-            Some(px(width))
-        );
+    let (world, root, slots) = built(&tree, &["available", "displayed"]);
+    let [lists, buttons] = children(&world, root)[..] else {
+        return Err("the window has other parts".into());
+    };
+    let columns = children(&world, lists);
+    assert_eq!(columns.len(), 4);
+    for (slot, column) in slots.iter().zip([columns[0], columns[2]]) {
+        assert_eq!((slot.parent, slot.index), (column, 1));
+        assert!(world.get::<ScrollArea>(slot.entity).is_some());
+        let node = world.get::<Node>(slot.entity).ok_or("a list has no node")?;
+        assert_eq!(node.height, px(330.), "both lists are equally high");
     }
-    let node = world.get::<Node>(root).ok_or("the window has no node")?;
-    assert_eq!(
-        (node.width, node.max_width, node.height, node.row_gap),
-        (px(560.), percent(98.), percent(85.), px(6.))
-    );
-    assert_eq!(node.padding, UiRect::all(px(16.)));
+    for (place, width) in [(columns[1], 34.), (columns[3], 58.)] {
+        let arrows = children(&world, place);
+        assert_eq!(arrows.len(), 2);
+        for arrow in arrows {
+            assert!(world.get::<Button>(arrow).is_some());
+            assert_eq!(
+                world.get::<Node>(arrow).map(|node| node.width),
+                Some(px(width))
+            );
+        }
+    }
+    assert_eq!(children(&world, buttons).len(), 2);
     Ok(())
 }
 

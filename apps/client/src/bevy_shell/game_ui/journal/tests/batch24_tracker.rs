@@ -22,13 +22,7 @@ fn control(app: &mut App, wanted: impl Fn(Kind) -> bool) -> Option<Entity> {
 }
 
 fn journal_button(app: &mut App) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &tracker::ButtonAction)>()
-        .iter(world)
-        .find_map(|(entity, action)| {
-            matches!(action.kind, tracker::Control::Journal).then_some(entity)
-        })
+    tracker_control(app, tracker::Control::Journal)
 }
 
 fn tracker_button(app: &mut App) -> Option<Entity> {
@@ -42,13 +36,7 @@ fn tracker_button(app: &mut App) -> Option<Entity> {
 }
 
 fn tracked_row(app: &mut App) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &tracker::ButtonAction)>()
-        .iter(world)
-        .find_map(|(entity, action)| {
-            matches!(action.kind, tracker::Control::Mission(QUEST, 1)).then_some(entity)
-        })
+    tracker_control(app, tracker::Control::Mission(QUEST, 1))
 }
 
 /// Every text of the tracker window.

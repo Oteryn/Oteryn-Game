@@ -1,11 +1,29 @@
 {
   "manage_shortcuts": {
-    "name": "manage_shortcuts.panel", "frame": "window", "flow": "column", "max_width": "98%", "height": "85%",
+    "name": "manage_shortcuts.panel", "frame": "window", "flow": "column", "max_width": "98%", "max_height": "94%",
     "children": [
-      {"kind": "label", "text": "Manage Buttons — changes are saved immediately", "pl": "Skróty — automatyczny zapis zmian"},
-      {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "list", "flow": "column", "grow": true},
-      {"kind": "button", "action": "reset", "text": "Restore defaults", "pl": "Przywróć domyślne", "width": 150},
-      {"kind": "button", "action": "close", "text": "Close", "pl": "Zamknij", "width": 90}
+      {"name": "manage_shortcuts.lists", "width": "100%", "fixed": true, "children": [
+        {"name": "manage_shortcuts.column", "flow": "column", "children": [
+          {"kind": "label", "text": "Available buttons", "pl": "Dostępne przyciski"},
+          {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "available", "frame": "inset", "flow": "column"}
+        ]},
+        {"name": "manage_shortcuts.arrows", "flow": "column", "justify": "center", "fixed": true, "children": [
+          {"kind": "button", "name": "manage_shortcuts.show", "action": "show", "text": ">>", "width": 34},
+          {"kind": "button", "name": "manage_shortcuts.hide", "action": "hide", "text": "<<", "width": 34}
+        ]},
+        {"name": "manage_shortcuts.column", "flow": "column", "children": [
+          {"kind": "label", "text": "Displayed buttons", "pl": "Wyświetlane przyciski"},
+          {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "displayed", "frame": "inset", "flow": "column"}
+        ]},
+        {"name": "manage_shortcuts.arrows", "flow": "column", "justify": "center", "fixed": true, "children": [
+          {"kind": "button", "name": "manage_shortcuts.up", "action": "up", "text": "Up", "width": 58},
+          {"kind": "button", "name": "manage_shortcuts.down", "action": "down", "text": "Down", "width": 58}
+        ]}
+      ]},
+      {"name": "manage_shortcuts.buttons", "width": "100%", "justify": "end", "fixed": true, "children": [
+        {"kind": "button", "action": "reset", "text": "Restore defaults", "pl": "Przywróć domyślne", "width": 150},
+        {"kind": "button", "action": "close", "text": "Close", "pl": "Zamknij", "width": 58}
+      ]}
     ]
   },
   "satellite_map": {

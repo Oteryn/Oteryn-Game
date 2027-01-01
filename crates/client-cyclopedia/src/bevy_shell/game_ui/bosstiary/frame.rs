@@ -370,7 +370,7 @@ pub(super) fn legend(commands: &mut Commands, skins: &Skins, parent: Entity) {
             Node {
                 width: percent(100.),
                 align_items: AlignItems::Center,
-                ..row(8.)
+                ..row(4.)
             },
         );
         let marks = node(

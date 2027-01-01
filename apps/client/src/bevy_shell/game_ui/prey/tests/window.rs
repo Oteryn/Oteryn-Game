@@ -53,7 +53,7 @@ fn prey_grid_marks_the_localized_choice_without_sending_it() -> TestResult {
             app.update();
             let candidate = named(&mut app, "prey.candidate.2.1")?;
             let tile = app.world().get::<Node>(candidate).ok_or("tile")?;
-            assert_eq!((tile.width, tile.height), (px(68.), px(68.)));
+            assert_eq!((tile.width, tile.height), (px(66.), px(66.)));
             let card = named(&mut app, "prey.slot.2")?;
             assert_eq!(
                 app.world().get::<Node>(card).ok_or("card")?.height,

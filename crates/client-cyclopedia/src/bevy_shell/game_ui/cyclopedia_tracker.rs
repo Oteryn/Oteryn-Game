@@ -14,8 +14,9 @@ use super::{
         bars::kill_bars,
         model::{shorten, title},
     },
+    hud_panes::tracker::{self, Tool},
     modal::ModalGuard,
-    parts::{self, Picture, picture},
+    parts::{LocalPicture, Picture, picture},
     toggle_cyclopedia_tracker as toggle, tracker_layout_id as layout_id,
 };
 use crate::bevy_shell::ui::sheet;
@@ -291,7 +292,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             } else {
                 "bestiary_tracker.window"
             }),
-            source::frame(skins.frame.clone(), [3.; 4]),
+            tracker::panel(skins),
             sheet::layout(
                 "bosstiary_tracker.window",
                 Node {
@@ -303,24 +304,11 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             ),
         ))
         .id();
-    let header = commands
-        .spawn((
-            ChildOf(root),
-            sheet::background("cyclopedia_tracker.tools"),
-            sheet::styled(
-                "cyclopedia_tracker.tools",
-                Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    parts::icon(
+    let bar = tracker::bar(
         commands,
         skins,
-        header,
-        parts::LocalPicture::whole(
+        root,
+        LocalPicture::whole(
             if boss {
                 "images/skin/classic/icon-bosstiarytracker-widget.png"
             } else {
@@ -329,32 +317,41 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             12,
             12,
         ),
-        12.,
-    );
-    text(
-        commands,
-        skins,
-        header,
         if boss {
             loc("Bosstiary Tracker", "Śledzenie bossów")
         } else {
             loc("Bestiary Tracker", "Śledzenie stworzeń")
         },
-        source::TEXT_COLOR,
-        1.,
     );
-    for (action, label) in [
-        (Action::Menu, "..."),
-        (Action::Open, "»"),
-        (Action::Close, "×"),
-    ] {
-        let control = Control {
-            generation,
-            boss,
-            action,
-        };
-        button(commands, skins, header, control, label);
+    let control = |action| Control {
+        generation,
+        boss,
+        action,
+    };
+    let menu = Tool("widget-menu", "...", loc("Sort order", "Kolejność"));
+    let open = Tool(
+        "widget-float",
+        "»",
+        if boss {
+            loc("Open the Bosstiary", "Otwórz katalog bossów")
+        } else {
+            loc("Open the Bestiary", "Otwórz bestiariusz")
+        },
+    );
+    let close = Tool("widget-close", "×", loc("Close", "Zamknij"));
+    for (tool, action) in [(open, Action::Open), (menu, Action::Menu)] {
+        let button = tracker::tool(commands, skins, bar, tool, control(action));
+        commands.entity(button).observe(menu::activate);
     }
+    tracker::fold_tool(commands, skins, bar);
+    let close = tracker::tool(
+        commands,
+        skins,
+        bar,
+        close,
+        (control(Action::Close), super::hud_panes::room::DockClose),
+    );
+    commands.entity(close).observe(menu::activate);
     let rows = commands
         .spawn((
             ChildOf(root),
@@ -499,40 +496,4 @@ fn text(
             ..default()
         },
     ));
-}
-
-fn button(commands: &mut Commands, skins: &Skins, parent: Entity, control: Control, label: &str) {
-    let close = matches!(control.action, Action::Close);
-    let hover = matches!(control.action, Action::Open).then(|| {
-        if control.boss {
-            loc("Open the Bosstiary", "Otwórz katalog bossów")
-        } else {
-            loc("Open the Bestiary", "Otwórz bestiariusz")
-        }
-    });
-    let button = commands
-        .spawn((source::button(skins.buttons.clone(), 18.), control))
-        .observe(menu::activate)
-        .id();
-    if close {
-        commands
-            .entity(button)
-            .try_insert(super::hud_panes::room::DockClose);
-    }
-    if let Some(hover) = hover {
-        commands
-            .entity(button)
-            .try_insert(parts::HoverText(hover.into()));
-    }
-    commands.entity(button).try_insert(sheet::styled(
-        "cyclopedia_tracker.button",
-        Node {
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
-    text(commands, skins, button, label, Color::WHITE, 0.);
-    commands.entity(parent).add_child(button);
 }

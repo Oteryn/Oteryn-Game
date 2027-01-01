@@ -1,4 +1,5 @@
 use super::super::{
+    hud_panes::tracker::{self, Tool},
     imbuing::pictures,
     parts::{self, HoverText},
 };
@@ -187,77 +188,58 @@ pub(super) fn header(
     serial: u64,
     folded: bool,
 ) {
-    let header = commands
-        .spawn((
-            sheet::background("imbuement_tracker.header"),
-            sheet::styled(
-                "imbuement_tracker.header",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands.entity(root).add_child(header);
-    crate::bevy_shell::game_ui::parts::icon(
+    let bar = tracker::bar(
         commands,
         skins,
-        header,
-        crate::bevy_shell::game_ui::parts::LocalPicture::whole(
+        root,
+        parts::LocalPicture::whole(
             "images/skin/classic/icon-imbuementtracker-widget.png",
             12,
             12,
         ),
-        12.,
-    );
-    let title = commands
-        .spawn((
-            source::text(
-                if polish() {
-                    "Wzmocnienia"
-                } else {
-                    "Imbuements"
-                },
-                source::font(skins.font.clone(), true),
-            ),
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(header).add_child(title);
-    for (label, action) in [
-        ("i", Some(Toggle::Details)),
-        ("=", Some(Toggle::Menu)),
-        (if folded { "+" } else { "-" }, Some(Toggle::Fold)),
-        ("x", None),
-    ] {
-        let mut button = commands.spawn(source::button(skins.buttons.clone(), 13.));
-        button.entry::<Node>().and_modify(|mut n| {
-            n.height = px(13.);
-        });
-        button.with_child(source::button_caption(label, skins.font.clone()));
-        if let Some(toggle) = action {
-            button.try_insert(toggle).observe(toggle_panel);
+        if polish() {
+            "Wzmocnienia"
         } else {
-            button
-                .try_insert((
-                    super::super::hud_panes::room::DockClose,
-                    Control {
-                        generation,
-                        serial,
-                        kind: Kind::Close,
-                    },
-                ))
-                .observe(activate);
-        }
-        let id = button.id();
-        commands.entity(header).add_child(id);
+            "Imbuements"
+        },
+    );
+    let says = |en, pl| if polish() { pl } else { en };
+    let fold = if folded {
+        ("widget-maximise", "+")
+    } else {
+        ("widget-minimise", "-")
+    };
+    for (tool, action) in [
+        (
+            Tool("widget-float", "i", says("Details", "Szczegóły")),
+            Toggle::Details,
+        ),
+        (
+            Tool("widget-menu", "=", says("Filter", "Filtr")),
+            Toggle::Menu,
+        ),
+        (
+            Tool(fold.0, fold.1, says("Minimise", "Zwiń lub rozwiń")),
+            Toggle::Fold,
+        ),
+    ] {
+        let button = tracker::tool(commands, skins, bar, tool, action);
+        commands.entity(button).observe(toggle_panel);
     }
+    let close = Tool("widget-close", "x", says("Close", "Zamknij"));
+    let control = Control {
+        generation,
+        serial,
+        kind: Kind::Close,
+    };
+    let close = tracker::tool(
+        commands,
+        skins,
+        bar,
+        close,
+        (super::super::hud_panes::room::DockClose, control),
+    );
+    commands.entity(close).observe(activate);
 }
 fn toggle_panel(
     event: On<Activate>,

@@ -2,10 +2,12 @@
 use super::{
     super::{owner::HostOwner, ui::Skins},
     Sidebar,
+    hud_panes::tracker::{self, Tool},
     modal::ModalGuard,
 };
 use crate::bevy_shell::ui::sheet;
 use bevy::{
+    picking::{events::PointerClick, pointer::PointerButton},
     prelude::*,
     ui_widgets::{Activate, Button},
 };
@@ -74,7 +76,7 @@ pub fn content(
     names: &BTreeMap<u32, String>,
     server_time: Option<Duration>,
 ) -> String {
-    let mut rows = vec![tr!("Task tracker").to_owned()];
+    let mut rows = Vec::new();
     if !prey.selected {
         rows.push(tr!("Prey unavailable in this session").into());
     } else if let Some(reply) = &prey.confirmed {
@@ -282,7 +284,7 @@ fn project(
         .spawn((
             Tracker(owner.generation()),
             Button,
-            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
+            tracker::panel(&skins),
             sheet::styled(
                 "task_tracker",
                 Node {
@@ -295,6 +297,19 @@ fn project(
         ))
         .observe(open_board)
         .id();
+    title_bar(
+        &mut commands,
+        &skins,
+        root,
+        owner.generation(),
+        state.collapsed,
+    );
+    commands.entity(sidebar.right_widgets).add_child(root);
+    state.root = Some(root);
+    if state.collapsed {
+        state.text = text;
+        return;
+    }
     let label = commands
         .spawn(source::text(&text, source::font(skins.font.clone(), false)))
         .try_insert((
@@ -314,45 +329,68 @@ fn project(
         .id();
     commands.entity(root).add_child(label);
     for (kind, caption) in [
-        (
-            Destination::Toggle,
-            if state.collapsed {
-                tr!("Show task tracker")
-            } else {
-                tr!("Hide task tracker")
-            },
-        ),
         (Destination::Weekly, tr!("Open weekly tasks")),
         (Destination::Prey, tr!("Open Prey")),
-        (Destination::Close, tr!("Close task tracker")),
     ] {
-        if state.collapsed && kind != Destination::Toggle {
-            continue;
-        }
-        let control = commands
+        commands
             .spawn((
-                Button,
+                source::button(skins.buttons.clone(), 160.),
                 TrackerControl {
                     generation: owner.generation(),
                     kind,
                 },
+                ChildOf(root),
             ))
-            .observe(control)
-            .id();
+            .with_child(source::button_caption(caption, skins.font.clone()))
+            .observe(control);
+    }
+    state.text = text;
+}
+/// The title bar; a click beside its buttons does not open the board.
+fn title_bar(
+    commands: &mut Commands,
+    skins: &Skins,
+    root: Entity,
+    generation: u64,
+    collapsed: bool,
+) {
+    let bar = tracker::bar(
+        commands,
+        skins,
+        root,
+        super::parts::LocalPicture::whole(
+            "images/skin/classic/icon-currency-elite-bountypoints.png",
+            12,
+            12,
+        ),
+        tr!("Task tracker"),
+    );
+    commands.entity(bar).observe(|mut event: On<PointerClick>| {
+        if event.button == PointerButton::Primary {
+            event.propagate(false);
+        }
+    });
+    let fold = if collapsed {
+        Tool("widget-maximise", "+", tr!("Show task tracker"))
+    } else {
+        Tool("widget-minimise", "−", tr!("Hide task tracker"))
+    };
+    let close = Tool("widget-close", "×", tr!("Close task tracker"));
+    for (tool, kind) in [(fold, Destination::Toggle), (close, Destination::Close)] {
+        let button = tracker::tool(
+            commands,
+            skins,
+            bar,
+            tool,
+            TrackerControl { generation, kind },
+        );
+        commands.entity(button).observe(control);
         if kind == Destination::Close {
             commands
-                .entity(control)
+                .entity(button)
                 .try_insert(super::hud_panes::room::DockClose);
         }
-        let text = commands
-            .spawn(source::button_caption(caption, skins.font.clone()))
-            .id();
-        commands.entity(control).add_child(text);
-        commands.entity(root).add_child(control);
     }
-    commands.entity(sidebar.right_widgets).add_child(root);
-    state.root = Some(root);
-    state.text = text;
 }
 pub fn control(
     event: On<Activate>,

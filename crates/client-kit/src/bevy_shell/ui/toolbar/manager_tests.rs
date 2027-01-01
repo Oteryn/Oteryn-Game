@@ -1,5 +1,5 @@
 use super::*;
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 fn click(app: &mut App, predicate: impl Fn(&Edit) -> bool) -> TestResult {
     let entity = app
         .world_mut()
@@ -11,6 +11,23 @@ fn click(app: &mut App, predicate: impl Fn(&Edit) -> bool) -> TestResult {
     app.world_mut().trigger(Activate { entity });
     app.update();
     Ok(())
+}
+/// Chooses a button in its list and uses one of the arrows.
+fn change(app: &mut App, id: &str, arrow: impl Fn(&Edit) -> bool) -> TestResult {
+    click(
+        app,
+        |action| matches!(action, Edit::Pick(entry) if *entry == id),
+    )?;
+    click(app, arrow)
+}
+fn list(app: &mut App, wanted: ManagerList) -> TestResult<Entity> {
+    let lists = app
+        .world_mut()
+        .query::<(Entity, &ManagerList)>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    let found = lists.into_iter().find(|(_, list)| **list == wanted);
+    Ok(found.ok_or("no such list")?.0)
 }
 #[test]
 fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResult {
@@ -44,41 +61,40 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
         order(app.world().non_send::<HostOwner>()),
         super::super::grid::DEFAULT
     );
-    click(&mut app, |action| {
-        matches!(action, Edit::Toggle("shell.market"))
-    })?;
-    let list = app
-        .world_mut()
-        .query_filtered::<Entity, With<ManagerList>>()
-        .single(app.world())?;
-    app.world_mut()
-        .entity_mut(list)
-        .insert(ScrollPosition(Vec2::new(0., 40.)));
-    click(&mut app, |action| matches!(action, Edit::Toggle("battle")))?;
-    // The rebuilt list stays where the player scrolled it.
-    let offset = app
-        .world_mut()
-        .query_filtered::<&ScrollPosition, With<ManagerList>>()
-        .single(app.world())?;
-    assert_eq!(offset.0.y, 40.);
-    click(&mut app, |action| {
-        matches!(action, Edit::Move("shell.market", true))
+    let show = |action: &Edit| matches!(action, Edit::Show(true));
+    let hide = |action: &Edit| matches!(action, Edit::Show(false));
+    change(&mut app, "shell.market", show)?;
+    for (wanted, offset) in [(ManagerList::Available, 40.), (ManagerList::Displayed, 70.)] {
+        let list = list(&mut app, wanted)?;
+        app.world_mut()
+            .entity_mut(list)
+            .insert(ScrollPosition(Vec2::new(0., offset)));
+    }
+    change(&mut app, "battle", hide)?;
+    // The rebuilt lists stay where the player scrolled them.
+    for (wanted, offset) in [(ManagerList::Available, 40.), (ManagerList::Displayed, 70.)] {
+        let list = list(&mut app, wanted)?;
+        let scroll = app.world().get::<ScrollPosition>(list).ok_or("scroll")?;
+        assert_eq!(scroll.0.y, offset);
+    }
+    change(&mut app, "shell.market", |action| {
+        matches!(action, Edit::Move(true))
     })?;
     assert!(
         order(app.world().non_send::<HostOwner>())
             .ends_with(&["shell.market".to_owned(), "tibia.task_tracker".to_owned()])
     );
     for &(id, _, _) in super::super::grid::EXTRA {
-        click(
-            &mut app,
-            |action| matches!(action, Edit::Toggle(entry) if *entry == id),
-        )?;
+        let shown = order(app.world().non_send::<HostOwner>())
+            .iter()
+            .any(|entry| entry == id);
+        change(&mut app, id, if shown { hide } else { show })?;
     }
     assert!(
         !app.world_mut()
             .query::<&Edit>()
             .iter(app.world())
-            .any(|e| matches!(e, Edit::Toggle("shell.options" | "store")))
+            .any(|e| matches!(e, Edit::Pick("shell.options" | "store")))
     );
     let expected = order(app.world().non_send::<HostOwner>());
     assert!(!expected.iter().any(|id| id == "battle"));
@@ -186,9 +202,10 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
         owner.settings.apply(preferences);
         app.world_mut().resource_mut::<Manager>().open = true;
         app.update();
-        click(
+        change(
             &mut app,
-            |action| matches!(action, Edit::Move(id, direction) if *id == moving && *direction == up),
+            moving,
+            |action| matches!(action, Edit::Move(direction) if *direction == up),
         )?;
         assert_eq!(order(app.world().non_send::<HostOwner>()), expected);
     }

@@ -32,8 +32,8 @@ pub struct Plan {
 }
 pub static MANAGE_SHORTCUTS: Plan = Plan {
     id: "manage_shortcuts",
-    actions: &["reset", "close"],
-    slots: &["list"],
+    actions: &["show", "hide", "up", "down", "reset", "close"],
+    slots: &["available", "displayed"],
 };
 pub static SATELLITE_MAP: Plan = Plan {
     id: "satellite_map",

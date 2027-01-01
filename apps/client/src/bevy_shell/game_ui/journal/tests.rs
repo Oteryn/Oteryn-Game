@@ -39,6 +39,14 @@ pub(super) fn quest_state() -> QuestState {
         refusal: None,
     }
 }
+/// The control of this kind in a tracker window or in its menu.
+fn tracker_control(app: &mut App, kind: tracker::Control) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &tracker::ButtonAction)>()
+        .iter(world)
+        .find_map(|(entity, action)| (action.kind == kind).then_some(entity))
+}
 fn result(payload: Vec<u8>) -> GatedCommandResult {
     GatedCommandResult {
         command_id: 1,

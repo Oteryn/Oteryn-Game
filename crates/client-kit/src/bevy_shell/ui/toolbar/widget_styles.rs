@@ -455,7 +455,7 @@ fn restyle(commands: &mut Commands, sheet: &Sheet, widget: QueryItem<'_, '_, Wid
         }
     }
     // The folded tracker intentionally has only a title bar.
-    let folded = name == "imbuement_tracker.window" && base.node.height == px(21.);
+    let folded = name == "imbuement_tracker.window" && base.node.height == px(19.);
     if was.height != now.height && !dock && !folded {
         let value = now.height.map(f32::from);
         if let (Some(scaled), Some(Some(original))) = (

@@ -115,3 +115,66 @@ fn the_player_orders_the_tracker_by_its_menu_and_the_order_stays() -> TestResult
         Ok(())
     })
 }
+
+/// The trackers have the title bar of the other widgets, which folds them.
+#[test]
+fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
+    use crate::bevy_shell::game_ui::hud_panes::{HEADER, tracker};
+    use oteryn_client_ui::localization::{Language, with_language};
+
+    fn height(world: &World, entity: Entity) -> Option<f32> {
+        let node = world.get::<ComputedNode>(entity)?;
+        Some(node.size().y * node.inverse_scale_factor)
+    }
+    /// The heights of the bar, of its title and of the whole window.
+    fn heights(app: &mut App) -> Option<[f32; 3]> {
+        let world = app.world_mut();
+        let (bar, root) = world
+            .query_filtered::<(Entity, &ChildOf), With<tracker::Bar>>()
+            .iter(world)
+            .next()
+            .map(|(bar, root)| (bar, root.parent()))?;
+        let title = world
+            .get::<Children>(bar)?
+            .iter()
+            .find(|part| world.get::<Text>(*part).is_some())?;
+        Some([
+            height(world, bar)?,
+            height(world, title)?,
+            height(world, root)?,
+        ])
+    }
+    fn fold(app: &mut App) -> Option<Entity> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<tracker::Fold>>()
+            .iter(world)
+            .next()
+    }
+    scenario(|| {
+        for language in [Language::En, Language::Pl] {
+            with_language(language, || -> TestResult {
+                let capabilities = [CAPABILITY_CYCLOPEDIA_TRACKER_V1];
+                let mut played = Played::new(SIZES[0], &capabilities, &[], server)?;
+                played.open("bestiary_tracker")?;
+                order(&mut played, ["Wolf", "Bear", "Rat"])?;
+                let [bar, title, open] = heights(&mut played.client.app).ok_or("heights")?;
+                assert!((bar - HEADER).abs() < 0.5, "{bar}");
+                assert!(title <= HEADER, "the title wraps: {title}");
+                assert!(open > 3. * HEADER, "{open}");
+
+                played.client.click("the fold button", fold)?;
+                played.wait("the folded tracker", |app| {
+                    heights(app).is_some_and(|[.., window]| window < 20.)
+                })?;
+                played.client.click("the fold button", fold)?;
+                played.wait("the open tracker", |app| {
+                    heights(app).is_some_and(|[.., window]| (window - open).abs() < 1.)
+                })?;
+                order(&mut played, ["Wolf", "Bear", "Rat"])?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })
+}

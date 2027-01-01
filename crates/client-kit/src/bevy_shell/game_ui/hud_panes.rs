@@ -33,6 +33,7 @@ pub mod heights;
 pub mod room;
 pub mod scroll;
 mod title;
+pub mod tracker;
 pub mod widget;
 
 pub use title::{BattleHeader, SkillsHeader};
@@ -292,6 +293,11 @@ pub fn install(app: &mut App) {
         .init_resource::<containers::ContainerPanes>()
         .add_message::<bevy::window::WindowResized>()
         .add_systems(PostUpdate, context_menu::close)
+        .add_systems(
+            PostUpdate,
+            (tracker::skin, tracker::fold).before(bevy::ui::UiSystems::Prepare),
+        )
+        .add_observer(tracker::press)
         .add_systems(Last, dock::persist)
         .add_systems(
             Update,

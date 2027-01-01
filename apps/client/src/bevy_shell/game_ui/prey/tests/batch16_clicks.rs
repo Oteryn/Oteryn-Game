@@ -276,9 +276,9 @@ fn the_prey_window_has_the_sizes_of_the_original() -> TestResult {
             live.measures("prey.face.2", 204., 204.)?;
             live.measures("prey.nobody", 134., 134.)?;
             live.measures("prey.nobonus", 66., 134.)?;
-            let first = live.measures("prey.candidate.2.1", 68., 68.)?;
-            let third = live.measures("prey.candidate.2.3", 68., 68.)?;
-            let fourth = live.measures("prey.candidate.2.4", 68., 68.)?;
+            let first = live.measures("prey.candidate.2.1", 66., 66.)?;
+            let third = live.measures("prey.candidate.2.3", 66., 66.)?;
+            let fourth = live.measures("prey.candidate.2.4", 66., 66.)?;
             assert!((third.min.y - first.min.y).abs() <= 1., "{size:?}");
             assert!((fourth.min.y - first.max.y).abs() <= 1., "{size:?}");
             live.measures("prey.details", 666., 101.)?;
