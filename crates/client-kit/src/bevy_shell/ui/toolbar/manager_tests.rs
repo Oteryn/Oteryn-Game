@@ -208,3 +208,9 @@ fn every_button_of_the_sidebar_fits_the_saved_order() -> TestResult {
     assert_eq!(owner.settings.preferences.toolbar_order, Some(all));
     Ok(())
 }
+#[test]
+fn every_action_of_the_window_file_is_known() {
+    for name in window_tree::MANAGE_SHORTCUTS.actions {
+        assert!(action(name).is_some(), "{name}");
+    }
+}
