@@ -80,6 +80,7 @@ pub fn setup(
             .id()
     };
     let left = column(&mut commands, false);
+    let left_inner = column(&mut commands, false);
     let extra = column(&mut commands, false);
     let right = column(&mut commands, true);
     // The fixed upper part of the right sidebar: minimap, status, inventory, control buttons.
@@ -124,6 +125,7 @@ pub fn setup(
         pane
     };
     let left_widgets = widget_pane(&mut commands);
+    let left_inner_widgets = widget_pane(&mut commands);
     let extra_widgets = widget_pane(&mut commands);
     let right_widgets = widget_pane(&mut commands);
     let toolbar = upper.slot("toolbar").entity;
@@ -179,7 +181,7 @@ pub fn setup(
     let right_arrows = arrows(&mut commands, hud_panes::Side::Right);
     commands
         .entity(root)
-        .add_children(&[left, main, extra, right]);
+        .add_children(&[left, left_inner, main, extra, right]);
     commands
         .entity(main)
         .add_children(&[status_bar, map_row, bars, console_splitter, chat]);
@@ -187,6 +189,7 @@ pub fn setup(
         .entity(map_row)
         .add_children(&[left_arrows, world, right_arrows]);
     commands.entity(left).add_child(left_widgets);
+    commands.entity(left_inner).add_child(left_inner_widgets);
     let frame = assets
         .as_deref()
         .and_then(|assets| viewport::panel_texture(assets, catalog.as_deref(), local.as_deref()))
@@ -244,8 +247,10 @@ pub fn setup(
     commands.insert_resource(StatusBar(status_bar));
     commands.insert_resource(Sidebar {
         left,
+        left_inner,
         extra,
         left_widgets,
+        left_inner_widgets,
         extra_widgets,
         right_widgets,
         analytics,

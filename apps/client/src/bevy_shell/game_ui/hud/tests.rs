@@ -120,13 +120,15 @@ pub(in crate::bevy_shell::game_ui) fn unstarted_app(
         world: entities[10],
     });
     let mut sidebar = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..9 {
         sidebar.push(app.world_mut().spawn(Node::default()).id());
     }
     app.insert_resource(super::super::Sidebar {
         left: sidebar[0],
+        left_inner: sidebar[7],
         extra: sidebar[1],
         left_widgets: sidebar[3],
+        left_inner_widgets: sidebar[8],
         extra_widgets: sidebar[4],
         right_widgets: sidebar[5],
         analytics: sidebar[6],

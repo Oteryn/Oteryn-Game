@@ -57,6 +57,8 @@ struct SavedEntry {
 #[derive(Serialize, Deserialize)]
 struct Saved {
     left: bool,
+    #[serde(default)]
+    left_inner: bool,
     extra: bool,
     modules: Vec<SavedEntry>,
     /// The floating regions (minimap, chat).
@@ -81,6 +83,7 @@ impl Default for SidebarWidgets {
                 })
                 .collect(),
             left: false,
+            left_inner: false,
             extra: false,
             floating: Vec::new(),
             placements: Vec::new(),
@@ -94,6 +97,7 @@ impl PartialEq for SidebarWidgets {
     fn eq(&self, other: &Self) -> bool {
         self.entries == other.entries
             && self.left == other.left
+            && self.left_inner == other.left_inner
             && self.extra == other.extra
             && self.floating == other.floating
     }
@@ -141,6 +145,7 @@ impl SidebarWidgets {
             }
             let dock = match saved_entry.dock {
                 Dock::Left if !saved.left => Dock::Right,
+                Dock::LeftInner if !(saved.left && saved.left_inner) => Dock::Right,
                 Dock::Extra if !saved.extra => Dock::Right,
                 dock => dock,
             };
@@ -172,6 +177,7 @@ impl SidebarWidgets {
             reset_pending: false,
             saved_revision: None,
             left: saved.left,
+            left_inner: saved.left && saved.left_inner,
             extra: saved.extra,
             floating: super::float::REGIONS
                 .into_iter()
@@ -217,6 +223,10 @@ impl SidebarWidgets {
         if edited.left != before.left {
             self.left = edited.left;
         }
+        if edited.left_inner != before.left_inner {
+            self.left_inner = edited.left_inner;
+        }
+        self.left_inner &= self.left;
         if edited.extra != before.extra {
             self.extra = edited.extra;
         }
@@ -274,7 +284,13 @@ impl SidebarWidgets {
         }
         // One client may have closed the sidebar that the other put a module into.
         for entry in &mut self.entries {
-            if entry.dock == Dock::Left && !self.left || entry.dock == Dock::Extra && !self.extra {
+            let shown = match entry.dock {
+                Dock::Left => self.left,
+                Dock::LeftInner => self.left_inner,
+                Dock::Extra => self.extra,
+                Dock::Right => true,
+            };
+            if !shown {
                 entry.dock = Dock::Right;
             }
         }
@@ -283,6 +299,7 @@ impl SidebarWidgets {
     fn publish(&mut self, path: &Path) -> io::Result<()> {
         let saved = Saved {
             left: self.left,
+            left_inner: self.left_inner,
             extra: self.extra,
             modules: self
                 .entries

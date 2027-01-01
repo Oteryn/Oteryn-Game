@@ -160,6 +160,7 @@ impl Columns<'_, '_> {
         for pane in [
             (!state.extra).then_some(sidebar.extra_widgets),
             (!state.left).then_some(sidebar.left_widgets),
+            (!state.left_inner).then_some(sidebar.left_inner_widgets),
         ]
         .into_iter()
         .flatten()
@@ -192,6 +193,11 @@ impl Columns<'_, '_> {
             (Dock::Right, true, sidebar.right_widgets),
             (Dock::Extra, state.extra, sidebar.extra_widgets),
             (Dock::Left, state.left, sidebar.left_widgets),
+            (
+                Dock::LeftInner,
+                state.left_inner,
+                sidebar.left_inner_widgets,
+            ),
         ]
         .into_iter()
         .filter(|(_, shown, _)| *shown)

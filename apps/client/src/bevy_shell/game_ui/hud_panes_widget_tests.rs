@@ -275,7 +275,28 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
     assert!(!dead(&app, add_left));
     activate(&mut app, add_left);
     app.update();
-    assert!(dead(&app, add_left), "a second left sidebar is offered");
+    assert!(!dead(&app, add_left), "the second left sidebar is missing");
+    activate(&mut app, add_left);
+    app.update();
+    assert!(dead(&app, add_left), "a third left sidebar is offered");
+    let shown = |app: &App, column: Entity| {
+        app.world()
+            .get::<Node>(column)
+            .is_some_and(|node| node.display == Display::Flex)
+    };
+    assert!(shown(&app, sidebar.left_inner));
+    app.world_mut()
+        .resource_mut::<SidebarWidgets>()
+        .place(Widget::Vip, Dock::LeftInner, None);
+    app.update();
+    app.update();
+    assert_eq!(
+        pane(&mut app, sidebar.left_inner_widgets)?
+            .into_iter()
+            .map(|(widget, _)| widget)
+            .collect::<Vec<_>>(),
+        [Widget::Vip]
+    );
     assert_eq!(
         app.world().get::<Node>(sidebar.left).ok_or("left")?.display,
         Display::Flex
@@ -296,6 +317,11 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
                 add: false,
             }
     })?;
+    assert!(!dead(&app, remove_left));
+    activate(&mut app, remove_left);
+    app.update();
+    assert!(!shown(&app, sidebar.left_inner) && shown(&app, sidebar.left));
+    assert_eq!(pane(&mut app, sidebar.left_inner_widgets)?, []);
     assert!(!dead(&app, remove_left));
     activate(&mut app, remove_left);
     app.update();

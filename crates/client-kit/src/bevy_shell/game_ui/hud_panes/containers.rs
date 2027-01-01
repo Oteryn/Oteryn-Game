@@ -168,6 +168,11 @@ pub fn place(
             (Dock::Right, true, sidebar.right_widgets),
             (Dock::Extra, state.extra, sidebar.extra_widgets),
             (Dock::Left, state.left, sidebar.left_widgets),
+            (
+                Dock::LeftInner,
+                state.left_inner,
+                sidebar.left_inner_widgets,
+            ),
         ];
         let index = docks
             .iter()

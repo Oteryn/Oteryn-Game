@@ -66,6 +66,8 @@ impl Layout<'_, '_> {
             .map(|(entity, ..)| entity)?;
         let dock = if pane == sidebar.left_widgets {
             Dock::Left
+        } else if pane == sidebar.left_inner_widgets {
+            Dock::LeftInner
         } else if pane == sidebar.extra_widgets {
             Dock::Extra
         } else {

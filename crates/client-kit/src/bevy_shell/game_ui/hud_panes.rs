@@ -77,10 +77,12 @@ pub enum Widget {
 #[serde(rename_all = "snake_case")]
 pub enum Dock {
     Left,
+    /// The second left sidebar, between the first one and the map.
+    LeftInner,
     Extra,
     Right,
 }
-/// The side of the game window an arrow pair sits on: left adds the left sidebar, right
+/// The side of the game window an arrow pair sits on: left adds up to two left sidebars, right
 /// adds the second right sidebar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
@@ -108,6 +110,7 @@ pub struct Entry {
 pub struct SidebarWidgets {
     pub entries: Vec<Entry>,
     pub left: bool,
+    pub left_inner: bool,
     pub extra: bool,
     /// The regions (minimap, chat) floating in their own window.
     pub floating: Vec<&'static str>,
@@ -181,10 +184,14 @@ impl SidebarWidgets {
         self.entries.insert(at, entry);
         at
     }
-    /// Shows or hides an optional sidebar; the widgets of a removed sidebar go back to the
+    /// Shows or hides an optional sidebar, on the left one after the other; the widgets of a removed sidebar go back to the
     /// right sidebar.
     pub fn set_sidebar(&mut self, side: Side, shown: bool) {
         let dock = match side {
+            Side::Left if self.left == shown || !shown && self.left_inner => {
+                self.left_inner = shown;
+                Dock::LeftInner
+            }
             Side::Left => {
                 self.left = shown;
                 Dock::Left
@@ -563,11 +570,11 @@ fn sidebar_arrows(
     )>,
 ) {
     for (entity, arrow, mut image, disabled) in &mut arrows {
-        let shown = match arrow.side {
-            Side::Left => state.left,
-            Side::Right => state.extra,
+        let (first, last) = match arrow.side {
+            Side::Left => (state.left, state.left_inner),
+            Side::Right => (state.extra, state.extra),
         };
-        let dead = arrow.add == shown;
+        let dead = if arrow.add { last } else { !first };
         let color = Color::WHITE.with_alpha(if dead { 0.4 } else { 1. });
         // A picture that is not loaded yet is transparent.
         if image.color.alpha() > 0. && image.color != color {
@@ -835,7 +842,11 @@ fn project(
         return;
     };
     let mut columns = nodes.p3();
-    for (column, shown) in [(sidebar.left, state.left), (sidebar.extra, state.extra)] {
+    for (column, shown) in [
+        (sidebar.left, state.left),
+        (sidebar.left_inner, state.left_inner),
+        (sidebar.extra, state.extra),
+    ] {
         if let Ok(mut node) = columns.get_mut(column) {
             let display = if shown { Display::Flex } else { Display::None };
             if node.display != display {
@@ -845,9 +856,10 @@ fn project(
     }
     // `replace_children` skips the relationship hook for added children, so a widget moving
     // between panes leaves its old pane first; otherwise the old pane's replace detaches it.
-    let mut replaced = Vec::with_capacity(3);
+    let mut replaced = Vec::with_capacity(4);
     for (pane, dock) in [
         (sidebar.left_widgets, Dock::Left),
+        (sidebar.left_inner_widgets, Dock::LeftInner),
         (sidebar.extra_widgets, Dock::Extra),
         (sidebar.right_widgets, Dock::Right),
     ] {

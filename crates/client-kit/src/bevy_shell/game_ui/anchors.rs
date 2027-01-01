@@ -48,11 +48,13 @@ pub struct ToolbarRegion;
 /// The sidebar columns and panes the widget chrome docks into.
 #[derive(Resource, Clone, Copy)]
 pub struct Sidebar {
-    /// The optional left sidebar and the optional second right sidebar (hidden by default).
+    /// The two optional left sidebars and the optional second right sidebar (hidden by default).
     pub left: Entity,
+    pub left_inner: Entity,
     pub extra: Entity,
     /// The dockable widget pane of each column, top to bottom, ending in a fill pane.
     pub left_widgets: Entity,
+    pub left_inner_widgets: Entity,
     pub extra_widgets: Entity,
     pub right_widgets: Entity,
     /// The content of the analytics selector widget.
