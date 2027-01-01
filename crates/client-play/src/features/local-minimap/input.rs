@@ -6,6 +6,10 @@ const WALK_RANGE: i64 = 250;
 /// The pixels of the red cross of a mark that the server keeps for the player.
 pub(crate) const PERSONAL_MARK: [[i32; 2]; 5] = [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]];
 
+/// A mark by its picture and the first pixel of its place on the drawn map.
+#[cfg(bevy_shell)]
+type PlacedMark = (u8, [i32; 2]);
+
 impl PlayView {
     /// Intentionally captures every click in the overlay rectangle before world selection.
     /// C24 owns negotiation and dispatch.
@@ -174,7 +178,7 @@ impl PlayView {
     /// The player's marks and the player on the shown floor of the minimap, each by the first
     /// pixel of its icon of 4 pixels on the drawn map.
     #[cfg(bevy_shell)]
-    pub fn minimap_icons(&self) -> (Vec<(u8, [i32; 2])>, Option<[i32; 2]>) {
+    pub fn minimap_icons(&self) -> (Vec<PlacedMark>, Option<[i32; 2]>) {
         let map = super::state::lock(&self.minimap);
         let marks = map
             .projected_markers()

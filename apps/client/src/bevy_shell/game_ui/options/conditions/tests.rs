@@ -67,7 +67,6 @@ fn condition_rows_move_apply_and_reach_the_status_order() -> TestResult {
             .spawn(Shift {
                 index: 0,
                 down: true,
-                places: 1,
             })
             .observe(shift)
             .id();
