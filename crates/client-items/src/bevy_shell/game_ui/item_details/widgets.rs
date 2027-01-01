@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::parts::HoverText, local_art::controls::ButtonArt};
 use bevy::{
     text::{EditableText, FontHinting, LineHeight, TextReadWriteMode},
@@ -64,19 +65,17 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            Name::new("inspect.window"),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(ITEM_WIDTH),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect {
-                    top: px(29.),
-                    ..px(16.).all()
+            sheet::styled(
+                "inspect.window",
+                Node {
+                    width: px(ITEM_WIDTH),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(panel);
@@ -140,14 +139,15 @@ fn worn(
     // What the server lists beside the ten slots of the body.
     let others = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                column_gap: px(5.),
-                row_gap: px(5.),
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "inspect.others",
+                Node {
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -235,13 +235,14 @@ pub(super) fn render(
         commands.entity(content).despawn();
     }
     let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(10.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "inspect.content",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     widgets.content = Some(content);
     commands.entity(widgets.panel).add_child(content);
@@ -249,15 +250,15 @@ pub(super) fn render(
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("item_details", 0),
-            Node {
-                width: percent(100.),
-                max_height: px(460.),
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "inspect.scroll",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(content).add_child(scroll);
@@ -266,28 +267,30 @@ pub(super) fn render(
     let (left, right) = if player.is_some() {
         let columns = commands
             .spawn((
-                Node {
-                    width: percent(100.),
-                    min_height: px(317.),
-                    flex_shrink: 0.,
-                    column_gap: px(10.),
-                    ..default()
-                },
+                sheet::styled(
+                    "inspect.columns",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 ChildOf(scroll),
             ))
             .id();
         let mut column = |width: Val, grow: f32| {
             commands
                 .spawn((
-                    Node {
-                        width,
-                        flex_grow: grow,
-                        flex_shrink: if grow > 0. { 1. } else { 0. },
-                        min_width: px(0.),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(5.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "inspect.column",
+                        Node {
+                            width,
+                            flex_grow: grow,
+                            flex_shrink: if grow > 0. { 1. } else { 0. },
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    ),
                     ChildOf(columns),
                 ))
                 .id()
@@ -322,13 +325,14 @@ pub(super) fn render(
                         },
                         source::button(skin.buttons.clone(), 430.),
                     ))
-                    .try_insert(Node {
-                        width: percent(100.),
-                        min_height: px(20.),
-                        flex_shrink: 0.,
-                        padding: UiRect::all(px(3.)),
-                        ..default()
-                    })
+                    .try_insert(sheet::styled(
+                        "inspect.choice",
+                        Node {
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ))
                     .observe(activate)
                     .id();
                 if !enabled {
@@ -349,13 +353,15 @@ pub(super) fn render(
         if let Some(item) = reply.items.get(selected_index) {
             let header = commands
                 .spawn((
-                    Node {
-                        width: percent(100.),
-                        column_gap: px(5.),
-                        align_items: AlignItems::End,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "inspect.header",
+                        Node {
+                            width: percent(100.),
+                            align_items: AlignItems::End,
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ),
                     ChildOf(right),
                 ))
                 .id();
@@ -381,15 +387,16 @@ pub(super) fn render(
             marks::imbued(commands, skin, header, item);
             let words = commands
                 .spawn((
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        min_height: px(16.),
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::End,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "inspect.words",
+                        Node {
+                            flex_grow: 1.,
+                            flex_basis: px(0.),
+                            flex_direction: FlexDirection::Column,
+                            justify_content: JustifyContent::End,
+                            ..default()
+                        },
+                    ),
                     ChildOf(header),
                 ))
                 .id();
@@ -403,18 +410,19 @@ pub(super) fn render(
             let height = if player.is_some() { 296. } else { 150. };
             let chrome = commands
                 .spawn((
-                    Name::new("inspect.text"),
                     ScrollArea,
                     crate::bevy_shell::game_ui::dialog::RememberScroll("item_details", 1),
                     source::frame(skin.inset.clone(), [1.; 4]),
-                    Node {
-                        width: percent(100.),
-                        height: px(height),
-                        flex_shrink: 0.,
-                        overflow: Overflow::scroll_y(),
-                        padding: UiRect::all(px(5.)),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "inspect.text",
+                        Node {
+                            width: percent(100.),
+                            height: px(height),
+                            flex_shrink: 0.,
+                            overflow: Overflow::scroll_y(),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands.entity(right).add_child(chrome);
@@ -493,12 +501,14 @@ pub(super) fn render(
         for &target in requests {
             let name = peer_name(names, target);
             let row = commands
-                .spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(8.),
-                    flex_shrink: 0.,
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "inspect.request",
+                    Node {
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(scroll).add_child(row);
             text(
@@ -551,12 +561,14 @@ pub(super) fn render(
         for &target in &model.confirmed_grants {
             let name = peer_name(names, target);
             let row = commands
-                .spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(8.),
-                    flex_shrink: 0.,
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "inspect.grant",
+                    Node {
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(scroll).add_child(row);
             text(
@@ -601,28 +613,27 @@ pub(super) fn render(
         .entity(told.unwrap_or(scroll))
         .insert_children(0, &[status]);
     commands.spawn((
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            border: UiRect::bottom(px(1.)),
-            flex_shrink: 0.,
-            ..default()
-        },
-        BackgroundColor(Color::srgb_u8(32, 32, 32)),
-        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        sheet::styled(
+            "inspect.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::background("inspect.separator"),
+        sheet::border_color("inspect.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(content),
     ));
     let footer = commands
-        .spawn((
-            Name::new("inspect.footer"),
+        .spawn(sheet::styled(
+            "inspect.footer",
             Node {
                 width: percent(100.),
-                column_gap: px(5.),
                 justify_content: JustifyContent::End,
                 flex_wrap: FlexWrap::Wrap,
                 flex_shrink: 0.,
-                row_gap: px(5.),
                 ..default()
             },
         ))

@@ -29,7 +29,6 @@ pub(super) fn build(
             sheet::styled(
                 "trade.sidebar",
                 Node {
-                    width: px(176.),
                     flex_shrink: 0.,
                     flex_direction: FlexDirection::Column,
                     ..default()
@@ -42,10 +41,9 @@ pub(super) fn build(
     let labels = row(commands, root);
     for label in ["Your offer", known.partner_name.unwrap_or("Their offer")] {
         let text = label_text(commands, skins, labels, label);
-        commands.entity(text).try_insert(Node {
-            width: px(80.),
-            ..default()
-        });
+        commands
+            .entity(text)
+            .try_insert(sheet::styled("trade.label", Node::default()));
     }
     let grids = row(commands, root);
     commands.entity(grids).try_insert(Node {
@@ -209,15 +207,15 @@ pub(super) fn build(
                 panel,
             );
             // Grow around the icon instead of keeping the fixed button height.
-            commands.entity(select).try_insert(Node {
-                width: px(120.),
-                min_height: px(20.),
-                border: px(1.).all(),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            });
+            commands.entity(select).try_insert(sheet::styled(
+                "trade.choice",
+                Node {
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ));
             let shown = Offer {
                 definition: item.item_definition_ref.get(),
                 count: item.count.get(),
@@ -337,12 +335,13 @@ fn slot(
             label_text(commands, skins, slot, "?");
             if offer.count > 1 {
                 let count = label_text(commands, skins, slot, &offer.count.to_string());
-                commands.entity(count).try_insert(Node {
-                    position_type: PositionType::Absolute,
-                    bottom: px(2.),
-                    right: px(2.),
-                    ..default()
-                });
+                commands.entity(count).try_insert(sheet::styled(
+                    "trade.count",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ));
             }
         }
     }

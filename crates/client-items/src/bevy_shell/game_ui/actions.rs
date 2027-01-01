@@ -313,15 +313,14 @@ pub fn setup(
                     SlotGrey(slot),
                     Name::new(format!("Action slot {} unusable", slot + 1)),
                     Pickable::IGNORE,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(1.),
-                        right: px(1.),
-                        top: px(1.),
-                        bottom: px(1.),
-                        display: Display::None,
-                        ..default()
-                    },
+                    sheet::styled_as(
+                        "action_bar.unusable",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            ..default()
+                        },
+                    ),
                     BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
                 ))
                 .id();
@@ -353,11 +352,13 @@ pub fn setup(
         .spawn((
             ActionHint,
             source::text("", source::font(skins.font.clone(), true)),
-            Node {
-                max_height: px(13.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "action_bar.hint",
+                Node {
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands

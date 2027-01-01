@@ -3,6 +3,7 @@
 //! modules/game_cooldown/{cooldown.lua,cooldown.otui}; Global manual §3.8.
 use super::super::otui;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 fn group_glyph(icon: &CooldownIcon) -> Option<[u8; 7]> {
     if !icon.group {
@@ -329,12 +330,13 @@ fn spawn(
                 &caption(icon, false),
                 source::font(skins.font.clone(), true),
             ),
-            Node {
-                max_width: px(120.),
-                max_height: px(20.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "action_bar.cooldown.caption",
+                Node {
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let fill = commands

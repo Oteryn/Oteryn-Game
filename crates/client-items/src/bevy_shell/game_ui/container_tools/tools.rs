@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::dialog::RememberScroll;
+use crate::bevy_shell::ui::sheet;
 pub(super) fn project_tools(
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
@@ -66,18 +67,19 @@ pub(super) fn project_tools(
                 bevy::ui_widgets::ScrollArea,
                 RememberScroll("container_tools", request.tool as u32),
                 crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(20.),
-                    top: percent(10.),
-                    width: percent(60.),
-                    max_height: percent(80.),
-                    padding: px(20.).all(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4.),
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
+                sheet::styled_as(
+                    "container_tools.panel",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(20.),
+                        top: percent(10.),
+                        width: percent(60.),
+                        max_height: percent(80.),
+                        flex_direction: FlexDirection::Column,
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                ),
             ))
             .id()
     });

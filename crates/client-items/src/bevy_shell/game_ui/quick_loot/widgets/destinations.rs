@@ -209,15 +209,16 @@ pub(super) fn render(
                 },
             );
             let row = row_node(commands, slot);
-            commands.entity(row).try_insert(Node {
-                width: percent(100.),
-                column_gap: px(1.),
-                row_gap: px(1.),
-                flex_wrap: FlexWrap::Wrap,
-                justify_content: JustifyContent::Center,
-                flex_shrink: 0.,
-                ..default()
-            });
+            commands.entity(row).try_insert(sheet::styled(
+                "quick_loot.target.buttons",
+                Node {
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    justify_content: JustifyContent::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ));
             if recipient == Some(Recipient::MainContainer) {
                 button(
                     commands,

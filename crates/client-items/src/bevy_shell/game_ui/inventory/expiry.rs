@@ -1,5 +1,6 @@
 //! Inspect visible items through capability 39. Only confirmed values are drawn.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::timed_item::{TimedDisposition, TimedItemResult};
 use oteryn_session::ItemHandle;
 use std::{collections::BTreeMap, time::Duration};
@@ -167,13 +168,15 @@ pub fn project(
                         ..oteryn_client_ui_bevy::font(skins.font.clone(), false)
                     },
                 ),
-                Node {
-                    position_type: PositionType::Absolute,
-                    top,
-                    bottom,
-                    left: px(1.),
-                    ..default()
-                },
+                sheet::styled(
+                    "inventory.slot.expiry",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top,
+                        bottom,
+                        ..default()
+                    },
+                ),
                 ChildOf(slot),
             ));
         }

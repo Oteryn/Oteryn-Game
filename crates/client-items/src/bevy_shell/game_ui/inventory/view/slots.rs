@@ -38,12 +38,13 @@ fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
                 color: Color::NONE,
                 ..default()
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(32.),
-                height: px(32.),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.slot.mirror",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             bevy::ui::UiTransform::from_scale(Vec2::new(-1., 1.)),
             Pickable::IGNORE,
         ))
@@ -51,13 +52,16 @@ fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
     // Half of the slot's own colour over the picture shows it at half opacity.
     let veil = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-            BackgroundColor(Color::srgba_u8(39, 39, 39, 128)),
+            sheet::styled(
+                "inventory.slot.veil",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
+            sheet::background("inventory.slot.veil"),
             Pickable::IGNORE,
         ))
         .id();
@@ -423,11 +427,7 @@ pub(super) fn slot_node(
                     color: Color::NONE,
                     ..default()
                 },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    ..default()
-                },
+                sheet::styled("inventory.slot.picture", Node::default()),
                 Pickable::IGNORE,
             ))
             .id();

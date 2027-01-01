@@ -1,5 +1,6 @@
 //! Price hints follow the displayed row and the user's tooltip delay.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, ui::UiGlobalTransform};
 use std::time::Duration;
 
@@ -15,18 +16,20 @@ pub struct Dwell {
 
 pub(super) fn tooltip_node(position: Option<Vec2>) -> Node {
     let point = position.unwrap_or_default();
-    Node {
-        display: if position.is_some() {
-            Display::Flex
-        } else {
-            Display::None
+    sheet::layout(
+        "stash.tooltip",
+        Node {
+            display: if position.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            },
+            position_type: PositionType::Absolute,
+            left: px(point.x),
+            top: px(point.y),
+            ..default()
         },
-        position_type: PositionType::Absolute,
-        left: px(point.x),
-        top: px(point.y),
-        padding: UiRect::all(px(5.)),
-        ..default()
-    }
+    )
 }
 
 // Read the modal tree first, then apply tooltip position without a second UI pass.
