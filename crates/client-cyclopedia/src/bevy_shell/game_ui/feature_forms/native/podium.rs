@@ -153,6 +153,9 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
         ""
     };
     let (podiums, note) = podiums(&panel, value(ITEM));
+    // A podium that is not in the list read here is not asked about; the chosen row fills this.
+    let listed = matches!(panel.listing, Listing::Done) && panel.list_note.is_empty();
+    let values = listed.then(|| (ITEM, String::new()));
     let chosen = format!(
         "{}: {}",
         local("Chosen display", "Wybrana ekspozycja"),
@@ -189,6 +192,7 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
             addons & 2 != 0,
         ],
         lists: vec![displays, second, podiums],
+        values: values.into_iter().collect(),
         choices: vec![
             (DIRECTION, ((direction + 3) % 4).to_string()),
             (LIGHT, u8::from(!lit).to_string()),

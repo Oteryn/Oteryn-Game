@@ -150,6 +150,8 @@ fn info(link: &PlayLink, view: &FormView, held: &Held) -> Model {
             std::iter::once(none).chain(titles).collect(),
             players,
         ],
+        // A player who left the lists is not asked about any more; the chosen row fills this.
+        values: vec![(PLAYER, String::new())],
         ..default()
     }
 }
