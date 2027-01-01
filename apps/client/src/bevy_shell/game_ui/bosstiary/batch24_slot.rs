@@ -132,6 +132,32 @@ fn slots(client: &Client, status: u8, now: u64, ready: u64, second: &str) -> Tes
     Ok(())
 }
 
+/// The texts of the slots page stay inside their boxes in the longest language too.
+#[test]
+fn the_slots_page_holds_its_texts_in_polish() -> TestResult {
+    use crate::bevy_shell::game_ui::market::tests::window_sizes::{SCREENS, texts_fit};
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        for size in SCREENS {
+            for language in [Language::En, Language::Pl] {
+                with_language(language, || -> TestResult {
+                    let mut client = open(size)?;
+                    slots(&client, 0, 1_000, 0, BOSSES[1].0)?;
+                    client.shown("the progress", |app| named(app, "bosstiary.progress"))?;
+                    for _ in 0..5 {
+                        client.app.update();
+                    }
+                    for part in ["bosstiary.progress", "bosstiary.slot.0", "bosstiary.slot.1"] {
+                        texts_fit(&mut client.app, part)?;
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
     scenario(|| {

@@ -8,6 +8,7 @@ use oteryn_client_runtime::boss_encounter::{
     CAPABILITY_BOSS_ENCOUNTER_V1,
     catalogue::{Entry, Page},
 };
+use oteryn_client_ui::localization::{Language, with_language};
 
 /// Nine bosses with kills, "Boss 1" to "Boss 9", and one that was never killed.
 fn catalogue() -> Result<Answer, String> {
@@ -127,53 +128,61 @@ fn the_catalogue_has_the_sizes_of_the_original() -> TestResult {
     };
     scenario(|| {
         for size in SCREENS {
-            let mut played = Played::new(
-                size,
-                &[CAPABILITY_BOSS_ENCOUNTER_V1],
-                &[],
-                |kind, payload| match kind {
-                    133 if payload.starts_with(b"BCT1") => catalogue(),
-                    _ => Ok(Answer::reject(Vec::new())),
-                },
-            )?;
-            played.open("bosstiary")?;
-            shows(
-                &mut played.client,
-                "the first page",
-                &[1, 2, 3, 4, 5, 6, 7, 8],
-            )?;
-            let app = &mut played.client.app;
-            measures(app, "bosstiary.filter", [499., 68.])?;
-            measures(app, "bosstiary.cards", [668., 317.])?;
-            measures(app, "bosstiary.card", [159., 151.])?;
-            let filter = place(app, "bosstiary.filter")?;
-            let cards = place(app, "bosstiary.cards")?;
-            // The first card of the page, whichever of them the world lists first.
-            let world = app.world_mut();
-            let found: Vec<Entity> = world
-                .query::<(Entity, &Name)>()
-                .iter(world)
-                .filter_map(|(entity, name)| (name.as_str() == "bosstiary.card").then_some(entity))
-                .collect();
-            let card = found
-                .into_iter()
-                .filter_map(|card| corner(world, card))
-                .reduce(|first, card| {
-                    let key = |place: &Rect| place.min.y * 10_000. + place.min.x;
-                    if key(&card) < key(&first) {
-                        card
-                    } else {
-                        first
+            for language in [Language::En, Language::Pl] {
+                with_language(language, || -> TestResult {
+                    let mut played = Played::new(
+                        size,
+                        &[CAPABILITY_BOSS_ENCOUNTER_V1],
+                        &[],
+                        |kind, payload| match kind {
+                            133 if payload.starts_with(b"BCT1") => catalogue(),
+                            _ => Ok(Answer::reject(Vec::new())),
+                        },
+                    )?;
+                    played.open("bosstiary")?;
+                    shows(
+                        &mut played.client,
+                        "the first page",
+                        &[1, 2, 3, 4, 5, 6, 7, 8],
+                    )?;
+                    let app = &mut played.client.app;
+                    measures(app, "bosstiary.filter", [499., 68.])?;
+                    measures(app, "bosstiary.cards", [668., 317.])?;
+                    measures(app, "bosstiary.card", [159., 151.])?;
+                    let filter = place(app, "bosstiary.filter")?;
+                    let cards = place(app, "bosstiary.cards")?;
+                    // The first card of the page, whichever of them the world lists first.
+                    let world = app.world_mut();
+                    let found: Vec<Entity> = world
+                        .query::<(Entity, &Name)>()
+                        .iter(world)
+                        .filter_map(|(entity, name)| {
+                            (name.as_str() == "bosstiary.card").then_some(entity)
+                        })
+                        .collect();
+                    let card = found
+                        .into_iter()
+                        .filter_map(|card| corner(world, card))
+                        .reduce(|first, card| {
+                            let key = |place: &Rect| place.min.y * 10_000. + place.min.x;
+                            if key(&card) < key(&first) {
+                                card
+                            } else {
+                                first
+                            }
+                        })
+                        .ok_or("a card")?;
+                    assert!((cards.min.y - filter.max.y - 5.).abs() <= 1., "{cards:?}");
+                    assert!(
+                        (card.min - cards.min - 5.).abs().max_element() <= 1.,
+                        "{card:?}"
+                    );
+                    for part in ["bosstiary.filter", "bosstiary.cards", "bosstiary.legend"] {
+                        texts_fit(app, part)?;
                     }
-                })
-                .ok_or("a card")?;
-            assert!((cards.min.y - filter.max.y - 5.).abs() <= 1., "{cards:?}");
-            assert!(
-                (card.min - cards.min - 5.).abs().max_element() <= 1.,
-                "{card:?}"
-            );
-            for part in ["bosstiary.filter", "bosstiary.cards"] {
-                texts_fit(app, part)?;
+
+                    Ok(())
+                })?;
             }
         }
         Ok(())

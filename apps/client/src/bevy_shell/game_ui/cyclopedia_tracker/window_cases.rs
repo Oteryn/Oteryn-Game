@@ -158,6 +158,10 @@ fn the_title_bar_of_a_tracker_has_one_line_and_folds_it() -> TestResult {
                 let mut played = Played::new(SIZES[0], &capabilities, &[], server)?;
                 played.open("bestiary_tracker")?;
                 order(&mut played, ["Wolf", "Bear", "Rat"])?;
+                // The pictures and the last answer may still change the height.
+                for _ in 0..10 {
+                    played.client.app.update();
+                }
                 let [bar, title, open] = heights(&mut played.client.app).ok_or("heights")?;
                 assert!((bar - HEADER).abs() < 0.5, "{bar}");
                 assert!(title <= HEADER, "the title wraps: {title}");
