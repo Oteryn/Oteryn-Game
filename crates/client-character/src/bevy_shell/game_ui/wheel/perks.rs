@@ -922,8 +922,13 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
             let fold = button(commands, skins, column, Kind::Fold, caption, 14., true);
             commands
                 .entity(fold)
-                .try_insert(HoverText(
-                    tr!("Switch between the lists and the summary").into(),
+                .try_insert((
+                    HoverText(tr!("Switch between the lists and the summary").into()),
+                    if gains.summary {
+                        crate::bevy_shell::local_art::controls::MINIMISE
+                    } else {
+                        crate::bevy_shell::local_art::controls::MAXIMISE
+                    },
                 ))
                 .entry::<Node>()
                 .and_modify(|mut node| {

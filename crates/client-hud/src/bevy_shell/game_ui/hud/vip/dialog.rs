@@ -175,6 +175,11 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
                 24.,
                 id,
             );
+            commands.entity(button).try_insert(if step < 0 {
+                crate::bevy_shell::local_art::controls::LEFT
+            } else {
+                crate::bevy_shell::local_art::controls::RIGHT
+            });
             commands.entity(iconrow).add_child(button);
         }
         if draft.icon.is_none() {

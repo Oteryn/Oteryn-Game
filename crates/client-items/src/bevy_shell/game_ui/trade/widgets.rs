@@ -194,12 +194,7 @@ pub(super) fn build(
             let selected = panel
                 .offer
                 .is_some_and(|(_, handle)| handle == item.handle.get());
-            let caption = format!(
-                "{}{} x{}",
-                if selected { "✓ " } else { "" },
-                source,
-                item.count
-            );
+            let caption = format!("{} x{}", source, item.count);
             let select = button(
                 commands,
                 skins,
@@ -227,6 +222,21 @@ pub(super) fn build(
             };
             if let Some(icon) = artwork(commands, shown, false) {
                 commands.entity(select).add_child(icon);
+            }
+            if selected {
+                let mark = commands
+                    .spawn((
+                        crate::bevy_shell::local_art::controls::Sign::new(
+                            "images/icon-yes.png",
+                            12,
+                            9,
+                        ),
+                        sheet::styled("trade.item.selected", Node::default()),
+                        Pickable::IGNORE,
+                    ))
+                    .with_child(source::text("✓", source::font(skins.font.clone(), false)))
+                    .id();
+                commands.entity(select).insert_children(0, &[mark]);
             }
             if known.openable.contains(&item.handle) {
                 button(

@@ -231,7 +231,10 @@ pub fn build(
             );
             commands
                 .entity(button)
-                .try_insert(Shift { index, down })
+                .try_insert((
+                    Shift { index, down },
+                    crate::bevy_shell::local_art::controls::MOVE[usize::from(down)],
+                ))
                 .observe(shift);
             if (!down && index == 0) || (down && index + 1 == count) {
                 commands

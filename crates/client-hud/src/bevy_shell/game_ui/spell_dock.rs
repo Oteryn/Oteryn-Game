@@ -245,7 +245,9 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
         ))
         .id();
     c.entity(line).add_child(edit);
-    button(c, s, line, "x", Action::Clear, 19., 19.);
+    let clear = button(c, s, line, "x", Action::Clear, 19., 19.);
+    c.entity(clear)
+        .try_insert(crate::bevy_shell::local_art::controls::CLEAR);
     let hint = label(c, s, line, tr("Type to search"));
     c.entity(hint).try_insert((
         Hint,

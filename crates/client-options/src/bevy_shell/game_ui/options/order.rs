@@ -80,7 +80,10 @@ pub fn build(
             );
             commands
                 .entity(button)
-                .try_insert(Move { index, down })
+                .try_insert((
+                    Move { index, down },
+                    crate::bevy_shell::local_art::controls::MOVE[usize::from(down)],
+                ))
                 .observe(shift);
             if (!down && index == 0) || (down && index + 1 == SKILL_LABELS.len()) {
                 commands

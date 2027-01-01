@@ -36,7 +36,7 @@ pub const CLOSE: ButtonArt = ButtonArt::new(
     12,
     12,
 );
-const MAXIMISE: ButtonArt = ButtonArt::new(
+pub const MAXIMISE: ButtonArt = ButtonArt::new(
     [
         "images/skin/classic/max-button-small-up.png",
         "images/skin/classic/max-button-small-down.png",
@@ -44,7 +44,7 @@ const MAXIMISE: ButtonArt = ButtonArt::new(
     12,
     12,
 );
-const MINIMISE: ButtonArt = ButtonArt::new(
+pub const MINIMISE: ButtonArt = ButtonArt::new(
     [
         "images/skin/classic/min-button-small-up.png",
         "images/skin/classic/min-button-small-down.png",
@@ -68,7 +68,7 @@ pub const LEFT: ButtonArt = ButtonArt::new(
     20,
     20,
 );
-const RIGHT: ButtonArt = ButtonArt::new(
+pub const RIGHT: ButtonArt = ButtonArt::new(
     [
         "images/button-arrow-right-up.png",
         "images/button-arrow-right-down.png",
@@ -76,7 +76,8 @@ const RIGHT: ButtonArt = ButtonArt::new(
     20,
     20,
 );
-const CLEAR: ButtonArt = ButtonArt::new(
+/// Empties a field.
+pub const CLEAR: ButtonArt = ButtonArt::new(
     [
         "images/button-clear-20x20-up.png",
         "images/button-clear-20x20-down.png",
@@ -127,7 +128,18 @@ impl Sign {
         }
     }
 }
-/// The built-in drawing of a node with a [`Sign`], hidden with the captions.
+/// Moves a line of a list up or down.
+pub const MOVE: [Sign; 2] = [
+    Sign {
+        disabled: Some(Art::new("images/icon-uparrow-disabled.png", 9, 6)),
+        ..Sign::new("images/icon-uparrow.png", 9, 6)
+    },
+    Sign {
+        disabled: Some(Art::new("images/icon-downarrow-disabled.png", 9, 6)),
+        ..Sign::new("images/icon-downarrow.png", 9, 6)
+    },
+];
+/// The built-in drawing of a node with a [`Sign`] or a [`ButtonArt`], hidden with the captions.
 #[derive(Component)]
 pub struct BuiltIn;
 /// The drawn picture of a [`Sign`]: usable and not.
@@ -213,12 +225,15 @@ type OwnButtons<'w, 's> = Query<
     Added<ButtonArt>,
 >;
 
+type Drawings<'w, 's> =
+    Query<'w, 's, &'static mut Node, (Or<(With<Text>, With<BuiltIn>)>, Without<ButtonArt>)>;
+
 fn button_art(
     mut commands: Commands,
     local: Option<ResMut<LocalArt>>,
     images: Option<ResMut<Assets<Image>>>,
     mut buttons: OwnButtons,
-    mut captions: Query<&mut Node, (With<Text>, Without<ButtonArt>)>,
+    mut captions: Drawings,
 ) {
     let (Some(mut local), Some(mut images)) = (local, images) else {
         return;

@@ -45,26 +45,10 @@ pub(super) fn selector(
         WIDTH,
         enabled,
     );
-    // Use the source button's text colour without depending on a Unicode symbol font.
-    for i in 0..4 {
-        let arrow = commands
-            .spawn((
-                sheet::styled(
-                    "highscores.selector.arrow",
-                    Node {
-                        position_type: PositionType::Absolute,
-                        right: px(6. + i as f32),
-                        top: px(8. + i as f32),
-                        width: px(7. - 2. * i as f32),
-                        ..default()
-                    },
-                ),
-                BackgroundColor(source::TEXT_COLOR),
-                Pickable::IGNORE,
-            ))
-            .id();
-        commands.entity(trigger).add_child(arrow);
-    }
+    crate::bevy_shell::game_ui::parts::arrow(commands, trigger, false);
+    commands
+        .entity(trigger)
+        .try_insert(crate::bevy_shell::local_art::skin::Dress::DropDown);
 }
 
 pub(super) fn open(

@@ -715,7 +715,10 @@ impl Body<'_, '_, '_> {
             let entity = self.plain(parent, label);
             self.commands
                 .entity(entity)
-                .try_insert(Step { field, by })
+                .try_insert((
+                    Step { field, by },
+                    crate::bevy_shell::local_art::controls::STEPS[usize::from(by > 0)],
+                ))
                 .observe(step);
         }
     }
