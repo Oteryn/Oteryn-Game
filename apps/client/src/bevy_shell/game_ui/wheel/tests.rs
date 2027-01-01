@@ -493,7 +493,7 @@ fn wheel_shortcut_and_stale_controls_are_fenced() -> TestResult {
     let key = NormalizedInputEvent::Key {
         code: KeyCode::new(26)?,
         state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Control),
+        modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
         repeat: false,
     };
     app.world_mut()

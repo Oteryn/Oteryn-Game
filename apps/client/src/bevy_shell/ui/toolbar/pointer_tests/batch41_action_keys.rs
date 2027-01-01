@@ -76,9 +76,15 @@ fn game() -> TestResult<Client> {
             [102, 100],
         );
         show_actors(owner, vec![npc])?;
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.audio.master_volume = 50;
+        owner.settings.apply(preferences.clone());
         outbox.bevy_npc_dialogue_supported();
         outbox.bevy_quick_loot_selected(true);
         let play = owner.play.as_mut().ok_or("play")?;
+        play.view
+            .set_preferences(preferences)
+            .map_err(|_| "the settings are refused")?;
         play.view
             .bevy_select_actor(oteryn_renderer::TileCoord::new(102, 100))
             .map_err(|_| "the NPC is not selected")?;
@@ -97,10 +103,10 @@ fn game() -> TestResult<Client> {
 }
 
 /// The sound as the game and the options have it.
-fn sound(client: &Client) -> TestResult<(bool, f32)> {
+fn sound(client: &Client) -> TestResult<(bool, u8)> {
     let owner = client.app.world().non_send::<HostOwner>();
     let audio = &owner.play.as_ref().ok_or("play")?.view.preferences().audio;
-    Ok((audio.muted, audio.master))
+    Ok((audio.muted, audio.master_volume))
 }
 
 /// Presses the key that the player gave to `id`, or its default key.
