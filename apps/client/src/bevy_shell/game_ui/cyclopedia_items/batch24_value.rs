@@ -128,3 +128,39 @@ fn the_price_source_of_an_earlier_login_is_chosen_on_the_page() -> TestResult {
         })
     })
 }
+
+/// The source that an own value covers is still the chosen one after the next login.
+#[test]
+fn the_price_source_under_an_own_value_outlives_the_login() -> TestResult {
+    scenario(|| {
+        let by_market = |app: &mut App| {
+            is_checked(app, "Market Average Value") && !is_checked(app, "NPC Buy Value")
+        };
+        let mut client = swords(SIZES[0])?;
+        choose_sword(&mut client, Some(19))?;
+        client.click("Market Average Value", |app| {
+            box_of(app, "Market Average Value")
+        })?;
+        client.wait("the market price", by_market)?;
+        client.option_type("own value", |app| named(app, OWN), "250")?;
+        client.wait("the own value", |app| reads(app, RESULT) == "250")?;
+        let saved = client.link()?.analyser_settings().ok_or("settings")?;
+        drop(client);
+
+        let mut client = swords(SIZES[0])?;
+        client.link()?.analyser_restore_settings(saved);
+        choose_sword(&mut client, Some(19))?;
+        client.wait("the own value again", |app| reads(app, RESULT) == "250")?;
+        let own = named(&mut client.app, OWN).ok_or("own value")?;
+        client
+            .app
+            .world_mut()
+            .get_mut::<EditableText>(own)
+            .ok_or("own value")?
+            .editor_mut()
+            .set_text("");
+        client.wait("the market price again", |app| {
+            reads(app, RESULT) == "19" && by_market(app)
+        })
+    })
+}

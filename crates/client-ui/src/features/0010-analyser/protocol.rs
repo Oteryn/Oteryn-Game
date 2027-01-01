@@ -260,6 +260,7 @@ pub fn reset(panel: &mut Panel) {
         pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
         export_path: std::mem::take(&mut panel.export_path),
         loot_sources: std::mem::take(&mut panel.loot_sources),
+        loot_market: std::mem::take(&mut panel.loot_market),
         loot_prices: std::mem::take(&mut panel.loot_prices),
         supply_prices: std::mem::take(&mut panel.supply_prices),
         item_info: std::mem::take(&mut panel.item_info),
