@@ -1,0 +1,34 @@
+{
+  "manage_shortcuts": {
+    "name": "manage_shortcuts.panel", "frame": "window", "flow": "column", "max_width": "98%", "height": "85%",
+    "children": [
+      {"kind": "label", "text": "Manage Buttons — changes are saved immediately", "pl": "Skróty — automatyczny zapis zmian"},
+      {"kind": "scroll", "name": "manage_shortcuts.list", "slot": "list", "flow": "column", "grow": true},
+      {"kind": "button", "action": "reset", "text": "Restore defaults", "pl": "Przywróć domyślne", "width": 150},
+      {"kind": "button", "action": "close", "text": "Close", "pl": "Zamknij", "width": 90}
+    ]
+  },
+  "satellite_map": {
+    "name": "satellite_map.window", "floating": true, "flow": "column",
+    "children": [
+      {"kind": "label", "slot": "title"},
+      {"children": [
+        {"kind": "button", "action": "close", "width": 90, "children": [{"kind": "label", "text": "Close", "pl": "Zamknij"}]},
+        {"kind": "button", "action": "zoom_in", "width": 90, "children": [{"kind": "label", "text": "+"}]},
+        {"kind": "button", "action": "zoom_out", "width": 90, "children": [{"kind": "label", "text": "-"}]},
+        {"kind": "button", "action": "floor_up", "width": 90, "children": [{"kind": "label", "text": "Floor up", "pl": "Piętro wyżej"}]},
+        {"kind": "button", "action": "floor_down", "width": 90, "children": [{"kind": "label", "text": "Floor down", "pl": "Piętro niżej"}]}
+      ]},
+      {"slot": "map"}
+    ]
+  },
+  "side_panel": {
+    "name": "sidebar.panel", "flow": "column", "width": "100%", "fixed": true,
+    "children": [
+      {"slot": "minimap", "flow": "column", "width": "100%", "fixed": true},
+      {"slot": "vitals", "flow": "column", "width": "100%", "fixed": true},
+      {"slot": "equipment", "flow": "column", "width": "100%", "fixed": true},
+      {"name": "sidebar.toolbar", "slot": "toolbar", "flow": "column", "width": "100%", "fixed": true}
+    ]
+  }
+}

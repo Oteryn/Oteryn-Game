@@ -71,6 +71,13 @@ pub fn translate(language: Language, source: &'static str) -> &'static str {
         .binary_search_by_key(&source, |(entry, _)| *entry)
         .map_or(source, |index| CATALOG[index].1[language as usize])
 }
+/// The catalogue's own copy of a source text that comes from an interface file.
+pub fn known(source: &str) -> Option<&'static str> {
+    CATALOG
+        .binary_search_by_key(&source, |(entry, _)| *entry)
+        .ok()
+        .map(|index| CATALOG[index].0)
+}
 pub fn tr(source: &'static str) -> &'static str {
     translate(current(), source)
 }

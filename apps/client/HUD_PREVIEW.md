@@ -68,6 +68,37 @@ A file with a mistake (syntax, an unknown field, a value out of range) changes n
 
 Still compiled: behaviour, percentages and flexible sizes, two-tone edges, the values from `sidebar.otui` and every field that the running game changes itself, such as a tracker's height. Do not add a rule for such a field: the next change by the game replaces it. A test compares the names in Rust with the file, so a renamed part fails there.
 
+## Edit the structure of a window
+
+`crates/client-kit/src/bevy_shell/ui/window_tree/windows.json` holds the parts of a window, their order and how they share the room. It is compiled in, and a `live-ui` client also follows it. Sizes, spacing and colours of a named part stay in `widget_defaults.json`.
+
+| Window | Actions | Slots | An edit shows |
+| --- | --- | --- | --- |
+| `manage_shortcuts` (Manage Buttons) | `reset`, `close` | `list` | at once, also in the open window, which keeps its scroll position |
+| `satellite_map` | `close`, `zoom_in`, `zoom_out`, `floor_up`, `floor_down` | `title`, `map` | at once, also in the open window |
+| `side_panel` (upper part of the right side bar) | none | `minimap`, `vitals`, `equipment`, `toolbar` | after a restart, without a build |
+
+A part is an object. Every field is optional:
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `box` (the default), `scroll`, `label`, `button` or `picture` |
+| `name` | the node name; the look sheet takes the rule of this name |
+| `slot` | a place that Rust fills |
+| `action` | what a button does; every button needs one |
+| `text`, `pl` | a text of the language catalogue; `pl` is the Polish text and allows a text that is not in the catalogue. A button has either a text or parts |
+| `art` | the art key of a picture, which also needs `width` and `height` in pixels |
+| `frame` | `dialog`, `window` or `inset`, for a box or a scroll area |
+| `flow` | `row` (the default) or `column` |
+| `justify`, `align` | `center` or `end`, also `space_between` for `justify` and `start` for `align` |
+| `grow`, `fixed`, `wrap`, `clip`, `floating` | `true` takes the remaining room, never shrinks, wraps, cuts off, or stands at the `left` and `top` of the look sheet |
+| `width`, `height`, `max_width`, `max_height` | pixels such as `90`, or a share such as `"85%"` |
+| `children` | the parts inside, in order |
+
+Each action needs at least one button and each slot stands in the window once. You can move, regroup and restyle them and add labels, pictures and boxes. An unknown action, slot, art key, text or field, or a missing slot or action, makes the file invalid: a test fails, and a `live-ui` client keeps the last valid windows and logs the reason. So a file cannot give a button a behaviour that Rust did not offer.
+
+To move another window here, add a `Plan` in `window_tree.rs`, its tree in the file, and a function that maps the action names in the code of that window. The title bars of docked widgets, lists with game data and all windows that are not in the table still have their structure in Rust.
+
 ## Read and change nodes of the running client
 
 A developer build with the `dev-tools` feature answers Bevy Remote Protocol requests about its interface when it starts with OTERYN_DEV_REMOTE=1. It listens on 127.0.0.1 port 15702 only. It works in the preview and on the game screen of a signed-in client. It refuses everything on the login and character screens. Never put the feature into a build for players.

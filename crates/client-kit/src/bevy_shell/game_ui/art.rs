@@ -106,6 +106,10 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("widget-up", "▲"),
 ];
 
+/// Whether [`SLOTS`] has `key`.
+pub fn known(key: &str) -> bool {
+    SLOTS.iter().any(|(slot, _)| *slot == key)
+}
 /// The text fallback of a fixed slot.
 pub fn fallback(key: &str) -> &'static str {
     SLOTS

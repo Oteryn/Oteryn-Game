@@ -2,19 +2,17 @@
 use super::*;
 use crate::bevy_shell::{
     game_ui::{GameModal, modal::ModalGuard},
-    ui::Skins,
+    ui::{Skins, window_tree},
 };
-use bevy::{
-    input_focus::tab_navigation::TabGroup,
-    ui_widgets::{Activate, ScrollArea},
-};
+use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::Activate};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Resource, Default)]
 pub struct Manager {
     pub open: bool,
     root: Option<Entity>,
-    snapshot: Option<(u64, Option<Vec<String>>)>,
+    /// The play session, the order shown and the edit of the window's tree.
+    snapshot: Option<(u64, Option<Vec<String>>, u64)>,
 }
 /// The scrolled button list, rebuilt after each change.
 #[derive(Component)]
@@ -25,6 +23,14 @@ enum Edit {
     Move(&'static str, bool),
     Reset,
     Close,
+}
+/// The actions of `window_tree::MANAGE_SHORTCUTS`.
+fn action(name: &str) -> Option<Edit> {
+    match name {
+        "reset" => Some(Edit::Reset),
+        "close" => Some(Edit::Close),
+        _ => None,
+    }
 }
 
 fn order(owner: &HostOwner) -> Vec<String> {
@@ -103,7 +109,9 @@ pub fn project_manager(
     mut state: ResMut<Manager>,
     mut focus: ResMut<bevy::input_focus::InputFocus>,
     lists: Query<&ScrollPosition, With<ManagerList>>,
+    live: Option<Res<window_tree::Live>>,
 ) {
+    let (edited, tree) = window_tree::MANAGE_SHORTCUTS.tree(live.as_deref());
     if (keys.just_pressed(KeyCode::Escape) && state.root.is_some_and(|root| guard.allows(root)))
         || owner.play.is_none()
         || state
@@ -116,6 +124,7 @@ pub fn project_manager(
     let snapshot = (
         owner.generation(),
         owner.settings.preferences.toolbar_order.clone(),
+        edited,
     );
     if state.open && state.snapshot.as_ref() == Some(&snapshot) {
         return;
@@ -150,46 +159,10 @@ pub fn project_manager(
             BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
         ))
         .id();
-    let panel = commands
-        .spawn((
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(560.),
-                max_width: percent(98.),
-                height: percent(85.),
-                padding: UiRect::all(px(16.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(root).add_child(panel);
-    let title = commands
-        .spawn(source::text(
-            crate::bevy_shell::ui::toolbar::shortcut_label(
-                "Manage Buttons — changes are saved immediately",
-            ),
-            source::font(skins.font.clone(), false),
-        ))
-        .id();
-    commands.entity(panel).add_child(title);
-    let list = commands
-        .spawn((
-            ManagerList,
-            scroll,
-            ScrollArea,
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                row_gap: px(4.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(panel).add_child(list);
+    let built = window_tree::build(&mut commands, &skins, tree);
+    commands.entity(root).add_child(built.root);
+    let list = built.slot("list").entity;
+    commands.entity(list).try_insert((ManagerList, scroll));
     let ids = order(&owner);
     let mut entries: Vec<_> = grid::entries().collect();
     entries
@@ -225,15 +198,11 @@ pub fn project_manager(
             );
         }
     }
-    button(
-        &mut commands,
-        &skins,
-        panel,
-        Edit::Reset,
-        "Restore defaults",
-        150.,
-    );
-    button(&mut commands, &skins, panel, Edit::Close, "Close", 90.);
+    for (entity, name) in built.buttons {
+        if let Some(action) = action(name) {
+            commands.entity(entity).try_insert(action).observe(edit);
+        }
+    }
     state.root = Some(root);
     state.snapshot = Some(snapshot);
 }

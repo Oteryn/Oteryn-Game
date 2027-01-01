@@ -51,7 +51,10 @@ pub fn install(app: &mut App) {
             ),
         );
     #[cfg(feature = "live-ui")]
-    sizes::watch(app);
+    {
+        sizes::watch(app);
+        super::window_tree::watch(app);
+    }
 }
 
 pub const MIN_ZOOM: f32 = 0.75;

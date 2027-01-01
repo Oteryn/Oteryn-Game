@@ -1,6 +1,6 @@
 //! Game screen region layout spawned at play start.
 use super::*;
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::ui::{sheet, window_tree};
 
 pub fn setup(
     mut commands: Commands,
@@ -8,6 +8,7 @@ pub fn setup(
     assets: Option<Res<AssetServer>>,
     catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
     local: Option<Res<crate::bevy_shell::local_art::LocalArt>>,
+    live: Option<Res<window_tree::Live>>,
 ) {
     let root = commands
         .spawn((
@@ -22,15 +23,6 @@ pub fn setup(
             },
             GlobalZIndex(0),
         ))
-        .id();
-    // The status widget of the right sidebar: hitpoints and mana.
-    let vitals = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
         .id();
     // Left sidebar | centre | right sidebars, every column the full window height.
     let main = commands
@@ -124,19 +116,23 @@ pub fn setup(
     let extra = column(&mut commands, false);
     let right = column(&mut commands, true);
     // The fixed upper part of the right sidebar: minimap, status, inventory, control buttons.
-    let panel = commands
-        .spawn(sheet::styled(
-            "sidebar.panel",
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(px(PANEL_MARGIN[0] / 3.), px(PANEL_MARGIN[1] / 2.)),
-                row_gap: px(PANEL_MARGIN[1] / 2.),
-                ..default()
-            },
-        ))
-        .id();
+    let (_, tree) = window_tree::SIDE_PANEL.tree(live.as_deref());
+    let upper = window_tree::build(&mut commands, &skins, tree);
+    let panel = upper.root;
+    commands
+        .entity(panel)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.padding = UiRect::axes(px(PANEL_MARGIN[0] / 3.), px(PANEL_MARGIN[1] / 2.));
+            node.row_gap = px(PANEL_MARGIN[1] / 2.);
+            // A rule of the look sheet wins over the computed margins.
+            *node = sheet::layout("sidebar.panel", node.clone());
+        });
+    // The status widget: hitpoints and mana.
+    let vitals = upper.slot("vitals").entity;
+    let equipment = upper.slot("equipment").entity;
+    let map_slot = upper.slot("minimap");
+    let minimap = map_slot.entity;
     let widget_pane = |commands: &mut Commands| {
         let pane = commands
             .spawn((
@@ -176,23 +172,9 @@ pub fn setup(
     let left_widgets = widget_pane(&mut commands);
     let extra_widgets = widget_pane(&mut commands);
     let right_widgets = widget_pane(&mut commands);
-    let toolbar = commands
-        .spawn((
-            ToolbarRegion,
-            sheet::styled(
-                "sidebar.toolbar",
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
+    let toolbar = upper.slot("toolbar").entity;
+    commands.entity(toolbar).try_insert(ToolbarRegion);
     super::super::ui::toolbar::grid::spawn(&mut commands, &skins, toolbar);
-    let minimap = region(&mut commands);
-    let equipment = region(&mut commands);
     let containers = region(&mut commands);
     let trade_dock = region(&mut commands);
     commands.entity(trade_dock).try_insert(TradeDock);
@@ -209,8 +191,8 @@ pub fn setup(
         .entity(minimap)
         .try_insert(hud_panes::float::Floatable {
             id: hud_panes::float::MINIMAP,
-            home: panel,
-            index: 0,
+            home: map_slot.parent,
+            index: map_slot.index,
             companion: None,
         });
     commands
@@ -258,9 +240,6 @@ pub fn setup(
     commands.insert_resource(super::dialog::ReportFrame(frame.clone()));
     commands.entity(extra).add_child(extra_widgets);
     commands.entity(right).add_children(&[panel, right_widgets]);
-    commands
-        .entity(panel)
-        .add_children(&[minimap, vitals, equipment, toolbar]);
     // Tibia sidebars.json: battleList, container, skills and vip open in this order; party,
     // trackers, analysers and trade dock below them and stay empty until opened.
     let mut docked = Vec::new();
