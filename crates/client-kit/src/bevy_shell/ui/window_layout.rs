@@ -1,7 +1,7 @@
 //! One place for each resizable window's size, minimum and content scale.
 //!
-//! The shared module layout state registers and persists these entries; until
-//! then the entries live here and every window derives its sizes from them.
+//! The numbers are in `window_layout/window_sizes.json`; every window derives its sizes
+//! from them and the saved layout state keeps what the player changed.
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
     picking::{hover::HoverMap, pointer::PointerId},
@@ -20,9 +20,11 @@ pub struct ContentWheel;
 pub mod menu;
 pub mod persistence;
 pub mod resize;
+pub mod sizes;
 pub mod stack;
 use persistence::{SavedBaseline, load_layouts, persist};
 pub use resize::ResizeCursor;
+pub use sizes::WINDOWS;
 pub use stack::{OpenWindows, WindowLayer, WindowStack};
 
 /// Sizes, zoom, resize grips, persistence, the focus stack and the window menu.
@@ -48,6 +50,8 @@ pub fn install(app: &mut App) {
                 resize::anchor.after(bevy::ui::UiSystems::Layout),
             ),
         );
+    #[cfg(feature = "live-ui")]
+    sizes::watch(app);
 }
 
 pub const MIN_ZOOM: f32 = 0.75;
@@ -60,81 +64,6 @@ pub struct Geometry {
     pub height: Option<f32>,
     pub min: Vec2,
 }
-
-const fn geometry(width: f32, height: Option<f32>, min: [f32; 2]) -> Geometry {
-    Geometry {
-        width,
-        height,
-        min: Vec2::new(min[0], min[1]),
-    }
-}
-
-use crate::bevy_shell::game_ui::otui;
-pub const fn panel(size: [f32; 2], min: [f32; 2]) -> Geometry {
-    geometry(size[0], Some(size[1]), min)
-}
-
-/// A container window: one row of slots below its title bar at least.
-const CONTAINER: Geometry = geometry(176., None, [176., 56.]);
-
-/// Ordered by window id.
-pub const WINDOWS: &[(&str, Geometry)] = &[
-    ("chat", geometry(640., Some(200.), [320., 120.])),
-    ("cyclopedia", panel(otui::CYCLOPEDIA, otui::CYCLOPEDIA)),
-    ("depot", geometry(640., None, [450., 300.])),
-    ("forge", geometry(500., None, [500., 300.])),
-    ("highscores", panel(otui::HIGHSCORES, [698., 430.])),
-    // Lower until an item is chosen.
-    ("imbuing", geometry(otui::IMBUING[0], None, [530., 300.])),
-    ("item_details", geometry(482., None, [340., 300.])),
-    ("journal", geometry(785., Some(637.), [550., 430.])),
-    ("market", panel(otui::MARKET, [800., 480.])),
-    ("minimap", geometry(176., None, [176., 130.])),
-    (
-        "module.analytics_selector",
-        geometry(176., None, [176., 38.]),
-    ),
-    ("module.battle_list", geometry(176., None, [176., 38.])),
-    ("module.container.0", CONTAINER),
-    ("module.container.1", CONTAINER),
-    ("module.container.10", CONTAINER),
-    ("module.container.11", CONTAINER),
-    ("module.container.12", CONTAINER),
-    ("module.container.13", CONTAINER),
-    ("module.container.14", CONTAINER),
-    ("module.container.15", CONTAINER),
-    ("module.container.2", CONTAINER),
-    ("module.container.3", CONTAINER),
-    ("module.container.4", CONTAINER),
-    ("module.container.5", CONTAINER),
-    ("module.container.6", CONTAINER),
-    ("module.container.7", CONTAINER),
-    ("module.container.8", CONTAINER),
-    ("module.container.9", CONTAINER),
-    ("module.container.corpse", CONTAINER),
-    ("module.containers", geometry(176., None, [176., 38.])),
-    ("module.skills", geometry(176., None, [176., 38.])),
-    ("module.vip", geometry(176., None, [176., 38.])),
-    ("npc", geometry(597., None, [397., 394.])),
-    ("options", geometry(685., Some(534.), [560., 420.])),
-    ("outfit", panel(otui::OUTFIT, [717., 360.])),
-    ("prey", panel(otui::PREY, [600., 300.])),
-    ("proficiency", panel(otui::PROFICIENCY, [700., 420.])),
-    ("quick_loot", panel(otui::QUICKLOOT, [490., 300.])),
-    ("reward_wall", panel(otui::REWARDWALL, [530., 300.])),
-    ("satellite_map", geometry(500., None, [350., 300.])),
-    ("selection", geometry(745., None, [560., 300.])),
-    ("stash", panel(otui::STASH, [430., 300.])),
-    ("store", panel(otui::STORE, [660., 430.])),
-    ("store_inbox", geometry(620., None, [430., 300.])),
-    ("task_board", geometry(1000., Some(632.), [460., 300.])),
-    ("team_finder", geometry(753., Some(543.), [500., 300.])),
-    (
-        "unjustified_points",
-        geometry(otui::UNJUSTIFIEDPOINTS[0], None, [192., 21.]),
-    ),
-    ("wheel", panel(otui::WHEEL, [550., 300.])),
-];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
@@ -159,6 +88,12 @@ impl Layout {
             zoom: 1.,
             offset: Vec2::ZERO,
         }
+    }
+    /// The size before the player resized the window, at the current zoom.
+    fn initial_size(&self) -> Option<Vec2> {
+        self.geometry
+            .height
+            .map(|height| Vec2::new(self.geometry.width, height) * self.zoom)
     }
     pub fn scaled(&self, value: f32) -> f32 {
         value * self.zoom
@@ -464,7 +399,7 @@ pub fn project(
         }
         if changed || screen_changed || id.is_added() {
             let mut projected = layout;
-            // Keep the editor projection out of the user's saved window sizes.
+            // A `window.<id>` rule is a preview of the live sheet alone and is never saved.
             #[cfg(feature = "live-ui")]
             if let Some(size) = preview.as_ref().and_then(|p| p.size(id.0)) {
                 projected.size = Some((size * layout.zoom).max(layout.min()));

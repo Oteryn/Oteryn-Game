@@ -2,6 +2,7 @@ use super::super::super::amount_slider;
 use super::super::super::{GameModal, ItemIcon};
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::{SliderRange, SliderValue, ValueChange};
 use bevy::{
     input_focus::{
@@ -170,14 +171,15 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
                 order: 4,
                 modal: true,
             },
-            Node {
-                width: px(245.),
-                max_width: percent(95.),
-                padding: UiRect::axes(px(12.), px(24.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            sheet::styled(
+                "item_amount.panel",
+                Node {
+                    width: px(245.),
+                    max_width: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -188,22 +190,19 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         skins.font.clone(),
     );
     let row = commands
-        .spawn(Node {
-            column_gap: px(8.),
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "item_amount.row",
+            Node {
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(row);
     let slot = commands
         .spawn((
             crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
-            Node {
-                width: px(34.),
-                height: px(34.),
-                padding: UiRect::all(px(1.)),
-                ..default()
-            },
+            sheet::styled("item_amount.slot", Node::default()),
             Pickable::IGNORE,
         ))
         .id();
@@ -217,11 +216,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
                     color: Color::NONE,
                     ..default()
                 },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    ..default()
-                },
+                sheet::styled("item_amount.picture", Node::default()),
                 Pickable::IGNORE,
             ))
             .id();
@@ -230,11 +225,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
     let frame = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(72.),
-                height: px(25.),
-                ..default()
-            },
+            sheet::styled("item_amount.field_frame", Node::default()),
         ))
         .id();
     let input = commands
@@ -251,12 +242,13 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                height: px(25.),
-                padding: UiRect::all(px(4.)),
-                ..default()
-            },
+            sheet::styled(
+                "item_amount.field",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .observe(super::input::changed)
         .observe(super::input::mark)
@@ -307,11 +299,13 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         .id();
     commands.entity(panel).add_child(feedback);
     let buttons = commands
-        .spawn(Node {
-            column_gap: px(4.),
-            justify_content: JustifyContent::End,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "item_amount.buttons",
+            Node {
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(panel).add_child(buttons);
     for (caption, control, width) in [

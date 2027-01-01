@@ -10,6 +10,7 @@ use super::{
     modal::ModalGuard,
 };
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabGroup},
     prelude::*,
@@ -249,21 +250,17 @@ fn project(
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             ScrollArea,
-            Node {
-                width: px(620.),
-                max_width: percent(96.),
-                max_height: percent(92.),
-                padding: UiRect {
-                    top: px(24.),
-                    bottom: px(12.),
-                    left: px(12.),
-                    right: px(12.),
+            sheet::styled(
+                "store_inbox.panel",
+                Node {
+                    width: px(620.),
+                    max_width: percent(96.),
+                    max_height: percent(92.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(window);

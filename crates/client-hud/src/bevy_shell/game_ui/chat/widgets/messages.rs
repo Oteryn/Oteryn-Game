@@ -1,6 +1,7 @@
 //! Chat message rows and their context menu.
 use super::*;
 use crate::bevy_shell::game_ui::hud_panes::context_menu;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     clipboard::{Clipboard, ClipboardRead},
     picking::{
@@ -799,13 +800,8 @@ fn save_as(
             TextCursorStyle::default(),
             // A click focuses only a node with a tab index; on another it ends the typing.
             bevy::input_focus::tab_navigation::TabIndex(0),
-            BackgroundColor(Color::srgb_u8(28, 28, 28)),
-            Node {
-                width: px(300.),
-                min_height: px(20.),
-                padding: UiRect::horizontal(px(4.)),
-                ..default()
-            },
+            sheet::background("chat.note_field"),
+            sheet::styled("chat.note_field", Node::default()),
         ))
         .id();
     commands

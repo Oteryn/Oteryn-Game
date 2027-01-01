@@ -1,5 +1,6 @@
 //! The last death report remains readable in the game HUD after acknowledgement.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{ui::ScrollPosition, ui_widgets::ScrollArea};
 
 #[derive(Component, Default)]
@@ -21,20 +22,18 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
             ScrollArea,
             ScrollPosition::default(),
             GlobalZIndex(6),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(8.),
-                bottom: px(8.),
-                width: percent(55.),
-                max_width: px(360.),
-                max_height: percent(45.),
-                padding: UiRect::all(px(6.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                overflow: Overflow::scroll_y(),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "death_report",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(55.),
+                    max_height: percent(45.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0.07, 0.07, 0.07, 0.94)),
         ))
         .id();

@@ -1,5 +1,6 @@
 //! A row of tabs, each with a picture, a caption or both.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{ui::Checked, ui_widgets::Activate};
 
 #[derive(Clone, Copy, Debug)]
@@ -30,14 +31,15 @@ pub fn tabs(
 ) -> Entity {
     let bar = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(5.),
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "part.tabs",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();

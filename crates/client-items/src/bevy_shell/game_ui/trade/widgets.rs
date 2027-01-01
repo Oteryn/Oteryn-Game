@@ -1,5 +1,6 @@
 use super::{super::projection::ItemArtwork, *};
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -23,22 +24,17 @@ pub(super) fn build(
 ) -> Entity {
     let root = commands
         .spawn((
-            Name::new("trade.sidebar"),
             TabGroup::new(3),
             source::frame(skins.frame.clone(), [2., 17., 2., 2.]),
-            Node {
-                width: px(176.),
-                flex_shrink: 0.,
-                padding: UiRect {
-                    top: px(20.),
-                    bottom: px(4.),
-                    left: px(4.),
-                    right: px(4.),
+            sheet::styled(
+                "trade.sidebar",
+                Node {
+                    width: px(176.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(dock).add_child(root);
@@ -65,12 +61,7 @@ pub(super) fn build(
         if counter {
             let separator = commands
                 .spawn((
-                    Node {
-                        width: px(2.),
-                        height: px(37.),
-                        margin: UiRect::horizontal(px(2.)),
-                        ..default()
-                    },
+                    sheet::styled("trade.separator", Node::default()),
                     BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
                 ))
                 .id();
@@ -81,26 +72,27 @@ pub(super) fn build(
         commands.entity(side).try_insert((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 2 + u32::from(counter)),
-            Node {
-                flex_direction: FlexDirection::Column,
-                width: px(80.),
-                max_height: px(240.),
-                overflow: Overflow::scroll_y(),
-                column_gap: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "trade.side",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ));
         // Every item of the offer has one cell, as in `playertrade.lua`: the offered item, then
         // what it holds. The place in the list is the number that looks at a held item.
         let cells = row(commands, side);
-        commands.entity(cells).try_insert(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(2.),
-            row_gap: px(1.),
-            ..default()
-        });
+        commands.entity(cells).try_insert(sheet::styled(
+            "trade.cells",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ));
         let contents = state
             .map(|state| state.contents[usize::from(counter)].as_slice())
             .unwrap_or_default();
@@ -141,14 +133,16 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 0),
-            Node {
-                width: percent(100.),
-                max_height: px(80.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "trade.details",
+                Node {
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(details);
@@ -182,14 +176,15 @@ pub(super) fn build(
             .spawn((
                 ScrollArea,
                 crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 1),
-                Node {
-                    width: percent(100.),
-                    max_height: px(120.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "trade.list",
+                    Node {
+                        width: percent(100.),
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(root).add_child(list);
@@ -258,11 +253,13 @@ pub(super) fn build(
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
-        .spawn(Node {
-            column_gap: px(2.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "trade.buttons",
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(row);
     row
@@ -314,14 +311,15 @@ fn slot(
     let mut slot = commands.spawn((
         OfferSlot,
         crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
-        Node {
-            width: px(37.),
-            height: px(37.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "trade.slot",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     ));
     if offer.is_some() {
         slot.try_insert((Button, TabIndex(0), action))
@@ -359,12 +357,13 @@ fn artwork(commands: &mut Commands, offer: Offer, show_count: bool) -> Option<En
                     color: Color::NONE,
                     ..default()
                 },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "trade.picture",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id(),

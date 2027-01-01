@@ -9,6 +9,7 @@ use super::super::{
     ui::Skins,
 };
 use super::modal::ModalGuard;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     ui_widgets::{Activate, ScrollArea},
@@ -290,20 +291,21 @@ fn build(
         .spawn((
             ScrollArea,
             super::dialog::RememberScroll("imbuement_tracker", 0),
-            Node {
-                min_height: px(0.),
-                display: if state.fold || state.menu {
-                    Display::None
-                } else {
-                    Display::Flex
+            sheet::styled(
+                "imbuement_tracker.list",
+                Node {
+                    display: if state.fold || state.menu {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    width: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                width: percent(100.),
-                padding: UiRect::all(px(3.)),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ),
         ))
         .id();
     let grid = commands

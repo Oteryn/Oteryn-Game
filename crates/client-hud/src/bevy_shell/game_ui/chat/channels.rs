@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::ui_widgets::{Activate, ScrollArea};
 
@@ -76,24 +77,20 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
     let [width, height] = super::super::otui::CHANNELS;
     let panel = commands
         .spawn((
-            Name::new("channelsWindow"),
             ChannelFrame,
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(width),
-                height: px(height),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    top: px(29.),
-                    bottom: px(15.),
-                    left: px(15.),
-                    right: px(15.),
+            sheet::styled(
+                "channelsWindow",
+                Node {
+                    width: px(width),
+                    height: px(height),
+                    max_width: percent(100.),
+                    max_height: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(panel);
@@ -112,17 +109,16 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
     // The list of 218 x 146 includes its inset and scrollbar.
     let list = commands
         .spawn((
-            Name::new("channels.list_frame"),
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
-            BorderColor::all(Color::srgb_u8(35, 35, 35)),
-            Node {
-                width: percent(100.),
-                height: px(LIST_HEIGHT),
-                min_height: px(0.),
-                margin: UiRect::top(px(5.)),
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::background("channels.list_frame"),
+            sheet::border_color("channels.list_frame"),
+            sheet::styled(
+                "channels.list_frame",
+                Node {
+                    width: percent(100.),
+                    height: px(LIST_HEIGHT),
+                    ..default()
+                },
+            ),
         ))
         .id();
     let rows = commands
@@ -152,10 +148,7 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                 ),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                margin: UiRect::top(px(11.)),
-                ..default()
-            },
+            sheet::styled("channels.private_label", Node::default()),
         ))
         .id();
     let input = widgets::text_input(commands, skins, Field::Recipient, 120);
@@ -163,48 +156,42 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
         .entity(input)
         .remove::<crate::bevy_shell::gameplay_dialogs::scale::Scaled>()
         .try_insert((
-            Name::new("openPrivateChannelWith"),
-            BackgroundColor(Color::srgb_u8(57, 57, 57)),
+            sheet::background("openPrivateChannelWith"),
             BorderColor {
                 top: Color::srgb_u8(31, 31, 31),
                 left: Color::srgb_u8(31, 31, 31),
                 right: Color::srgb_u8(113, 113, 113),
                 bottom: Color::srgb_u8(113, 113, 113),
             },
-            Node {
-                width: percent(100.),
-                height: px(super::super::otui::CHANNEL_SIZES[1]),
-                flex_shrink: 0.,
-                min_width: px(0.),
-                margin: UiRect::top(px(5.)),
-                border: px(1.).all(),
-                padding: UiRect::horizontal(px(1.)),
-                ..default()
-            },
+            sheet::styled(
+                "openPrivateChannelWith",
+                Node {
+                    width: percent(100.),
+                    height: px(super::super::otui::CHANNEL_SIZES[1]),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ));
     let rule = commands
         .spawn((
-            Node {
-                height: px(2.),
-                border: UiRect::bottom(px(1.)),
-                margin: UiRect::top(px(5.)),
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(113, 113, 113)),
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            sheet::styled("channels.separator", Node::default()),
+            sheet::border_color("channels.separator"),
+            sheet::background("channels.separator"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
         .id();
     let footer = commands
-        .spawn(Node {
-            width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(10.),
-            margin: UiRect::top(Val::Auto),
-            justify_content: JustifyContent::End,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "channels.footer",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                margin: UiRect::top(Val::Auto),
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+        ))
         .id();
     let open = commands
         .spawn((

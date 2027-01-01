@@ -1,5 +1,6 @@
 //! The blessings window over the retained 0199 self-only query.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 #[path = "blessings/history.rs"]
 pub mod history;
 #[path = "blessings/penalty.rs"]
@@ -165,18 +166,18 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         .id();
     let window = commands
         .spawn((
-            Name::new("Blessings window"),
             DraggableDialog,
             dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(WIDTH),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect::new(px(16.), px(16.), px(29.), px(16.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "Blessings window",
+                Node {
+                    width: px(WIDTH),
+                    max_width: percent(100.),
+                    max_height: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -200,14 +201,15 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
     ));
     let icons = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_wrap: FlexWrap::Wrap,
-                justify_content: JustifyContent::Center,
-                column_gap: px(5.),
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.icons",
+                Node {
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             ChildOf(owned),
         ))
         .id();
@@ -230,32 +232,33 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
     penalty::spawn_rules(&mut commands, &skins, death);
     history::spawn(&mut commands, &skins, window);
     commands.spawn((
-        Name::new("blessings.separator"),
         Dress::Groove,
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            flex_shrink: 0.,
-            border: UiRect::bottom(px(1.)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb_u8(112, 112, 112)),
-        BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        sheet::styled(
+            "blessings.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::border_color("blessings.separator"),
+        sheet::background("blessings.separator"),
         ChildOf(window),
     ));
     footer(&mut commands, &skins, window);
     commands
         .spawn((
-            Name::new("Blessings tooltip"),
             Tooltip,
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                padding: UiRect::all(px(6.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(25, 25, 25)),
+            sheet::styled(
+                "Blessings tooltip",
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            sheet::background("Blessings tooltip"),
             GlobalZIndex(140),
         ))
         .try_insert(TextLayout::default());
@@ -266,29 +269,29 @@ fn section(commands: &mut Commands, skins: &Skins, window: Entity, title: &str) 
     let part = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                padding: UiRect::new(px(10.), px(10.), px(27.), px(10.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "blessings.part",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(window),
         ))
         .id();
     let head = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: px(17.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.part.title",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(part),
         ))
@@ -327,13 +330,15 @@ fn wrapped(
 fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
     let row = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(5.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "blessings.footer",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(window),
         ))
         .id();

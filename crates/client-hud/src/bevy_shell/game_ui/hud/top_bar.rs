@@ -3,6 +3,7 @@
 //! the XP Boost button, then the centred row of condition icons.
 use super::{HostOwner, ModalGuard, Skins, source};
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+use crate::bevy_shell::ui::sheet;
 use bevy::{prelude::*, ui_widgets::Activate};
 
 #[path = "top_bar/menu.rs"]
@@ -67,17 +68,17 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
     let bar = commands
         .spawn((
             BarRoot,
-            Name::new("Status bar"),
             BarBody,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(px(4.), px(2.)),
-                row_gap: px(1.),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(60, 60, 60)),
+            sheet::styled(
+                "Status bar",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
+            sheet::background("Status bar"),
         ))
         .observe(menu::open)
         .id();
@@ -99,17 +100,19 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         let track = commands
             .spawn((
                 VitalTrack,
-                Node {
-                    width: percent(50.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    border: UiRect::all(px(1.)),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                BorderColor::all(Color::BLACK),
-                BackgroundColor(Color::srgb_u8(30, 30, 30)),
+                sheet::styled(
+                    "status_bar.vital",
+                    Node {
+                        width: percent(50.),
+                        height: percent(100.),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
+                sheet::border_color("status_bar.vital"),
+                sheet::background("status_bar.vital"),
             ))
             .id();
         let fill = commands
@@ -142,15 +145,16 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
     }
     let experience = commands
         .spawn((
-            Name::new("Status bar experience"),
             BarLine::Experience,
-            Node {
-                width: percent(100.),
-                height: px(XP_LINE),
-                align_items: AlignItems::Center,
-                column_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "Status bar experience",
+                Node {
+                    width: percent(100.),
+                    height: px(XP_LINE),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let level = commands
@@ -162,14 +166,16 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
         .id();
     let track = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                height: px(XP_BAR),
-                border: UiRect::all(px(1.)),
-                ..default()
-            },
-            BorderColor::all(Color::BLACK),
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            sheet::styled(
+                "status_bar.xp",
+                Node {
+                    flex_grow: 1.,
+                    height: px(XP_BAR),
+                    ..default()
+                },
+            ),
+            sheet::border_color("status_bar.xp"),
+            sheet::background("status_bar.xp"),
             Pickable::IGNORE,
         ))
         .id();
@@ -191,16 +197,15 @@ pub fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
     for tick in 1..=TICKS {
         let mark = commands
             .spawn((
-                Name::new("XP tick"),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(f32::from(tick) * 10.),
-                    top: px(0.),
-                    bottom: px(0.),
-                    width: px(1.),
-                    ..default()
-                },
-                BackgroundColor(Color::BLACK),
+                sheet::styled(
+                    "XP tick",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(f32::from(tick) * 10.),
+                        ..default()
+                    },
+                ),
+                sheet::background("XP tick"),
                 Pickable::IGNORE,
             ))
             .id();
@@ -249,27 +254,30 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
     commands
         .spawn((
             SkillCell(family),
-            Node {
-                display: Display::None,
-                width: percent(50.),
-                height: px(SKILL_ROW),
-                align_items: AlignItems::Center,
-                column_gap: px(5.),
-                padding: UiRect::horizontal(px(7.)),
-                ..default()
-            },
+            sheet::styled(
+                "status_bar.skill",
+                Node {
+                    display: Display::None,
+                    width: percent(50.),
+                    height: px(SKILL_ROW),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .with_children(|cell| {
             cell.spawn((SkillText(family), source::text("", font.clone())));
             cell.spawn((
-                Node {
-                    flex_grow: 1.,
-                    height: px(SKILL_BAR),
-                    border: UiRect::all(px(1.)),
-                    ..default()
-                },
-                BorderColor::all(Color::BLACK),
-                BackgroundColor(Color::srgb_u8(30, 30, 30)),
+                sheet::styled(
+                    "status_bar.skill.bar",
+                    Node {
+                        flex_grow: 1.,
+                        height: px(SKILL_BAR),
+                        ..default()
+                    },
+                ),
+                sheet::border_color("status_bar.skill.bar"),
+                sheet::background("status_bar.skill.bar"),
                 Pickable::IGNORE,
                 children![(
                     SkillFill(family),

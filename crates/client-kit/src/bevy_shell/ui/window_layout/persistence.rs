@@ -5,7 +5,8 @@ use std::io::Read;
 
 const MAX_LAYOUT_BYTES: u64 = 256 * 1024;
 
-/// What persists per window: size, zoom and position; the Global geometry is code.
+/// What persists per window: size, zoom and position. The size is there only when the player
+/// changed it, so an untouched window follows `window_sizes.json`.
 #[derive(Serialize, Deserialize)]
 struct Saved {
     size: Option<[f32; 2]>,
@@ -22,7 +23,10 @@ impl Serialize for WindowLayouts {
                 (
                     *id,
                     Saved {
-                        size: layout.size.map(|size| size.to_array()),
+                        size: layout
+                            .size
+                            .filter(|_| layout.size != layout.initial_size())
+                            .map(|size| size.to_array()),
                         zoom: layout.zoom,
                         offset: layout.offset.to_array(),
                     },
@@ -50,11 +54,11 @@ impl<'de> Deserialize<'de> for WindowLayouts {
             if offset.is_finite() {
                 layout.offset = offset;
             }
-            if let Some(size) = saved.size.map(Vec2::from_array)
-                && size.is_finite()
-            {
-                layout.size = Some(size.max(layout.min()));
-            }
+            layout.size = saved
+                .size
+                .map(Vec2::from_array)
+                .filter(|size| size.is_finite())
+                .map_or(layout.initial_size(), |size| Some(size.max(layout.min())));
         }
         Ok(layouts)
     }

@@ -1,5 +1,6 @@
 //! Session estimates use observed replies, never an assumed server XP curve.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::window::PrimaryWindow;
 use std::time::Duration;
 #[path = "skills_groups.rs"]
@@ -141,16 +142,17 @@ fn head_hint(link: &crate::play::PlayLink, bar: SkillsBar) -> Option<String> {
 fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands
         .spawn((
-            Name::new("Skills tooltip"),
             Tooltip,
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                padding: UiRect::all(px(6.)),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(25, 25, 25)),
+            sheet::styled(
+                "Skills tooltip",
+                Node {
+                    display: Display::None,
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
+            sheet::background("Skills tooltip"),
             GlobalZIndex(120),
         ))
         .try_insert(TextLayout::default());

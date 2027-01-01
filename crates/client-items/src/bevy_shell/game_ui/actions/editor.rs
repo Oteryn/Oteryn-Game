@@ -1,5 +1,6 @@
 //! Assignment edits call the retained local owners; no native platform dialog is opened.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::modal::ModalGuard, pending_text::editing};
 use crate::play::feature_local_spell_action_bar::view::SlotSnapshot;
 use crate::play::{BarAction, ItemUseMode, PassiveAbility};
@@ -202,21 +203,17 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             kinds::Panel,
             // The window goes aside when it lies over the buttons the player wants to drag.
             crate::bevy_shell::window_drag::DraggableDialog,
-            Node {
-                width: px(kinds::width(EditorKind::Multi)),
-                max_width: percent(98.),
-                max_height: percent(98.),
-                padding: UiRect {
-                    left: px(15.),
-                    right: px(15.),
-                    top: px(29.),
-                    bottom: px(15.),
+            sheet::styled(
+                "action_editor.multi",
+                Node {
+                    width: px(kinds::width(EditorKind::Multi)),
+                    max_width: percent(98.),
+                    max_height: percent(98.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(root).add_child(panel);
@@ -267,17 +264,18 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         let frame = commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    height: px(24.),
-                    min_height: px(24.),
-                    display: if index == 1 {
-                        Display::None
-                    } else {
-                        Display::Flex
+                sheet::styled(
+                    "action_editor.field",
+                    Node {
+                        width: percent(100.),
+                        display: if index == 1 {
+                            Display::None
+                        } else {
+                            Display::Flex
+                        },
+                        ..default()
                     },
-                    ..default()
-                },
+                ),
             ))
             .id();
         let field = commands
@@ -293,12 +291,13 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
                 TabIndex(index as i32),
-                Node {
-                    width: percent(100.),
-                    height: px(24.),
-                    padding: px(4.).all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "action_editor.input",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         if index == 3 {
@@ -334,15 +333,15 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             let objects = commands
                 .spawn((
                     objects::ObjectsRoot,
-                    Node {
-                        width: percent(100.),
-                        max_height: px(62.),
-                        flex_wrap: FlexWrap::Wrap,
-                        column_gap: px(3.),
-                        row_gap: px(3.),
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_editor.objects",
+                        Node {
+                            width: percent(100.),
+                            flex_wrap: FlexWrap::Wrap,
+                            overflow: Overflow::scroll_y(),
+                            ..default()
+                        },
+                    ),
                     bevy::ui_widgets::ScrollArea,
                 ))
                 .id();
@@ -355,13 +354,14 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         panel,
         &[EditorKind::Multi, EditorKind::Spell, EditorKind::Action],
     );
-    commands.entity(actions).try_insert(Node {
-        flex_wrap: FlexWrap::Wrap,
-        flex_shrink: 0.,
-        column_gap: px(4.),
-        row_gap: px(4.),
-        ..default()
-    });
+    commands.entity(actions).try_insert(sheet::styled(
+        "action_editor.buttons",
+        Node {
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     let footer = kinds::spawn_footer(&mut commands, panel, &skins);
     const MULTI: &[EditorKind] = &[EditorKind::Multi];
     const SPELLS: &[EditorKind] = &[EditorKind::Multi, EditorKind::Spell];

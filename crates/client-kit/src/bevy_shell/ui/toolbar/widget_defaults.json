@@ -1,220 +1,200 @@
 {
-  "Skills": {
-    "height": 348,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "VIP": {
-    "height": 172,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "Battle List": {
-    "height": 166,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "Containers": {
-    "height": 153,
-    "padding": [
-      0,
-      2,
-      0,
-      2
-    ]
-  },
-  "Analytics Selector": {
-    "height": 237
-  },
-  "quick_loot.left": {
-    "width": 255
-  },
-  "quick_loot.middle": {
-    "width": 140
-  },
-  "quick_loot.right": {
-    "width": 265,
-    "row_gap": 5
-  },
-  "window.quick_loot": {
-    "width": 700,
-    "height": 425
-  },
-  "window.reward_wall": {
-    "width": 538,
-    "height": 522
-  },
-  "window.stash": {
-    "width": 789,
-    "height": 544
-  },
-  "window.wheel": {
-    "width": 1000,
-    "height": 645
-  },
-  "window.store": {
-    "width": 780,
-    "height": 537
-  },
-  "window.bestiary": {
-    "width": 700,
-    "height": 560
-  },
-  "window.cyclopedia": {
-    "width": 700,
-    "height": 560
-  },
-  "window.cyclopedia_items": {
-    "width": 700,
-    "height": 560
-  },
-  "window.cyclopedia_map": {
-    "width": 700,
-    "height": 560
-  },
-  "window.houses": {
-    "width": 700,
-    "height": 560
-  },
-  "window.market": {
-    "width": 1000,
-    "height": 645
-  },
-  "window.highscores": {
-    "width": 698,
-    "height": 590
-  },
-  "window.proficiency": {
-    "width": 1000,
-    "height": 572
-  },
-  "window.imbuing": {
-    "width": 740,
-    "height": 640
-  },
-  "window.outfit": {
-    "width": 735,
-    "height": 575
-  },
-  "window.prey": {
-    "width": 688,
-    "height": 520
-  },
-  "ruleViolationWindow": {
-    "width": 400,
-    "height": 445
-  },
-  "equipment.row": {
-    "column_gap": 2,
-    "width": 106
-  },
-  "equipment.column": {
-    "row_gap": 2
-  },
-  "battle.filters": {
-    "row_gap": 2,
-    "padding": [
-      0,
-      0,
-      0,
-      0
-    ]
-  },
-  "battle.filters.row": {
-    "width": 130,
-    "column_gap": 2
-  },
-  "battle.filters.button": {
-    "width": 20,
-    "height": 20
-  },
-  "Rose centre": {
-    "left": 6,
-    "top": 6,
-    "width": 31,
-    "height": 31
-  },
-  "Rose N": {
-    "left": 14,
-    "top": 0,
-    "width": 15,
-    "height": 8
-  },
-  "Rose NE": {
-    "left": 28,
-    "top": 0,
-    "width": 15,
-    "height": 15
-  },
-  "Rose E": {
-    "left": 35,
-    "top": 14,
-    "width": 8,
-    "height": 15
-  },
-  "Rose SE": {
-    "left": 28,
-    "top": 28,
-    "width": 15,
-    "height": 15
-  },
-  "Rose S": {
-    "left": 14,
-    "top": 35,
-    "width": 15,
-    "height": 8
-  },
-  "Rose SW": {
-    "left": 0,
-    "top": 28,
-    "width": 15,
-    "height": 15
-  },
-  "Rose W": {
-    "left": 0,
-    "top": 14,
-    "width": 8,
-    "height": 15
-  },
-  "Rose NW": {
-    "left": 0,
-    "top": 0,
-    "width": 15,
-    "height": 15
-  },
-  "prey.details": {
-    "background": [
-      73,
-      73,
-      73,
-      255
-    ]
-  },
-  "quest.tracker.0": {
-    "height": 128
-  },
-  "prey.tracker": {
-    "height": 113,
-    "background": [
-      71,
-      71,
-      71,
-      255
-    ]
-  },
-  "imbuement_tracker.window": {
-    "height": 204
-  }
+  "Skills": {"height": 348, "padding": [0, 2, 0, 2]},
+  "VIP": {"height": 172, "padding": [0, 2, 0, 2]},
+  "Battle List": {"height": 166, "padding": [0, 2, 0, 2]},
+  "Containers": {"height": 153, "padding": [0, 2, 0, 2]},
+  "Analytics Selector": {"height": 237},
+  "quick_loot.left": {"width": 255},
+  "quick_loot.middle": {"width": 140},
+  "quick_loot.right": {"width": 265, "row_gap": 5},
+  "ruleViolationWindow": {"width": 400, "height": 445},
+  "equipment.row": {"width": 106, "column_gap": 2},
+  "equipment.column": {"row_gap": 2},
+  "battle.filters": {"padding": [0, 0, 0, 0], "row_gap": 2},
+  "battle.filters.row": {"width": 130, "column_gap": 2},
+  "battle.filters.button": {"width": 20, "height": 20},
+  "Rose centre": {"left": 6, "top": 6, "width": 31, "height": 31},
+  "Rose N": {"left": 14, "top": 0, "width": 15, "height": 8},
+  "Rose NE": {"left": 28, "top": 0, "width": 15, "height": 15},
+  "Rose E": {"left": 35, "top": 14, "width": 8, "height": 15},
+  "Rose SE": {"left": 28, "top": 28, "width": 15, "height": 15},
+  "Rose S": {"left": 14, "top": 35, "width": 15, "height": 8},
+  "Rose SW": {"left": 0, "top": 28, "width": 15, "height": 15},
+  "Rose W": {"left": 0, "top": 14, "width": 8, "height": 15},
+  "Rose NW": {"left": 0, "top": 0, "width": 15, "height": 15},
+  "prey.details": {"background": [73, 73, 73, 255]},
+  "quest.tracker.0": {"height": 128},
+  "prey.tracker": {"height": 113, "background": [71, 71, 71, 255]},
+  "imbuement_tracker.window": {"height": 204},
+  "Minimap clock": {"right": 0, "bottom": 0},
+  "minimap.buttons": {"margin": [3, 0, 0, 0], "column_gap": 2},
+  "Minimap floor scale": {"left": 38, "top": 47, "width": 2, "height": 61, "border": [0, 0, 0, 1], "background": [117, 117, 117, 255], "border_color": [43, 43, 43, 255]},
+  "minimap.marker": {"width": 320, "padding": [12, 12, 12, 12], "row_gap": 8},
+  "minimap.marker.text": {"min_height": 25},
+  "minimap.marker.icons": {"row_gap": 3, "column_gap": 3},
+  "minimap.marker.icon": {"width": 12, "height": 12},
+  "death_report": {"left": 8, "bottom": 8, "max_width": 360, "padding": [6, 6, 6, 6], "row_gap": 4},
+  "vitals": {"padding": [1, 3, 1, 3], "border": [1, 0, 1, 0], "row_gap": 1, "background": [35, 35, 35, 255], "border_color": [78, 78, 78, 255]},
+  "vitals.bar": {"min_width": 0, "border": [1, 1, 1, 1], "border_color": [41, 41, 41, 255]},
+  "vitals.resources": {"min_width": 0, "padding": [2, 3, 2, 3], "background": [24, 24, 24, 255]},
+  "hud.status_text": {"left": 4, "top": 4, "right": 4},
+  "analytics.tools": {"row_gap": 2},
+  "monk.points": {"column_gap": 2},
+  "Status bar mana shield": {"left": 0, "right": 0, "bottom": 0, "background": [30, 30, 30, 255]},
+  "skills.content": {"padding": [2, 5, 2, 5], "row_gap": 0},
+  "skills.row": {"column_gap": 5},
+  "skills.progress": {"height": 5, "border": [1, 1, 1, 1], "border_color": [0, 0, 0, 255]},
+  "Skills tooltip": {"padding": [6, 6, 6, 6], "background": [25, 25, 25, 255]},
+  "HUD condition icons": {"margin": [0, 0, 0, -50]},
+  "Status bar": {"padding": [2, 4, 2, 4], "row_gap": 1, "background": [60, 60, 60, 255]},
+  "status_bar.vital": {"border": [1, 1, 1, 1], "background": [30, 30, 30, 255], "border_color": [0, 0, 0, 255]},
+  "Status bar experience": {"column_gap": 4},
+  "status_bar.xp": {"border": [1, 1, 1, 1], "background": [30, 30, 30, 255], "border_color": [0, 0, 0, 255]},
+  "XP tick": {"top": 0, "bottom": 0, "width": 1, "background": [0, 0, 0, 255]},
+  "status_bar.skill": {"padding": [0, 7, 0, 7], "column_gap": 5},
+  "status_bar.skill.bar": {"border": [1, 1, 1, 1], "background": [30, 30, 30, 255], "border_color": [0, 0, 0, 255]},
+  "Blessings window": {"padding": [29, 16, 16, 16], "row_gap": 10},
+  "blessings.icons": {"row_gap": 5, "column_gap": 5},
+  "blessings.separator": {"height": 2, "border": [0, 0, 1, 0], "background": [31, 31, 31, 255], "border_color": [112, 112, 112, 255]},
+  "Blessings tooltip": {"padding": [6, 6, 6, 6], "background": [25, 25, 25, 255]},
+  "blessings.part": {"min_height": 0, "padding": [27, 10, 10, 10], "row_gap": 2},
+  "blessings.part.title": {"left": 0, "top": 0, "height": 17},
+  "blessings.footer": {"column_gap": 5},
+  "widget.title_bar": {"padding": [2, 0, 0, 0], "border": [0, 0, 1, 0], "border_color": [25, 25, 24, 255]},
+  "widget.title": {"min_width": 0, "margin": [-1, 2, 0, 4]},
+  "sidebar.arrows": {"row_gap": 2},
+  "Sidebar scrollbar": {"border": [1, 1, 1, 1], "background": [40, 40, 40, 255], "border_color": [19, 19, 19, 255]},
+  "Toolbar separator": {"width": 2, "border": [0, 1, 0, 0], "background": [33, 33, 32, 255], "border_color": [95, 95, 93, 255]},
+  "sidebar": {"background": [67, 67, 66, 255]},
+  "sidebar.toolbar": {"min_height": 24},
+  "prey.tracker.rows": {"row_gap": 2},
+  "prey.tracker.title": {"padding": [2, 4, 2, 4], "background": [40, 40, 40, 255]},
+  "task_tracker": {"padding": [4, 4, 4, 4]},
+  "task_tracker.text": {"min_width": 0, "padding": [0, 0, 2, 0]},
+  "cyclopedia_tracker.tools": {"padding": [0, 0, 0, 4], "column_gap": 2, "background": [36, 36, 36, 255]},
+  "cyclopedia_tracker.row": {"padding": [1, 1, 1, 1], "border": [1, 1, 1, 1], "row_gap": 1},
+  "cyclopedia_tracker.bar": {"width": 5},
+  "quest_tracker.actions": {"row_gap": 2, "column_gap": 2},
+  "quest_tracker.body": {"height": 75, "min_height": 0, "max_height": 200, "padding": [2, 2, 2, 2], "row_gap": 2, "background": [54, 54, 54, 255]},
+  "analyser.item_field": {"height": 25, "padding": [4, 4, 4, 4]},
+  "analyser.item_buttons": {"column_gap": 8},
+  "imbuement_tracker.list": {"min_height": 0, "padding": [3, 3, 3, 3]},
+  "inventory.view": {"row_gap": 2},
+  "inventory.container": {"padding": [3, 3, 3, 3], "row_gap": 3},
+  "inventory.container.title": {"height": 14},
+  "inventory.part_row": {"column_gap": 2},
+  "inventory.tooltip": {"padding": [6, 6, 6, 6]},
+  "channelsWindow": {"padding": [29, 15, 15, 15]},
+  "channels.list_frame": {"min_height": 0, "margin": [5, 0, 0, 0], "border": [1, 1, 1, 1], "background": [64, 64, 64, 255], "border_color": [35, 35, 35, 255]},
+  "channels.private_label": {"margin": [11, 0, 0, 0]},
+  "openPrivateChannelWith": {"min_width": 0, "padding": [0, 1, 0, 1], "margin": [5, 0, 0, 0], "border": [1, 1, 1, 1], "background": [57, 57, 57, 255]},
+  "channels.separator": {"height": 2, "margin": [5, 0, 0, 0], "border": [0, 0, 1, 0], "background": [30, 30, 30, 255], "border_color": [113, 113, 113, 255]},
+  "channels.footer": {"height": 20, "column_gap": 10},
+  "chat.root": {"min_height": 0},
+  "chat.tabs": {"min_width": 0},
+  "chat.log": {"min_height": 0, "padding": [4, 12, 4, 4], "border": [1, 1, 1, 1]},
+  "chat.input_area": {"min_width": 0, "border": [1, 1, 1, 1]},
+  "chat.placeholder": {"left": 3, "top": 0, "right": 3},
+  "chat.feedback": {"left": 0, "padding": [2, 4, 2, 4], "background": [20, 20, 20, 255]},
+  "hud.chat_mirror": {"right": 0, "padding": [4, 12, 4, 4], "border": [1, 1, 1, 1]},
+  "chat.input": {"padding": [0, 3, 0, 3]},
+  "chat.note_field": {"width": 300, "min_height": 20, "padding": [0, 4, 0, 4], "background": [28, 28, 28, 255]},
+  "action_bar.dock": {"min_width": 0, "min_height": 0},
+  "action_editor.multi": {"padding": [29, 15, 15, 15], "row_gap": 5},
+  "action_editor.field": {"height": 24, "min_height": 24},
+  "action_editor.input": {"height": 24, "padding": [4, 4, 4, 4]},
+  "action_editor.objects": {"max_height": 62, "row_gap": 3, "column_gap": 3},
+  "action_editor.buttons": {"row_gap": 4, "column_gap": 4},
+  "action_editor.parameter": {"height": 24, "min_height": 24},
+  "action_editor.parameter.input": {"height": 24, "padding": [4, 4, 4, 4]},
+  "action_editor.spell.picture": {"width": 32, "height": 32},
+  "action_editor.section": {"row_gap": 5},
+  "action_editor.separator": {"height": 2, "margin": [5, 0, 5, 0]},
+  "action_editor.footer": {"column_gap": 5},
+  "action_editor.object_row": {"min_height": 34, "column_gap": 8},
+  "action_editor.preview": {"width": 32, "height": 32},
+  "action_editor.columns": {"column_gap": 5},
+  "action_editor.object": {"row_gap": 5},
+  "action_editor.choices": {"min_width": 0, "row_gap": 5},
+  "part.progress": {"height": 16, "border": [1, 1, 1, 1]},
+  "part.scrollbar": {"width": 12, "border": [1, 1, 1, 1], "background": [37, 37, 37, 255], "border_color": [21, 21, 21, 255]},
+  "part.amount": {"row_gap": 4},
+  "part.amount.row": {"column_gap": 2},
+  "part.amount.travel": {"left": 0, "right": 8},
+  "part.amount.thumb": {"width": 8},
+  "part.tabs": {"row_gap": 2, "column_gap": 5},
+  "part.combo.menu": {"border": [1, 1, 1, 1]},
+  "part.combo.entry": {"padding": [0, 4, 0, 4], "margin": [1, 1, 1, 1]},
+  "question.panel": {"min_width": 246, "max_width": 480, "padding": [32, 15, 12, 15], "row_gap": 10},
+  "question.groove": {"height": 2, "border": [1, 0, 1, 0]},
+  "question.buttons": {"column_gap": 10},
+  "part.tile.count": {"right": 1, "bottom": 0},
+  "part.list": {"min_height": 0, "border": [1, 1, 1, 1]},
+  "Hover text": {"max_width": 400, "padding": [3, 5, 3, 5], "border": [1, 1, 1, 1]},
+  "part.field": {"height": 20, "padding": [3, 4, 3, 4]},
+  "part.field.line": {"height": 20, "column_gap": 2},
+  "stash.panel": {"padding": [31, 16, 16, 16], "row_gap": 6},
+  "stash.quantity": {"width": 150, "height": 25, "padding": [4, 4, 4, 4]},
+  "stash.top": {"row_gap": 5, "column_gap": 5},
+  "stash.search_box": {"width": 245, "height": 20, "padding": [0, 2, 0, 2], "border": [1, 1, 1, 1], "column_gap": 4, "background": [55, 55, 55, 255]},
+  "stash.content": {"min_height": 0, "margin": [3, 0, 0, 0], "row_gap": 4},
+  "stash.list_frame": {"min_height": 0, "padding": [0, 0, 0, 2], "border": [1, 1, 1, 1], "background": [64, 64, 64, 255]},
+  "stash.list": {"min_width": 0, "min_height": 0, "padding": [2, 0, 2, 0], "row_gap": 3, "column_gap": 3},
+  "stash.footer_list": {"max_height": 90, "column_gap": 5},
+  "stash.separator": {"height": 2, "margin": [5, 0, 5, 0], "border": [0, 0, 1, 0], "background": [32, 32, 32, 255], "border_color": [112, 112, 112, 255]},
+  "stash.filter_menu": {"max_height": 396, "padding": [2, 2, 2, 2], "background": [34, 34, 34, 255]},
+  "depot.panel": {"padding": [24, 12, 12, 12], "row_gap": 6},
+  "depot.town": {"width": 90, "height": 26, "padding": [4, 4, 4, 4]},
+  "depot.row": {"min_height": 36, "padding": [0, 4, 0, 4], "column_gap": 6},
+  "depot.line": {"column_gap": 4},
+  "depot.list": {"height": 150, "min_height": 0, "row_gap": 3},
+  "trade.sidebar": {"padding": [20, 4, 4, 4], "row_gap": 3},
+  "trade.separator": {"width": 2, "height": 37, "margin": [0, 2, 0, 2]},
+  "trade.side": {"width": 80, "max_height": 240, "column_gap": 0},
+  "trade.cells": {"row_gap": 1, "column_gap": 2},
+  "trade.details": {"max_height": 80},
+  "trade.list": {"max_height": 120, "row_gap": 2},
+  "trade.buttons": {"column_gap": 2},
+  "trade.slot": {"width": 37, "height": 37},
+  "trade.picture": {"width": 32, "height": 32},
+  "store_inbox.panel": {"padding": [24, 12, 12, 12], "row_gap": 6},
+  "quick_loot.panel": {"padding": [36, 16, 16, 16], "row_gap": 8},
+  "quick_loot.content": {"min_height": 0, "row_gap": 5},
+  "quick_loot.body": {"min_height": 0, "column_gap": 4},
+  "quick_loot.page": {"min_height": 0, "padding": [5, 5, 5, 5], "border": [1, 1, 1, 1], "row_gap": 4, "border_color": [27, 27, 27, 255]},
+  "quick_loot.search_box": {"height": 22, "padding": [0, 0, 0, 3], "border": [1, 1, 1, 1], "column_gap": 3, "background": [59, 59, 59, 255], "border_color": [23, 23, 23, 255]},
+  "quick_loot.search": {"height": 20, "min_width": 0, "padding": [3, 3, 3, 3]},
+  "quick_loot.heading": {"height": 16, "padding": [0, 0, 0, 75]},
+  "quick_loot.heading.text": {"width": 82},
+  "quick_loot.target": {"min_height": 36},
+  "quick_loot.target.name": {"width": 75, "min_width": 0, "padding": [0, 2, 0, 2]},
+  "quick_loot.target.place": {"width": 82, "min_width": 0},
+  "item_amount.panel": {"padding": [24, 12, 24, 12], "row_gap": 8},
+  "item_amount.row": {"column_gap": 8},
+  "item_amount.slot": {"width": 34, "height": 34, "padding": [1, 1, 1, 1]},
+  "item_amount.picture": {"width": 32, "height": 32},
+  "item_amount.field_frame": {"width": 72, "height": 25},
+  "item_amount.field": {"height": 25, "padding": [4, 4, 4, 4]},
+  "item_amount.buttons": {"column_gap": 4},
+  "item_bulk.panel": {"padding": [24, 10, 24, 10], "row_gap": 4},
+  "options.panel": {"padding": [29, 12, 12, 12], "row_gap": 10},
+  "options.body": {"min_height": 0, "column_gap": 5},
+  "options.navigation.frame": {"width": 129, "min_width": 90, "min_height": 0, "padding": [7, 7, 7, 7], "row_gap": 5},
+  "options.navigation": {"min_height": 0, "row_gap": 10},
+  "options.page_frame": {"min_width": 0, "min_height": 0, "padding": [7, 7, 7, 7], "row_gap": 5},
+  "options.page": {"min_height": 0, "row_gap": 5},
+  "options.footer": {"min_height": 22, "column_gap": 5},
+  "options.footer.line": {"height": 2},
+  "options.shortcuts.columns": {"height": 180, "column_gap": 5},
+  "options.shortcuts.list": {"min_width": 0, "padding": [3, 3, 3, 3]},
+  "options.shortcuts.actions": {"row_gap": 4},
+  "hotkeys.row": {"min_height": 21},
+  "hotkeys.table": {"height": 213, "padding": [2, 2, 2, 2]},
+  "hotkeys.rows": {"min_height": 0},
+  "hotkeys.editor": {"row_gap": 4},
+  "hotkeys.listing": {"height": 125},
+  "hotkeys.objects": {"height": 100},
+  "hotkeys.field": {"height": 24},
+  "hotkeys.modes": {"row_gap": 2, "column_gap": 4},
+  "hotkeys.toolbar": {"column_gap": 4}
 }

@@ -1,5 +1,6 @@
 //! The amount control: step buttons, slider, number field and a total that follows them.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::ui::window_layout::wheel_zooms;
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabIndex},
@@ -101,24 +102,28 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
     let value = spec.value.clamp(spec.min, max);
     let root = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "part.amount",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     let row = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                column_gap: px(2.),
-                ..default()
-            },
+            sheet::styled(
+                "part.amount.row",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -153,13 +158,14 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
     let travel = commands
         .spawn((
             Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(8.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "part.amount.travel",
+                Node {
+                    position_type: PositionType::Absolute,
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             ChildOf(slider),
         ))
         .id();
@@ -167,12 +173,14 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
         .spawn((
             SliderThumb,
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(8.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "part.amount.thumb",
+                Node {
+                    position_type: PositionType::Absolute,
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
             ChildOf(travel),
         ))
         .id();

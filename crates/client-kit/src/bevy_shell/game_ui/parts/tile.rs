@@ -1,5 +1,6 @@
 //! Pictures of items, creatures, outfits and interface art, bare or framed as a tile.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::TabIndex, picking::hover::Hovered, ui::InteractionDisabled,
     ui_widgets::Button,
@@ -208,12 +209,13 @@ pub fn tile(commands: &mut Commands, skins: &Skins, parent: Entity, tile: Tile) 
                 tile.count.to_string(),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(1.),
-                bottom: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "part.tile.count",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ZIndex(3),
             ChildOf(entity),
         ));

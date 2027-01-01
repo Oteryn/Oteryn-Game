@@ -1,5 +1,6 @@
 //! A local marker editor bound to the exact viewed minimap coordinate.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::shared::palette_color, gameplay_dialogs::popup::context_caption as caption,
 };
@@ -126,16 +127,16 @@ fn project(
             super::super::GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("minimap_marker"),
             GlobalZIndex(180),
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(35.),
-                top: percent(30.),
-                width: px(320.),
-                padding: px(12.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            sheet::styled(
+                "minimap.marker",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(35.),
+                    top: percent(30.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
         ))
         .id();
@@ -182,10 +183,7 @@ fn project(
             TextColor(source::TEXT_COLOR),
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
-            Node {
-                min_height: px(25.),
-                ..default()
-            },
+            sheet::styled("minimap.marker.text", Node::default()),
         ))
         .id();
     commands.entity(root).add_child(field);
@@ -235,13 +233,14 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
     let grid = commands
         .spawn((
             ChildOf(root),
-            Node {
-                display: Display::Grid,
-                grid_template_columns: RepeatedGridTrack::px(10, 26.),
-                row_gap: px(3.),
-                column_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "minimap.marker.icons",
+                Node {
+                    display: Display::Grid,
+                    grid_template_columns: RepeatedGridTrack::px(10, 26.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     for (id, icon) in Marker::ICONS.iter().enumerate() {
@@ -263,11 +262,7 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
         let preview = commands
             .spawn((
                 ChildOf(button),
-                Node {
-                    width: px(12.),
-                    height: px(12.),
-                    ..default()
-                },
+                sheet::styled("minimap.marker.icon", Node::default()),
                 Pickable::IGNORE,
             ))
             .id();

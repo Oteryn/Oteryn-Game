@@ -1,5 +1,6 @@
 //! Shortcuts shares the sidebar catalog, with changes staged until Apply or Ok.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::art, ui::toolbar::grid};
 use bevy::ui_widgets::{Activate, Button, ScrollArea};
 
@@ -125,13 +126,14 @@ pub fn build(
         section::label(commands, parent, skins, title);
         let selected = entries.iter().position(|entry| Some(entry.1) == selection);
         let group = commands
-            .spawn(Node {
-                width: percent(100.),
-                height: px(180.),
-                flex_shrink: 0.,
-                column_gap: px(5.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "options.shortcuts.columns",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(parent).add_child(group);
         let offset = selected.unwrap_or_default().saturating_sub(6) as f32 * 24.;
@@ -140,23 +142,26 @@ pub fn build(
                 source::frame(skins.inset.clone(), [1.; 4]),
                 ScrollArea,
                 ScrollPosition(Vec2::new(0., offset)),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    padding: UiRect::all(px(3.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "options.shortcuts.list",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_grow: 1.,
+                        height: percent(100.),
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let tools = commands
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "options.shortcuts.actions",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(group).add_children(&[list, tools]);
         if entries.is_empty() {

@@ -1,6 +1,7 @@
 //! Transient destination selection over the retained, ordered container-transfer owner.
 use super::*;
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption;
+use crate::bevy_shell::ui::sheet;
 use crate::play::feature_0602_managed_container_move::protocol::Status;
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
@@ -460,16 +461,17 @@ pub fn project(
                 modal: true,
             },
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(280.),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(px(10.), px(24.)),
-                row_gap: px(4.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "item_bulk.panel",
+                Node {
+                    width: px(280.),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(panel);

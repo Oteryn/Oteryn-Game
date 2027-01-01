@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::parts::{self, HoverText, Picture, Tile, clear_button};
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
@@ -49,21 +50,17 @@ pub fn build(
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(super::super::otui::STASH[0]),
-                height: px(super::super::otui::STASH[1]),
-                max_width: percent(95.),
-                max_height: percent(95.),
-                padding: UiRect {
-                    top: px(31.),
-                    left: px(16.),
-                    right: px(16.),
-                    bottom: px(16.),
+            sheet::styled(
+                "stash.panel",
+                Node {
+                    width: px(super::super::otui::STASH[0]),
+                    height: px(super::super::otui::STASH[1]),
+                    max_width: percent(95.),
+                    max_height: percent(95.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(root);
@@ -143,12 +140,7 @@ pub fn build(
                 TabIndex(0),
                 bevy::text::EditableTextFilter::new(|letter| letter.is_ascii_digit()),
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: px(150.),
-                    height: px(25.),
-                    padding: px(4.).all(),
-                    ..default()
-                },
+                sheet::styled("stash.quantity", Node::default()),
             ))
             .id();
         commands.entity(root).add_child(field);
@@ -175,30 +167,29 @@ pub fn build(
         let top = commands
             .spawn((
                 ChildOf(root),
-                Node {
-                    column_gap: px(5.),
-                    row_gap: px(5.),
-                    align_items: AlignItems::Center,
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "stash.top",
+                    Node {
+                        align_items: AlignItems::Center,
+                        flex_wrap: FlexWrap::Wrap,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let slot = commands
             .spawn((
                 ChildOf(top),
-                BackgroundColor(Color::srgb_u8(55, 55, 55)),
+                sheet::background("stash.search_box"),
                 recessed(),
-                Node {
-                    width: px(245.),
-                    height: px(20.),
-                    border: px(1.).all(),
-                    padding: px(2.).horizontal(),
-                    align_items: AlignItems::Center,
-                    column_gap: px(4.),
-                    ..default()
-                },
+                sheet::styled(
+                    "stash.search_box",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         label(commands, skins, slot, "Search");
@@ -257,30 +248,30 @@ pub fn build(
         let content = commands
             .spawn((
                 ChildOf(root),
-                Node {
-                    margin: UiRect::top(px(3.)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4.),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    ..default()
-                },
+                sheet::styled(
+                    "stash.content",
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let frame = commands
             .spawn((
                 ChildOf(content),
                 recessed(),
-                Node {
-                    border: px(1.).all(),
-                    padding: UiRect::left(px(2.)),
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb_u8(64, 64, 64)),
+                sheet::styled(
+                    "stash.list_frame",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        ..default()
+                    },
+                ),
+                sheet::background("stash.list_frame"),
             ))
             .id();
         // Twenty pictures of 34 pixels stand in a line, three pixels apart.
@@ -290,19 +281,17 @@ pub fn build(
                 ScrollArea,
                 super::read_on::List,
                 crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 0),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    min_height: px(0.),
-                    padding: UiRect::vertical(px(2.)),
-                    overflow: Overflow::scroll_y(),
-                    flex_wrap: FlexWrap::Wrap,
-                    align_content: AlignContent::FlexStart,
-                    column_gap: px(3.),
-                    row_gap: px(3.),
-                    ..default()
-                },
+                sheet::styled(
+                    "stash.list",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        overflow: Overflow::scroll_y(),
+                        flex_wrap: FlexWrap::Wrap,
+                        align_content: AlignContent::FlexStart,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         parts::scrollbar(commands, frame, list);
@@ -326,13 +315,14 @@ pub fn build(
                 .spawn((
                     ScrollArea,
                     crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 1),
-                    Node {
-                        max_height: px(90.),
-                        overflow: Overflow::scroll_y(),
-                        column_gap: px(5.),
-                        flex_wrap: FlexWrap::Wrap,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "stash.footer_list",
+                        Node {
+                            overflow: Overflow::scroll_y(),
+                            flex_wrap: FlexWrap::Wrap,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands.entity(content).add_child(carried);
@@ -402,15 +392,15 @@ pub fn build(
         status_parent = content;
         commands.spawn((
             ChildOf(root),
-            BackgroundColor(Color::srgb_u8(32, 32, 32)),
-            Node {
-                height: px(2.),
-                border: UiRect::bottom(px(1.)),
-                margin: UiRect::vertical(px(5.)),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(112, 112, 112)),
+            sheet::background("stash.separator"),
+            sheet::styled(
+                "stash.separator",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::border_color("stash.separator"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ));
         let footer = line(commands, root);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_session::ItemHandle;
 use std::{collections::BTreeMap, num::NonZeroU32};
 
@@ -96,13 +97,14 @@ pub(super) fn header(
     let heading = commands
         .spawn((
             ChildOf(parent),
-            Node {
-                width: percent(100.),
-                height: px(16.),
-                flex_shrink: 0.,
-                padding: UiRect::left(px(75.)),
-                ..default()
-            },
+            sheet::styled(
+                "quick_loot.heading",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     for title in ["Loot", "Obtain"] {
@@ -110,10 +112,7 @@ pub(super) fn header(
             .spawn((
                 ChildOf(heading),
                 source::text(label_for(title), source::font(skins.font.clone(), false)),
-                Node {
-                    width: px(82.),
-                    ..default()
-                },
+                sheet::styled("quick_loot.heading.text", Node::default()),
             ))
             .try_insert(TextLayout::justify(Justify::Center));
     }
@@ -156,13 +155,15 @@ pub(super) fn render(
         let line = commands
             .spawn((
                 ChildOf(parent),
-                Node {
-                    width: percent(100.),
-                    min_height: px(36.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "quick_loot.target",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if index % 2 == 0 {
                     Color::srgb_u8(72, 72, 72)
                 } else {
@@ -173,12 +174,7 @@ pub(super) fn render(
         let name = commands
             .spawn((
                 ChildOf(line),
-                Node {
-                    width: px(75.),
-                    min_width: px(0.),
-                    padding: px(2.).horizontal(),
-                    ..default()
-                },
+                sheet::styled("quick_loot.target.name", Node::default()),
             ))
             .id();
         text(commands, skins, name, label);
@@ -191,13 +187,14 @@ pub(super) fn render(
             let slot = commands
                 .spawn((
                     ChildOf(line),
-                    Node {
-                        width: px(82.),
-                        min_width: px(0.),
-                        align_items: AlignItems::Center,
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "quick_loot.target.place",
+                        Node {
+                            align_items: AlignItems::Center,
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             text(

@@ -50,6 +50,24 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Edit window sizes, spacing and colours while the client runs
+
+Two checked-in files below `crates/client-kit/src/bevy_shell/ui/` hold the numbers. Both are compiled into every build. A client built with `--features live-ui` also reads them again within a moment after you save, with no restart.
+
+| File | Holds |
+| --- | --- |
+| `window_layout/window_sizes.json` | the default and the smallest size of every window, by window id |
+| `toolbar/widget_defaults.json` | the look of a part by its node name: `left`, `top`, `right`, `bottom`, `width`, `height`, `min_*`, `max_*`, `padding`, `margin`, `border` (sides in the order top, right, bottom, left), `row_gap`, `column_gap`, `font_size`, `text_rgb`, `background`, `border_color` |
+
+1. Build once: `cargo build --release -p oteryn-client --features live-ui --bin oteryn-client`.
+2. Set `OTERYN_ASSET_DIR` to your checkout if the client runs on another machine or from another folder than the one that built it. Leave `OTERYN_LIVE_SIDEBAR` unset: with it the client reads `widget-styles.json` next to that sidebar instead of `widget_defaults.json`.
+3. Start the client (or the preview), open the window, edit the file and save. F10 and `live_nodes.py list` show node names. A part without a rule takes one as soon as its name has an entry; a part without a name needs one in Rust.
+4. Commit the changed JSON. It is the source, so nothing has to be copied back.
+
+A file with a mistake (syntax, an unknown field, a value out of range) changes nothing: the client keeps the last valid one and logs the reason. Removing a rule from the file gives the compiled look back. A window follows `window_sizes.json` while it has the default size; a size the player chose stays and only grows to a larger minimum ("Reset window layout" gives the default back).
+
+Still compiled: behaviour, percentages and flexible sizes, two-tone edges, the values from `sidebar.otui` and every field that the running game changes itself, such as a tracker's height. Do not add a rule for such a field: the next change by the game replaces it. A test compares the names in Rust with the file, so a renamed part fails there.
+
 ## Read and change nodes of the running client
 
 A developer build with the `dev-tools` feature answers Bevy Remote Protocol requests about its interface when it starts with OTERYN_DEV_REMOTE=1. It listens on 127.0.0.1 port 15702 only. It works in the preview and on the game screen of a signed-in client. It refuses everything on the login and character screens. Never put the feature into a build for players.

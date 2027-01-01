@@ -1,5 +1,6 @@
 //! Game screen region layout spawned at play start.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 pub fn setup(
     mut commands: Commands,
@@ -102,17 +103,20 @@ pub fn setup(
         commands
             .spawn((
                 hud_panes::Column,
-                Node {
-                    width: px(SIDEBAR_WIDTH),
-                    min_width: px(SIDEBAR_WIDTH),
-                    max_width: px(SIDEBAR_WIDTH),
-                    height: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    display: if shown { Display::Flex } else { Display::None },
-                    ..default()
-                },
-                BackgroundColor(Color::srgb_u8(67, 67, 66)),
+                sheet::styled(
+                    "sidebar",
+                    Node {
+                        width: px(SIDEBAR_WIDTH),
+                        min_width: px(SIDEBAR_WIDTH),
+                        max_width: px(SIDEBAR_WIDTH),
+                        height: percent(100.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        display: if shown { Display::Flex } else { Display::None },
+                        ..default()
+                    },
+                ),
+                sheet::background("sidebar"),
             ))
             .id()
     };
@@ -121,14 +125,17 @@ pub fn setup(
     let right = column(&mut commands, true);
     // The fixed upper part of the right sidebar: minimap, status, inventory, control buttons.
     let panel = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::axes(px(PANEL_MARGIN[0] / 3.), px(PANEL_MARGIN[1] / 2.)),
-            row_gap: px(PANEL_MARGIN[1] / 2.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "sidebar.panel",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::axes(px(PANEL_MARGIN[0] / 3.), px(PANEL_MARGIN[1] / 2.)),
+                row_gap: px(PANEL_MARGIN[1] / 2.),
+                ..default()
+            },
+        ))
         .id();
     let widget_pane = |commands: &mut Commands| {
         let pane = commands
@@ -172,13 +179,15 @@ pub fn setup(
     let toolbar = commands
         .spawn((
             ToolbarRegion,
-            Node {
-                width: percent(100.),
-                min_height: px(24.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "sidebar.toolbar",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     super::super::ui::toolbar::grid::spawn(&mut commands, &skins, toolbar);

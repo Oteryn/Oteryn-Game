@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use oteryn_client_ui::quest_log::QuestLine;
 
@@ -219,30 +220,29 @@ fn project(
             "images/skin/classic/icon-questtracker-widget.png",
         );
         let actions = commands
-            .spawn(Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(2.),
-                row_gap: px(2.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "quest_tracker.actions",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ))
             .id();
         let body = commands
             .spawn((
                 bevy::ui_widgets::ScrollArea,
-                BackgroundColor(Color::srgb_u8(54, 54, 54)),
-                Node {
-                    width: percent(100.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(2.),
-                    padding: px(2.).all(),
-                    max_height: px(200.),
-                    height: px(75.),
-                    ..default()
-                },
+                sheet::background("quest_tracker.body"),
+                sheet::styled(
+                    "quest_tracker.body",
+                    Node {
+                        width: percent(100.),
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(root).add_children(&[actions, body]);
