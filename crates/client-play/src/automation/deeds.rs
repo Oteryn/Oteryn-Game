@@ -69,6 +69,13 @@ impl Using {
         }
     }
 
+    /// The kind that the item with this Tibia number belongs to.
+    pub fn of(number: u16) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|using| using.items().contains(&number))
+    }
+
     /// The first carried item of the kind; `carried` has the Tibia number of every item.
     pub fn pick(self, carried: &[(u16, ItemEntry)]) -> Option<ItemEntry> {
         carried
@@ -239,6 +246,8 @@ mod tests {
         assert_eq!(Using::Potion.pick(&before), Some(before[1].1));
         assert_eq!(Using::Torch.pick(&before), Some(before[2].1));
         assert_eq!(Using::Food.pick(&before), None);
+        assert_eq!(Using::of(266), Some(Using::Potion));
+        assert_eq!(Using::of(3031), None);
         for using in [Using::Potion, Using::Torch] {
             let left = (using.amount(&before), using.amount(&after));
             assert!(using.worked(left.0, left.1), "{using:?} {left:?}");

@@ -11,7 +11,7 @@ enum Place {
 }
 
 impl HostOwner {
-    pub(in crate::bevy_shell) fn request_world_context(&mut self, tile: TileCoord) {
+    pub fn request_world_context(&mut self, tile: TileCoord) {
         self.open_context(Place::Tile(tile));
     }
 

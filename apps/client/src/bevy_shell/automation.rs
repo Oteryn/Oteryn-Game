@@ -442,6 +442,7 @@ struct Controls<'w, 's> {
     directory: Option<Res<'w, PickerState>>,
     guard: ModalGuard<'w, 's>,
     screen: survey::Screen<'w, 's>,
+    sights: survey::Sights<'w, 's>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
     keys: MessageWriter<'w, KeyboardInput>,
 }
@@ -576,7 +577,7 @@ fn drive(
             .survey
             .take()
             .unwrap_or_else(|| survey::Survey::new(&controls));
-        survey.advance(Instant::now(), &owner, &mut controls, &mut commands);
+        survey.advance(Instant::now(), &mut owner, &mut controls, &mut commands);
         runner.survey = Some(survey);
     }
     let status = match runner.advance(&targets, failure, &mut owner, &mut commands) {

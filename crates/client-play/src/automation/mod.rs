@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 pub mod deeds;
 mod driver;
 #[cfg(any(test, feature = "test-support", bevy_shell))]
+pub mod probe;
+#[cfg(any(test, feature = "test-support", bevy_shell))]
+pub mod rules;
+#[cfg(any(test, feature = "test-support", bevy_shell))]
 pub mod survey;
 #[cfg(any(test, feature = "test-support"))]
 mod tests;

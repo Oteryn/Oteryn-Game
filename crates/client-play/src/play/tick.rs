@@ -27,6 +27,26 @@ impl PlayView {
         }
     }
 
+    /// How many effects and spoken spells came since `since` on one of `tiles`, for the survey.
+    #[cfg(bevy_shell)]
+    pub fn effects_since(
+        &self,
+        since: std::time::Instant,
+        tiles: &[oteryn_session::ActorPosition],
+    ) -> usize {
+        use oteryn_session::PresentationEventKind::{MagicEffect, SpellWords};
+        self.visuals
+            .iter()
+            .filter(|cue| cue.received >= since)
+            .filter(|cue| match cue.kind {
+                MagicEffect { position, .. } | SpellWords { position, .. } => {
+                    tiles.contains(&position)
+                }
+                _ => false,
+            })
+            .count()
+    }
+
     #[cfg(bevy_shell)]
     pub const fn step_receipt(&self) -> Option<super::StepReceipt> {
         self.last_step
