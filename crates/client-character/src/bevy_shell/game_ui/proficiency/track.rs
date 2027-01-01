@@ -137,7 +137,7 @@ fn project(
                         ..default()
                     },
                 ),
-                BackgroundColor(Color::srgb(0.2, 0.6, 0.3)),
+                sheet::background("Progress to next weapon level"),
                 crate::bevy_shell::local_art::skin::Dress::Progress,
                 bevy::picking::Pickable::IGNORE,
             ))

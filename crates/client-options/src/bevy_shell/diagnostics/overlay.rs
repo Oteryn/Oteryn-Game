@@ -49,7 +49,7 @@ pub fn content(commands: &mut Commands) -> Entity {
             OverlayBody,
             Text::new(""),
             TextFont::from_font_size(11.),
-            TextColor(Color::srgb(0.85, 0.95, 0.85)),
+            sheet::text_color("diagnostics.text"),
             sheet::styled("diagnostics.text", Node::default()),
             Pickable::IGNORE,
         ))
@@ -68,7 +68,7 @@ pub(super) fn setup(mut commands: Commands) {
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgba(0.02, 0.02, 0.02, 0.82)),
+            sheet::background("diagnostics.overlay"),
             GlobalZIndex(400),
             Pickable::IGNORE,
         ))

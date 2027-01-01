@@ -24,7 +24,7 @@ pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, ite
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
+            sheet::background("inventory.tooltip"),
             GlobalZIndex(100),
         ))
         .try_insert(TextLayout::default());

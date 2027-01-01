@@ -413,7 +413,7 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                 modal: true,
             },
             sheet::named("feature_form.overlay"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
+            sheet::background("feature_form.overlay"),
         ))
         .id();
     let panel = commands
@@ -569,7 +569,7 @@ fn build(
                 TextLayout::default(),
                 TextCursorStyle::default(),
                 sheet::named("feature_form.field"),
-                BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+                sheet::background("feature_form.field"),
             ))
             .id();
         commands.entity(content).add_child(field);

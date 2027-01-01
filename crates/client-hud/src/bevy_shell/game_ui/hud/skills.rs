@@ -362,7 +362,7 @@ pub fn progress(commands: &mut Commands) -> (Entity, Entity) {
     let fill = commands
         .spawn((
             sheet::named("skills.progress.fill"),
-            BackgroundColor(Color::WHITE),
+            sheet::background("skills.progress.fill"),
             crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
         ))

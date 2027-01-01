@@ -156,7 +156,7 @@ fn project(
             let entity = commands
                 .spawn((
                     Window { index, generation },
-                    BackgroundColor(Color::srgb_u8(65, 65, 65)),
+                    sheet::background("quest_tracker.window"),
                     chrome::panel(&skins),
                     sheet::layout(
                         "quest_tracker.window",

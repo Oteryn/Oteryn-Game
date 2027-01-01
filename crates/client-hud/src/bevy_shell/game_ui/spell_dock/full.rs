@@ -398,7 +398,7 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
         .id();
     let frame = c
         .spawn((
-            BackgroundColor(Color::srgb_u8(66, 66, 66)),
+            sheet::background("spells.full"),
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(s.frame.clone(), [4., 17., 4., 4.]),
             sheet::named("spells.full"),
@@ -512,7 +512,7 @@ fn render(
                 },
             );
             c.entity(v).try_insert((
-                TextColor(Color::WHITE),
+                sheet::text_color("spells.full.value"),
                 TextLayout::default(),
                 sheet::named("spells.full.value"),
             ));

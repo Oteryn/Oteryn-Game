@@ -299,7 +299,7 @@ fn spawn(
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgb(0.12, 0.12, 0.12)),
+            sheet::background("cooldown.cell"),
             Hovered::default(),
             Hint::default(),
         ))

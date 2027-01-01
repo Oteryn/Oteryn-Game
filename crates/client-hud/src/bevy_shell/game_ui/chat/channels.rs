@@ -69,7 +69,7 @@ pub fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.35)),
+            sheet::background("channels.overlay"),
         ))
         .id();
     let [width, height] = super::super::otui::CHANNELS;

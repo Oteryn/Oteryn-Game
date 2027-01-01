@@ -36,7 +36,7 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
             bevy::input_focus::tab_navigation::TabIndex(0),
             Name::new("minimap.transfer-path"),
             sheet::styled_as("options.field", Node::default()),
-            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+            sheet::background("options.field"),
         ))
         .id();
     commands.entity(parent).add_children(&[label, field]);

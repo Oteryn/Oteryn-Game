@@ -385,7 +385,7 @@ pub fn spawn(commands: &mut Commands, target: Entity, id: &'static str) -> Entit
                 gesture: None,
             },
             sheet::named("Resize console"),
-            BackgroundColor(Color::srgb(0.32, 0.32, 0.32)),
+            sheet::background("Resize console"),
         ))
         .observe(start)
         .observe(drag)

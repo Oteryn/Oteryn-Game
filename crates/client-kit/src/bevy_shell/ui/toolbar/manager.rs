@@ -180,7 +180,7 @@ pub fn project_manager(
                 modal: true,
             },
             sheet::named("manage_shortcuts.overlay"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
+            sheet::background("manage_shortcuts.overlay"),
         ))
         .id();
     let built = window_tree::build(&mut commands, &skins, tree);

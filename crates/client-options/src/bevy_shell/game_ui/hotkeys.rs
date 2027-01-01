@@ -192,7 +192,7 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 bevy::text::TextCursorStyle::default(),
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 sheet::named("hotkeys.field"),
-                BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+                sheet::background("hotkeys.field"),
             ))
             .id();
         commands.entity(root).add_child(field);
@@ -239,7 +239,7 @@ fn button(
             Button,
             control,
             sheet::styled("hotkeys.button", Node::default()),
-            BackgroundColor(Color::srgb(0.22, 0.22, 0.22)),
+            sheet::background("hotkeys.button"),
             bevy::input_focus::tab_navigation::TabIndex(0),
         ))
         .observe(activate)

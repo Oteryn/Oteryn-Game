@@ -152,7 +152,7 @@ fn project(
                 modal: true,
             },
             sheet::named("rule_violation.overlay"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
+            sheet::background("rule_violation.overlay"),
         ))
         .id();
     let window = commands

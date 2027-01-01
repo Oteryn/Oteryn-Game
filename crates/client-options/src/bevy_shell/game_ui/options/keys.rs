@@ -79,7 +79,7 @@ pub fn build(
     let shown = commands
         .spawn((
             sheet::named("hotkeys.binding.chord"),
-            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+            sheet::background("hotkeys.binding.chord"),
             ChildOf(row),
         ))
         .id();

@@ -175,8 +175,8 @@ pub fn setup(
             HistoryScroll,
             ScrollArea,
             ScrollPosition::default(),
-            BackgroundColor(LOG),
-            BorderColor::all(LOG_LINE),
+            sheet::background("chat.log"),
+            sheet::border_color("chat.log"),
             Dress::Stone,
             sheet::styled(
                 "chat.log",
@@ -279,7 +279,7 @@ pub fn setup(
     let frame = commands
         .spawn((
             InputArea,
-            BackgroundColor(INPUT_GROUND),
+            sheet::background("chat.input_area"),
             BorderColor {
                 top: INPUT_SHADE,
                 left: INPUT_SHADE,
@@ -347,7 +347,7 @@ pub fn setup(
             ScrollArea,
             ScrollPosition::default(),
             Dress::Stone,
-            BorderColor::all(LOG_LINE),
+            sheet::border_color("hud.chat_mirror"),
             sheet::styled(
                 "hud.chat_mirror",
                 Node {
@@ -357,7 +357,7 @@ pub fn setup(
                     ..default()
                 },
             ),
-            BackgroundColor(LOG),
+            sheet::background("hud.chat_mirror"),
         ))
         .id();
     let mirror_text = commands

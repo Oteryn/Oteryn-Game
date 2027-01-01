@@ -36,7 +36,7 @@ pub fn setup(
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
+            sheet::background("options.dialog"),
         ))
         .id();
     // OptionsMenuDialog.qml: width685, pagepreferredheight470, leftcontent115+2*(2+5).
@@ -140,7 +140,7 @@ pub fn setup(
     let line = commands
         .spawn((
             sheet::named("options.footer.line"),
-            BackgroundColor(Color::srgb(0.13, 0.13, 0.13)),
+            sheet::background("options.footer.line"),
             crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
         .id();

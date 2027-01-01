@@ -32,7 +32,7 @@ pub(super) fn tint(
         commands.spawn((
             Veil,
             sheet::named("inventory.slot.blessing"),
-            BackgroundColor(YELLOW),
+            sheet::background("inventory.slot.blessing"),
             Pickable::IGNORE,
             ChildOf(cell),
         ));

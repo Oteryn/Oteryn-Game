@@ -104,7 +104,7 @@ pub fn setup(mut commands: Commands) {
                 ..default()
             },
         ),
-        BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
+        sheet::background("feature_dialog.overlay"),
     ));
 }
 pub fn project(

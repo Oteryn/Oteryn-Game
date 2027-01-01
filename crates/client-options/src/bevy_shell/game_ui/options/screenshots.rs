@@ -30,7 +30,7 @@ pub fn build(
             bevy::input_focus::tab_navigation::TabIndex(0),
             Name::new("screenshots.folder"),
             sheet::styled_as("options.field", Node::default()),
-            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+            sheet::background("options.field"),
         ))
         .id();
     let button = commands

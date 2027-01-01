@@ -157,7 +157,7 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
             },
             GlobalZIndex(910),
             sheet::named("diagnostics.console"),
-            BackgroundColor(Color::srgba(0.02, 0.02, 0.03, 0.32)),
+            sheet::background("diagnostics.console"),
         ))
         .id();
     let panel = commands
@@ -197,7 +197,7 @@ fn build(commands: &mut Commands, skins: &Skins, names: &[String], large: bool) 
         .spawn((
             ReportScroll,
             ScrollArea,
-            BackgroundColor(Color::srgba(0.075, 0.08, 0.10, 0.93)),
+            sheet::background("diagnostics.scroll"),
             sheet::named("diagnostics.scroll"),
         ))
         .id();

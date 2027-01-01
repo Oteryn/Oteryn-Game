@@ -444,7 +444,7 @@ pub fn setup(
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
+            sheet::background("shell.dialog.overlay"),
         ))
         .id();
     let panel = commands

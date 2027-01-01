@@ -29,7 +29,7 @@ pub fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgba(0.07, 0.07, 0.07, 0.94)),
+            sheet::background("death_report"),
         ))
         .id();
     let font = source::font(skins.font.clone(), false);

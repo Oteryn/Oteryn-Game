@@ -236,7 +236,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
             PopupScrim,
             GlobalZIndex(260),
             sheet::named("popup.scrim"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.01)),
+            sheet::background("popup.scrim"),
         ))
         .id();
     let root = commands
@@ -257,7 +257,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::background("popup.menu"),
         ))
         .id();
     let mut entries = Vec::new();

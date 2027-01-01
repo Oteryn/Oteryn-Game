@@ -172,7 +172,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
+            sheet::background("forge.status"),
             ZIndex(1),
             ChildOf(panel),
         ))

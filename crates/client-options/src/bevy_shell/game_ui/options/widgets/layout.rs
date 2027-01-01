@@ -62,7 +62,7 @@ impl PageView<'_, '_, '_> {
             .commands
             .spawn((
                 sheet::named("options.section.title"),
-                BackgroundColor(Color::srgba(0., 0., 0., 0.22)),
+                sheet::background("options.section.title"),
                 ChildOf(section),
             ))
             .id();

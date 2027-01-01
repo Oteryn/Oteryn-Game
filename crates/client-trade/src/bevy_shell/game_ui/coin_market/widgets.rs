@@ -12,7 +12,7 @@ pub(super) fn shell(commands: &mut Commands, skin: &Skins) -> (Entity, Entity) {
             GameModal,
             GlobalZIndex(160),
             sheet::named("coin_market.overlay"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
+            sheet::background("coin_market.overlay"),
         ))
         .id();
     let frame = commands

@@ -288,7 +288,7 @@ pub(super) fn choice(
         .spawn((
             ChoicePopup(field.id),
             source::frame(skins.inset.clone(), [1.; 4]),
-            BackgroundColor(Color::srgb(0.18, 0.18, 0.18)),
+            sheet::background("options.row.choices"),
             sheet::styled(
                 "options.row.choices",
                 Node {

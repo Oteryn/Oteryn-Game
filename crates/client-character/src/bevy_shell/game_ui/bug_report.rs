@@ -281,7 +281,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             crate::bevy_shell::ui::window_layout::WindowLayer("bug_report"),
             GlobalZIndex(160),
             sheet::named("bug_report.overlay"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
+            sheet::background("bug_report.overlay"),
         ))
         .id();
     let panel = commands

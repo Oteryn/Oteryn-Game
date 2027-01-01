@@ -152,7 +152,7 @@ pub fn project(
                 right: Color::srgb_u8(106, 106, 106),
                 bottom: Color::srgb_u8(106, 106, 106),
             },
-            BackgroundColor(Color::BLACK),
+            sheet::background("Minimap viewport"),
         ))
         .id();
     // The rendered map keeps its full size, so clicks and drags map 1:1 to camera pixels; the
@@ -201,7 +201,7 @@ pub fn project(
             UnderMouse,
             source::text("", source::font(skins.font.clone(), true)),
             sheet::named("Minimap clock"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.7)),
+            sheet::background("Minimap clock"),
         ))
         .id();
     commands.entity(viewport).add_child(clock);
@@ -482,14 +482,14 @@ fn navigation_controls(
                     ..default()
                 },
             ),
-            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+            sheet::background("minimap.layer"),
         ))
         .id();
     let knob = commands
         .spawn((
             LayerKnob([0., (TRACK - 5.) / 15.]),
             sheet::named("minimap.layer.knob"),
-            BackgroundColor(Color::srgb(0.75, 0.75, 0.75)),
+            sheet::background("minimap.layer.knob"),
         ))
         .id();
     commands.entity(layer).add_child(knob);

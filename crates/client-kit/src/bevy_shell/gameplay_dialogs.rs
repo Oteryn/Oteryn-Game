@@ -631,7 +631,7 @@ fn setup(
                 ..default()
             },
         ),
-        BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
+        sheet::background("gameplay_dialog.overlay"),
     ));
 }
 /// OTClient closes an open popup menu when the window is resized.

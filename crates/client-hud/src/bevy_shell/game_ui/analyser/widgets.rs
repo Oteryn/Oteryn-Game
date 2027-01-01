@@ -596,7 +596,7 @@ pub(super) fn build(
                             ..default()
                         },
                     ),
-                    BackgroundColor(Color::srgb(0.05, 0.05, 0.05)),
+                    sheet::background("analyser.field"),
                 ))
                 .id();
             commands.entity(group).add_children(&[label, field]);

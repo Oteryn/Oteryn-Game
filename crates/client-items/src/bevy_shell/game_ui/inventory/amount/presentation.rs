@@ -153,7 +153,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             GameModal,
             GlobalZIndex(150),
             sheet::named("item_amount.overlay"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.3)),
+            sheet::background("item_amount.overlay"),
         ))
         .id();
     let panel = commands

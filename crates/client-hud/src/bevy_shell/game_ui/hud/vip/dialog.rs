@@ -8,7 +8,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             crate::bevy_shell::ui::window_layout::WindowLayer("vip_dialog"),
             GlobalZIndex(100),
             sheet::named("vip.dialog"),
-            BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
+            sheet::background("vip.dialog"),
         ))
         .id();
     let add = draft.contact.is_none() && !matches!(draft.group, Some(groups::Draft::Rename(_)));

@@ -51,7 +51,7 @@ pub(super) fn build(
             let separator = commands
                 .spawn((
                     sheet::styled("trade.separator", Node::default()),
-                    BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+                    sheet::background("trade.separator"),
                 ))
                 .id();
             commands.entity(grids).add_child(separator);

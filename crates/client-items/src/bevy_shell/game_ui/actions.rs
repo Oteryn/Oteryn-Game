@@ -316,7 +316,7 @@ pub fn setup(
                             ..default()
                         },
                     ),
-                    BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
+                    sheet::background("action_bar.unusable"),
                 ))
                 .id();
             docks::veil(&mut commands, grey, pictures.veil.as_ref());

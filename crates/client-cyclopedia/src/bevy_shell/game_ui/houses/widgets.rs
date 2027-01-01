@@ -228,7 +228,7 @@ pub(super) fn build(
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             sheet::named("cyclopedia.houses.map"),
-            BackgroundColor(Color::BLACK),
+            sheet::background("cyclopedia.houses.map"),
             ChildOf(left),
         ))
         .id();
