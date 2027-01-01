@@ -105,8 +105,12 @@ fn reward_refresh_shows_catalogue_name_and_death_id() -> TestResult {
         report(&mut app)?
             .contains("Catalogue Champion | 2 items | death 07070707070770078007070707070707")
     );
+    let settled = report(&mut app)?;
     click_caption(&mut app, "Refresh rewards")?;
     assert!(boss_command(&mut app, 340)?.payload.is_empty());
+    app.update();
+    // The open question neither adds nor takes a line.
+    assert_eq!(report(&mut app)?, settled);
     outbox.bevy_bosstiary_result(&oteryn_session::GatedCommandResult {
         command_id: 5,
         server_sequence: 5,

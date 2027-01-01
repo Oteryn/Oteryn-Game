@@ -493,3 +493,26 @@ fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
     }).map_err(|error| format!("{error}"))?;
     Ok(())
 }
+
+#[test]
+fn a_refresh_adds_no_line_below_the_vip_list() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    let message = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<&Text, With<Message>>()
+            .iter(app.world())
+            .map(|text| text.0.clone())
+            .collect::<Vec<_>>()
+    };
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
+    app.update();
+    let before = message(&mut app);
+    assert!(before.iter().all(String::is_empty), "{before:?}");
+    click(&mut app, |action| matches!(action, Action::Refresh))?;
+    assert!(request(&mut commands).is_ok());
+    app.update();
+    let play = app.world().non_send::<HostOwner>().play.as_ref();
+    assert!(play.ok_or("play")?.link.vip_panel().pending);
+    assert_eq!(message(&mut app), before);
+    Ok(())
+}
