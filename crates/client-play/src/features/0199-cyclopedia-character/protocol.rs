@@ -203,6 +203,7 @@ impl Outbox {
             mailbox.scope_session.is_some() && mailbox.cyclopedia_character.blessings.open;
         let panel = &mut mailbox.cyclopedia_character;
         panel.selected = selected;
+        panel.protection = Default::default();
         panel.blessings = Default::default();
         panel.blessings.open = blessings_open;
         panel.gallery = Default::default();

@@ -139,7 +139,9 @@ impl ExchangeProjection for StashExchange {
         mailbox.stash.pending = true;
         if self.committed.is_none() {
             mailbox.stash_receipt_feedback = None;
-            mailbox.stash.feedback = None;
+            if mailbox.stash.asks != oteryn_client_ui::stash::Asks::More {
+                mailbox.stash.feedback = None;
+            }
         }
         if let Some(previous) = self.previous_order.take() {
             mailbox.stash_previous_order = Some(previous);
@@ -167,7 +169,7 @@ impl ExchangeProjection for StashExchange {
             }
             mailbox.stash.container_stowed = None;
             mailbox.restore_stash_order();
-            mailbox.stash.feedback = Some("Stash request refused. Try again.".into());
+            mailbox.stash.feedback = Some(tr!("Stash request refused. Try again.").into());
             return ExchangeReduction::Applied;
         };
         let reduction = match self.stage {
@@ -197,6 +199,11 @@ impl ExchangeProjection for StashExchange {
         outcome: ExchangeOutcome,
         _: bool,
     ) {
+        let continued = self.following
+            && matches!(
+                outcome,
+                ExchangeOutcome::Applied | ExchangeOutcome::Terminal(_)
+            );
         match outcome {
             ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_) => return,
             ExchangeOutcome::Released(reason) => {
@@ -206,7 +213,7 @@ impl ExchangeProjection for StashExchange {
                     Release::QueueClosed => Some(tr!("The session has ended")),
                     Release::Unavailable => Some(tr!("Unavailable in this session")),
                     Release::Uncertain => {
-                        Some("Stash outcome is unknown. Refresh before retrying.")
+                        Some(tr!("Stash outcome is unknown. Refresh before retrying."))
                     }
                     _ => None,
                 };
@@ -220,6 +227,9 @@ impl ExchangeProjection for StashExchange {
             _ => {}
         }
         mailbox.stash.pending = false;
+        if !continued {
+            mailbox.stash.end_request();
+        }
         // An item menu stows without the stash window, so its answer is said on screen.
         if self.intent.action.stow_handle().is_some()
             && !mailbox.stash.open

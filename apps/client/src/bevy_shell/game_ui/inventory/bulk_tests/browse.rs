@@ -102,6 +102,37 @@ fn browse_pagination_uses_server_indexes_and_rejects_stale_page_buttons() -> Res
 }
 
 #[test]
+fn a_page_row_speaks_the_language_and_shows_only_the_arrows_that_lead_somewhere() -> Result {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        let (mut app, _commands, outbox) = app()?;
+        let mut page_views = views()?;
+        page_views.views.truncate(1);
+        let view = &mut page_views.views[0];
+        view.capacity = 30;
+        view.browse = Some(oteryn_session::browse_field::BrowseFieldPage {
+            position: oteryn_session::item_view::WorldTilePosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            index: 0,
+            total: 61,
+        });
+        replace_views(&outbox, page_views);
+        app.update();
+        assert!(has_text(&mut app, "Przeglądaj pole"));
+        assert!(has_text(&mut app, "Strona 1 z 3"));
+        assert!(has_text(&mut app, ">"));
+        assert!(
+            !has_text(&mut app, "<"),
+            "the first page has nothing before"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn browse_field_close_removes_window_and_previous_status() -> Result {
     use oteryn_session::{
         AppliedDelta, CommandStatus, GatedCommandResult, SessionEvent,

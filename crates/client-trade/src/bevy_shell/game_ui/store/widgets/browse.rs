@@ -479,7 +479,7 @@ pub(super) fn products(
     root: Entity,
     key: Key,
     panel: &StorePanel,
-    fields: &[String; 5],
+    fields: &[String; FIELDS],
 ) {
     let ready = free(panel);
     let order = usize::from(panel.browser.sort).min(SORTS.len() - 1);
@@ -651,7 +651,7 @@ fn details(
     root: Entity,
     key: Key,
     panel: &StorePanel,
-    fields: &[String; 5],
+    fields: &[String; FIELDS],
     groups: &[offers::Group],
 ) {
     let Some(offer) = panel
@@ -748,7 +748,7 @@ fn amount(
     parent: Entity,
     (key, kind): (Key, Kind),
     panel: &StorePanel,
-    fields: &[String; 5],
+    fields: &[String; FIELDS],
     offer: &StoreOffer,
     several: bool,
 ) {
@@ -789,7 +789,7 @@ fn extras(
     root: Entity,
     key: Key,
     panel: &StorePanel,
-    fields: &[String; 5],
+    fields: &[String; FIELDS],
     offer: &StoreOffer,
 ) {
     let ready = free(panel);

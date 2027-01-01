@@ -8,6 +8,8 @@ pub struct Protection {
     pub open: bool,
     pub awaiting: bool,
     pub forecast: Option<Forecast>,
+    /// The level and the time of the last question about the Adventurer's Blessing.
+    pub asked: Option<(u32, std::time::Instant)>,
 }
 pub(super) fn request(p: &mut CyclopediaCharacterPanel) -> Option<FeatureCommand> {
     if p.target.is_some() {

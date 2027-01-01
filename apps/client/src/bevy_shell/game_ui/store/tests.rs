@@ -17,6 +17,7 @@ mod batch16_clicks;
 #[path = "batch29_tokens.rs"]
 mod batch29_tokens;
 mod batch32_history;
+mod batch40_history_filter;
 #[path = "batch7_purchase.rs"]
 mod batch7_purchase;
 #[path = "entry_tests.rs"]

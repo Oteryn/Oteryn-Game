@@ -39,7 +39,7 @@ fn edit(app: &mut App, index: usize, value: &str) {
     }
 }
 
-fn fields(app: &App) -> [String; 5] {
+fn fields(app: &App) -> [String; FIELDS] {
     app.world().resource::<State>().fields.clone()
 }
 

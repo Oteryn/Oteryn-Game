@@ -2,7 +2,7 @@
 use super::*;
 
 #[tokio::test]
-async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Error> {
+async fn reversed_mutation_rediscovers_the_grown_end() -> Result<(), Error> {
     let (link, mut incoming, outbox) = play_channel();
     let item = oteryn_session::ItemEntry {
         handle: 1u64.try_into()?,
@@ -15,7 +15,6 @@ async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Err
         let mut m = crate::play::mailbox::lock(&outbox.0);
         m.stash.selected = true;
         m.stash.reverse = true;
-        m.stash.page = 1;
         m.stash.last_server_page = Some(3);
         m.stash.carried = vec![item];
     }
@@ -29,8 +28,8 @@ async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Err
     let response = dispatch_registered_stash(&mut incoming, &outbox, &mut peer).await?;
     assert_eq!(response.reply.transaction, Some([8; 16]));
     assert_eq!(link.stash_panel().last_server_page, Some(4));
-    assert_eq!(response.reply.page, 1);
-    assert_eq!(response.reply.rows[0].handle, [4; 16]);
+    assert_eq!(response.reply.page, 0);
+    assert_eq!(response.reply.rows[0].handle, [5; 16]);
     Ok(())
 }
 

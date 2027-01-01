@@ -623,6 +623,10 @@ pub(super) fn container(
     );
     commands.entity(close).observe(super::super::activate);
     let row = part_row(commands, pages);
+    commands.entity(row).entry::<Node>().and_modify(|mut node| {
+        node.width = percent(100.);
+        node.justify_content = JustifyContent::Center;
+    });
     if let Some(page) = page {
         page_controls(
             commands,
@@ -676,7 +680,7 @@ pub fn corpse(
     let icon = panes.part(CORPSE, Part::Icon)?;
     let close = panes.part(CORPSE, Part::Close)?;
     let content = panes.part(CORPSE, Part::Content)?;
-    panes.title(CORPSE, "Corpse".into(), false);
+    panes.title(CORPSE, tr!("Corpse").into(), false);
     title_picture(commands, skins, icon, None);
     let row = part_row(commands, close);
     let close = title_button(
@@ -726,52 +730,62 @@ fn page_controls(
     needs_refresh: bool,
 ) {
     let width = u16::from(page.page_size);
-    if !needs_refresh {
-        let count = page.total.div_ceil(width).max(1);
-        label(
-            commands,
-            skins,
-            row,
-            &format!("Page {} of {}", page.offset / width + 1, count),
-        );
+    let button = |action| PageButton {
+        generation,
+        view: view.view_id,
+        handle: view.container_handle,
+        page,
+        action,
+    };
+    if needs_refresh {
+        let entity = commands
+            .spawn((
+                Name::new("inventory.container.page.first"),
+                source::button(skins.buttons.clone(), 100.),
+                button(PageAction::First),
+            ))
+            .observe(activate_page)
+            .with_child(source::button_caption(
+                tr!("First page"),
+                skins.font.clone(),
+            ))
+            .id();
+        commands.entity(row).add_child(entity);
+        return;
     }
-    for (action, available, name, caption, button_width) in [
+    let [previous, next] = presentation::page_row(
+        commands,
+        skins,
+        row,
+        [page.offset / width + 1, page.total.div_ceil(width).max(1)],
+    );
+    for (holder, available, name, caption, action) in [
         (
-            PageAction::Previous,
-            !needs_refresh && page.offset > 0,
+            previous,
+            page.offset > 0,
             "previous",
-            "Prev",
-            34.,
+            "<",
+            PageAction::Previous,
         ),
         (
-            PageAction::Next,
-            !needs_refresh && page.offset.saturating_add(width) < page.total,
+            next,
+            page.offset.saturating_add(width) < page.total,
             "next",
-            "Next",
-            34.,
+            ">",
+            PageAction::Next,
         ),
-        (PageAction::First, needs_refresh, "first", "First page", 68.),
     ] {
         if available {
             let entity = commands
                 .spawn((
                     Name::new(format!("inventory.container.page.{name}")),
-                    source::button(skins.buttons.clone(), button_width),
-                    PageButton {
-                        generation,
-                        view: view.view_id,
-                        handle: view.container_handle,
-                        page,
-                        action,
-                    },
+                    source::button(skins.buttons.clone(), 20.),
+                    button(action),
                 ))
                 .observe(activate_page)
+                .with_child(source::button_caption(caption, skins.font.clone()))
                 .id();
-            let caption = commands
-                .spawn(source::button_caption(caption, skins.font.clone()))
-                .id();
-            commands.entity(entity).add_child(caption);
-            commands.entity(row).add_child(entity);
+            commands.entity(holder).add_child(entity);
         }
     }
 }

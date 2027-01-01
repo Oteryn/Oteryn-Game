@@ -3,14 +3,16 @@ use oteryn_client_runtime::stash::{StashCommand, StashResponse, stash};
 use oteryn_client_ui::stash::{Sort, StashPanel};
 use oteryn_session::{CommandStatus, SessionError};
 
-pub(super) fn browse(panel: &StashPanel) -> Option<StashCommand> {
+/// The read of the page that holds the row.
+pub(super) fn browse(panel: &StashPanel, row: [u8; 16]) -> Option<StashCommand> {
+    let shown = panel.page_of(row);
     let page = if panel.reverse {
         panel
             .last_server_page
             .unwrap_or(0)
-            .saturating_sub(panel.page)
+            .saturating_sub(shown)
     } else {
-        panel.page
+        shown
     };
     StashCommand::filtered(
         stash::StashIntent {

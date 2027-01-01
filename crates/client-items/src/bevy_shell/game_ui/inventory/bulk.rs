@@ -207,7 +207,7 @@ fn captions(
             ui.windows
                 .get(&view.view_id)
                 .and_then(|window| window.name.clone())
-                .unwrap_or_else(|| format!("Container #{}", view.view_id + 1))
+                .unwrap_or_else(|| lfmt!("Container #{}", view.view_id + 1))
         })
         .collect();
     destinations

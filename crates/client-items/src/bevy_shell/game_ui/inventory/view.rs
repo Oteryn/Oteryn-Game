@@ -281,7 +281,12 @@ pub fn project(
     commands.entity(regions.equipment).add_child(equipment);
     equipment_grid(&mut commands, &skins, equipment, &snapshot);
     if !snapshot.preview && snapshot.inventory.inventory.is_none() {
-        label(&mut commands, &skins, equipment, "Inventory unavailable");
+        label(
+            &mut commands,
+            &skins,
+            equipment,
+            tr!("Inventory unavailable"),
+        );
     }
     let mut fallback = false;
     // The initial main-backpack snapshot remains usable before a container view is opened.

@@ -79,15 +79,23 @@ fn enlarge(commands: &mut Commands, picture: Entity) {
         });
 }
 
+/// A count or a price that the player cannot meet.
+const MISSING: Color = Color::srgb_u8(0xc0, 0x40, 0x40);
+
 /// A dark field with one number, and what it means under the pointer.
 fn field(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
     width: f32,
-    value: &str,
+    (value, short): (&str, bool),
     hover: String,
 ) -> Entity {
+    let mut text = commands.spawn(source::text(value, source::font(skins.font.clone(), false)));
+    if short {
+        text.try_insert(TextColor(MISSING));
+    }
+    let text = text.id();
     commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
@@ -102,7 +110,7 @@ fn field(
             },
             ChildOf(parent),
         ))
-        .with_child(source::text(value, source::font(skins.font.clone(), false)))
+        .add_child(text)
         .id()
 }
 
@@ -111,10 +119,17 @@ pub(super) fn price(
     commands: &mut Commands,
     skins: &Skins,
     column: Entity,
-    gold: u64,
+    (gold, short): (u64, bool),
     hover: String,
 ) {
-    let place = field(commands, skins, column, 128., &thousands(gold), hover);
+    let place = field(
+        commands,
+        skins,
+        column,
+        128.,
+        (&thousands(gold), short),
+        hover,
+    );
     pictures::coin(commands, skins, place);
 }
 
@@ -133,8 +148,15 @@ pub(super) fn action(commands: &mut Commands, parent: Entity) -> Entity {
         .id()
 }
 
-/// A material: its picture and below it how many of them the imbuement takes.
-pub(super) fn material(commands: &mut Commands, skins: &Skins, parent: Entity, wanted: &Material) {
+/// A material: its picture and below it how many of them the player has and the imbuement
+/// takes.
+pub(super) fn material(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    wanted: &Material,
+    have: Option<u64>,
+) {
     let name = material_name(&wanted.definition_key);
     let hover = format!("{} × {name}", wanted.quantity);
     let column = action(commands, parent);
@@ -161,8 +183,18 @@ pub(super) fn material(commands: &mut Commands, skins: &Skins, parent: Entity, w
     } else {
         text(commands, skins, tile, name);
     }
-    let count = wanted.quantity.to_string();
-    field(commands, skins, column, 66., &count, hover);
+    let need = wanted.quantity;
+    let count = have.map_or_else(|| need.to_string(), |have| format!("{have}/{need}"));
+    let hover = if have.is_some() {
+        shrine_format!(
+            "{hover}\nCounted in the main backpack and its open bags.",
+            "{hover}\nPoliczono w głównym plecaku i w otwartych torbach."
+        )
+    } else {
+        hover
+    };
+    let short = have.is_some_and(|have| have < u64::from(need));
+    field(commands, skins, column, 66., (&count, short), hover);
 }
 
 /// The caption of the lower part.
@@ -217,6 +249,12 @@ pub(super) fn applied(
     let name = format!("{} {}", tier_name(active.tier), family_name(active.family));
     let words = column(commands, content, 10);
     text(commands, skins, words, &name);
+    text(
+        commands,
+        skins,
+        words,
+        &effects::description(active.family, active.tier),
+    );
 }
 
 /// How long the imbuement still lasts, of the twenty hours it starts with.
@@ -331,7 +369,7 @@ pub(super) fn footer(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
-    panel: &ImbuePanel,
+    (panel, carried): (&ImbuePanel, Option<&carried::Carried>),
     control: impl Fn(Kind) -> Control,
 ) -> Entity {
     let line = commands
@@ -357,7 +395,7 @@ pub(super) fn footer(
         })
         .id();
     commands.entity(parent).add_children(&[line, bar]);
-    // The session reports affordability per offer, never a wallet total.
+    // The session sends no total: this is the gold that the client sees carried.
     let balance = commands
         .spawn((
             Name::new("gold"),
@@ -374,10 +412,22 @@ pub(super) fn footer(
             },
         ))
         .with_child(source::text(
-            localized("Gold: —", "Złoto: —"),
+            carried.map_or_else(
+                || localized("Gold: —", "Złoto: —").to_owned(),
+                |carried| thousands(carried.gold()),
+            ),
             source::font(skins.font.clone(), false),
         ))
         .id();
+    if carried.is_some() {
+        commands.entity(balance).try_insert(HoverText(
+            localized(
+                "Gold in the main backpack and its open bags",
+                "Złoto w głównym plecaku i w otwartych torbach",
+            )
+            .into(),
+        ));
+    }
     pictures::coin(commands, skins, balance);
     commands.entity(bar).add_child(balance);
     // What the last action came to, between the balance and the buttons.

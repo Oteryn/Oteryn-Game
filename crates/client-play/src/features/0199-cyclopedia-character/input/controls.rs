@@ -101,6 +101,44 @@ impl PlayLink {
         )
     }
 
+    /// Whether the Adventurer's Blessing protects the character now. The server tells it only when
+    /// asked and the blessing ends at level 21, so a lower level asks again every minute.
+    #[cfg(bevy_shell)]
+    pub fn adventurers_blessing(&self) -> bool {
+        const AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+        let mut mailbox = lock(&self.mailbox);
+        let level = mailbox
+            .skill_progress
+            .complete
+            .as_ref()
+            .map(|complete| complete.level)
+            .or(mailbox.hud_resource.level);
+        let Some(level) = level.filter(|level| *level <= 20) else {
+            return false;
+        };
+        let panel = &mailbox.cyclopedia_character;
+        let due = panel
+            .protection
+            .asked
+            .is_none_or(|(asked, at)| asked != level || at.elapsed() >= AGAIN);
+        if due
+            && panel.selected
+            && !panel.open
+            && !panel.blessings.open
+            && mailbox.cyclopedia_active.is_none()
+            && mailbox.cyclopedia_requests.is_empty()
+        {
+            mailbox.cyclopedia_character.protection.asked =
+                Some((level, std::time::Instant::now()));
+            submit(&mut mailbox, &self.commands, Intent::Protection);
+        }
+        mailbox
+            .cyclopedia_character
+            .protection
+            .forecast
+            .is_some_and(|forecast| forecast.adventurer && forecast.level == level)
+    }
+
     pub fn blessings_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
         if open && !mailbox.cyclopedia_character.blessings.open {

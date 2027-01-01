@@ -158,31 +158,25 @@ impl PlayLink {
     pub fn stash_request(&self, intent: Intent) {
         Self::stash_enqueue_request(&mut lock(&self.mailbox), &self.commands, intent);
     }
+    /// Reads the next page into the displayed list; the window asks when the player scrolls there.
     #[cfg(bevy_shell)]
-    pub fn stash_page(&self, displayed: &oteryn_client_ui::stash::StashPanel, intent: Intent) {
+    pub fn stash_read_on(&self, displayed: &oteryn_client_ui::stash::StashPanel) {
         let mut mailbox = lock(&self.mailbox);
-        let live = &mailbox.stash;
         if mailbox.world_input_blocked()
             || mailbox.scope_initialize
             || mailbox.activity_reset_commands
-            || !live.open
-            || matches!(
-                live.container_stow,
-                oteryn_client_ui::stash::ContainerStow::Quoted { .. }
-            )
-            || !matches!(intent, Intent::Next | Intent::Previous)
-            || (intent == Intent::Next && (!displayed.has_more || !live.has_more))
-            || live.page != displayed.page
-            || live.query != displayed.query
-            || live.category != displayed.category
-            || live.trader != displayed.trader
-            || live.sort != displayed.sort
-            || live.reverse != displayed.reverse
-            || live.last_server_page != displayed.last_server_page
+            || &mailbox.stash != displayed
+            || !displayed.open
+            || displayed.pending
+            || displayed.container_stowed.is_some()
+            || displayed.container_stow != oteryn_client_ui::stash::ContainerStow::Idle
+            || !(displayed.has_more || displayed.stale)
         {
             return;
         }
-        Self::stash_enqueue_request(&mut mailbox, &self.commands, intent);
+        if !Self::stash_enqueue_request(&mut mailbox, &self.commands, Intent::Next) {
+            mailbox.stash.end_request();
+        }
     }
 
     /// Close presentation without issuing a new gameplay request.

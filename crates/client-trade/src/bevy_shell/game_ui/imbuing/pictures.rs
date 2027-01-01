@@ -4,61 +4,9 @@ use super::{
     *,
 };
 use crate::bevy_shell::local_art::Art;
+pub use parts::imbuements::{EMPTY, effect, imbuement};
 
-pub const EMPTY: LocalPicture =
-    LocalPicture::whole("images/imbuing/imbuing-slot-empty.png", 64, 64);
 const CROSSHAIR: LocalPicture = LocalPicture::whole("cursors/cursor-crosshair.png", 23, 23);
-
-/// The place of an imbuement in the strip: `iconid` of the imported
-/// `imports/canary/imbuements-xml/imbuements.xml`, with one cell for each tier.
-pub fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
-    let first = match family {
-        1 => 1,        // Strike
-        3 => 25,       // Lich Shroud
-        4 => 28,       // Snake Skin
-        5 => 31,       // Cloud Fabric
-        6 => 34,       // Dragon Hide
-        7 => 37,       // Demon Presence
-        8 => 40,       // Quara Scale
-        9 => 76,       // Featherweight
-        10 => 73,      // Swiftness
-        11 => 46,      // Vampirism
-        12 => 49,      // Void
-        13 | 26 => 79, // Vibrancy
-        14 => 52,      // Chop
-        15 => 55,      // Bash
-        16 => 58,      // Precision
-        17 => 61,      // Punch
-        18 => 64,      // Epiphany
-        19 => 67,      // Blockade
-        20 => 70,      // Slash
-        21 => 13,      // Scorch
-        22 => 7,       // Venom
-        23 => 19,      // Frost
-        24 => 10,      // Electrify
-        25 => 4,       // Reap
-        _ => return None,
-    };
-    let step = u32::from(tier.checked_sub(1).filter(|step| *step < 3)?);
-    Some(LocalPicture {
-        cell: Some([(first + step) * 64, 0, 64, 64]),
-        ..LocalPicture::whole("images/imbuing/imbuement-icons.png", 5248, 64)
-    })
-}
-
-/// The picture of an effect as the inspection writes it: "Basic Void (mana leech)".
-pub fn effect(description: &str) -> Option<LocalPicture> {
-    let (tier, rest) = description.split_once(' ')?;
-    let tier = match tier {
-        "Basic" => 1,
-        "Intricate" => 2,
-        "Powerful" => 3,
-        _ => return None,
-    };
-    let name = rest.split_once(" (").map_or(rest, |(name, _)| name);
-    let family = (1..=26).find(|family| oteryn_client_ui::imbue::family_name(*family) == name)?;
-    imbuement(family, tier)
-}
 
 fn level(tier: u8) -> Option<LocalPicture> {
     Some(match tier {
@@ -143,6 +91,22 @@ pub(super) fn dress(
         size: [128., 66.],
         hover: label.to_owned(),
     });
+}
+
+/// The crown in the corner of an imbuement for premium players only.
+pub(super) fn crown(commands: &mut Commands, skins: &Skins, offer: Entity) {
+    let crown = LocalPicture::whole("images/premium/icon-banner-premium-16x16.png", 16, 16);
+    let crown = parts::icon(commands, skins, offer, crown, 16.);
+    commands
+        .entity(crown)
+        .try_insert((Name::new("imbuing.premium"), ZIndex(1), Pickable::IGNORE))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.margin = UiRect::ZERO;
+            node.top = px(2.);
+            node.right = px(2.);
+        });
 }
 
 /// The crosshair on the button that picks an item, in place of the drawn one.

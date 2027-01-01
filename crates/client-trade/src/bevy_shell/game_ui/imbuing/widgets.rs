@@ -92,7 +92,13 @@ pub fn build(
         ))
         .id();
     commands.entity(window).add_child(body);
-    let status = layout::footer(commands, skins, window, panel, control);
+    let status = layout::footer(
+        commands,
+        skins,
+        window,
+        (panel, selection.carried.as_ref()),
+        control,
+    );
     if !panel.selected {
         text(
             commands,
@@ -313,6 +319,13 @@ pub fn build(
                         .entity(entry)
                         .try_insert(BorderColor::all(Color::WHITE));
                 }
+                if model
+                    .offers
+                    .get(index)
+                    .is_some_and(|offer| offer.requires_premium)
+                {
+                    pictures::crown(commands, skins, entry);
+                }
             }
             // One line about the chosen imbuement; the rest of it scrolls and stands in the hint.
             if selection.offer.is_some() {
@@ -377,7 +390,11 @@ pub fn build(
         {
             if quote.recipe_available {
                 for material in &quote.materials {
-                    layout::material(commands, skins, requirements, material);
+                    let have = selection
+                        .carried
+                        .as_ref()
+                        .map(|carried| carried.count(&material.definition_key));
+                    layout::material(commands, skins, requirements, material, have);
                 }
             } else {
                 text(
@@ -473,7 +490,16 @@ pub fn build(
                 );
                 if let Some(offer) = offer {
                     let hover = shrine_format!("Price: {} gold", "Cena: {} szt. złota", offer.gold);
-                    layout::price(commands, skins, apply, u64::from(offer.gold), hover);
+                    let short =
+                        oteryn_client_ui::imbue::details::gold_affordable(panel, panel.offer)
+                            == Some(false);
+                    layout::price(
+                        commands,
+                        skins,
+                        apply,
+                        (u64::from(offer.gold), short),
+                        hover,
+                    );
                 }
                 if panel.affordability_selected {
                     let protection = layout::action(commands, actions);
@@ -501,7 +527,13 @@ pub fn build(
                 "Koszt usunięcia: {} szt. złota",
                 model.clear_gold
             );
-            layout::price(commands, skins, clear, u64::from(model.clear_gold), hover);
+            layout::price(
+                commands,
+                skins,
+                clear,
+                (u64::from(model.clear_gold), false),
+                hover,
+            );
         }
     } else {
         layout::blocked(commands, body, 49.);
@@ -621,7 +653,7 @@ fn filled_scroll(appearance: u16) -> bool {
     FILLED_SCROLLS.contains(&appearance)
 }
 
-fn reference_tiers() -> impl Iterator<Item = &'static serde_json::Value> {
+pub(super) fn reference_definitions() -> impl Iterator<Item = &'static serde_json::Value> {
     static CATALOGUE: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -629,10 +661,11 @@ fn reference_tiers() -> impl Iterator<Item = &'static serde_json::Value> {
         )))
         .unwrap_or_default()
     });
-    CATALOGUE["definitions"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    CATALOGUE["definitions"].as_array().into_iter().flatten()
+}
+
+fn reference_tiers() -> impl Iterator<Item = &'static serde_json::Value> {
+    reference_definitions()
         .flat_map(|definition| definition["tiers"].as_array().into_iter().flatten())
 }
 
