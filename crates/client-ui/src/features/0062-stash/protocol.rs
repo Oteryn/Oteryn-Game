@@ -64,6 +64,7 @@ pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCo
             category: panel.category.trim().into(),
             trader: panel.trader.trim().into(),
             stock_order: panel.sort == Sort::Stock,
+            stock_ascending: panel.sort == Sort::Stock && panel.reverse,
         }),
     ) else {
         panel.feedback = Some(
