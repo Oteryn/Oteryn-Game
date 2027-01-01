@@ -96,7 +96,7 @@ fn status_icons_show_only_active_in_order() -> TestResult {
     )?;
     app.update();
     // Tibia strip conditions come first in state-bit order, the rest in catalogue order.
-    assert_eq!(keys(&mut app)?, ["Poison", "Haste", "Agony", "Skill bonus"]);
+    assert_eq!(keys(&mut app)?, ["Poison", "Haste", "Skill bonus", "Agony"]);
     // The box of the row is centred under the status bar over the game window.
     let status_row = row(&mut app)?;
     let sunken = app
@@ -186,7 +186,8 @@ fn art_keys(app: &mut App) -> Result<Vec<String>, Box<dyn std::error::Error>> {
 #[test]
 fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
     let (mut app, _commands, _outbox) = super::super::tests::app()?;
-    // Agony, Feared, Bleeding, Paralysed, Drunk, Poison, Mana Shield, Invisible.
+    // Agony, Feared, Bleeding, Paralysed, Drunk, Poison, Mana Shield, Attributes and Skill
+    // bonus, which are one state; Tibia has no picture for Invisible.
     publish(
         &app,
         conditions(&[
@@ -198,6 +199,8 @@ fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
             (1, 0),
             (17, 0),
             (9, 0),
+            (20, 0),
+            (19, 0),
         ]),
         default(),
         default(),
@@ -210,11 +213,11 @@ fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
             "Poison",
             "Drunk",
             "Paralysed",
+            "Attributes",
             "Bleeding",
             "Feared",
             "Mana Shield",
             "Agony",
-            "Invisible"
         ]
     );
     assert_eq!(
@@ -223,18 +226,18 @@ fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
             "player-state-flags-0",
             "player-state-flags-3",
             "player-state-flags-5",
+            "player-state-flags-12",
             "player-state-flags-15",
             "player-state-flags-20",
             "player-state-flags-26",
             "player-state-flags-27",
-            "condition-invisible"
         ]
     );
     Ok(())
 }
 
 #[test]
-fn status_icons_include_rest_and_battle_instinct() -> TestResult {
+fn status_icons_include_rest_but_no_state_that_tibia_has_no_picture_of() -> TestResult {
     let (mut app, _commands, _outbox) = super::super::tests::app()?;
     let rest = RestStatusPanel {
         selected: true,
@@ -272,16 +275,7 @@ fn status_icons_include_rest_and_battle_instinct() -> TestResult {
     };
     publish(&app, conditions(&[(1, 0)]), rest, battle, mechanics)?;
     app.update();
-    assert_eq!(
-        keys(&mut app)?,
-        [
-            "Poison",
-            "Resting Area",
-            "Hungry",
-            "Battle Instinct",
-            "wealth_duplex"
-        ]
-    );
+    assert_eq!(keys(&mut app)?, ["Poison", "Resting Area", "Hungry"]);
     publish(&app, conditions(&[]), default(), default(), default())?;
     app.update();
     assert!(keys(&mut app)?.is_empty());

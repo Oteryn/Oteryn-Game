@@ -50,6 +50,8 @@ impl PlayView {
     }
 
     pub(in crate::play) fn place(&mut self, position: ActorPosition) {
+        // A newer place than the one behind the stairs.
+        self.steps.arriving = None;
         if self.floor != position.floor {
             self.inputs.retain(|input| {
                 !matches!(input, crate::play::Input::TargetWalk(target)

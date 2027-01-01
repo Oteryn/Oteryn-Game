@@ -154,7 +154,7 @@ pub fn setup(
     let server_messages = link_button(&mut commands, &skins, ChatLink::ServerMessages);
     let ignore_list = link_button(&mut commands, &skins, ChatLink::IgnoreList);
     let exiva = link_button(&mut commands, &skins, ChatLink::Exiva);
-    let split = link_button(&mut commands, &skins, ChatLink::Split);
+    let split = super::second_tab::spawn(&mut commands, &skins);
     let [first, second, third] = super::super::otui::CONSOLE_ORDER
         .map(|ids| {
             ids.map(|id| match id {
@@ -501,12 +501,7 @@ fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity
             "E",
             oteryn_client_ui::tr!("Exiva permissions"),
         ),
-        ChatLink::Split => (
-            "chat.split",
-            "chat-split",
-            "||",
-            oteryn_client_ui::tr!("Second chat pane"),
-        ),
+        ChatLink::Split => return super::second_tab::spawn(commands, skins),
     };
     let size = Vec2::splat(TOOL_SIZE);
     let entity = commands
@@ -692,7 +687,7 @@ pub fn button(
     action: Action,
     generation: u64,
 ) -> Entity {
-    let tab = matches!(&action, Action::Tab(_));
+    let tab = matches!(&action, Action::Tab(_) | Action::Link(ChatLink::Split));
     let entity = commands
         .spawn((
             source::button(skins.buttons.clone(), width),

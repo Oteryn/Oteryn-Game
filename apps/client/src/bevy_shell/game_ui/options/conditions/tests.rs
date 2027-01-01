@@ -67,6 +67,7 @@ fn condition_rows_move_apply_and_reach_the_status_order() -> TestResult {
             .spawn(Shift {
                 index: 0,
                 down: true,
+                places: 1,
             })
             .observe(shift)
             .id();
@@ -102,6 +103,16 @@ fn a_condition_row_has_its_picture_and_says_what_it_does() -> TestResult {
             "You may not logout during a fight",
         ),
         ("Hungry", "player-state-flags-31", "You are hungry"),
+        (
+            "Skill bonus",
+            "player-state-flags-12",
+            "You are strengthened",
+        ),
+        (
+            "Resting Area",
+            "condition-resting-area",
+            "You are within a resting area",
+        ),
     ] {
         let world = app.world_mut();
         let name = format!("hud.conditions.name.{key}");
@@ -120,5 +131,37 @@ fn a_condition_row_has_its_picture_and_says_what_it_does() -> TestResult {
             "{key}"
         );
     }
+    Ok(())
+}
+
+/// A state that Tibia has no picture of has no row, and "Down" goes past its hidden place.
+#[test]
+fn a_condition_row_moves_past_the_states_without_a_row() -> TestResult {
+    let mut app = super::super::navigation_tests::options_page(Page::Hud)?;
+    app.world_mut().resource_mut::<OptionsState>().advanced = true;
+    app.update();
+    let world = app.world_mut();
+    let rows: Vec<String> = world
+        .query::<&Name>()
+        .iter(world)
+        .filter_map(|name| name.as_str().strip_prefix("hud.conditions.name."))
+        .map(str::to_owned)
+        .collect();
+    for key in ["Invisible", "Food", "Light", "Outfit", "Muted", "Pacified"] {
+        assert!(!rows.iter().any(|row| row == key), "{key}");
+    }
+    // Cursed is the eighth, Invisible the hidden ninth, Drunk the tenth.
+    let button = world
+        .query::<(Entity, &Shift)>()
+        .iter(world)
+        .find_map(|(entity, shift)| (shift.index == 7 && shift.down).then_some(entity))
+        .ok_or("the down button of Cursed")?;
+    world.trigger(Activate { entity: button });
+    let owner = app.world().non_send::<HostOwner>();
+    let order = owner
+        .preferences_draft()
+        .ok_or("draft")?
+        .ordered_condition_keys();
+    assert_eq!(order[7..10], ["Invisible", "Drunk", "Cursed"]);
     Ok(())
 }

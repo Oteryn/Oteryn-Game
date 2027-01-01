@@ -499,6 +499,7 @@ pub const WHOLE: &[(&str, Art)] = &[
         "store-coins",
         Art::new("images/icon-tibiastore.png", 19, 16),
     ),
+    ("chat-split", Art::new("images/icon-splitchat.png", 34, 8)),
     ("toolbar-menu", Art::new("images/icon-menu.png", 31, 13)),
     (
         "widget-battle",
@@ -599,6 +600,15 @@ pub const SHEETS: &[(&str, [u32; 2], &[Part])] = &[
             part("images/icon-speech-yell.png", 8, 7, [5, 5]),
             part("images/icon-speech-yell.png", 8, 7, [24, 6]),
         ],
+    ),
+    (
+        "condition-resting-area",
+        [9, 9],
+        &[(
+            Art::new("images/creatures/player-state-flags-client.png", 18, 9),
+            [0, 0, 9, 9],
+            [0, 0],
+        )],
     ),
     // The 41 cells of the strip that condition_art.rs cuts.
     (

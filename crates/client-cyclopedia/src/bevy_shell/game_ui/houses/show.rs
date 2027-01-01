@@ -254,7 +254,7 @@ fn icons(build: &mut Build, parent: Entity, shown: [bool; 3]) {
             "control-party",
             "This house is going to be transferred.",
         ),
-        (shown[2], "control-store", "This house is a shop."),
+        (shown[2], "store-coins", "This house is a shop."),
         (shown[0], "cyclo-houses", "You own this house."),
     ] {
         if shown {

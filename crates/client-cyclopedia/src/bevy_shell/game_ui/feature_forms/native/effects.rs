@@ -211,10 +211,8 @@ fn conditions(panel: &condition_status::ConditionStatusPanel) -> Model {
         let (_, name) = condition_status::icon_label(condition.icon);
         Row {
             key: format!("{}.{}", condition.icon, condition.sub_id),
-            picture: Some(Picture::Art(
-                condition_art(condition.icon),
-                name.get(..2).unwrap_or(name),
-            )),
+            picture: condition_art(condition.icon)
+                .map(|art| Picture::Art(art, name.get(..2).unwrap_or(name))),
             cells: vec![name.into(), remaining(condition.remaining_ms)],
             ..default()
         }

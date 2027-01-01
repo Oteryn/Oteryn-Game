@@ -8,22 +8,12 @@ use crate::bevy_shell::hints::Hint;
 use crate::bevy_shell::ui::sheet;
 use crate::play::PlayLink;
 use bevy::{picking::hover::Hovered, prelude::*};
-use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key, localization::tr};
+use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
 use std::time::Duration;
 
 #[path = "status_icons/shrink.rs"]
 pub mod shrink;
 use shrink::{Shrink, merged};
-
-// Timer key, localized panel source and compact HUD label.
-pub type TimerLabel = (&'static str, &'static str, &'static str);
-pub static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../content/presentations/bindings/effect-timers.json"
-    )))
-    .unwrap_or_else(|error| unreachable!("Invalid effect timer labels: {error}"))
-});
 
 // Only the rendered labels/counts are retained, never an independent gameplay state.
 #[derive(Component, Default)]
@@ -53,14 +43,7 @@ pub struct HudConditions;
 const ICON: f32 = 9.;
 /// The tooltip of a state.
 fn state_hint(icon: &Icon) -> String {
-    state_sentence(&icon.key)
-        .unwrap_or_else(|| {
-            TIMER_LABELS
-                .iter()
-                .find(|(key, ..)| *key == icon.key)
-                .map_or(icon.label.as_str(), |&(_, name, _)| tr(name))
-        })
-        .to_owned()
+    state_sentence(&icon.key).unwrap_or(&icon.label).to_owned()
 }
 
 /// The width of the sunken box around the icons, as wide as the equipment.
@@ -373,38 +356,8 @@ pub fn project(
                 next.push(icon);
             }
         }
-        if battle.selected
-            && battle.error.is_none()
-            && let Some(status) = battle.snapshot
-            && status.active
-        {
-            let label = if status.melee == 0 && status.shielding == 0 {
-                "Instinct ready"
-            } else {
-                "Instinct"
-            };
-            next.push(Icon::new("Battle Instinct", label, 1));
-        }
-        if mechanics.selected
-            && mechanics.error.is_none()
-            && let Some(status) = &mechanics.snapshot
-        {
-            // These timers belong to the player; deaths, dust and party-member
-            // observations are not active conditions on the local character.
-            let mut timers: Vec<_> = status
-                .timers
-                .iter()
-                .filter(|timer| timer.remaining_ms > 0)
-                .collect();
-            timers.sort_by_key(|timer| &timer.key);
-            for timer in timers {
-                let label = TIMER_LABELS
-                    .iter()
-                    .find(|(key, ..)| *key == timer.key)
-                    .map_or(timer.key.as_str(), |(_, _, short)| *short);
-                next.push(Icon::new(&timer.key, label, 1));
-            }
-        }
+        // Tibia's bars show only the states it has a picture of.
+        next.retain(Icon::has_picture);
         let prefs = play.view.preferences();
         if !prefs.special_condition_order.is_empty() || !prefs.condition_order.is_empty() {
             let order = prefs.ordered_condition_keys();
@@ -419,7 +372,7 @@ pub fn project(
         *reads = Reads::default();
     }
     for (entity, mut row, mut node, children, hud) in &mut rows {
-        let visible: Vec<_> = next
+        let mut visible: Vec<_> = next
             .iter()
             .filter(|icon| {
                 owner.play.as_ref().is_some_and(|play| {
@@ -442,6 +395,7 @@ pub fn project(
             })
             .cloned()
             .collect();
+        one_strengthened(&mut visible);
         if row.shown == visible {
             continue;
         }
@@ -466,6 +420,24 @@ pub fn project(
         row.shown = visible;
     }
 }
+/// Raised attributes and raised skills are one state with one picture.
+fn one_strengthened(icons: &mut Vec<Icon>) {
+    const CELL: Option<u8> = Some(12);
+    let count: usize = icons
+        .iter()
+        .filter(|icon| icon.cell == CELL)
+        .map(|icon| icon.count)
+        .sum();
+    let mut first = true;
+    icons.retain_mut(|icon| {
+        if icon.cell != CELL {
+            return true;
+        }
+        icon.count = count;
+        std::mem::take(&mut first)
+    });
+}
+
 fn render_icons(
     commands: &mut Commands,
     skins: &Skins,

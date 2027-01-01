@@ -19,12 +19,12 @@ fn every_icon_has_a_picture_or_a_line_of_its_own() {
             .chain(own_symbols::SYMBOLS)
             .map(|(key, _)| *key),
     );
+    drawn.extend(SHEETS.iter().map(|(key, ..)| *key));
     drawn.extend(CENTRED.iter().map(|(key, ..)| *key));
     drawn.extend(ARROWS.iter().map(|(key, ..)| *key));
     let mut keys: Vec<String> = SLOTS.iter().map(|(key, _)| (*key).to_owned()).collect();
     keys.extend(grid::entries().map(|(label, ..)| grid::key(label)));
-    keys.extend(condition_art::glyph_keys().map(str::to_owned));
-    keys.extend(["chat-split", "control-store"].map(str::to_owned));
+    keys.extend([condition_art::RESTING, "chat-split", "control-store"].map(str::to_owned));
     for key in keys {
         let line = icons::compiled().contains_key(&format!("{}{key}", icons::SLOT));
         assert!(

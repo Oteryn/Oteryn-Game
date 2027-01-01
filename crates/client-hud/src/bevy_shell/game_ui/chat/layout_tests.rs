@@ -563,6 +563,24 @@ fn tab_row_follows_the_reference_button_order_and_split_mirrors_the_tab() -> Tes
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: split });
     assert!(chat_link(&app)?.chat_panel().console.mirror.is_some());
+    // The empty tab is now the lit tab of the second channel.
+    let caption = |app: &App| {
+        let children = app.world().get::<Children>(split)?;
+        let text = children
+            .iter()
+            .find_map(|child| app.world().get::<Text>(child))?;
+        Some((
+            text.0.clone(),
+            app.world().get::<bevy::ui::Checked>(split).is_some(),
+        ))
+    };
+    assert_eq!(caption(&app), Some((String::new(), false)));
+    app.update();
+    assert_eq!(caption(&app), Some(("Local Chat".into(), true)));
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: split });
+    app.update();
+    assert_eq!(caption(&app), Some((String::new(), false)));
     Ok(())
 }
 

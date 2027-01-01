@@ -176,6 +176,17 @@ fn a_late_floor_does_not_hold_the_player() -> TestResult {
     Ok(())
 }
 
+/// Down and up again before the map below came: the wait for that map is over.
+#[test]
+fn a_newer_place_ends_the_wait_on_the_stairs() -> TestResult {
+    let mut view = standing([300; 8], &[])?;
+    view.apply(&moved_to(100, 201, 8))?;
+    view.apply(&moved_to(100, 202, 7))?;
+    view.arrive_on_the_floor(Instant::now() + std::time::Duration::from_secs(1))?;
+    assert_eq!((view.own(), view.floor()), (TileCoord::new(100, 202), 7));
+    Ok(())
+}
+
 #[test]
 fn a_creature_that_takes_the_predicted_tile_ends_the_predicted_step() -> TestResult {
     let mut view = standing([300; 8], &[])?;

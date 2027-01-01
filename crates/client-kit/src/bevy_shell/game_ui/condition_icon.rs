@@ -21,12 +21,20 @@ impl Icon {
             cell: state_cell(key),
         }
     }
+
+    /// Whether Tibia has a picture of this state. Its bars show no other ones.
+    pub fn has_picture(&self) -> bool {
+        self.cell.is_some() || self.key == RESTING
+    }
 }
+
+/// The state with a picture outside the strip.
+const RESTING: &str = "Resting Area";
 
 /// The cell of a condition in the Tibia `player-state-flags` strip, by its player-state bit
 /// (Poison 1 -> 0 ... Feared 1048576 -> 20; the new mana shield, Agony and Powerless sit at
 /// 26-28), and the hunger cell 31. The taints pick their cell by level. The other conditions
-/// have no cell and show a glyph.
+/// have no picture in Tibia, whose bar does not show them.
 fn state_cell(key: &str) -> Option<u8> {
     Some(match key {
         "Poison" => 0,
@@ -40,6 +48,8 @@ fn state_cell(key: &str) -> Option<u8> {
         "Freezing" => 9,
         "Dazzled" => 10,
         "Cursed" => 11,
+        // Tibia calls both of them "strengthened".
+        "Attributes" | "Skill bonus" => 12,
         "Bleeding" => 15,
         "Intense Hex" => 17,
         "Rooted" => 19,
@@ -111,19 +121,17 @@ pub fn state_sentence(key: &str) -> Option<&'static str> {
     ))
 }
 
-/// The art slot of a condition by its number in the server's catalogue.
-pub fn condition_art(icon: u8) -> &'static str {
-    static SLOTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+/// The art slot of a condition by its number in the server's catalogue, when Tibia has a picture
+/// of it.
+pub fn condition_art(icon: u8) -> Option<&'static str> {
+    static SLOTS: std::sync::LazyLock<Vec<Option<String>>> = std::sync::LazyLock::new(|| {
         (0..=27)
             .map(|icon| {
                 let key = icon_key(icon);
-                slot_key(&Icon::new(key, key, 1))
+                let icon = Icon::new(key, key, 1);
+                icon.has_picture().then(|| slot_key(&icon))
             })
             .collect()
     });
-    // The first one stands for a condition the client does not know.
-    SLOTS
-        .get(usize::from(icon))
-        .or_else(|| SLOTS.first())
-        .map_or("", String::as_str)
+    SLOTS.get(usize::from(icon))?.as_deref()
 }

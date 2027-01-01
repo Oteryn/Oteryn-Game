@@ -1,5 +1,11 @@
 use super::*;
 
+/// The player came down stairs or up, and the map of the other floor does not come.
+fn take_stairs(play: &mut PlayView, x: i32, y: i32, floor: i16) -> Result<(), BatchError> {
+    play.apply(&moved_to(x, y, floor))?;
+    play.arrive_on_the_floor(std::time::Instant::now() + std::time::Duration::from_secs(1))
+}
+
 #[test]
 fn minimap_click_is_centered_consumed_and_queued_on_current_floor() -> Result<(), BatchError> {
     let mut play = minimap_view()?;
@@ -7,7 +13,7 @@ fn minimap_click_is_centered_consumed_and_queued_on_current_floor() -> Result<()
     assert!(play.minimap_click(62.0, 58.0));
     assert!(play.inputs.is_empty());
     assert!(!play.minimap_click(124.0, 8.0));
-    play.apply(&moved_to(101, 202, 6))?;
+    take_stairs(&mut play, 101, 202, 6)?;
     assert!(play.minimap_click(66.0, 58.0));
     assert_eq!(
         play.inputs.pop_front(),
@@ -204,7 +210,7 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
                     .uv_rect(crate::map::MARKER_CELL)
                     .unwrap_or_default()
     }));
-    play.apply(&moved_to(101, 200, 6))?;
+    take_stairs(&mut play, 101, 200, 6)?;
     assert_eq!(mini(&play).len(), 31 * 29 + 3); // Above-floor creature, no surface terrain.
     play.apply(&moved_to(101, 200, 7))?;
     assert_eq!(mini(&play).len(), 31 * 29 + 4); // The creature and remembered terrain remain.

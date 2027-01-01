@@ -22,6 +22,7 @@ pub mod history;
 mod keys;
 #[cfg(test)]
 mod layout_tests;
+mod second_tab;
 mod skin;
 pub mod submission;
 mod tab_drag;
@@ -52,6 +53,8 @@ pub struct ChatState {
     pub npcs: Vec<oteryn_session::ChatSpeaker>,
     /// Whether a second pane shows one of the tabs.
     pub mirroring: bool,
+    /// The name of the tab in the second pane.
+    pub second: Option<String>,
     pub menu: Option<Entity>,
     /// The highlighted entry of the channel dialog. Its row number can change under it.
     pub chosen: Option<ChannelEntry>,
@@ -75,6 +78,7 @@ impl Default for ChatState {
             npc_target: None,
             npcs: Vec::new(),
             mirroring: false,
+            second: None,
             menu: None,
             chosen: None,
         }
@@ -167,6 +171,7 @@ pub fn install(app: &mut App) {
                 submission::insert_text,
                 project,
                 mirror,
+                second_tab::update,
                 widgets::tab_colors,
                 widgets::tools,
                 widgets::placeholder,
@@ -697,6 +702,18 @@ pub fn project(
             .map(commands::Tab::Channel),
     );
     let labels = panel.console.tab_labels();
+    let second = panel.console.mirror.and_then(|_| {
+        let shown = panel.console.mirror_channel.clone();
+        let tab = shown.map_or(
+            commands::Tab::Fixed(ConsoleTab::All),
+            commands::Tab::Channel,
+        );
+        let place = current_tabs.iter().position(|other| *other == tab)?;
+        labels.get(place).cloned()
+    });
+    if state.second != second {
+        state.second = second;
+    }
     let selected = |tab: &commands::Tab| match tab {
         commands::Tab::Fixed(tab) => panel.console.current.is_none() && panel.console.tab == *tab,
         commands::Tab::Channel(tab) => panel.console.current.as_ref() == Some(tab),
