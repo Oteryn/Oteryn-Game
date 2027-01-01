@@ -663,6 +663,9 @@ fn loot_rows(
     }
 }
 
+#[path = "charm_balances.rs"]
+mod charm_balances;
+
 /// Charm runes from the last progression reply, with the actions on the chosen charm.
 fn charms(
     commands: &mut Commands,
@@ -685,23 +688,7 @@ fn charms(
         return;
     };
     let view = &reply.charms;
-    text(
-        commands,
-        skin,
-        parent,
-        format!(
-            "{}: {} | {}: {} | {}: {}",
-            localized("Charms — points", "Amulety — punkty"),
-            view.charm_points_available,
-            localized("minor echoes", "mniejsze echa"),
-            view.minor_charm_echoes_available,
-            localized("assignment slots", "miejsca"),
-            view.assignment_slot_limit.map_or_else(
-                || localized("unlimited", "bez limitu").into(),
-                |limit| limit.to_string()
-            )
-        ),
-    );
+    charm_balances::balances(commands, skin, parent, panel);
     let busy = panel.pending || !panel.selected;
     let chosen = view
         .charms

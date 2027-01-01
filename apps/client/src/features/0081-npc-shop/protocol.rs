@@ -324,6 +324,24 @@ impl Outbox {
             stale_quote,
             sell_all,
             |panel, refusal| {
+                if sell_all
+                    && let Some(result) = response.result.as_ref()
+                    && result.disposition == NpcIntentDisposition::Ok
+                    && panel.live.matches_offer(
+                        intent.npc_actor,
+                        intent.catalogue_revision,
+                        intent.offer_index,
+                        intent.side,
+                        intent.expected_unit_price,
+                    )
+                    && let Some(row) = panel
+                        .live
+                        .window
+                        .details
+                        .get_mut(intent.offer_index as usize)
+                {
+                    row.nested_sell_units = row.nested_sell_units.saturating_sub(result.sold_units);
+                }
                 npc_shop_result(panel, &response, refusal);
             },
         )

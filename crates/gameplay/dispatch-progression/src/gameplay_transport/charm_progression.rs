@@ -129,7 +129,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             }
             return catalogue::dispatch(self, admitted, payload, false).await;
         }
-        let Ok(action) = wire::decode_charm_progression_request(payload) else {
+        let Ok((action, totals)) = wire::decode_progression_options(payload) else {
             return GuildReply::Rejected;
         };
         let Ok(id) = CommandId::new(id) else {
@@ -360,7 +360,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 Some(views.combat_state.clone()),
             )
             .await;
-            return progression_reply(CharmProgressionOutcome::Query, 0, views);
+            return progression_reply(CharmProgressionOutcome::Query, 0, views, totals);
         }
         let committed = matches!(
             outcome,
@@ -416,7 +416,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             Err(error) if error.is_holder_unavailable() => return busy_reply(),
             _ => return GuildReply::Unavailable,
         };
-        progression_reply(outcome, fee_gold, views)
+        progression_reply(outcome, fee_gold, views, totals)
     }
 
     async fn charm_content(
@@ -475,7 +475,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         reference: CommandRef,
         payload: &[u8],
     ) -> Option<()> {
-        wire::decode_charm_progression_request(payload).ok()?;
+        let (_, totals) = wire::decode_progression_options(payload).ok()?;
         let (actor, fence, bestiary) = (lost.runtime_actor?, lost.item_fence?, bestiary()?);
         let occurrence = command_occurrence(lost.game_session_id, reference.command_id())?;
         let budget = AdmissionRetryBudget::for_command(self.root);
@@ -543,6 +543,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             .await;
         let (outcome, fee_gold) = receipt_outcome(receipt);
         let reply = wire::encode_charm_progression_reply(&CharmProgressionReply {
+            totals: charm_totals(&views, totals),
             outcome,
             fee_gold,
             bestiary: views.bestiary,
@@ -566,12 +567,38 @@ fn command_occurrence(
     .ok()
 }
 
+fn charm_totals(views: &CharmConnectionViews, requested: bool) -> Option<wire::CharmTotals> {
+    use crate::domain::charm::{MAJOR_STAGE_ECHOES, PROMOTION_ECHOES};
+    if !requested {
+        return None;
+    }
+    let majors = views
+        .charms
+        .charms
+        .iter()
+        .filter(|charm| charm.kind == oteryn_protocol_oteryn::charm::CharmKind::Major)
+        .count();
+    let per_major = MAJOR_STAGE_ECHOES.iter().sum::<u64>();
+    let echoes_max = u64::try_from(majors)
+        .ok()?
+        .checked_mul(per_major)?
+        .checked_add(PROMOTION_ECHOES)?;
+    Some(wire::CharmTotals {
+        bestiary_max: bestiary()?.maximum_points,
+        points_earned: u32::try_from(views.balance.points_earned).ok()?,
+        echoes_earned: u32::try_from(views.balance.echoes_earned).ok()?,
+        echoes_max: u32::try_from(echoes_max).ok()?,
+    })
+}
+
 fn progression_reply(
     outcome: CharmProgressionOutcome,
     fee_gold: u64,
     views: CharmConnectionViews,
+    totals: bool,
 ) -> GuildReply {
     match wire::encode_charm_progression_reply(&CharmProgressionReply {
+        totals: charm_totals(&views, totals),
         outcome,
         fee_gold,
         bestiary: views.bestiary,

@@ -47,7 +47,7 @@ fn read(tab: Tab) -> (u32, u32, &'static [u8]) {
     let bytes: &[u8] = match tab {
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => &[1, 0, 0, 20],
         Tab::Character(CharacterTab::Offence) => &[8, 0, 0, 20],
-        Tab::Character(CharacterTab::Defence) => &[9, 0, 0, 20],
+        Tab::Character(CharacterTab::Defence) => &[9, 0, 0, 148],
         Tab::Character(CharacterTab::Misc) => &[10, 0, 0, 20],
         Tab::Character(CharacterTab::RecentDeaths) => &[2, 0, 0, 20],
         Tab::Character(CharacterTab::RecentPvpKills) => &[3, 0, 0, 20],

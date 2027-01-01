@@ -149,3 +149,36 @@ fn bulk_sale(exclude_first: bool, reject_first: bool) -> Result {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn closed_bags_are_included_in_bulk_sales() -> Result {
+    let (host, _commands, _outbox) = fixture()?;
+    let mut panel = host.play.as_ref().ok_or("play")?.link.npc_shop_panel();
+    let offer = panel
+        .live
+        .window
+        .offers
+        .first_mut()
+        .ok_or("missing offer")?;
+    offer.side = NpcTradeSide::Sell;
+    offer.count = 1;
+    panel.live.options.only_owned = true;
+    assert_eq!(sales::eligible(&panel).count(), 0);
+    panel.live.window.details = vec![npc_service::NpcQuoteDetails {
+        name: "sword".into(),
+        packed: None,
+        maximum_quantity: 20,
+        nested_sell_units: 3,
+    }];
+    let quote = sales::eligible(&panel)
+        .next()
+        .ok_or("missing nested stock")?;
+    assert_eq!(panel.live.quote_sale_owned(quote), 3);
+    assert_eq!(
+        panel.live.filtered_quotes(Some(NpcTradeSide::Sell), ""),
+        [quote]
+    );
+    panel.sale_exclusions.insert(42);
+    assert_eq!(sales::eligible(&panel).count(), 0);
+    Ok(())
+}

@@ -715,6 +715,9 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 (ReferenceResistanceKind::Ice, Stat::AbsorbIce),
                 (ReferenceResistanceKind::Holy, Stat::AbsorbHoly),
                 (ReferenceResistanceKind::Death, Stat::AbsorbDeath),
+                (ReferenceResistanceKind::Drown, Stat::AbsorbDrown),
+                (ReferenceResistanceKind::LifeDrain, Stat::AbsorbLifeDrain),
+                (ReferenceResistanceKind::ManaDrain, Stat::AbsorbManaDrain),
             ] {
                 // Read the protection actually installed on the combat owner. The native
                 // owner's current additive composition is not replaced by a UI-only formula.

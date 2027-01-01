@@ -31,6 +31,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     let window = npc_service::NpcTradeWindow {
         details: vec![
             NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "Offer".into(),
                 maximum_quantity: 10,
                 packed: None

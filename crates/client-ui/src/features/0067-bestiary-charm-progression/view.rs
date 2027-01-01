@@ -82,6 +82,13 @@ fn legacy_charms_text(panel: &Panel) -> String {
         reply.charms.charm_points_available,
         reply.charms.minor_charm_echoes_available
     );
+    if let Some(t) = &reply.totals {
+        let _ = writeln!(
+            out,
+            "Points earned including Echo Wardens: {} | Bestiary maximum: {} | Echoes earned: {}/{}",
+            t.points_earned, t.bestiary_max, t.echoes_earned, t.echoes_max
+        );
+    }
     for charm in &reply.charms.charms {
         let (currency, stage) = match charm.kind {
             CharmKind::Major => (tr!("Charm Points"), 3),

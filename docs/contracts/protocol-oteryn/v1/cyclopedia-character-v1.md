@@ -45,6 +45,12 @@ tournament owner, so they are not admitted and never granted.
 
 ## Character tab request
 
+For Defence alone, bit 7 of the limit byte requests 30 fields instead of
+the original 26. The lower seven bits still specify a limit of 1 to 50.
+Readers accept both complete layouts in key order. Older snapshots leave
+the four additional values unknown. Healing protection remains unknown
+until the combat owner supplies that observation.
+
 Command type 388 carries `tab:u8`, `offset:u16`, `limit:u8` (1-50) and an
 optional 16-byte target Character id: 4 or 20 bytes. Without a target it reads
 the requesting session's Character. A foreign target is disclosed only under the
@@ -137,6 +143,7 @@ club=9, axe=10 and fist=11.
 | 9 | 77 shielding skill; 78 wheel defence | points |
 | 9 | 79 mitigation; 80 equipment; 81 skill; 82 wheel | ratio |
 | 9 | 83 physical; 84 fire; 85 earth; 86 energy; 87 ice; 88 holy; 89 death protection | signed ratio |
+| 9 (extended) | 90 drowning, 91 life drain, 92 mana drain, 93 healing protection | signed ratio |
 | 10 | 100 Momentum; 101 equipment; 102 amplification contribution; 103 wheel | ratio |
 | 10 | 104 Transcendence; 105 equipment; 106 amplification contribution; 107 Amplification | ratio |
 | 10 | 108 held regular blessings; 109 maximum regular blessings | count |

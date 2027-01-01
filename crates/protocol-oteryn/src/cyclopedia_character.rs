@@ -337,9 +337,15 @@ pub fn decode_tab_request(payload: &[u8]) -> Result<TabRequest, TabWireError> {
     let [tab, a, b, limit] = head else {
         return Err(TabWireError);
     };
+    let tab = CharacterTab::from_id(*tab).ok_or(TabWireError)?;
+    let limit = if tab == CharacterTab::Defence {
+        *limit & !combat::EXTENDED_RESISTANCES
+    } else {
+        *limit
+    };
     Ok(TabRequest {
-        tab: CharacterTab::from_id(*tab).ok_or(TabWireError)?,
-        page: crate::character_info::PageRequest::new(u16::from_le_bytes([*a, *b]), *limit)
+        tab,
+        page: crate::character_info::PageRequest::new(u16::from_le_bytes([*a, *b]), limit)
             .ok_or(TabWireError)?,
         target,
     })

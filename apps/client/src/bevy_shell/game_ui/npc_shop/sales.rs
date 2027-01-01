@@ -7,7 +7,7 @@ pub(super) fn eligible(
     panel.live.quotes().into_iter().filter(|q| {
         q.side == NpcTradeSide::Sell
             && q.count == 1
-            && panel.live.sale_owned(q.item) > 0
+            && panel.live.quote_sale_owned(*q) > 0
             && !panel.sale_exclusions.contains(&q.item)
     })
 }
@@ -41,7 +41,7 @@ pub(super) fn advance(
         oteryn_session::NpcIntentDisposition::Ok if result.sold_units > 0 => {
             if state
                 .sale_inventory
-                .is_some_and(|(item, before)| panel.live.sale_owned(item) >= before)
+                .is_some_and(|(quote, before)| panel.live.quote_sale_owned(quote) >= before)
             {
                 return;
             }
@@ -62,8 +62,8 @@ pub(super) fn advance(
             state.sales.clear();
             return;
         }
-        if panel.live.sale_owned(quote.item) > 0 {
-            state.sale_inventory = Some((quote.item, panel.live.sale_owned(quote.item)));
+        if panel.live.quote_sale_owned(quote) > 0 {
+            state.sale_inventory = Some((quote, panel.live.quote_sale_owned(quote)));
             if !link.npc_sell_all_request(quote) {
                 state.sales.clear();
             }

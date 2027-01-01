@@ -2242,7 +2242,12 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         | wire::cyclopedia_tracker::COMMAND_TYPE_BESTIARY_TRACKER
         | wire::cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER => payload.is_empty(),
         wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS => wire::exiva::Request::decode(payload)
-            .is_some_and(|request| request.operation == wire::exiva::Operation::List),
+            .is_some_and(|request| {
+                matches!(
+                    request.operation,
+                    wire::exiva::Operation::List | wire::exiva::Operation::GuildList
+                )
+            }),
         wire::item_forge::COMMAND_TYPE_ITEM_FORGE => wire::item_forge::Request::decode(payload)
             .is_some_and(|request| request.operation == wire::item_forge::Operation::QueryHistory),
         wire::hireling::COMMAND_TYPE_HIRELING => matches!(

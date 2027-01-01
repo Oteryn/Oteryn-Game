@@ -36,7 +36,7 @@ pub const COMMAND_TYPE_CHARM_PROGRESSION: u32 = 84;
 pub const MAX_REQUEST_BYTES: usize = 12;
 /// Action, disposition, a ten-byte fee and both views with their length prefixes.
 pub const MAX_REPLY_BYTES: usize =
-    2 + 2 + 11 + 4 + MAX_BESTIARY_VIEW_BYTES + 3 + MAX_CHARM_VIEW_BYTES;
+    2 + 2 + 11 + 4 + MAX_BESTIARY_VIEW_BYTES + 3 + MAX_CHARM_VIEW_BYTES + 26;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CharmProgressionAction {
@@ -82,7 +82,17 @@ pub enum CharmProgressionOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharmTotals {
+    pub points_earned: u32,
+    /// Sum over all Bestiary entries. Echo Warden awards are additional.
+    pub bestiary_max: u32,
+    pub echoes_earned: u32,
+    pub echoes_max: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharmProgressionReply {
+    pub totals: Option<CharmTotals>,
     pub outcome: CharmProgressionOutcome,
     /// The gold paid; non-zero only on `Remove(Removed)`.
     pub fee_gold: u64,
@@ -125,11 +135,25 @@ pub fn encode_charm_progression_request(action: &CharmProgressionAction) -> Wire
     Ok(output)
 }
 
+/// Field 6, if requested, is always the last field.
+pub fn encode_charm_progression_with_totals(
+    action: &CharmProgressionAction,
+) -> WireResult<Vec<u8>> {
+    let mut payload = encode_charm_progression_request(action)?;
+    push_varint_field(&mut payload, 6, 1);
+    Ok(payload)
+}
+
 pub fn decode_charm_progression_request(payload: &[u8]) -> WireResult<CharmProgressionAction> {
+    decode_progression_options(payload).map(|(action, _)| action)
+}
+
+pub fn decode_progression_options(payload: &[u8]) -> WireResult<(CharmProgressionAction, bool)> {
     if payload.len() > MAX_REQUEST_BYTES {
         return Err(CyclopediaWireError::LimitExceeded);
     }
-    let [action, charm, race, stage] = read_uint32_fields::<4>(payload)?;
+    let legacy = payload.strip_suffix(&[0x30, 1]);
+    let [action, charm, race, stage] = read_uint32_fields::<4>(legacy.unwrap_or(payload))?;
     let charm_index = NonZeroU32::new(charm);
     let decoded = match (action, charm_index, race, stage) {
         (1, None, 0, 0) => CharmProgressionAction::Query,
@@ -146,7 +170,7 @@ pub fn decode_charm_progression_request(payload: &[u8]) -> WireResult<CharmProgr
         _ => return Err(CyclopediaWireError::Malformed),
     };
     decoded.check()?;
-    Ok(decoded)
+    Ok((decoded, legacy.is_some()))
 }
 
 impl CharmProgressionOutcome {
@@ -216,6 +240,25 @@ pub fn encode_charm_progression_reply(reply: &CharmProgressionReply) -> WireResu
     push_nonzero_varint_field(&mut output, 3, reply.fee_gold);
     push_message_field(&mut output, 4, &bestiary);
     push_message_field(&mut output, 5, &charms);
+    if let Some(t) = &reply.totals {
+        if t.points_earned < reply.charms.charm_points_available
+            || t.echoes_earned < reply.charms.minor_charm_echoes_available
+            || t.echoes_earned > t.echoes_max
+            || t.bestiary_max == 0
+        {
+            return Err(CyclopediaWireError::Malformed);
+        }
+        let mut totals = Vec::new();
+        for (field, value) in (1..).zip([
+            t.points_earned,
+            t.bestiary_max,
+            t.echoes_earned,
+            t.echoes_max,
+        ]) {
+            push_nonzero_varint_field(&mut totals, field, u64::from(value));
+        }
+        push_message_field(&mut output, 6, &totals);
+    }
     Ok(output)
 }
 
@@ -226,6 +269,7 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
     let (mut action, mut disposition, mut fee, mut bestiary, mut charms) =
         (None, None, None, None, None);
     let mut cursor = 0;
+    let mut totals = None;
     while cursor < payload.len() {
         match read_varint(payload, &mut cursor)? {
             0x08 => set_once(&mut action, read_varint(payload, &mut cursor)?)?,
@@ -233,6 +277,19 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
             0x18 => set_once(&mut fee, read_varint(payload, &mut cursor)?)?,
             0x22 => set_once(&mut bestiary, read_bytes(payload, &mut cursor)?)?,
             0x2a => set_once(&mut charms, read_bytes(payload, &mut cursor)?)?,
+            0x32 => {
+                let [points_earned, bestiary_max, echoes_earned, echoes_max] =
+                    read_uint32_fields::<4>(read_bytes(payload, &mut cursor)?)?;
+                set_once(
+                    &mut totals,
+                    CharmTotals {
+                        points_earned,
+                        bestiary_max,
+                        echoes_earned,
+                        echoes_max,
+                    },
+                )?;
+            }
             _ => return Err(CyclopediaWireError::Malformed),
         }
     }
@@ -242,6 +299,7 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
             .ok_or(CyclopediaWireError::Malformed)
     };
     let reply = CharmProgressionReply {
+        totals,
         outcome: CharmProgressionOutcome::from_codes(code(action)?, code(disposition)?)?,
         fee_gold: match fee {
             Some(0) => return Err(CyclopediaWireError::Malformed),

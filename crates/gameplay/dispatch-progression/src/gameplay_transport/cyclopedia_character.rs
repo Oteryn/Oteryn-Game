@@ -354,6 +354,12 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 {
                     extension.deaths = None;
                 }
+                if let wire::TabView::Combat(stats) = &view
+                    && request.tab == wire::CharacterTab::Defence
+                    && payload[3] & wire::combat::EXTENDED_RESISTANCES == 0
+                {
+                    return stats.encode_legacy_defence().map_err(|_| ());
+                }
                 let mut bytes = view.encode_extended(&extension).map_err(|_| ())?;
                 if request.tab == wire::CharacterTab::GeneralStats
                     && admitted

@@ -929,6 +929,7 @@ fn npc_quote_maximum_respects_bulk_transaction_limit() {
             unit_price: 17,
         }],
         details: vec![crate::trade_details::NpcQuoteDetails {
+            nested_sell_units: 0,
             name: "fish".into(),
             packed: None,
             maximum_quantity: 10_000,
@@ -1000,6 +1001,7 @@ fn npc_quote_schema_covers_negotiated_window() {
         ],
         details: vec![
             crate::trade_details::NpcQuoteDetails {
+                nested_sell_units: 0,
                 name: "a".repeat(128),
                 packed: None,
                 maximum_quantity: 1
@@ -1058,6 +1060,7 @@ fn packed_quote_fields_require_the_new_capability() {
             unit_price: 1,
         }],
         details: vec![NpcQuoteDetails {
+            nested_sell_units: 0,
             name: "plate armor".into(),
             maximum_quantity: 1,
             packed: None,
@@ -1076,6 +1079,17 @@ fn packed_quote_fields_require_the_new_capability() {
     );
     assert_eq!(
         decode_npc_trade_window_selected(&bytes, true, true),
+        Ok(window.clone())
+    );
+    window.details[0].packed = None;
+    window.details[0].nested_sell_units = 7;
+    assert!(encode_npc_trade_window_with_stock(&window, true, false, true).is_err());
+    window.offers[0].side = NpcTradeSide::Sell;
+    let bytes =
+        encode_npc_trade_window_with_stock(&window, true, false, true).expect("nested stock");
+    assert!(decode_npc_trade_window_selected(&bytes, true, false).is_err());
+    assert_eq!(
+        decode_npc_trade_window_with_stock(&bytes, true, false, true),
         Ok(window)
     );
 }

@@ -55,11 +55,11 @@ pub async fn execute(
             return None;
         }
     };
-    let editing = request.operation != Operation::List;
+    let editing = !matches!(request.operation, Operation::List | Operation::GuildList);
     let mut context = owner;
     let result = pass.run_with_context(&mut context, move |holder, deadline, owner| Box::pin(async move {
         let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-        if request.operation != Operation::List
+        if editing
             && let Some(receipt) = crate::durability::spell_privacy::read_exiva_settings_receipt(&mut tx, fence.character_id, command).await?
         {
             permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
@@ -76,7 +76,7 @@ pub async fn execute(
         // when a preference row has not yet been initialized.
         sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
             .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut *tx).await?;
-        if request.operation != Operation::List
+        if editing
             && let Some(matches) = crate::durability::spell_privacy::read_exiva_settings_receipt(&mut tx, fence.character_id, command).await?
         {
             return Ok(vec![u8::from(matches)]);
@@ -87,10 +87,19 @@ pub async fn execute(
             Some((revision, value)) => (Some(revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?), serde_json::from_value(value).map_err(|_| DurabilityError::InvalidStoredState)?),
             None => (None, crate::durability::spell_privacy::ExivaPreferences::source_initial_preferences()),
         };
+        if request.operation == Operation::GuildList {
+            let ids: Vec<Vec<u8>> = preferences.guild_whitelist.iter().map(|id| id.to_vec()).collect();
+            let rows: Vec<(Vec<u8>, String)> = sqlx::query_as("SELECT uuid_send(g.guild_id),g.name FROM game_character_roots source JOIN game_guilds g USING(world_id) WHERE source.character_id=encode($1,'hex')::uuid AND g.state<>4 AND g.guild_id IN (SELECT encode(value,'hex')::uuid FROM unnest($2::bytea[]) value) ORDER BY g.name LIMIT 200")
+                .bind(authority.character_id_bytes().as_slice()).bind(ids).fetch_all(&mut *tx).await?;
+            let players = rows.into_iter().map(|(id, name)| Ok((id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, name))).collect::<Result<Vec<_>, DurabilityError>>()?;
+            let mut payload = oteryn_protocol_oteryn::exiva::PlayerList { modes: u8::from(preferences.allow_guild_whitelist), players }.encode().ok_or(DurabilityError::InvalidStoredState)?;
+            payload[0] = 3;
+            return Ok(payload);
+        }
         if request.operation == Operation::List {
             use oteryn_protocol_oteryn::exiva::PlayerList;
             let ids: Vec<Vec<u8>> = preferences.player_whitelist.iter().map(|id| id.to_vec()).collect();
-            let rows: Vec<(Vec<u8>, String)> = sqlx::query_as("SELECT uuid_send(target.character_id),target.name FROM game_character_roots source JOIN game_character_roots target USING(world_id) WHERE source.character_id=encode($1,'hex')::uuid AND target.character_id IN (SELECT encode(value,'hex')::uuid FROM unnest($2::bytea[]) value) ORDER BY target.name LIMIT 100")
+            let rows: Vec<(Vec<u8>, String)> = sqlx::query_as("SELECT uuid_send(target.character_id),target.name FROM game_character_roots source JOIN game_character_roots target USING(world_id) WHERE source.character_id=encode($1,'hex')::uuid AND target.character_id IN (SELECT encode(value,'hex')::uuid FROM unnest($2::bytea[]) value) ORDER BY target.name LIMIT 200")
                 .bind(authority.character_id_bytes().as_slice()).bind(ids).fetch_all(&mut *tx).await?;
             let players = rows.into_iter().map(|(id, name)| Ok((id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, name))).collect::<Result<Vec<_>, DurabilityError>>()?;
             let modes = u8::from(preferences.allow_all) | (u8::from(preferences.allow_player_whitelist) << 1)
@@ -107,7 +116,15 @@ pub async fn execute(
             request.player = Some(player.try_into().map_err(|_| DurabilityError::InvalidStoredState)?);
             request.operation = Operation::AddPlayer;
         }
+        if request.operation == Operation::AddGuildName {
+            let guild: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(g.guild_id) FROM game_character_roots source JOIN game_guilds g USING(world_id) WHERE source.character_id=encode($1,'hex')::uuid AND g.name_key=game_character_name_key($2) AND g.state<>4")
+                .bind(authority.character_id_bytes().as_slice()).bind(request.name.as_deref().ok_or(DurabilityError::InvalidStoredState)?).fetch_optional(&mut *tx).await?;
+            let Some(guild) = guild else {return Ok(vec![0]);};
+            request.guild = Some(guild.try_into().map_err(|_|DurabilityError::InvalidStoredState)?);
+            request.operation = Operation::AddGuild;
+        }
         match request.operation {
+            Operation::SetGuildList => preferences.allow_guild_whitelist = request.modes == 1,
             Operation::SetModes => {
                 preferences.allow_all = request.modes & 1 != 0;
                 preferences.allow_player_whitelist = request.modes & 2 != 0;
@@ -123,8 +140,7 @@ pub async fn execute(
                 preferences.player_whitelist.push(player);
                 preferences.player_whitelist.sort_unstable();
                 preferences.player_whitelist.dedup();
-                // Canary @47dfd51f config.lua.dist:99 (maxExivaWhitelist).
-                if preferences.player_whitelist.len() > 100 {
+                if preferences.player_whitelist.len() > 200 {
                     return Ok(vec![0]);
                 }
             }
@@ -139,14 +155,14 @@ pub async fn execute(
                 preferences.guild_whitelist.push(guild);
                 preferences.guild_whitelist.sort_unstable();
                 preferences.guild_whitelist.dedup();
-                if preferences.guild_whitelist.len() > 100 {
+                if preferences.guild_whitelist.len() > 200 {
                     return Ok(vec![0]);
                 }
             }
             Operation::RemoveGuild => {
                 preferences.guild_whitelist.retain(|id| Some(*id) != request.guild);
             }
-            Operation::List | Operation::AddName => return Err(DurabilityError::InvalidStoredState),
+            Operation::List | Operation::GuildList | Operation::AddGuildName | Operation::AddName => return Err(DurabilityError::InvalidStoredState),
         }
         crate::durability::spell_privacy::write_exiva_preferences_in_transaction(
             &mut tx, &authority, revision, &preferences,

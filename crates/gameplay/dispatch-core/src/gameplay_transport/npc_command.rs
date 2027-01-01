@@ -974,6 +974,38 @@ impl NpcConversations {
         })
     }
 
+    pub fn sale_quote_subtypes(
+        &self,
+        session: GameSessionId,
+        window: &NpcTradeWindow,
+        items: &ItemDefinitionIndex,
+    ) -> Option<Vec<Option<i16>>> {
+        let sessions = self.sessions.lock().ok()?;
+        let state = sessions.get(&session)?;
+        let (npc, _) = state.window?;
+        if window.open?.0 != npc {
+            return None;
+        }
+        let mut offers = projected(&state.window_offers, items);
+        Some(
+            window
+                .offers
+                .iter()
+                .map(|shown| {
+                    let (offer, source) = offers.next()?;
+                    if offer != *shown || offer.side != oteryn_protocol_oteryn::npc_service::NpcTradeSide::Sell {
+                        return None;
+                    }
+                    if oteryn_gameplay_content::content::npc_catalogue::subtype_trades::fluid_container(&source.item.key) {
+                        i16::try_from(source.sub_type.unwrap_or(0)).ok().filter(|v| (0..=20).contains(v))
+                    } else {
+                        Some(0)
+                    }
+                })
+                .collect(),
+        )
+    }
+
     /// Which shown offers a packed purchase caps at one unit: an annual single
     /// purchase, or the blank scroll of Albinius. Each shown offer that matches the projected offer at its
     /// position maps to `Some(capped)`; any other shown offer maps to `None`, so one

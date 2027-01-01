@@ -479,6 +479,7 @@ fn acquisition_dispatch_decodes_the_negotiated_npc_purchase_quote() -> TestResul
     );
 
     window.details.push(NpcQuoteDetails {
+        nested_sell_units: 0,
         name: "Pick".into(),
         packed: None,
         maximum_quantity: 2,

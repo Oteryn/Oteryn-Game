@@ -63,3 +63,13 @@ excludes already assigned and boosted bosses, and checks the confirmed slot
 unlock and server-snapshot cooldown. A refresh confirms readiness after cooldown.
 The client displays percentages specifically for eligible equipment loot, plus
 the next removal fee, and applies assignment changes only from the real reply.
+
+### Progress query
+
+Command 491 accepts the exact read-only payload [4, 0]. The BD2 response
+uses the BD1 layout with its tag replaced and nine bytes appended in
+big-endian order. These carry the next base bonus threshold (u32 points),
+the corresponding percentage (u16), the daily equipment bonus (u16)
+and the daily kill multiplier (u8). A zero threshold and percentage together
+mean no further increase. Daily bonuses apply only to a nonempty boosted key.
+Legacy queries and mutation receipts retain their original encoding.

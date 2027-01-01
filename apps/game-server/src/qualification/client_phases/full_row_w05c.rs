@@ -651,6 +651,7 @@ mod tests {
                     .definition_at(reference)
                     .ok_or("Rashid item identity")?;
                 Ok(NpcQuoteDetails {
+                    nested_sell_units: 0,
                     name: name.into(),
                     maximum_quantity: 1,
                     packed: None,

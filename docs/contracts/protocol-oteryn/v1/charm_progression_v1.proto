@@ -8,6 +8,13 @@ message CharmProgressionRequestV1 {
   uint32 charm = 2; // 1..=32; absent on query/reset all
   uint32 race = 3; // 1..=1024; present only on assign
   uint32 expected_stage = 4; // 0..=2; only on unlock
+  optional bool totals = 6; // true, last field only, requests the read projection
+}
+message CharmProgressionTotalsV1 {
+  uint32 points_earned = 1; // includes additive first-species Echo Warden rewards
+  uint32 bestiary_max = 2; // sum over the active Bestiary only
+  uint32 echoes_earned = 3;
+  uint32 echoes_max = 4; // promotion and every stage of every Major charm
 }
 message CharmProgressionReplyV1 {
   uint32 action = 1; // the request action
@@ -17,6 +24,7 @@ message CharmProgressionReplyV1 {
   uint64 fee_gold = 3; // non-zero exactly on remove or reset all / removed, <= i64::MAX
   bytes bestiary = 4; // BestiaryViewV1, <= 21504 bytes
   bytes charms = 5; // CharmViewV1, <= 554 bytes
+  CharmProgressionTotalsV1 totals = 6;
 }
 
 // WB2/P01 action 5 resets all stages and assignments and refunds earned balances.

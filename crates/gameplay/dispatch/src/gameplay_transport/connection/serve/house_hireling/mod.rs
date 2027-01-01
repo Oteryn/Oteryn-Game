@@ -680,16 +680,14 @@ impl State {
         let mut sequence = admitted.continuity.server_sequence;
         let frames = npc_update_frames(
             authority,
-            (
-                admitted.game_session_id,
-                admitted.continuity.selected_capabilities,
-            ),
+            (*admitted, admitted.continuity.selected_capabilities),
             admitted.continuity.connection_generation,
             &mut sequence,
             &mut admitted.continuity.npc,
             update,
             &mut self.npc_shown,
         )
+        .await
         .ok_or(ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         for frame in frames {

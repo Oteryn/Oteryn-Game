@@ -757,6 +757,7 @@ fn npc_quote_boundary(
             ],
             details: vec![
                 NpcQuoteDetails {
+                    nested_sell_units: 0,
                     name: "a".repeat(128),
                     maximum_quantity,
                     packed: None,

@@ -41,7 +41,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
         kind: wire::COMMAND_TYPE_CHARM_PROGRESSION,
-        payload: wire::encode_charm_progression_request(&action)
+        payload: wire::encode_charm_progression_with_totals(&action)
             .map_err(|_| tr!("Invalid charm request"))?,
     })
 }

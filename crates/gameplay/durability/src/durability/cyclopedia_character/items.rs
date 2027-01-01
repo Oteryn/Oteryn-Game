@@ -3,33 +3,48 @@ use super::*;
 use oteryn_protocol_oteryn::cyclopedia_character::items::{Page, Row as ItemRow, filtered};
 pub const HOLDINGS_SQL: &str = r#"
 WITH RECURSIVE owner AS (
- SELECT character_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1
+ SELECT character_id,world_id,account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1
 ), roots AS (
- SELECT s.item_instance_id,s.world_id,0 kind FROM owner JOIN game_item_container_slots s USING(character_id,world_id)
- UNION ALL SELECT s.item_instance_id,s.world_id,0 FROM owner JOIN game_character_equipment_slots s USING(character_id,world_id)
- UNION ALL SELECT s.item_instance_id,s.world_id,1 FROM owner JOIN game_item_character_depot_locations s USING(character_id,world_id)
- UNION ALL SELECT s.item_instance_id,s.world_id,3 FROM owner JOIN game_item_character_inbox_locations s USING(character_id,world_id)
+ SELECT s.item_instance_id,s.world_id,0 kind,false store_inbox FROM owner JOIN game_item_container_slots s USING(character_id,world_id)
+ UNION ALL SELECT s.item_instance_id,s.world_id,0,false FROM owner JOIN game_character_equipment_slots s USING(character_id,world_id)
+ UNION ALL SELECT s.item_instance_id,s.world_id,1,false FROM owner JOIN game_item_character_depot_locations s USING(character_id,world_id)
+ UNION ALL SELECT s.item_instance_id,s.world_id,3,EXISTS (
+   SELECT 1 FROM store_delivery_receipts r
+   WHERE r.account_id=owner.account_id AND r.character_id=s.character_id AND r.world_id=s.world_id
+     AND r.item_instance_id=s.item_instance_id AND r.result='COMMITTED'
+     AND NOT EXISTS (SELECT 1 FROM game_store_restore_conflicts f
+       WHERE f.delivery_operation_id=r.operation_id OR f.operation_id=r.operation_id)
+ ) FROM owner JOIN game_item_character_inbox_locations s USING(character_id,world_id)
 ), edges AS (
  SELECT item_instance_id,world_id,parent_item_instance_id FROM game_item_container_entries
  UNION ALL SELECT item_instance_id,world_id,parent_item_instance_id FROM game_item_nested_entries
 ), tree AS (
  SELECT * FROM roots
- UNION SELECT e.item_instance_id,e.world_id,t.kind FROM tree t JOIN edges e ON e.parent_item_instance_id=t.item_instance_id AND e.world_id=t.world_id
+ UNION SELECT e.item_instance_id,e.world_id,t.kind,t.store_inbox FROM tree t JOIN edges e ON e.parent_item_instance_id=t.item_instance_id AND e.world_id=t.world_id
 ), units AS (
- SELECT i.definition_production_key key,t.kind,i.quantity::bigint quantity FROM tree t JOIN game_item_instances i USING(item_instance_id,world_id) WHERE i.lifecycle=1 AND i.definition_family='Item'
- UNION ALL SELECT b.definition_key,2,b.quantity FROM owner JOIN game_character_stash_balances b USING(character_id,world_id) WHERE b.quantity>0
-), grouped AS (
- SELECT key COLLATE "C" key,
+ SELECT i.definition_production_key key,t.kind,i.quantity::bigint quantity,t.store_inbox,COALESCE(g.tier,0) tier
+ FROM tree t JOIN game_item_instances i USING(item_instance_id,world_id)
+ LEFT JOIN game_item_tiers g ON g.item_instance_id=i.item_instance_id
+ WHERE i.lifecycle=1 AND i.definition_family='Item'
+ UNION ALL SELECT b.definition_key,2,b.quantity,false,0 FROM owner JOIN game_character_stash_balances b USING(character_id,world_id) WHERE b.quantity>0
+), per_tier AS (
+ SELECT key COLLATE "C" key,tier,sum(quantity) tier_quantity,
+ COALESCE(sum(quantity) FILTER(WHERE kind=3 AND store_inbox),0) store_count,
  COALESCE(sum(quantity) FILTER(WHERE kind=0),0)::bigint inventory,
  COALESCE(sum(quantity) FILTER(WHERE kind=1),0)::bigint depot,
  COALESCE(sum(quantity) FILTER(WHERE kind=2),0)::bigint stash,
  COALESCE(sum(quantity) FILTER(WHERE kind=3),0)::bigint inbox
- FROM units GROUP BY key COLLATE "C"
+ FROM units GROUP BY key COLLATE "C",tier
+), grouped AS (
+ SELECT key,sum(inventory)::bigint inventory,sum(depot)::bigint depot,
+ sum(stash)::bigint stash,sum(inbox)::bigint inbox,sum(store_count)::bigint store_count,
+ string_agg(format('Tier %s: %s',tier,tier_quantity),', ' ORDER BY tier) FILTER(WHERE tier>0) tiers
+ FROM per_tier GROUP BY key
 ), named AS (
  SELECT grouped.*,COALESCE(names.name,grouped.key) display_name FROM grouped
  LEFT JOIN unnest($3::text[],$4::text[]) names(definition,name) ON names.definition=grouped.key
  WHERE (strpos(lower(COALESCE(names.name,grouped.key)),lower($5))>0 OR strpos(lower(grouped.key),lower($5))>0)
- AND CASE $6 WHEN 1 THEN inventory>0 WHEN 2 THEN depot>0 WHEN 3 THEN stash>0 WHEN 4 THEN inbox>0 ELSE true END
+ AND CASE $6 WHEN 1 THEN inventory>0 WHEN 2 THEN depot>0 WHEN 3 THEN stash>0 WHEN 4 THEN inbox>0 WHEN 5 THEN store_count>0 ELSE true END
 )
 SELECT page.*,totals.total FROM (SELECT count(*)::bigint total FROM named) totals
 LEFT JOIN (SELECT * FROM named ORDER BY key COLLATE "C" OFFSET $2 LIMIT 24) page ON true
@@ -77,8 +92,10 @@ impl DurabilityRoot {
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
-                    super::super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+                    let mut tx =
+                        super::super::db::begin_observation_transaction(holder, deadline).await?;
+                    super::super::character_authority::observe_recovery_fence(&mut tx, &recovery)
+                        .await?;
                     if super::super::character_progression::observe_item_only_fence(
                         &mut tx, &fence, &node,
                     )
@@ -107,7 +124,11 @@ impl DurabilityRoot {
                         let Some(definition) = record.try_get::<Option<String>, _>("key")? else {
                             continue;
                         };
-                        labels.push(record.try_get::<String, _>("display_name")?);
+                        labels.push(summary_label(
+                            record.try_get("display_name")?,
+                            record.try_get("store_count")?,
+                            record.try_get::<Option<String>, _>("tiers")?.as_deref(),
+                        ));
                         rows.push(ItemRow {
                             definition,
                             quantities: [
@@ -137,8 +158,38 @@ impl DurabilityRoot {
     }
 }
 
+fn summary_label(mut name: String, store_count: i64, tiers: Option<&str>) -> String {
+    let mut details = Vec::new();
+    if store_count > 0 {
+        details.push(format!("Store Inbox (included): {store_count}"));
+    }
+    if let Some(tiers) = tiers {
+        details.push(tiers.to_owned());
+    }
+    if !details.is_empty() {
+        let suffix = format!(" [{}]", details.join(", "));
+        if name.len() + suffix.len() <= 512 {
+            name.push_str(&suffix);
+        }
+    }
+    name
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn breakdown_does_not_replace_the_name_or_exceed_the_label_limit() {
+        assert_eq!(super::summary_label("Bag".into(), 0, None), "Bag");
+        assert_eq!(
+            super::summary_label("Bag".into(), 2, Some("Tier 1: 3")),
+            "Bag [Store Inbox (included): 2, Tier 1: 3]"
+        );
+        assert_eq!(
+            super::summary_label("a".repeat(512), 1, None),
+            "a".repeat(512)
+        );
+    }
+
     use crate::bestiary_postgres_harness as harness;
     use harness::{Harness, TestResult, debug, id};
 
@@ -170,6 +221,10 @@ mod tests {
                     .await.map_err(debug)?;
                 assert_eq!((first.total, first.rows.len()), (24, 24));
                 assert!(first.rows.iter().all(|row| row.quantities == [0, 0, 1, 0]));
+                let store = h.root.read_cyclopedia_item_summary_filtered(&authority, &h.node, fence,
+                    super::filtered::Query {offset:0,location:Some(oteryn_protocol_oteryn::cyclopedia_character::items::Location::StoreInbox),search:String::new()},Vec::new())
+                    .await.map_err(debug)?;
+                assert_eq!(store.holdings.total,0);
                 let boundary = h.root.read_cyclopedia_item_summary(&authority, &h.node, fence, 24)
                     .await.map_err(debug)?;
                 assert_eq!((boundary.offset, boundary.total, boundary.rows.len()), (24, 24, 0));
