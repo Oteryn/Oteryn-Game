@@ -1,7 +1,7 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{Outbox, Pushed, Stepper, mailbox::lock};
 use oteryn_client_runtime::tutorial_notices::{self, ServerSaveCountdown, TutorialNotice};
-use oteryn_session::AppliedDelta;
+use oteryn_session::{AppliedDelta, ServerMessage, SessionEvent};
 /// Initialize transient notices before entering the shared session loop.
 pub async fn run_session<T: Stepper>(
     session: T,
@@ -16,6 +16,31 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.notices.tutorial_selected = tutorial;
         mailbox.notices.save_selected = save;
+    }
+}
+impl crate::play::mailbox::Mailbox {
+    /// The server sends its status lines and the tutorial's hints in one notice. A status line
+    /// (a refusal, an idle warning) goes the way of every other one: the bottom of the game map
+    /// and the Server Log. Only a hint is a step of the tutorial.
+    pub(in crate::play) fn status_notices(&mut self, events: &mut [SessionEvent]) {
+        for event in events {
+            let SessionEvent::TutorialNotice(delta) = event else {
+                continue;
+            };
+            let TutorialNotice::StatusText(text) = &mut delta.value else {
+                continue;
+            };
+            // The server's walk refusal (USE-AUTOWALK-1 canonical text).
+            if text == "There is no way." {
+                oteryn_client_ui::target_move::no_way(&mut self.target_walk);
+            }
+            *event = SessionEvent::ServerMessage(AppliedDelta {
+                server_sequence: delta.server_sequence,
+                base_revision: delta.base_revision,
+                new_revision: delta.new_revision,
+                value: ServerMessage::StatusText(std::mem::take(text)),
+            });
+        }
     }
 }
 pub(in crate::play) fn tutorial_notice(pushed: &mut Pushed, delta: AppliedDelta<TutorialNotice>) {

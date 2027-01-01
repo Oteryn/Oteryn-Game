@@ -45,6 +45,19 @@ fn pushed_notices_are_reachable_from_play_and_refresh_while_open()
     Ok(())
 }
 
+/// The lines that wait for the bottom of the game map.
+fn status_lines(link: &crate::play::PlayLink) -> Vec<String> {
+    lock(&link.mailbox)
+        .pushed
+        .server_messages
+        .iter()
+        .filter_map(|message| match &message.value {
+            oteryn_session::ServerMessage::StatusText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn notices_present_once_and_only_persistent_warning_replays_after_reconnect()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -68,7 +81,8 @@ fn notices_present_once_and_only_persistent_warning_replays_after_reconnect()
         value: ServerSaveCountdown { ending_epoch: 99, minutes_remaining: 5 },
     })]);
     let panel = link.notices_panel();
-    assert_eq!(panel.tutorial.iter().filter(|text| text.as_str() == "FYI: ferry delayed").count(), 1);
+    assert!(panel.tutorial.is_empty(), "a status line is no step of the tutorial");
+    assert_eq!(status_lines(&link), ["FYI: ferry delayed"]);
     assert_eq!(panel.save_minutes, Some(5));
     drop(link);
 
@@ -171,10 +185,8 @@ fn synthetic_idle_session_publishes_both_notices_to_play()
                     .await?;
                     let panel = link.notices_panel();
                     assert!(panel.tutorial_selected && panel.save_selected);
-                    assert_eq!(
-                        panel.tutorial.front().map(String::as_str),
-                        Some("Welcome to Oteryn!")
-                    );
+                    assert!(panel.tutorial.is_empty());
+                    assert_eq!(status_lines(&link), ["Welcome to Oteryn!"]);
                     drop(sender);
                     task.await?;
                     Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())

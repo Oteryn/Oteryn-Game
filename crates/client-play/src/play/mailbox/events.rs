@@ -198,13 +198,14 @@ impl Mailbox {
             // just after the barrier so any destination ambient cue can replace it.
             events.insert(1, stop);
         }
+        self.cyclopedia_discovery_events(&events);
+        self.status_notices(&mut events);
         self.console_events(&events);
         self.activity_scope_events(&events);
         self.live_status_visibility(&events);
         self.channel_list_events(&events);
         self.appearance_events(&events);
         self.pvp_expert_events(&events);
-        self.cyclopedia_discovery_events(&events);
         self.inventory_events(&events);
         self.container_events(&events);
         crate::play::feature_0060_player_trade::protocol::reduce(&mut self.player_trade, &events);
@@ -262,19 +263,6 @@ impl Mailbox {
         let notices = std::mem::take(&mut self.pushed.achievements);
         self.reduce_achievement_notices(notices);
         for text in std::mem::take(&mut self.pushed.notices.tutorial) {
-            // The server's walk refusal (USE-AUTOWALK-1 canonical text).
-            if text == "There is no way." {
-                oteryn_client_ui::target_move::no_way(&mut self.target_walk);
-                // OTClient `textmessage.lua` shows it as a failure message, not as a tutorial.
-                #[cfg(bevy_shell)]
-                {
-                    self.window_notice(
-                        crate::play::feature_local_text_messages::view::NoticeKind::System,
-                        text,
-                    );
-                    continue;
-                }
-            }
             self.notices
                 .apply(oteryn_client_runtime::tutorial_notices::Notice::Tutorial(
                     text,

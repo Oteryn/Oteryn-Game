@@ -365,15 +365,13 @@ mod widget_tests {
         });
         app.insert_non_send(owner);
         app.add_systems(Update, (sync, render).chain());
-        for (sequence, text) in [(1, "First server hint"), (2, "Second server hint")] {
+        for (sequence, hint) in [(1, 3), (2, 4)] {
             outbox.push(vec![oteryn_session::SessionEvent::TutorialNotice(
                 oteryn_session::AppliedDelta {
                     server_sequence: sequence,
                     base_revision: sequence - 1,
                     new_revision: sequence,
-                    value: oteryn_client_runtime::tutorial_notices::TutorialNotice::StatusText(
-                        text.into(),
-                    ),
+                    value: oteryn_client_runtime::tutorial_notices::TutorialNotice::Hint(hint),
                 },
             )]);
         }
@@ -389,7 +387,7 @@ mod widget_tests {
             app.world_mut()
                 .query::<&Text>()
                 .iter(app.world())
-                .any(|text| text.0.contains("First server hint"))
+                .any(|text| text.0.contains("Knight tutorial"))
         );
         let next = button(&mut app, true)?;
         app.world_mut().trigger(Activate { entity: next });
@@ -398,7 +396,7 @@ mod widget_tests {
             app.world_mut()
                 .query::<&Text>()
                 .iter(app.world())
-                .any(|text| text.0.contains("Second server hint"))
+                .any(|text| text.0.contains("Paladin tutorial"))
         );
         let close = button(&mut app, false)?;
         app.world_mut().trigger(Activate { entity: close });

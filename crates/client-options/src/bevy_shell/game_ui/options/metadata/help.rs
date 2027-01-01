@@ -89,6 +89,9 @@ pub fn help(id: &str) -> &'static str {
         "effects.lights" => {
             "Makes night and caves dark and lets torches, spells and items shine. When off the whole map is fully bright."
         }
+        "effects.weather" => {
+            "Draws fog, clouds, rain, snow and storms over the map outdoors. When off the map stays clear in any weather."
+        }
         "effects.serene" => {
             "Shows a mark with the harmony points of a monk while the monk is in the Serene state."
         }
