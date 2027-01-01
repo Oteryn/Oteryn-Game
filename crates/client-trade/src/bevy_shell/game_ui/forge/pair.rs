@@ -4,12 +4,12 @@ use super::{
     parts::{Cells, FillCell, ListSpec, Tile, check_box, list, tile},
     shell::{
         GOOD, MAIN, QUESTION, SHORT, THREE, amount, boxed, button, described, description,
-        draw_arrow, group, hint, hover, label, place, plate, pointer, tier,
+        draw_arrow, group, hint, hover, label, place, plate, pointer, tier, valued,
     },
     wording::{CORE, DUST, GOLD, Slot, grouped},
     *,
 };
-use crate::bevy_shell::ui::sheet;
+use crate::bevy_shell::{gameplay_dialogs::popup::context_caption as words, ui::sheet};
 use bevy::{ui::Checked, ui_widgets::ValueChange};
 use std::{cmp::Reverse, collections::BTreeMap};
 
@@ -55,6 +55,9 @@ fn stacks<'a>(items: impl Iterator<Item = &'a wire::Item>) -> Vec<Stack> {
     }
     found.into_values().collect()
 }
+
+/// What an exalted core adds to the chance of a fusion.
+const CORE_CHANCE: u8 = 15;
 
 /// The items the operation can use in this place. The server decides again.
 fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
@@ -129,10 +132,14 @@ struct Needs {
     /// The cores of a transfer; unknown until the price is.
     cores: Option<u8>,
     cores_short: bool,
+    /// The character has nothing whose tier can be moved.
+    nothing: bool,
 }
 #[derive(PartialEq)]
 struct Options {
     success: u8,
+    /// The chance without and with a core.
+    chances: [u8; 2],
     loss: u8,
     boost: bool,
     protect: bool,
@@ -144,6 +151,9 @@ struct Attempted {
     from: Option<Slot>,
     to: Option<Slot>,
     enabled: bool,
+    /// Both items are chosen, and the server has not said their price yet.
+    chosen: bool,
+    waiting: bool,
     gold: Option<u64>,
     short: bool,
 }
@@ -164,8 +174,104 @@ pub(super) fn purpose(draw: &Draw) -> &'static str {
     let converging = convergence(draw.panel.operation);
     match draw.state.tab {
         Tab::Fusion => about(Role::Fuse, converging),
+        Tab::Transfer if without_donor(draw) => no_donor(),
         Tab::Transfer => about(Role::Donor, converging),
         Tab::Conversion | Tab::History => "",
+    }
+}
+/// The server has listed the items and none of them can give its tier.
+fn without_donor(draw: &Draw) -> bool {
+    draw.panel.preview.page.is_some() && offered(draw.state, draw.panel, Role::Donor).is_empty()
+}
+fn no_donor() -> &'static str {
+    words(
+        "You do not carry an item whose tier can be transferred. Note that imbued items cannot be used for a transfer.",
+        "Nie masz przy sobie przedmiotu, którego poziom można przenieść. Przedmiotów z nasączeniem nie można użyć do transferu.",
+    )
+}
+/// What a place says before an item is chosen.
+fn choose_first() -> &'static str {
+    words(
+        "Please select an item above to continue.",
+        "Aby kontynuować, wybierz przedmiot powyżej.",
+    )
+}
+/// What the large button does, or what it still needs.
+fn submitted(fusion: bool, shown: &Attempted) -> &'static str {
+    if shown.enabled {
+        return if fusion {
+            words(
+                "Click here to start a fusion attempt. This will consume or alter the required ingredients.",
+                "Kliknij, aby rozpocząć próbę fuzji. Potrzebne składniki zostaną zużyte lub zmienione.",
+            )
+        } else {
+            words(
+                "Click here to carry out the transfer. This will consume all required ingredients.",
+                "Kliknij, aby wykonać transfer. Wszystkie potrzebne składniki zostaną zużyte.",
+            )
+        };
+    }
+    if shown.chosen && shown.waiting {
+        tr!("Waiting for the server…")
+    } else if shown.chosen {
+        words(
+            "You do not have all the ingredients you need.",
+            "Nie masz wszystkich potrzebnych składników.",
+        )
+    } else if fusion {
+        words(
+            "Please select all required ingredients.",
+            "Wybierz wszystkie potrzebne składniki.",
+        )
+    } else {
+        words(
+            "Please select both the item whose tier you wish to transfer and the item you want to transfer the tier to.",
+            "Wybierz przedmiot, którego poziom chcesz przenieść, oraz przedmiot, który ma go otrzymać.",
+        )
+    }
+}
+/// What a click on the core of the chance does.
+fn boosting([base, improved]: [u8; 2], on: bool) -> String {
+    let text = if on {
+        words(
+            "Click here if you do not want to use the exalted core. This will reduce your chance from {improved}% to {base}%.",
+            "Kliknij, jeśli nie chcesz użyć wywyższonego rdzenia. Zmniejszy to twoją szansę z {improved}% do {base}%.",
+        )
+    } else {
+        words(
+            "Improve your chances! Click here to raise your chance for a successful fusion from {base}% to {improved}% at the cost of one exalted core.",
+            "Zwiększ swoje szanse! Kliknij, aby za jeden wywyższony rdzeń podnieść szansę na udaną fuzję z {base}% do {improved}%.",
+        )
+    };
+    text.replace("{base}", &base.to_string())
+        .replace("{improved}", &improved.to_string())
+}
+/// What a click on the core of the tier does.
+fn protecting(on: bool) -> &'static str {
+    if on {
+        words(
+            "Click here if you do not want to use the exalted core. Note that you will lose the chance to keep the tier on the second item in case the fusion fails.",
+            "Kliknij, jeśli nie chcesz użyć wywyższonego rdzenia. Stracisz wtedy szansę na zachowanie poziomu drugiego przedmiotu, gdy fuzja się nie uda.",
+        )
+    } else {
+        words(
+            "Reduce your losses! Click here to pay one exalted core and with that get a 50% chance of keeping the tier of the second item in case the fusion fails.",
+            "Zmniejsz straty! Kliknij, aby za jeden wywyższony rdzeń mieć 50% szansy na zachowanie poziomu drugiego przedmiotu, gdy fuzja się nie uda.",
+        )
+    }
+}
+/// What a failed fusion does to the second item.
+fn failing(tier: u8) -> &'static str {
+    if tier == 0 {
+        words(
+            " Be warned! The item will be consumed even if the fusion fails.",
+            " Uwaga! Przedmiot zostanie zużyty, nawet jeśli fuzja się nie uda.",
+        )
+    } else {
+        words(
+            " Be warned! If the fusion fails, the item loses one tier.",
+            " Uwaga! Jeśli fuzja się nie uda, przedmiot straci jeden poziom.",
+        )
     }
 }
 fn about(role: Role, converging: bool) -> &'static str {
@@ -419,6 +525,8 @@ impl View {
         let next = Attempted {
             from: given.map(|item| Slot::of(item, item.tier)),
             to: forged,
+            chosen: kept.is_some() && lost.is_some(),
+            waiting: panel.pending || panel.preview.pending.is_some(),
             enabled: state.tab.forges(panel.operation)
                 && !panel.forged()
                 && forge_action_enabled(panel),
@@ -442,22 +550,18 @@ impl View {
             if !shown.enabled {
                 faint(commands, entity);
             }
-            hint(
-                commands,
-                entity,
-                match (fusion, shown.enabled) {
-                    (true, true) => tr!("Click here to fuse the two items."),
-                    (true, false) => {
-                        tr!("Select an item and have all that the fusion needs to fuse it.")
-                    }
-                    (false, true) => tr!("Click here to transfer the tier."),
-                    (false, false) => {
-                        tr!("Select both items and have all that the transfer needs to transfer the tier.")
-                    }
-                },
-            );
+            hint(commands, entity, submitted(fusion, shown));
             let text = shown.gold.map_or("???".into(), grouped);
-            amount(commands, skins, holder, Some(GOLD), text, 128., shown.short, None);
+            amount(
+                commands,
+                skins,
+                holder,
+                Some(GOLD),
+                text,
+                128.,
+                shown.short,
+                None,
+            );
         });
         let about = self.about.entity;
         self.about
@@ -507,6 +611,7 @@ impl View {
                 .cores
                 .zip(cores)
                 .is_some_and(|(owned, needed)| owned < u64::from(needed)),
+            nothing: !fusion && without_donor(draw),
         };
         let holder = self.needs.entity;
         self.needs.show(commands, next, |commands, shown| {
@@ -534,9 +639,10 @@ impl View {
                             } else {
                                 tr!("transfer")
                             }
-                        ),
+                        ) + if fusion { failing(slot.tier) } else { "" },
                     ),
-                    None => (0, tr!("No item is selected yet.").into()),
+                    None if shown.nothing => (0, no_donor().into()),
+                    None => (0, choose_first().into()),
                 };
                 need(
                     commands,
@@ -568,11 +674,15 @@ impl View {
                     Some(CORE),
                     cores.clone(),
                     shown.cores_short,
-                    lfmt!(
-                        "A transfer requires {cores} exalted cores.{}",
-                        lacking(shown.cores_short),
-                        cores = cores
-                    ),
+                    if shown.cores.is_none() {
+                        choose_first().into()
+                    } else {
+                        lfmt!(
+                            "A transfer requires {cores} exalted cores.{}",
+                            lacking(shown.cores_short),
+                            cores = cores
+                        )
+                    },
                 );
             }
         });
@@ -590,10 +700,19 @@ impl View {
         });
         let cores = draw.state.balance.cores.unwrap_or(0);
         let left = |taken: bool| cores > u64::from(taken);
+        // An event can raise the chance; the core adds the same on top of it.
+        let chances = quote.map_or([50, 50 + CORE_CHANCE], |quote| {
+            let percent = quote.success_percent;
+            match quote.selection {
+                wire::Selection::Pair { boost: true, .. } => {
+                    [percent.saturating_sub(CORE_CHANCE), percent]
+                }
+                _ => [percent, percent.saturating_add(CORE_CHANCE).min(100)],
+            }
+        });
         let next = Options {
-            success: answered.map_or(if panel.boost { 65 } else { 50 }, |quote| {
-                quote.success_percent
-            }),
+            success: chances[usize::from(panel.boost)],
+            chances,
             loss: answered
                 .map(|quote| 100_u8.saturating_sub(quote.protection_percent))
                 .unwrap_or(if panel.protect { 50 } else { 100 }),
@@ -606,45 +725,38 @@ impl View {
         };
         let holder = region.entity;
         region.show(commands, next, |commands, shown| {
+            let improve = words("Improve to {}%", "Zwiększ do {}%");
             for (kind, name, value, caption, on, possible, about) in [
                 (
                     Kind::Boost,
                     tr!("Success Rate:"),
                     shown.success,
-                    tr!("Improve to 65%"),
+                    improve.replace("{}", &shown.chances[1].to_string()),
                     shown.boost,
                     shown.possible[0],
-                    tr!("Use an exalted core to improve the success rate of the fusion."),
+                    boosting(shown.chances, shown.boost),
                 ),
                 (
                     Kind::Protect,
                     tr!("Tier Loss:"),
                     shown.loss,
-                    tr!("Reduce to 50%"),
+                    tr!("Reduce to 50%").to_owned(),
                     shown.protect,
                     shown.possible[1],
-                    tr!("Use an exalted core to reduce the chance that the second item loses a tier when the fusion fails."),
+                    protecting(shown.protect).to_owned(),
                 ),
             ] {
-                let option = group(
-                    commands,
-                    holder,
-                    sheet::named("forge.option"),
-                );
+                let option = group(commands, holder, sheet::named("forge.option"));
                 hint(commands, option, about);
                 let line = |commands: &mut Commands| {
-                    group(
-                        commands,
-                        option,
-                        sheet::named("forge.option.line"),
-                    )
+                    group(commands, option, sheet::named("forge.option.line"))
                 };
                 let text = line(commands);
                 label(commands, skins, text, name, None);
                 let color = if on { GOOD } else { SHORT };
                 label(commands, skins, text, format!("{value}%"), Some(color));
                 let row = line(commands);
-                let entity = button(commands, skins, row, kind, caption, 108., possible);
+                let entity = button(commands, skins, row, kind, &caption, 108., possible);
                 if on {
                     commands.entity(entity).try_insert(Checked);
                 }
@@ -683,6 +795,7 @@ fn fill(event: On<FillCell>, grids: Query<&Grid>, skins: Res<Skins>, mut command
             ..default()
         },
     );
+    valued(&mut commands, entity, stack.slot.worth);
     tier(&mut commands, &skins, entity, stack.slot.tier);
 }
 

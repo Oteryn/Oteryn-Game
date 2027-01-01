@@ -1619,6 +1619,8 @@
   "wheel.preset.example": {"position": "absolute", "left": 5, "top": 3},
   "wheel.atelier.count": {"grow": 1, "justify": "flex_end", "min_width": 0},
   "wheel.workshop.count": {"grow": 1, "justify": "flex_end", "min_width": 0},
+  "forge.result.success": {"left": 1, "top": 1, "width": 64, "height": 64, "position": "absolute", "background": [0, 255, 0, 110]},
+  "forge.result.failure": {"left": 1, "top": 1, "width": 64, "height": 64, "position": "absolute", "background": [255, 0, 0, 110]},
   "wheel.workshop.grade.text": {"flow": "column", "min_width": 0, "justify": "center", "basis": 0, "grow": 1},
   "team_finder.overlay": {"height": "100%", "justify": "center", "width": "100%", "position": "absolute", "align": "center"},
   "team_finder.space": {"grow": 1},

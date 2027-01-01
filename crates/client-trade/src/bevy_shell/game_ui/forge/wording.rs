@@ -13,6 +13,8 @@ pub struct Slot {
     pub picture: Picture,
     pub name: String,
     pub tier: u8,
+    /// The item whose value colours the frame; 0 for none.
+    pub worth: u32,
 }
 impl Slot {
     pub fn of(item: &wire::Item, tier: u8) -> Self {
@@ -20,6 +22,7 @@ impl Slot {
             picture: picture_of(item),
             name: item.name.clone(),
             tier,
+            worth: item.definition_ref,
         }
     }
     pub fn resource(appearance: u16) -> Self {
@@ -30,6 +33,7 @@ impl Slot {
             },
             name: String::new(),
             tier: 0,
+            worth: 0,
         }
     }
     pub fn unknown(tier: u8) -> Self {
@@ -37,7 +41,19 @@ impl Slot {
             picture: Picture::Unknown,
             name: String::new(),
             tier,
+            worth: 0,
         }
+    }
+    /// The same item as a dark outline.
+    pub fn shadow(self) -> Self {
+        let picture = match self.picture {
+            Picture::Item { appearance, .. } => Picture::Shadow {
+                object: true,
+                look: appearance.into(),
+            },
+            other => other,
+        };
+        Self { picture, ..self }
     }
 }
 pub(super) fn picture_of(item: &wire::Item) -> Picture {

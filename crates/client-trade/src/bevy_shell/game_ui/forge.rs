@@ -98,7 +98,7 @@ pub enum Kind {
 pub struct Control(pub Kind);
 /// The text of the description box while the pointer is over this part.
 #[derive(Clone, Component, Debug, PartialEq)]
-struct Hint(String);
+pub struct Hint(pub String);
 
 pub struct Pending {
     generation: u64,

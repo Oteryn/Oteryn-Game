@@ -30,6 +30,8 @@ pub struct Shown {
     /// What was tried and whether it worked.
     outcome: Option<(&'static str, bool)>,
     bonus: Option<(Slot, String)>,
+    /// The light on the item that was worked on, for a moment: whether it was a success.
+    light: Option<bool>,
 }
 
 /// Follows the panel: a new result starts its pictures, and a dismissed one ends them.
@@ -138,6 +140,7 @@ impl Show {
                 arrows: [false; 3],
                 outcome: None,
                 bonus: Some((slot, bonus(self.receipt.bonus, cost))),
+                light: None,
             };
         }
         // The tiers are told with the outcome.
@@ -149,10 +152,20 @@ impl Show {
         };
         Shown {
             title,
-            left: (!(done && good))
-                .then(|| self.slot(|attempt| attempt.donor.as_ref(), told(donor_tier))),
-            right: (good || self.step < GONE)
-                .then(|| self.slot(|attempt| attempt.target.as_ref(), told(gained))),
+            // The item that is given up flickers, and what comes of the other one is dark until
+            // the outcome is told.
+            left: (!(done && good)).then(|| {
+                let slot = self.slot(|attempt| attempt.donor.as_ref(), told(donor_tier));
+                if done || self.step.is_multiple_of(2) {
+                    slot
+                } else {
+                    slot.shadow()
+                }
+            }),
+            right: (good || self.step < GONE).then(|| {
+                let slot = self.slot(|attempt| attempt.target.as_ref(), told(gained));
+                if done { slot } else { slot.shadow() }
+            }),
             arrows: match self.step {
                 0 => [true, false, false],
                 1 => [true, true, false],
@@ -169,6 +182,7 @@ impl Show {
                 (what, good)
             }),
             bonus: None,
+            light: (done && self.step < GONE).then_some(good),
         }
     }
 }
@@ -178,7 +192,7 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
     if let Some((slot, _)) = &shown.bonus {
         place(commands, skins, items, Some(slot), 64., None);
     } else {
-        let side = |commands: &mut Commands, slot: Option<&Slot>| {
+        let side = |commands: &mut Commands, slot: Option<&Slot>, light: Option<bool>| {
             // An item that is gone leaves its place empty.
             let holder = group(
                 commands,
@@ -188,12 +202,26 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
             if slot.is_some() {
                 place(commands, skins, holder, slot, 64., None);
             }
+            if let Some(good) = light {
+                let rule = if good {
+                    "forge.result.success"
+                } else {
+                    "forge.result.failure"
+                };
+                commands.spawn((
+                    sheet::named(rule),
+                    sheet::background(rule),
+                    Pickable::IGNORE,
+                    ZIndex(4),
+                    ChildOf(holder),
+                ));
+            }
         };
-        side(commands, shown.left.as_ref());
+        side(commands, shown.left.as_ref(), None);
         for filled in shown.arrows {
             arrow(commands, items, filled);
         }
-        side(commands, shown.right.as_ref());
+        side(commands, shown.right.as_ref(), shown.light);
     }
     let text = row(commands, body, 50.);
     if let Some((_, sentence)) = &shown.bonus {
