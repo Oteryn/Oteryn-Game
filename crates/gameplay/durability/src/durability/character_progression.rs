@@ -478,6 +478,16 @@ pub(super) struct FencedCharacterRoot {
     pub(super) content_revision: String,
 }
 
+/// After the recovery fence, lock admission before checking the live session for a write.
+pub(super) async fn lock_and_assert_session_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<std::result::Result<String, CharacterProgressionError>, DurabilityError> {
+    lock_admission_relations(tx).await?;
+    assert_session_fence(tx, fence, node).await
+}
+
 /// The composition rule 2 session checks of the gameplay fence, with no Character root lock:
 /// the live FND-04 session/lease/scope row (`FOR SHARE`), the scope assignment held by the
 /// current node incarnation and the admission guards. The caller has already asserted the

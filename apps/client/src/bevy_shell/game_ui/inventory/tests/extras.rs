@@ -148,6 +148,42 @@ fn filters(
 }
 
 #[test]
+fn stow_uncarried_stack_requires_a_live_ground_source() -> TestResult {
+    let (owner, _commands, outbox, slot, _) = fixture()?;
+    let item = entry(7, 3)?;
+    let handle = entry(9, 1)?.handle;
+    let field = ContainerView {
+        view_id: 0,
+        container_handle: handle,
+        parent_handle: None,
+        capacity: 30,
+        entries: vec![item],
+        browse: Some(oteryn_session::browse_field::BrowseFieldPage {
+            position: oteryn_session::item_view::WorldTilePosition {
+                x: 101,
+                y: 200,
+                floor: 7,
+            },
+            index: 0,
+            total: 1,
+        }),
+    };
+    PlayLink::bevy_items_fixture(
+        &outbox,
+        None,
+        Some(ContainerViews { views: vec![field] }),
+        false,
+        true,
+    );
+    outbox.bevy_stash_initialize(true);
+    outbox.bevy_stash_actions_selected();
+    assert_eq!(offered(slot, &owner), ["Stow"]);
+    PlayLink::bevy_items_fixture(&outbox, None, Some(ContainerViews::default()), false, true);
+    assert!(offered(slot, &owner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn item_menu_window_entries_follow_capability_and_item_state() -> TestResult {
     let (owner, mut commands, outbox, item, backpack) = fixture()?;
     assert!(offered(item, &owner).is_empty());

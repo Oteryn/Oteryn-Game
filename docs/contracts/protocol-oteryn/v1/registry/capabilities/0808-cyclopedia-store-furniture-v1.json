@@ -9,5 +9,5 @@
   "command_types": [],
   "state_domains": [],
   "offered": false,
-  "offer_gate": "Bundle worlds with Cyclopedia Character offer the own Store summary furniture count on command 388."
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES includes the owner-only Store summary furniture count on command 388 when Cyclopedia Character is selected."
 }

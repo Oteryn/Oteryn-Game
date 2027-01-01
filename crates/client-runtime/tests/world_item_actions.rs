@@ -37,7 +37,7 @@ fn stash_picker_respects_stack_maximum_capability_on_both_receive_paths() -> Res
     run(|| async {
         use oteryn_client_runtime::stash::{self as runtime, StashCommand, stash};
 
-        for (selected, expected) in [(false, (None, 100)), (true, (Some(1), 20))] {
+        for (selected, expected) in [(false, (None, 501)), (true, (Some(1), 500))] {
             let mut capabilities = vec![stash::CAPABILITY_STASH_V1];
             if selected {
                 capabilities.push(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1);
@@ -59,7 +59,7 @@ fn stash_picker_respects_stack_maximum_capability_on_both_receive_paths() -> Res
                     handle: [7; 16],
                     definition_key: "item.fixture".into(),
                     definition_revision: "r1".into(),
-                    quantity: 100,
+                    quantity: 501,
                     migration_required: false,
                     marketable: None,
                     stack_maximum: Some(1),

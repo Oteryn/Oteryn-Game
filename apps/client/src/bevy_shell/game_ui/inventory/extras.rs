@@ -65,9 +65,10 @@ impl ItemExtras {
                 .any(|entry| entry.handle == item.handle);
         // The stash window's own test of what is a container.
         let flagged = play.view.scene().container_flag(item.appearance_id);
+        let panel = play.link.container_panel();
         let container = stash.backpack == Some(item.handle)
             || flagged == Some(true)
-            || play.link.container_panel().views.is_some_and(|set| {
+            || panel.views.as_ref().is_some_and(|set| {
                 set.views
                     .iter()
                     .any(|view| view.browse.is_none() && view.container_handle == item.handle)
@@ -105,7 +106,11 @@ impl ItemExtras {
                 && (carried
                     || (stash.selected
                         && !stash.pending
-                        && matches!(slot.location, Location::Container { .. }))),
+                        && ground_source(
+                            slot.location,
+                            &panel,
+                            play.view.selected_ground_container(),
+                        ))),
             stow_matching: carried && stackable && stash.actions_selected,
             // Only the preview path asks for confirmation before it stows.
             stow_contents: carried
@@ -122,4 +127,43 @@ impl ItemExtras {
                 }),
         }
     }
+}
+
+// Missing carried state alone never proves ground placement. Trace only live
+// parent entries and cap traversal at the view count, even for cyclic snapshots.
+fn ground_source(
+    location: Location,
+    panel: &oteryn_client_ui::container_tree::ContainerPanel,
+    selected: Option<oteryn_session::ItemHandle>,
+) -> bool {
+    let Location::Container { view, handle } = location else {
+        return false;
+    };
+    let Some(set) = &panel.views else {
+        return false;
+    };
+    let mut current = set
+        .views
+        .iter()
+        .find(|row| row.view_id == view && row.container_handle == handle);
+    for _ in 0..set.views.len() {
+        let Some(row) = current else {
+            return false;
+        };
+        if panel.page_needs_refresh(row.view_id) {
+            return false;
+        }
+        if row.browse.is_some() || selected == Some(row.container_handle) {
+            return true;
+        }
+        current = set.views.iter().find(|parent| {
+            (parent.browse.is_some() || row.parent_handle == Some(parent.container_handle))
+                && !panel.page_needs_refresh(parent.view_id)
+                && panel
+                    .visible_rows(parent)
+                    .iter()
+                    .any(|entry| entry.handle == row.container_handle)
+        });
+    }
+    false
 }

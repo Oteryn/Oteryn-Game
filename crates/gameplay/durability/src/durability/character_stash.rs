@@ -490,6 +490,7 @@ impl DurabilityRoot {
                     return Err(DurabilityError::Unavailable);
                 }
                 let writer = StashWriter {
+                    permit: context.2,
                     fence,
                     channel,
                     request: &request,
@@ -543,6 +544,7 @@ impl DurabilityRoot {
 }
 
 struct StashWriter<'a> {
+    permit: &'a super::spell_owner_commit::SpellLanePermit,
     fence: CurrentCharacterItemFence,
     channel: crate::foundation::ChannelId,
     request: &'a StashRequest,
@@ -616,7 +618,7 @@ impl StashWriter<'_> {
             .bind(&transaction).bind(fence.game_session_id.as_bytes().as_slice()).bind(self.request.command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(self.intent).bind(action).bind(outcome as i16).bind(envelope.as_ref().map(|_|event.as_str())).bind(occurred).bind(envelope.as_deref())
             .bind(self.house_key).bind(self.house_key.map(|_|fence.scope_ownership_generation.get().to_string())).bind(batch_ordinal).bind(container_ordinal).bind(encode_receipt_fence(fence)).bind(self.request.wire.as_ref().map(|(_, bytes)| bytes.as_slice())).bind(self.request.wire.as_ref().map(|(kind, _)| i64::from(*kind))).execute(&mut **tx).await?;
         if let Ok(plan) = planned {
-            apply(tx, fence, &plan, action, &transaction).await?;
+            apply(tx, self.permit, fence, &plan, action, &transaction).await?;
             let envelope = envelope.ok_or(DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_character_stash_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,world_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,9,1,'ECONOMY_LEDGER_RETENTION_V1',encode($3,'hex')::uuid,$4,$4+2592000000,$5,sha256($5),1)")
                 .bind(&event).bind(&transaction).bind(world.as_bytes().as_slice()).bind(occurred).bind(envelope).execute(&mut **tx).await?;
@@ -891,12 +893,18 @@ fn check_stow_capacity(before: i64, amount: u32) -> Result<(), StashOutcome> {
 
 async fn apply(
     tx: &mut Transaction<'_, Postgres>,
+    permit: &super::spell_owner_commit::SpellLanePermit,
     fence: CurrentCharacterItemFence,
     plan: &Plan,
     action: i16,
     transaction: &str,
 ) -> Result<(), DurabilityError> {
     let world = fence.runtime_scope.world_id();
+    // A ground removal takes advisory key 33. Require the exact scope lane
+    // before any conversion writes, including for a nested ground source.
+    if plan.lines.iter().any(|line| line.get("ground").is_some()) {
+        permit.check_scope(fence.runtime_scope)?;
+    }
     let entry = &plan.entry;
     let after = plan.before
         + if action == 2 {

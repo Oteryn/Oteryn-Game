@@ -6,8 +6,8 @@ use super::{
 use crate::durability::{
     DurabilityError,
     character_authority::assert_recovery_fence,
-    character_progression::assert_session_fence,
-    db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations},
+    character_progression::{lock_and_assert_session_fence, observe_session_fence},
+    db::{begin_semantic_transaction, commit_semantic_transaction},
 };
 use oteryn_protocol_oteryn::cyclopedia_character::guide::Progress;
 
@@ -28,8 +28,12 @@ impl DurabilityRoot {
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if assert_session_fence(&mut tx,&fence,&node).await?.is_err() {
+            let session = if mark == 0 {
+                observe_session_fence(&mut tx, &fence, &node).await?
+            } else {
+                lock_and_assert_session_fence(&mut tx, &fence, &node).await?
+            };
+            if session.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
             let character = fence.character_id.as_bytes().as_slice();
