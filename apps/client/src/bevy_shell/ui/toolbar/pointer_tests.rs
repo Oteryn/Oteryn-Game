@@ -113,6 +113,19 @@ fn logout_click_and_confirmation_click_queue_the_logout() -> TestResult {
                     .find_map(|(entity, reply)| reply.confirms_logout().then_some(entity))
             };
             client.shown("the logout confirmation", confirm)?;
+            // Ok and Cancel are small buttons beside each other.
+            let world = client.app.world_mut();
+            let buttons: Vec<(f32, f32)> = world
+                .query_filtered::<(&UiGlobalTransform, &ComputedNode), With<Reply>>()
+                .iter(world)
+                .map(|(place, node)| (place.translation.y, node.size.x * node.inverse_scale_factor))
+                .collect();
+            assert_eq!(buttons.len(), 2, "{buttons:?}");
+            assert!(
+                buttons
+                    .iter()
+                    .all(|(y, width)| *y == buttons[0].0 && *width < 80.)
+            );
             while let Ok(command) = client.commands.try_recv() {
                 assert_ne!(command, PlayCommand::Logout, "sent before the confirmation");
             }

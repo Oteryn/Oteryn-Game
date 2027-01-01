@@ -78,16 +78,16 @@ pub(super) fn channel_switch_body(
     id: u64,
     panel: &oteryn_client_ui::channel_switch::ChannelSwitchPanel,
     now_ms: i64,
-) {
+) -> Option<Choice> {
     use oteryn_client_ui::channel_switch as model;
     if let Some(error) = &panel.error {
         dialog_text(commands, skin, window, error);
-        button(commands, skin, window, id, "Ok", Choice::SwitchBack);
+        return Some(Choice::SwitchBack);
     } else if panel.switching.is_some() {
         dialog_text(commands, skin, window, model::wait_text());
     } else if let Some(text) = model::confirm_text(panel) {
         dialog_text(commands, skin, window, &text);
-        button(commands, skin, window, id, "Ok", Choice::SwitchConfirm);
+        return Some(Choice::SwitchConfirm);
     } else {
         // Each Channel: its columns (Channel | Type | Ping | Load | Status), then its button. A
         // greyed row still answers a click with the error of what blocks it.
@@ -117,6 +117,7 @@ pub(super) fn channel_switch_body(
             dialog_text(commands, skin, window, "Updating…");
         }
     }
+    None
 }
 
 #[cfg(test)]

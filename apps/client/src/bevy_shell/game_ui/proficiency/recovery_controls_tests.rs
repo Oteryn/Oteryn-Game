@@ -92,8 +92,10 @@ fn confirm_logout(app: &mut App, dialog: Entity) -> Result {
         .filter(|(text, _)| text.0 == tr!("Ok"))
         .map(|(_, parent)| parent.parent())
         .find(|&button| {
+            // The button stands in the row under the text.
             world
                 .get::<ChildOf>(button)
+                .and_then(|row| world.get::<ChildOf>(row.parent()))
                 .is_some_and(|parent| parent.parent() == dialog)
         })
         .ok_or("logout confirmation button")?;

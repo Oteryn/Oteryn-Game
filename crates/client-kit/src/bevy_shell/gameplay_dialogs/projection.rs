@@ -162,7 +162,6 @@ pub(super) fn project(
         return;
     }
     background.0 = Color::srgba(0., 0., 0., 0.45);
-    let mut confirm = None;
     let window = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
@@ -186,6 +185,9 @@ pub(super) fn project(
         .id();
     commands.entity(overlay).add_child(window);
     *panel = Some(window);
+    // What the Ok button does, where the window has one.
+    let accept;
+    let logout = switch.is_none();
     let switching = switch
         .as_ref()
         .is_some_and(|((panel, _), _)| panel.switching.is_some());
@@ -196,7 +198,7 @@ pub(super) fn project(
             tr!("Change Channel"),
             skin.font.clone(),
         );
-        channel_switch::channel_switch_body(
+        accept = channel_switch::channel_switch_body(
             &mut commands,
             &skin,
             window,
@@ -213,34 +215,62 @@ pub(super) fn project(
             ))
             .id();
         commands.entity(window).add_child(text);
-        // Enter logs out and Escape cancels.
-        confirm = Some(button(
-            &mut commands,
-            &skin,
-            window,
-            request.id,
-            tr!("Ok"),
-            if matches!(request.content, Content::StalledLogout(_)) {
-                Choice::ForceLogout
-            } else {
-                Choice::Logout
-            },
-        ));
+        accept = Some(if matches!(request.content, Content::StalledLogout(_)) {
+            Choice::ForceLogout
+        } else {
+            Choice::Logout
+        });
     }
     // A request on its way to the server cannot be cancelled.
     if switching {
         focus.clear();
         return;
     }
-    let cancel = button(
-        &mut commands,
-        &skin,
-        window,
-        request.id,
-        tr!("Cancel"),
-        Choice::Cancel,
-    );
-    focus.set(confirm.unwrap_or(cancel), FocusCause::Navigated);
+    let footer = footer(&mut commands, window);
+    let confirm = accept.map(|choice| {
+        let caption = tr!("Ok");
+        let parts = (caption, choice, FOOTER_BUTTON);
+        button_wide(&mut commands, &skin, footer, request.id, parts)
+    });
+    let parts = (tr!("Cancel"), Choice::Cancel, FOOTER_BUTTON);
+    let cancel = button_wide(&mut commands, &skin, footer, request.id, parts);
+    // Enter logs out and Escape cancels; another Channel is never one key away.
+    let first = confirm.filter(|_| logout).unwrap_or(cancel);
+    focus.set(first, FocusCause::Navigated);
+}
+
+/// The width of a button under the line of a dialog.
+const FOOTER_BUTTON: f32 = 60.;
+
+/// The line above the buttons of a dialog, and the row at its right end that takes them.
+fn footer(commands: &mut Commands, window: Entity) -> Entity {
+    commands.spawn((
+        sheet::styled(
+            "gameplay_dialog.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
+        sheet::background("gameplay_dialog.separator"),
+        sheet::border_color("gameplay_dialog.separator"),
+        ChildOf(window),
+    ));
+    commands
+        .spawn((
+            sheet::styled(
+                "gameplay_dialog.footer",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::FlexEnd,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            ChildOf(window),
+        ))
+        .id()
 }
 
 /// A press outside the popup closes it without choosing.
@@ -429,9 +459,18 @@ pub(super) fn button(
     caption: &str,
     choice: Choice,
 ) -> Entity {
+    button_wide(commands, skin, parent, id, (caption, choice, 260.))
+}
+fn button_wide(
+    commands: &mut Commands,
+    skin: &Skin,
+    parent: Entity,
+    id: u64,
+    (caption, choice, width): (&str, Choice, f32),
+) -> Entity {
     let button = commands
         .spawn((
-            source::button(skin.buttons.clone(), 260.),
+            source::button(skin.buttons.clone(), width),
             Reply { id, choice },
         ))
         .observe(activate)
