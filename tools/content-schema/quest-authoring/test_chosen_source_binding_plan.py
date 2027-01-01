@@ -61,13 +61,16 @@ class ChosenSourceBindingPlanTest(unittest.TestCase):
         cls.by_quest = {row["quest"]: row for row in cls.plan["records"]}
 
     def test_population(self):
-        self.assertEqual({"quests": 304, "stages": 1887}, self.plan["counts"])
+        self.assertEqual({"quests": 304, "stages": 1883}, self.plan["counts"])
+        rotten = self.by_quest["oteryn:quest.rotten_blood_quest"]
+        self.assertEqual(4, len(rotten["stages"]))
+        self.assertEqual(2, len(rotten["reward_identity_associations"]))
         self.assertEqual(236, len(self.source_keys))
         self.assertTrue(self.source_keys <= set(self.by_quest))
         source_rows = [self.by_quest[key] for key in self.source_keys]
-        self.assertEqual(1471, sum(len(row["stages"]) for row in source_rows))
+        self.assertEqual(1467, sum(len(row["stages"]) for row in source_rows))
         self.assertEqual(
-            509, sum(len(row["reward_identity_associations"]) for row in source_rows)
+            510, sum(len(row["reward_identity_associations"]) for row in source_rows)
         )
 
     def test_source_rows_remain_non_executable(self):

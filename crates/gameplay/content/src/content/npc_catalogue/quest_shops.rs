@@ -10,12 +10,11 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 mod native_fields;
-pub mod settlement;
 pub mod sales;
+pub mod settlement;
 
 const SOURCE: &str = include_str!("../../../../../../content/quests/shared-quest-shops.json");
-const MIXED_STOCK: &str =
-    include_str!("../../../../../../content/quests/mixed-quest-shops.json");
+const MIXED_STOCK: &str = include_str!("../../../../../../content/quests/mixed-quest-shops.json");
 const FARMINE: &str = include_str!("../../../../../../content/npcs/farmine-quest-shops.json");
 const STOCK_GATES: &str = include_str!("../../../../../../content/quests/native-stock-gates.json");
 
@@ -198,8 +197,13 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
         }
         // In a shop with conditional prices an offer for everybody is meant as one.
         let tiered = shop.offers.iter().any(|offer| !offer.prices.is_empty());
-        let permits_ordinary = tiered || source == MIXED_STOCK
-            || shop.npc == SHOP_EXCEPTIONS.as_ref().map_err(|_| "quest shop data")?.unconditional;
+        let permits_ordinary = tiered
+            || source == MIXED_STOCK
+            || shop.npc
+                == SHOP_EXCEPTIONS
+                    .as_ref()
+                    .map_err(|_| "quest shop data")?
+                    .unconditional;
         for offer in &shop.offers {
             if offer.item.family != ProjectV2Family::Item
                 || !offer.item.key.starts_with("oteryn:item.")

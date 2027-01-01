@@ -555,7 +555,10 @@ def outputs(
         ).encode()
         import alawar_static
 
+        import quest_route_terrain
+
         files[alawar_static.SHARD] = alawar_static.output()
+        files[quest_route_terrain.SHARD] = quest_route_terrain.output()
     return files, world_objects.census_document_bytes(result)
 
 
@@ -602,6 +605,7 @@ def official_shards():
 
 
 def qualified_shards():
+    import quest_route_terrain
     import activity_static
     import alawar_static
     import blood_vestibule_ground
@@ -628,6 +632,7 @@ def qualified_shards():
             "content/world/objects/objects-12917-12931.json",
             *activity_static.SHARDS.values(),
             alawar_static.SHARD,
+            quest_route_terrain.SHARD,
             crystal_delta_ground.SHARD,
             crystal_ground.SHARD,
             *activity_static.TRAVERSAL_SHARDS.values(),

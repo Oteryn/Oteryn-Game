@@ -2332,7 +2332,10 @@ fn validate_document_with_capacity(
                 || (c.map_mark.is_some() && c.key.len() + "/mark-1".len() > 128)
                 || (!purchase.additional_map_marks.is_empty() && c.map_mark.is_none())
                 || purchase.additional_map_marks.len() >= super::map_marks::MAX_NPC_RULE_MAP_MARKS
-                || purchase.additional_map_marks.iter().any(|mark| !mark.valid())
+                || purchase
+                    .additional_map_marks
+                    .iter()
+                    .any(|mark| !mark.valid())
                 || c.account_reservation.is_some()
                 || c.blessing_turn_in.is_some()
                 || c.give.is_some()

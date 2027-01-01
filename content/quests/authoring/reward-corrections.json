@@ -493,6 +493,58 @@
           "addon_only": true,
           "achievement_requires_full_outfit": true,
           "completes": true
+        },
+        {
+          "key": "oteryn:quest-reward/l2-battle-mage-report-isle",
+          "quest": "oteryn:quest.the_secret_library_quest",
+          "npc": "oteryn:npc.dedoras",
+          "keywords": [
+            "isle"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/questline",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/questlog",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "required_claims": [
+            "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment"
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Thank you so much for your efforts to provide this valuable piece of the puzzle!"
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:153-165:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
+          ],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/library_permission",
+              "from": {
+                "kind": "between",
+                "minimum": -1,
+                "maximum": 5
+              },
+              "effect": {
+                "kind": "add_at_least",
+                "value": 1,
+                "minimum": 1
+              }
+            }
+          ]
         }
       ]
     },
@@ -1087,6 +1139,179 @@
             "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/actions_ferumbras_lever.lua:1:sha256:da25bca87561d9f917f90ce7bc50c4e7fc7f0357e7146516a2713212057b18c2",
             "content/world/placements/region-z14-x130-y122.b3:1:sha256:e4dcf7855b7d22e9d1464e8e7661399f9d4f933dcd516fdce363a9caca5ddc13"
           ]
+        },
+        {
+          "key": "oteryn:quest-death/questpc7-grave-count_vlarkorth",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "creature": "oteryn:creature.count_vlarkorth",
+          "stage": "oteryn:quest-progress/questpc7/grave/passages",
+          "stage_value": 0,
+          "counter": "oteryn:quest-progress/questpc7/grave/boss_0",
+          "required": 1,
+          "minimum": {
+            "x": 33448,
+            "y": 31428,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33464,
+            "y": 31446,
+            "floor": -13
+          },
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+            "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+          ]
+        },
+        {
+          "key": "oteryn:quest-death/questpc7-grave-reported-king_zelos",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "creature": "oteryn:creature.king_zelos",
+          "stage": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
+          "stage_value": 1,
+          "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "required": 4,
+          "minimum": {
+            "x": 33435,
+            "y": 31537,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33451,
+            "y": 31553,
+            "floor": -13
+          },
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
+            "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+          ]
+        },
+        {
+          "key": "oteryn:quest-death/questpc7-grave-cobra-scarlett",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "creature": "oteryn:creature.scarlett_etzel",
+          "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/quaid",
+          "stage_value": 1,
+          "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/scarlett",
+          "required": 1,
+          "minimum": {
+            "x": 33385,
+            "y": 32638,
+            "floor": -6
+          },
+          "maximum": {
+            "x": 33406,
+            "y": 32660,
+            "floor": -6
+          },
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
+            "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+            "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Scarlett_Etzel"
+          ]
+        },
+        {
+          "key": "oteryn:quest-death/questpc7-grimvale-werewolf",
+          "quest": "oteryn:quest.grimvale_quest",
+          "creature": "oteryn:creature.werewolf",
+          "stage": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "stage_value": 1,
+          "counter": "oteryn:quest-progress/questpc7/grimvale/afflicted",
+          "required": 50,
+          "minimum": {
+            "x": 33324,
+            "y": 31667,
+            "floor": -7
+          },
+          "maximum": {
+            "x": 33340,
+            "y": 31683,
+            "floor": -7
+          },
+          "guardian": {
+            "position": {
+              "x": 33332,
+              "y": 31675,
+              "floor": -7
+            },
+            "respawn_ms": 60000
+          },
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ]
+        },
+        {
+          "key": "oteryn:quest-death/questpc7-grimvale-werebear",
+          "quest": "oteryn:quest.grimvale_quest",
+          "creature": "oteryn:creature.werebear",
+          "stage": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "stage_value": 1,
+          "counter": "oteryn:quest-progress/questpc7/grimvale/afflicted",
+          "required": 50,
+          "minimum": {
+            "x": 33328,
+            "y": 31667,
+            "floor": -7
+          },
+          "maximum": {
+            "x": 33344,
+            "y": 31683,
+            "floor": -7
+          },
+          "guardian": {
+            "position": {
+              "x": 33336,
+              "y": 31675,
+              "floor": -7
+            },
+            "respawn_ms": 60000
+          },
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ]
+        },
+        {
+          "key": "oteryn:quest-death/questpc7-grimvale-wereboar",
+          "quest": "oteryn:quest.grimvale_quest",
+          "creature": "oteryn:creature.wereboar",
+          "stage": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "stage_value": 1,
+          "counter": "oteryn:quest-progress/questpc7/grimvale/afflicted",
+          "required": 50,
+          "minimum": {
+            "x": 33332,
+            "y": 31667,
+            "floor": -7
+          },
+          "maximum": {
+            "x": 33348,
+            "y": 31683,
+            "floor": -7
+          },
+          "guardian": {
+            "position": {
+              "x": 33340,
+              "y": 31675,
+              "floor": -7
+            },
+            "respawn_ms": 60000
+          },
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ]
         }
       ]
     },
@@ -1318,6 +1543,3370 @@
             "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
             "content/world/placements/index.json:1:sha256:bbe9efba6fb9aef07ddc2ea0085cab34ab809379bf379cbfe32e6ab9c61152d4",
             "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-hoist-entry",
+          "quest": "oteryn:quest.formogar_mine_hoist",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 32154,
+              "y": 31118,
+              "floor": -9
+            },
+            "unique": null,
+            "action": null,
+            "appearance": 7066
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hoist/programme",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            }
+          ],
+          "minimum_level": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.the_ice_islands_quest"
+            ]
+          },
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": true,
+          "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
+          "success_message": "You have found the old surveying route. Search the pile of bones on the second floor of the mines for the hoist plan.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-hoist-plan",
+          "quest": "oteryn:quest.formogar_mine_hoist",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 32211,
+              "y": 31273,
+              "floor": -10
+            },
+            "unique": null,
+            "action": null,
+            "appearance": 4285
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hoist/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_skeleton",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            }
+          ],
+          "minimum_level": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.the_ice_islands_quest"
+            ]
+          },
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
+          "success_message": "The recovered plan describes the hoist fittings. Examine them beside the platform.",
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:86-90",
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-hoist-instructions",
+          "quest": "oteryn:quest.formogar_mine_hoist",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 32156,
+              "y": 31125,
+              "floor": -9
+            },
+            "unique": null,
+            "action": null,
+            "appearance": 5772
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hoist/programme",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            },
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_chest",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            }
+          ],
+          "minimum_level": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.the_ice_islands_quest"
+            ]
+          },
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
+          "success_message": "The fittings match the plan. You understand the operating instructions. Enter the platform and set the lower lever.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-hero-entry",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33564,
+              "y": 31951,
+              "floor": -14
+            },
+            "appearance": 20536,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/constructs",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/maxxen",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.authored.rathleton_quest"
+            ]
+          },
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "success_message": "A voice beneath Rathleton leads you toward the workshop. Examine the machinery for evidence.",
+          "sources": [
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-hero-dungeon",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33568,
+              "y": 31951,
+              "floor": -14
+            },
+            "appearance": 20545,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.authored.rathleton_quest"
+            ]
+          },
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "success_message": "You have earned access to this investigation route. Defeat ten hostile Glooth Golems, then Professor Maxxen.",
+          "sources": [
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-hero-reward",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33571,
+              "y": 31952,
+              "floor": -14
+            },
+            "appearance": 1855,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/constructs",
+              "minimum": 10,
+              "maximum": 10,
+              "set": 10,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/maxxen",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/hero_rathleton/access_door",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.authored.rathleton_quest"
+            ]
+          },
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "success_message": "You opened the Maxxen's chest.",
+          "sources": [
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11",
+            "https://www.tibiawiki.com.br/index.php?oldid=398690",
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Justice_served"
+          ],
+          "completes": true,
+          "achievements": [
+            "oteryn:achievement/the_professor_s_nut"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i2853",
+            "count": 1,
+            "contents": [
+              {
+                "item": "oteryn:item.tibia.i21897",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i3035",
+                "count": 5
+              },
+              {
+                "item": "oteryn:item.tibia.i836",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/hero-shared-access",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33569,
+              "y": 31951,
+              "floor": -14
+            },
+            "appearance": 20459
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": -1,
+              "maximum": 4,
+              "set": 3,
+              "at_least": true
+            },
+            {
+              "track": "oteryn:quest-progress/hero_rathleton/access_door",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "reversible": false,
+          "passages": [],
+          "offerings": [],
+          "return_on_failure": false,
+          "sources": [
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
+            "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#A_voice_in_the_darkness",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/strange_pipe.lua:62"
+          ],
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.authored.rathleton_quest"
+            ]
+          },
+          "success_message": "Activate eight machines to open the Deep Terror chamber.",
+          "teleport": {
+            "x": 33570,
+            "y": 31951,
+            "floor": -14
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/hero-shared-deep-entry",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33726,
+              "y": 31953,
+              "floor": -14
+            },
+            "appearance": 1949
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+              "minimum": -1,
+              "maximum": 4,
+              "set": -1,
+              "read_only": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": 3,
+              "maximum": 4,
+              "set": 3,
+              "read_only": true
+            }
+          ],
+          "reversible": false,
+          "passages": [],
+          "offerings": [],
+          "return_on_failure": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
+            "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
+          ],
+          "effects": {
+            "shared_trial": {
+              "kind": "entry",
+              "group": "oteryn:shared-trial/hero/deep",
+              "trial": {
+                "quorum": 8,
+                "join_ms": 180000,
+                "timeout_ms": 600000,
+                "victory_ms": 120000,
+                "arrival": {
+                  "x": 33738,
+                  "y": 31953,
+                  "floor": -14
+                },
+                "failure": {
+                  "x": 33724,
+                  "y": 31951,
+                  "floor": -14
+                },
+                "waves": [
+                  {
+                    "delay_ms": 0,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33738,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33738,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33738,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33738,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33743,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33738,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33738,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31950,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33744,
+                          "y": 31956,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33737,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31949,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33741,
+                          "y": 31957,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33745,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33737,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33737,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31949,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33740,
+                          "y": 31957,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31949,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33742,
+                          "y": 31957,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33745,
+                          "y": 31952,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33745,
+                          "y": 31954,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33737,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33737,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31949,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_anemone",
+                        "position": {
+                          "x": 33739,
+                          "y": 31957,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 4,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                        "position": {
+                          "x": 33736,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                        "position": {
+                          "x": 33738,
+                          "y": 31951,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                        "position": {
+                          "x": 33738,
+                          "y": 31955,
+                          "floor": -14
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                        "position": {
+                          "x": 33740,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      }
+                    ],
+                    "respawn_ms": 10000
+                  },
+                  {
+                    "delay_ms": 5000,
+                    "required": 1,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.deep_terror",
+                        "position": {
+                          "x": 33740,
+                          "y": 31953,
+                          "floor": -14
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/hero-shared-horror-entry",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33570,
+              "y": 31949,
+              "floor": -15
+            },
+            "appearance": 1949
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+              "minimum": 0,
+              "maximum": 4,
+              "set": 0,
+              "read_only": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": 3,
+              "maximum": 4,
+              "set": 3,
+              "read_only": true
+            },
+            {
+              "track": "oteryn:quest-progress/hero_rathleton/access_teleport1",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "read_only": true
+            }
+          ],
+          "reversible": false,
+          "passages": [],
+          "offerings": [],
+          "return_on_failure": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_glooth_horror.lua:1",
+            "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3",
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
+          ],
+          "effects": {
+            "shared_trial": {
+              "kind": "entry",
+              "group": "oteryn:shared-trial/hero/horror",
+              "trial": {
+                "quorum": 8,
+                "join_ms": 180000,
+                "timeout_ms": 600000,
+                "victory_ms": 120000,
+                "arrival": {
+                  "x": 33555,
+                  "y": 31954,
+                  "floor": -15
+                },
+                "failure": {
+                  "x": 33571,
+                  "y": 31947,
+                  "floor": -15
+                },
+                "waves": [
+                  {
+                    "delay_ms": 0,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33554,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33553,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33557,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33555,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33554,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33556,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33553,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33557,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33558,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33558,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33555,
+                          "y": 31952,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33553,
+                          "y": 31952,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33559,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33552,
+                          "y": 31952,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33555,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33554,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33553,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33552,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33551,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33550,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33554,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33552,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33550,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33554,
+                          "y": 31949,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 0,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.rot_elemental",
+                        "position": {
+                          "x": 33553,
+                          "y": 31949,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.devourer",
+                        "position": {
+                          "x": 33554,
+                          "y": 31948,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_blob",
+                        "position": {
+                          "x": 33556,
+                          "y": 31948,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 40000,
+                    "required": 1,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.feeble_glooth_horror",
+                        "position": {
+                          "x": 33554,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      }
+                    ],
+                    "children_per_death": 2
+                  },
+                  {
+                    "delay_ms": 0,
+                    "required": 2,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.weakened_glooth_horror",
+                        "position": {
+                          "x": 33556,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.weakened_glooth_horror",
+                        "position": {
+                          "x": 33553,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      }
+                    ],
+                    "children_per_death": 2
+                  },
+                  {
+                    "delay_ms": 0,
+                    "required": 4,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.glooth_horror",
+                        "position": {
+                          "x": 33555,
+                          "y": 31952,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_horror",
+                        "position": {
+                          "x": 33553,
+                          "y": 31952,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_horror",
+                        "position": {
+                          "x": 33559,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.glooth_horror",
+                        "position": {
+                          "x": 33552,
+                          "y": 31952,
+                          "floor": -15
+                        }
+                      }
+                    ],
+                    "children_per_death": 2
+                  },
+                  {
+                    "delay_ms": 0,
+                    "required": 8,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33554,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33553,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33552,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33551,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33550,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33554,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33552,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.strong_glooth_horror",
+                        "position": {
+                          "x": 33550,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      }
+                    ],
+                    "children_per_death": 2
+                  },
+                  {
+                    "delay_ms": 0,
+                    "required": 16,
+                    "clear_within_ms": null,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33554,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33553,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33553,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33557,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33552,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33555,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33551,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33554,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33550,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33557,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33554,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33558,
+                          "y": 31954,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33552,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33558,
+                          "y": 31953,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33550,
+                          "y": 31950,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.empowered_glooth_horror",
+                        "position": {
+                          "x": 33555,
+                          "y": 31951,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/hero-shared-lava-entry",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33369,
+              "y": 31955,
+              "floor": -15
+            },
+            "appearance": 1949
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+              "minimum": 1,
+              "maximum": 4,
+              "set": 1,
+              "read_only": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": 3,
+              "maximum": 4,
+              "set": 3,
+              "read_only": true
+            },
+            {
+              "track": "oteryn:quest-progress/hero_rathleton/access_teleport2",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "read_only": true
+            }
+          ],
+          "reversible": false,
+          "passages": [],
+          "offerings": [],
+          "return_on_failure": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_lava.lua:1",
+            "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec",
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
+          ],
+          "effects": {
+            "shared_trial": {
+              "kind": "entry",
+              "group": "oteryn:shared-trial/hero/lava",
+              "trial": {
+                "quorum": 8,
+                "join_ms": 30000,
+                "timeout_ms": 420000,
+                "victory_ms": 120000,
+                "auto_exit_ms": 30000,
+                "arrival": {
+                  "x": 33552,
+                  "y": 32049,
+                  "floor": -15
+                },
+                "failure": {
+                  "x": 33371,
+                  "y": 31955,
+                  "floor": -15
+                },
+                "waves": [
+                  {
+                    "delay_ms": 0,
+                    "required": 5,
+                    "clear_within_ms": 30000,
+                    "arrival": null,
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32049,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32048,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32050,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33553,
+                          "y": 32049,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32048,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 15000,
+                    "required": 5,
+                    "clear_within_ms": 45000,
+                    "arrival": {
+                      "x": 33552,
+                      "y": 32082,
+                      "floor": -15
+                    },
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32082,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32081,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32083,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33553,
+                          "y": 32082,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32081,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 15000,
+                    "required": 5,
+                    "clear_within_ms": 45000,
+                    "arrival": {
+                      "x": 33552,
+                      "y": 32115,
+                      "floor": -15
+                    },
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32115,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32114,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32116,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33553,
+                          "y": 32115,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32114,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 15000,
+                    "required": 5,
+                    "clear_within_ms": 45000,
+                    "arrival": {
+                      "x": 33552,
+                      "y": 32148,
+                      "floor": -15
+                    },
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32148,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33552,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33553,
+                          "y": 32148,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33551,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 15000,
+                    "required": 5,
+                    "clear_within_ms": 45000,
+                    "arrival": {
+                      "x": 33584,
+                      "y": 32148,
+                      "floor": -15
+                    },
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33583,
+                          "y": 32148,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33584,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33584,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33583,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33583,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 15000,
+                    "required": 5,
+                    "clear_within_ms": 45000,
+                    "arrival": {
+                      "x": 33586,
+                      "y": 32148,
+                      "floor": -15
+                    },
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33586,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33586,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33585,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33585,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33586,
+                          "y": 32146,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "delay_ms": 15000,
+                    "required": 5,
+                    "clear_within_ms": 45000,
+                    "arrival": {
+                      "x": 33585,
+                      "y": 32148,
+                      "floor": -15
+                    },
+                    "monsters": [
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33585,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33585,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33584,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33584,
+                          "y": 32149,
+                          "floor": -15
+                        }
+                      },
+                      {
+                        "creature": "oteryn:creature.raging_fire",
+                        "position": {
+                          "x": 33586,
+                          "y": 32147,
+                          "floor": -15
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/hero-shared-reward",
+          "quest": "oteryn:quest.hero_of_rathleton_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33707,
+              "y": 32103,
+              "floor": -15
+            },
+            "appearance": 2469
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/hero/programme",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            },
+            {
+              "track": "oteryn:quest-progress/hero_rathleton/access_door",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reversible": false,
+          "passages": [],
+          "offerings": [],
+          "return_on_failure": false,
+          "sources": [
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:1",
+            "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952",
+            "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Justice_served",
+            "https://tibia.fandom.com/wiki/Box"
+          ],
+          "completes": true,
+          "achievements": [
+            "oteryn:achievement/the_professor_s_nut"
+          ],
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": [
+              "oteryn:quest.authored.rathleton_quest"
+            ]
+          },
+          "item_reward": {
+            "item": "oteryn:item.tibia.i2853",
+            "count": 1,
+            "contents": [
+              {
+                "item": "oteryn:item.tibia.i21897",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i21203",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i3035",
+                "count": 5
+              },
+              {
+                "item": "oteryn:item.tibia.i836",
+                "count": 1
+              }
+            ]
+          },
+          "success_message": "You opened Maxxen's chest and read the secret codes."
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-ferumbras-entry",
+          "quest": "oteryn:quest.ferumbras_ascension_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33275,
+              "y": 32390,
+              "floor": -8
+            },
+            "appearance": 409,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/programme",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/passages",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/seal_0",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 150,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": null,
+          "sources": [
+            "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:1:sha256:39ba5182b22c0881bd4dd88bfaffa317d2460fb8effe6b354fe37964afcb60ba",
+            "content/world/placements/region-z08-x129-y126.b3:1:sha256:e73385a52c60b93692c715a21e8a7fd1f80bfb7ca6c468a8e43e4cfaccb95e0d"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-ferumbras-ritual",
+          "quest": "oteryn:quest.ferumbras_ascension_quest",
+          "effects": {
+            "historical_only": true
+          },
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33275,
+              "y": 32388,
+              "floor": -8
+            },
+            "appearance": 1949,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33173,
+            "y": 31504,
+            "floor": -13
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/programme",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [
+            {
+              "position": {
+                "x": 33275,
+                "y": 32389,
+                "floor": -8
+              },
+              "item": "oteryn:item.tibia.i6499",
+              "count": 10
+            }
+          ],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 150,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "The ten essences empower your chosen god-slaying ritual. The first seal awaits.",
+          "sources": [
+            "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031",
+            "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:1:sha256:39ba5182b22c0881bd4dd88bfaffa317d2460fb8effe6b354fe37964afcb60ba",
+            "content/world/placements/region-z08-x129-y126.b3:1:sha256:e73385a52c60b93692c715a21e8a7fd1f80bfb7ca6c468a8e43e4cfaccb95e0d"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-ferumbras-reward",
+          "quest": "oteryn:quest.ferumbras_ascension_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33388,
+              "y": 31409,
+              "floor": -14
+            },
+            "appearance": 4073,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/programme",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/passages",
+              "minimum": 8,
+              "maximum": 8,
+              "set": 8,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/ferumbras/seal_7",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 150,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": null,
+          "sources": [
+            "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/actions_reward.lua:1:sha256:8bc9b9b52b43d5f092f78c8ad7e16089934690922565eb7b7bb464f61fc0002c",
+            "content/world/placements/region-z14-x130-y122.b3:1:sha256:e4dcf7855b7d22e9d1464e8e7661399f9d4f933dcd516fdce363a9caca5ddc13",
+            "https://tibia.fandom.com/index.php?curid=76901&oldid=1110095"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i2853",
+            "count": 1,
+            "contents": [
+              {
+                "item": "oteryn:item.tibia.i22731",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i22731",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i22731",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i22731",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i22737",
+                "count": 4
+              },
+              {
+                "item": "oteryn:item.tibia.i22775",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i3043",
+                "count": 10
+              },
+              {
+                "item": "oteryn:item.tibia.i22516",
+                "count": 5
+              }
+            ]
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grave-entry",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33221,
+              "y": 31670,
+              "floor": -7
+            },
+            "appearance": 103,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grave/programme",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grave/visits",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 250,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You sense twelve haunted graves. Examine this grave to follow the chosen spectral trail.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
+            "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grave-scarlett-lever",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33395,
+              "y": 32660,
+              "floor": -6
+            },
+            "appearance": 31484,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": null,
+          "success_message": null,
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
+            "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+            "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c",
+            "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Scarlett_Etzel"
+          ],
+          "effects": {
+            "encounter": {
+              "minimum_level": 0,
+              "players": [
+                {
+                  "from": {
+                    "x": 33395,
+                    "y": 32661,
+                    "floor": -6
+                  },
+                  "to": {
+                    "x": 33396,
+                    "y": 32651,
+                    "floor": -6
+                  }
+                },
+                {
+                  "from": {
+                    "x": 33394,
+                    "y": 32662,
+                    "floor": -6
+                  },
+                  "to": {
+                    "x": 33396,
+                    "y": 32651,
+                    "floor": -6
+                  }
+                },
+                {
+                  "from": {
+                    "x": 33396,
+                    "y": 32662,
+                    "floor": -6
+                  },
+                  "to": {
+                    "x": 33396,
+                    "y": 32651,
+                    "floor": -6
+                  }
+                },
+                {
+                  "from": {
+                    "x": 33395,
+                    "y": 32662,
+                    "floor": -6
+                  },
+                  "to": {
+                    "x": 33396,
+                    "y": 32651,
+                    "floor": -6
+                  }
+                },
+                {
+                  "from": {
+                    "x": 33395,
+                    "y": 32663,
+                    "floor": -6
+                  },
+                  "to": {
+                    "x": 33396,
+                    "y": 32651,
+                    "floor": -6
+                  }
+                }
+              ],
+              "monsters": [
+                {
+                  "creature": "oteryn:creature.scarlett_etzel",
+                  "position": {
+                    "x": 33396,
+                    "y": 32643,
+                    "floor": -6
+                  }
+                }
+              ],
+              "room_min": {
+                "x": 33385,
+                "y": 32638,
+                "floor": -6
+              },
+              "room_max": {
+                "x": 33406,
+                "y": 32660,
+                "floor": -6
+              },
+              "phase": {
+                "grave_danger": {
+                  "exit": {
+                    "x": 33395,
+                    "y": 32665,
+                    "floor": -6
+                  },
+                  "limit_ms": 1200000,
+                  "after_kill_ms": 60000,
+                  "fight": {
+                    "scarlett_etzel": {
+                      "armor": {
+                        "x": 33398,
+                        "y": 32640,
+                        "floor": -6
+                      },
+                      "armor_item": 31482,
+                      "armor_cooldown_ms": 30000,
+                      "lock_from_use": true,
+                      "window_ms": 8000,
+                      "shuffle_after_ms": 10000,
+                      "squares_min": {
+                        "x": 33390,
+                        "y": 32642,
+                        "floor": -6
+                      },
+                      "square_size": 4,
+                      "squares": 3,
+                      "mirrors": [
+                        31474,
+                        31475,
+                        31476,
+                        31477
+                      ],
+                      "reduction_percent": 99,
+                      "lock_ms": 8000,
+                      "burst_health_percent": 25,
+                      "blast_damage": 7500
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grave-reward",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33398,
+              "y": 32640,
+              "floor": -6
+            },
+            "appearance": 31482,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grave/programme",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grave/passages",
+              "minimum": 7,
+              "maximum": 7,
+              "set": 7,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grave/boss_7",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 250,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": null,
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
+            "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+          ],
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/grave/programme",
+            "minimum": 3,
+            "maximum": 3
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-entry",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33328,
+              "y": 31690,
+              "floor": -7
+            },
+            "appearance": 18463,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "Gather three purple nightshade blossoms and bring them to Maeryn.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-nightshade-0",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33329,
+              "y": 31690,
+              "floor": -7
+            },
+            "appearance": 18464,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33331,
+            "y": 31686,
+            "floor": -7
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i22082",
+            "count": 1,
+            "contents": []
+          },
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+            "minimum": 0,
+            "maximum": 0
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-nightshade-1",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33331,
+              "y": 31687,
+              "floor": -7
+            },
+            "appearance": 486,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33335,
+            "y": 31684,
+            "floor": -7
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i22082",
+            "count": 1,
+            "contents": []
+          },
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+            "minimum": 1,
+            "maximum": 1
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-nightshade-2",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33335,
+              "y": 31685,
+              "floor": -7
+            },
+            "appearance": 18459,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33337,
+            "y": 31682,
+            "floor": -7
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i22082",
+            "count": 1,
+            "contents": []
+          },
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+            "minimum": 2,
+            "maximum": 2
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-nightshade-3",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33338,
+              "y": 31682,
+              "floor": -7
+            },
+            "appearance": 18462,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33341,
+            "y": 31680,
+            "floor": -7
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i22082",
+            "count": 1,
+            "contents": []
+          },
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+            "minimum": 3,
+            "maximum": 3
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-nightshade-4",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33340,
+              "y": 31680,
+              "floor": -7
+            },
+            "appearance": 486,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33332,
+            "y": 31678,
+            "floor": -7
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i22082",
+            "count": 1,
+            "contents": []
+          },
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/grimvale/flowers",
+            "minimum": 4,
+            "maximum": 4
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-prepare-trap",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33331,
+              "y": 31678,
+              "floor": -7
+            },
+            "appearance": 18459,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33390,
+            "y": 31543,
+            "floor": -11
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/afflicted",
+              "minimum": 50,
+              "maximum": 50,
+              "set": 50,
+              "preserve": true
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You prepare the silvered trap for Feroxa.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ],
+          "item_reward": {
+            "item": "oteryn:item.tibia.i22074",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-survey-edron",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33166,
+              "y": 31977,
+              "floor": -8
+            },
+            "appearance": 1020,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33441,
+            "y": 32052,
+            "floor": -9
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 4,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/sites",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You investigate the curse in Edron.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Cormaya"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-grimvale-survey-cormaya",
+          "quest": "oteryn:quest.grimvale_quest",
+          "trigger": "step_in",
+          "selector": {
+            "position": {
+              "x": 33441,
+              "y": 32051,
+              "floor": -9
+            },
+            "appearance": 9707,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": {
+            "x": 33184,
+            "y": 32017,
+            "floor": -8
+          },
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/sites",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/passages",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/bloodback",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/ruins",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "success_message": "You investigate the curse in Cormaya.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
+            "content/world/placements/region-z09-x130-y125.b3:1:sha256:2a259538a67532773231f989e72cca0bd84424524c39679e56b8c181e91216d9",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Cormaya"
           ]
         }
       ]
@@ -4364,6 +7953,153 @@
           "failure_reply": [
             "Sorry, you don't have enough minor tokens with you."
           ]
+        },
+        {
+          "key": "oteryn:quest-reward/dark-trails-doubleday-probe-report",
+          "quest": "oteryn:quest.dark_trails_quest",
+          "npc": "oteryn:npc.doubleday",
+          "keywords": [
+            "probe"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+            "Feel free to help me deploy more probes whenever you like."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:115-122:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c",
+            "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Probing"
+          ],
+          "participants": [
+            {
+              "quest": "oteryn:quest.oramond_quest",
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ]
+            }
+          ],
+          "inventory": [
+            {
+              "item": "oteryn:item.tibia.i21192",
+              "minimum": 0,
+              "maximum": 0
+            },
+            {
+              "item": "oteryn:item.tibia.i21301",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/deepling-helmet",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.navigator",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 8,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/navigator",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 4
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i14019",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.deepling",
+            "addons": 2
+          },
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.deepling",
+              "addons": 2
+            }
+          ],
+          "achievement": "oteryn:achievement/spolium_profundis",
+          "achievement_requires_full_outfit": true,
+          "reply": [
+            "Thank you for your help."
+          ],
+          "sources": [
+            "https://tibia.fandom.com/wiki/Spolium_Profundis",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+            "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/m36-rock-steady-weapon",
+          "quest": "oteryn:quest.rock_steady_collection",
+          "npc": "oteryn:npc.rock_steady",
+          "keywords": [
+            "collect"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/rock_steady/collection",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i14021",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.deepling",
+            "addons": 1
+          },
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.deepling",
+              "addons": 1
+            }
+          ],
+          "achievement": "oteryn:achievement/spolium_profundis",
+          "achievement_requires_full_outfit": true,
+          "reply": [
+            "Have you got anything... what? You want what? A reward? HAHAHAHAAAA!! ...",
+            "No I'm just teasing you. I'm really happy about my collection now. ...",
+            "Well, I found some kind of weapon a long time ago. I believe it may be especially helpful underwater as it is from the deep folk. In any case it is of more use for you than it would be for me."
+          ],
+          "sources": [
+            "https://tibia.fandom.com/wiki/Spolium_Profundis",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1"
+          ]
         }
       ]
     },
@@ -5821,6 +9557,151 @@
               "minimum": 1,
               "maximum": 1
             }
+          ]
+        }
+      ]
+    },
+    "content/quests/npc-callbacks/questpc7-programmes.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/questpc7-grimvale-maeryn",
+          "quest": "oteryn:quest.grimvale_quest",
+          "npc": "oteryn:npc.maeryn",
+          "keywords": [
+            "nightshade"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/grimvale/afflicted",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 0
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i22082",
+              "count": 3
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "You brought some purple nightshade! Thank you. Now we may heal some affected villagers! You have rendered us a great favour, but if you find any more blossoms, don't hesitate to bring them to me."
+          ],
+          "requirements": {
+            "min_level": 0,
+            "premium": true,
+            "completed_quests": []
+          },
+          "sources": [
+            "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+          ]
+        }
+      ]
+    },
+    "content/quests/npc-callbacks/l2-ready-stories.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/l2-white-raven-diary",
+          "quest": "oteryn:quest.the_white_raven_monastery_quest",
+          "npc": "oteryn:npc.costello",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i3212",
+              "count": 1
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i3214",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "You have done our order a great favour by giving this diary to me! Take this blessed Ankh."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/costello.lua:63-93:sha256:c23199cb756541cd4972e8d156a69b722d775c6f71a05a9acd369b7744b9d5e8"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/quest_log",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ],
+          "completes": false,
+          "required_receipts": [
+            {
+              "transition": "oteryn:quest-callback/white-raven-monks-diary",
+              "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary_retrieved",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "content/quests/questl2-djinn-world.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-callback/l2-djinn-tear-fountain",
+          "quest": "oteryn:quest.the_djinn_war_efreet_faction",
+          "trigger": "use",
+          "selector": {
+            "position": null,
+            "unique": null,
+            "action": 12105,
+            "appearance": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/mission02",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "offerings": [],
+          "item_on_target": null,
+          "return_on_failure": false,
+          "failure_message": null,
+          "requires_world_admission": true,
+          "effects": {
+            "floor_reward": "oteryn:item.tibia.i3233",
+            "floor_reward_at_actor": true
+          },
+          "sources": [
+            "https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua:3-13",
+            "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua:3-13:sha256:c259ac14a543bd5cc1fd3c84c2540b4b09c2fcd4055fe588a9abc85cacbbbc4c"
           ]
         }
       ]

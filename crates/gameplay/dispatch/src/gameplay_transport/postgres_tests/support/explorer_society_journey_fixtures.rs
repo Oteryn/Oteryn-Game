@@ -725,7 +725,7 @@ async fn recover_missing(
     let mut seq = 100_000 + u64::from(item);
     super::qengine_voucher_stories_fixtures::mint(owner, session, 3035, price / 100, &mut seq)
         .await?;
-    if price % 100 != 0 {
+    if !price.is_multiple_of(100) {
         super::qengine_voucher_stories_fixtures::mint(owner, session, 3031, price % 100, &mut seq)
             .await?;
     }

@@ -55,10 +55,23 @@ class Qready1SourceBindingsTest(unittest.TestCase):
             seen.add(marker)
             claim = claims[key]
             self.assertEqual('ready', claim['readiness'])
+            # The captured Crystal selectors stay pinned below. Oteryn's Crystal Wand
+            # journey puts the wand east and the bag with Twinkiller's parchment west.
+            corrected = {
+                6124: ('crystalwand1', 32481, 6125, [[3068, 1]]),
+                6125: ('crystalwand2', 32479, 6124, [[11609, 1]]),
+            }.get(row['unique'])
+            position = dict(zip('xyz', row['position']))
+            unique = row['unique']
+            if corrected:
+                name, position['x'], unique, donor_items = corrected
+                self.assertEqual('oteryn:reward-claim.kv.' + name, key)
+                self.assertEqual(donor_items, entries[row['unique']][1]['reward'])
+                self.assertEqual(1, len(claim['placements']))
             placement = next(p for p in claim['placements']
-                             if p['source_binding']['project_position'] == dict(zip('xyz', row['position'])))
+                             if p['source_binding']['project_position'] == position)
             self.assertEqual(placement['appearance_tibia_id'], row['appearance'])
-            self.assertIn({'server': 'crystalserver', 'unique_id': row['unique']},
+            self.assertIn({'server': 'crystalserver', 'unique_id': unique},
                           placement['source_binding']['legacy_unique_ids'])
             line, setting = entries[row['unique']]
             self.assertEqual(row['source_line'], line)
@@ -66,5 +79,13 @@ class Qready1SourceBindingsTest(unittest.TestCase):
             self.assertEqual(dict(zip('xyz', row['position'])), setting['itemPos'])
             reward = [[int(i['item']['key'].rsplit('.i', 1)[1]), i['count']]
                       for i in placement['reward']['items']]
-            self.assertEqual(reward, global_corrections.source_reward(
-                row['unique'], setting['itemPos'], setting['reward']))
+            expected_reward = global_corrections.source_reward(
+                row['unique'], setting['itemPos'], setting['reward'])
+            if row['unique'] == 6125:
+                bag = placement['reward']
+                self.assertEqual('oteryn:item.tibia.i2853', bag['container']['key'])
+                self.assertEqual('oteryn:item.tibia.i2835', bag['written_text']['item']['key'])
+                self.assertEqual('bb1dd16ea64679bc258196c8c0f3dab0cd95758313848da26453134556d5240f',
+                                 bag['written_text']['text_ref']['sha256'])
+                expected_reward = [*expected_reward, [2835, 1]]
+            self.assertEqual(reward, expected_reward)

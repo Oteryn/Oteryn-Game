@@ -120,14 +120,18 @@ fn triggered(message: &str, reply: Reply) -> bool {
 #[must_use]
 pub fn cobra_access(tracks: &std::collections::BTreeMap<String, i64>) -> bool {
     tracks.get(QUAID) == Some(&1)
-        || tracks.get(LEGACY_PROGRAMME).is_some_and(|stage| *stage >= LEGACY_COBRA)
+        || tracks
+            .get(LEGACY_PROGRAMME)
+            .is_some_and(|stage| *stage >= LEGACY_COBRA)
 }
 
 /// Jack's threat reply admits the first attempt and subsequent rematches.
 #[must_use]
 pub fn admitted(tracks: &std::collections::BTreeMap<String, i64>) -> bool {
     tracks.get(DOOR) == Some(&1)
-        && tracks.get(QUESTLINE).is_some_and(|stage| *stage >= ADMITTED)
+        && tracks
+            .get(QUESTLINE)
+            .is_some_and(|stage| *stage >= ADMITTED)
 }
 
 #[must_use]

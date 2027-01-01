@@ -1974,7 +1974,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
@@ -2020,7 +2020,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_outfits": [
@@ -2056,7 +2056,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
@@ -2105,7 +2105,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_addons": [
@@ -2141,7 +2141,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
@@ -2181,7 +2181,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
@@ -2231,7 +2231,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,

@@ -55,7 +55,9 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && callback.native_rule.is_none()
         && callback.storage.iter().all(|s| {
             (s.track.starts_with(&prefix) || (s.preserve && s.minimum == s.maximum))
-                && s.minimum >= 0 && s.maximum >= s.minimum && !s.at_least
+                && s.minimum >= 0
+                && s.maximum >= s.minimum
+                && !s.at_least
         })
         && callback.storage.iter().filter(|s| !s.preserve).count() == 2
         && callback

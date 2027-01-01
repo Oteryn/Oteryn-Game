@@ -1300,7 +1300,7 @@
       "success_message": "You apply the rat urine to the marked pond for Rafzan.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
     },
@@ -1371,7 +1371,7 @@
       "success_message": "You smash the junk trunk.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17678",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
@@ -1443,7 +1443,7 @@
       "success_message": "You smash the last trunk and your hammer breaks.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17678",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
@@ -1515,7 +1515,7 @@
       "success_message": "You smash the junk trunk.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17678",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
@@ -1587,7 +1587,7 @@
       "success_message": "You smash the last trunk and your hammer breaks.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17678",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
@@ -1659,7 +1659,7 @@
       "success_message": "You smash the junk trunk.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17678",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
@@ -1731,7 +1731,7 @@
       "success_message": "You smash the last trunk and your hammer breaks.",
       "sources": [
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17678",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
@@ -3541,7 +3541,7 @@
       "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
       "success_message": "You have found the old surveying route. Search the pile of bones on the second floor of the mines for the hoist plan.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
       ]
     },
     {
@@ -3593,7 +3593,7 @@
       "success_message": "The recovered plan describes the hoist fittings. Examine them beside the platform.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:86-90",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
       ]
     },
     {
@@ -3644,7 +3644,7 @@
       "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
       "success_message": "The fittings match the plan. You understand the operating instructions. Enter the platform and set the lower lever.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
       ]
     },
     {
@@ -3706,7 +3706,7 @@
       "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
       "success_message": "The hoist is ready. You have completed the surveying route.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47"
       ],
       "completes": true
     },
@@ -3756,7 +3756,7 @@
       },
       "success_message": "You have reached the Hydra nest. Recover an egg from the northeast nest.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/62/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/62/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z03-x128-y127.b3:1#(33004,32664,-3)/2:sha256:4143a9190fa20ae867b2cc015dcc6e974fdfbd786c6eb91f750cb5d832ba9072",
         "tools/content-schema/quest-authoring/samples/wiki-source-all373/source-specs-373.json:149279"
       ]
@@ -3808,7 +3808,7 @@
       },
       "success_message": "You have recovered an egg from the Hydra nest.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/62/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/62/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z03-x128-y127.b3:1#(33004,32664,-3)/2:sha256:4143a9190fa20ae867b2cc015dcc6e974fdfbd786c6eb91f750cb5d832ba9072",
         "tools/content-schema/quest-authoring/samples/wiki-source-all373/source-specs-373.json:149279"
       ],
@@ -3859,7 +3859,9 @@
       "requirements": {
         "min_level": 0,
         "premium": true,
-        "completed_quests": ["oteryn:quest.authored.rathleton_quest"]
+        "completed_quests": [
+          "oteryn:quest.authored.rathleton_quest"
+        ]
       },
       "item_on_target": null,
       "return_on_failure": false,
@@ -3867,7 +3869,7 @@
       "success_message": "A voice beneath Rathleton leads you toward the workshop. Examine the machinery for evidence.",
       "sources": [
         "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
       ]
     },
@@ -3911,7 +3913,7 @@
       "failure_message": null,
       "success_message": "The workshop evidence exposes the plot. Follow the passage east into the dungeon.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
       ]
     },
@@ -3958,7 +3960,7 @@
       "success_message": "You have earned access to this investigation route. Defeat ten hostile Glooth Golems, then Professor Maxxen.",
       "sources": [
         "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
       ]
     },
@@ -4025,7 +4027,7 @@
       "success_message": "You opened the Maxxen's chest.",
       "sources": [
         "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11",
         "https://www.tibiawiki.com.br/index.php?oldid=398690",
@@ -8523,7 +8525,7 @@
       },
       "success_message": "You sense twelve haunted graves. Examine this grave to follow the chosen spectral trail.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8586,7 +8588,7 @@
       },
       "success_message": "You have visited the haunted grave in Edron north. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8649,7 +8651,7 @@
       },
       "success_message": "You have visited the haunted grave in Dark Cathedral. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x127-y126.b3:1:sha256:da0a3174ca0b9208b95f4f01b9478a6d57b2c44562bbfe87c3aadb7de6b30771",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8712,7 +8714,7 @@
       },
       "success_message": "You have visited the haunted grave in Ghostlands. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8775,7 +8777,7 @@
       },
       "success_message": "You have visited the haunted grave in Cormaya. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8838,7 +8840,7 @@
       },
       "success_message": "You have visited the haunted grave in Femor Hills. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z06-x127-y124.b3:1:sha256:5e3aa6796ec4ac19ff73372d298189e3503be68a5bdfba08c1fdf8d9f42a2d91",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8901,7 +8903,7 @@
       },
       "success_message": "You have visited the haunted grave in isle northeast of Ankrahmun. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x130-y128.b3:1:sha256:724df7c4659c21072cfc6e6f6a36652c8b326235fb5bcd19f0eb1ba2392084fe",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -8964,7 +8966,7 @@
       },
       "success_message": "You have visited the haunted grave in Kilmaresh. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z09-x132-y123.b3:1:sha256:5c66f4a7b9c6ddf863e8f4ef57a2e87f40b1f436669750384194287aca801429",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9027,7 +9029,7 @@
       },
       "success_message": "You have visited the haunted grave in Vengoth. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x128-y123.b3:1:sha256:4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9090,7 +9092,7 @@
       },
       "success_message": "You have visited the haunted grave in Darashia. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9153,7 +9155,7 @@
       },
       "success_message": "You have visited the haunted grave in old Thais temple. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x126-y125.b3:1:sha256:620da51fd36cc225af401d30a7eb2d2e24da60a7d8d9d91aad4e1e7b7d2921f7",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9216,7 +9218,7 @@
       },
       "success_message": "You have visited the haunted grave in Orclands entrance. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x128-y124.b3:1:sha256:56853b840ff3bd613ec2a37e75ae8dd8ac0eee96db652f6feaba5eccdd506368",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9291,7 +9293,7 @@
       },
       "success_message": "You have visited the haunted grave in southern Ice Islands. The spectral trail continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x125-y123.b3:1:sha256:c3b33f29be0264ac9e82205321606fd44cc69c627d584a2b65a27b4ddd83b2a4",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9374,7 +9376,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9457,7 +9459,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9540,7 +9542,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9629,7 +9631,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -9718,7 +9720,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
@@ -9756,7 +9758,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_duke_krule_lever.lua:1-23:sha256:88f0501371c85b690db03686c7e2da8efcded8b5cbbfc4851f4b882a052c24d4"
@@ -9906,7 +9908,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_earl_osam_lever.lua:1-23:sha256:70e52dcada604e3444abd4ed46ec11043a4c270f41e5799abcb56a2b4d731f03"
@@ -10080,7 +10082,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_lord_azaram_lever.lua:1-23:sha256:61767895e2331b8c03f0e031846af8f4dc761f8554c120ba13787440f2b56649"
@@ -10245,7 +10247,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c",
@@ -10413,7 +10415,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_king_zelos_lever.lua:1-66:sha256:8adc4c3443ab2d8048ebc38bc09f391ce7c77fe282cf003c3a08951d27745ad9"
@@ -10720,7 +10722,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10759,7 +10761,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10798,7 +10800,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10837,7 +10839,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10876,7 +10878,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10915,7 +10917,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10954,7 +10956,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -10993,7 +10995,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11032,7 +11034,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11071,7 +11073,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11110,7 +11112,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11149,7 +11151,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11188,7 +11190,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11227,7 +11229,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11266,7 +11268,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11305,7 +11307,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11344,7 +11346,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11383,7 +11385,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11422,7 +11424,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11461,7 +11463,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
@@ -11524,7 +11526,7 @@
       },
       "success_message": "King Zelos is defeated. Investigate the Cobra Bastion.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
@@ -11600,7 +11602,7 @@
       },
       "success_message": "You have investigated the Cobra Bastion. Confront Scarlett Etzel.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y127.b3:1:sha256:dda5c6165990fc024b707fc6dcaca826b830a2d2b083ce98d19d0df470d3e127",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
@@ -11643,7 +11645,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c"
@@ -11707,7 +11709,7 @@
       },
       "success_message": "Scarlett is defeated. Examine the armour to close the investigation.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -11766,7 +11768,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
@@ -11845,7 +11847,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -11928,7 +11930,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12002,7 +12004,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x126-y125.b3:1:sha256:620da51fd36cc225af401d30a7eb2d2e24da60a7d8d9d91aad4e1e7b7d2921f7",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12085,7 +12087,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x126-y125.b3:1:sha256:620da51fd36cc225af401d30a7eb2d2e24da60a7d8d9d91aad4e1e7b7d2921f7",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12159,7 +12161,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12242,7 +12244,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12316,7 +12318,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12405,7 +12407,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12486,7 +12488,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12567,7 +12569,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12656,7 +12658,7 @@
       },
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
@@ -12724,7 +12726,7 @@
       "requirements": null,
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
@@ -12786,7 +12788,7 @@
       },
       "success_message": "King Zelos is defeated. Investigate the Cobra Bastion.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
@@ -12850,7 +12852,7 @@
       },
       "success_message": "Gather three purple nightshade blossoms and bring them to Maeryn.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -12906,7 +12908,7 @@
       },
       "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
@@ -12973,7 +12975,7 @@
       },
       "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
@@ -13040,7 +13042,7 @@
       },
       "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
@@ -13107,7 +13109,7 @@
       },
       "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
@@ -13174,7 +13176,7 @@
       },
       "success_message": "You pick the large blooming blossom from the stem of this purple nightshade.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
@@ -13241,7 +13243,7 @@
       },
       "success_message": "You prepare the silvered trap for Feroxa.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x130-y123.b3:1:sha256:694e5e9f3a6c3678dbb74f0925453b0f25f04100b2b773e808c96c0e24db29a9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
@@ -13303,7 +13305,7 @@
       },
       "success_message": "The silvered trap is deployed. Confront Feroxa.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x130-y123.b3:1:sha256:7d023549aba8b1a7129de1a4e0a9b509ec6b5ae517ec4d52c9d300e6d40af1ac",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ],
@@ -13370,7 +13372,7 @@
       },
       "success_message": "Feroxa is defeated. Trace the curse to Edron.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x130-y123.b3:1:sha256:7d023549aba8b1a7129de1a4e0a9b509ec6b5ae517ec4d52c9d300e6d40af1ac",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13426,7 +13428,7 @@
       },
       "success_message": "You investigate the curse in Edron.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Cormaya"
@@ -13501,7 +13503,7 @@
       },
       "success_message": "You investigate the curse in Cormaya.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z09-x130-y125.b3:1:sha256:2a259538a67532773231f989e72cca0bd84424524c39679e56b8c181e91216d9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Cormaya"
@@ -13571,7 +13573,7 @@
       },
       "success_message": "The were-beast leader is defeated.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y125.b3:1:sha256:29959154e97f6a6dd24b0cf3076f3316b218717ea0f2a0165b1dc90530ee9ea4",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13640,7 +13642,7 @@
       },
       "success_message": "The were-beast leader is defeated.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z09-x129-y124.b3:1:sha256:5b887802fb6c0986801830c793bb937becc5ff066a0493d124eda319c147e613",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13709,7 +13711,7 @@
       },
       "success_message": "The were-beast leader is defeated.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z09-x129-y125.b3:1:sha256:35bac7aa429cc56b3592849ead6101a6b1329538952085268647e40ae22789c5",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13771,7 +13773,7 @@
       },
       "success_message": "The were-beast leader is defeated.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z09-x130-y125.b3:1:sha256:2a259538a67532773231f989e72cca0bd84424524c39679e56b8c181e91216d9",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13827,7 +13829,7 @@
       },
       "success_message": "The investigation continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13883,7 +13885,7 @@
       },
       "success_message": "The investigation continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13938,7 +13940,7 @@
       },
       "success_message": "You destroy the influence at the cursed site. Defeat twenty Werehyaenas.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y126.b3:1:sha256:e73385a52c60b93692c715a21e8a7fd1f80bfb7ca6c468a8e43e4cfaccb95e0d",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -13994,7 +13996,7 @@
       },
       "success_message": "The lairs are cleared. Request Domizian's pardon.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y126.b3:1:sha256:e73385a52c60b93692c715a21e8a7fd1f80bfb7ca6c468a8e43e4cfaccb95e0d",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -14050,7 +14052,7 @@
       },
       "success_message": "You investigate the island's ancient symbols.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x129-y128.b3:1:sha256:7f335f791c1f5ac47e8f080a22d4428ca1bbacc552c7fd8c2ffdcd039cf17495",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -14105,7 +14107,7 @@
       },
       "success_message": "You investigate the island's ancient symbols.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x128-y128.b3:1:sha256:bd808a71a6bdd1284444209c02b3991b5e315ff2cccb2cc72f434c1061f3c004",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -14163,7 +14165,7 @@
       },
       "success_message": "The ancient ritual stills the local curse. You earn the Foxtail Amulet, Over the Moon and Drama in Darama.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x128-y128.b3:1:sha256:bd808a71a6bdd1284444209c02b3991b5e315ff2cccb2cc72f434c1061f3c004",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ],
@@ -14228,7 +14230,7 @@
       },
       "success_message": "Your completed investigation opens the island route.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x129-y128.b3:1:sha256:7f335f791c1f5ac47e8f080a22d4428ca1bbacc552c7fd8c2ffdcd039cf17495",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -14278,7 +14280,7 @@
       },
       "success_message": "Your completed investigation opens the island route.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x128-y128.b3:1:sha256:bd808a71a6bdd1284444209c02b3991b5e315ff2cccb2cc72f434c1061f3c004",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -14323,7 +14325,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Get_pardon_for_Domizian",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
@@ -14369,7 +14371,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Get_pardon_for_Domizian",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
@@ -14415,7 +14417,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Get_pardon_for_Domizian",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
@@ -14461,7 +14463,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y126.b3:1:sha256:f6406174c91ead43077d6089d0badbbe180c7133decf139a2c92f3cf25903622",
         "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Get_pardon_for_Domizian",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
@@ -14500,7 +14502,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -14603,7 +14605,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -14641,7 +14643,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -14744,7 +14746,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -14782,7 +14784,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y126.b3:1:sha256:f6406174c91ead43077d6089d0badbbe180c7133decf139a2c92f3cf25903622",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -14885,7 +14887,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y126.b3:1:sha256:f6406174c91ead43077d6089d0badbbe180c7133decf139a2c92f3cf25903622",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -14923,7 +14925,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -15026,7 +15028,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -15075,7 +15077,7 @@
       },
       "success_message": "You enter the Otherworld expedition through the Zao breach.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z08-x129-y122.b3:1:sha256:9532e85c1307dca1f61cb21293635e380ae9a535e3a5f351592db5762ab0f80f",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15139,7 +15141,7 @@
       },
       "success_message": "The Destruction Destabilizer secures the expedition route.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x125-y122.b3:1:sha256:7428566700a7797e6b7192751f44a0964e148c53844be8480f32ab8242314367",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15208,7 +15210,7 @@
       },
       "success_message": "The breach boss is defeated. The expedition continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15277,7 +15279,7 @@
       },
       "success_message": "The breach boss is defeated. The expedition continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15346,7 +15348,7 @@
       },
       "success_message": "The breach boss is defeated. The expedition continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x125-y122.b3:1:sha256:7428566700a7797e6b7192751f44a0964e148c53844be8480f32ab8242314367",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15415,7 +15417,7 @@
       },
       "success_message": "The breach boss is defeated. The expedition continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15484,7 +15486,7 @@
       },
       "success_message": "The breach boss is defeated. The expedition continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x125-y122.b3:1:sha256:7428566700a7797e6b7192751f44a0964e148c53844be8480f32ab8242314367",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15546,7 +15548,7 @@
       },
       "success_message": "The breach boss is defeated. The expedition continues.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
@@ -15583,7 +15585,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x125-y122.b3:1:sha256:0bfaa8a2d89be50cddbab9697d0830bcc6b597b06076e7c70ef8c0098e2ec641",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/actions_cracklers_lever.lua:1-207:sha256:ed49ca564b42f746f73a2de879af8138e266de2ba7e9216b2d28a3be48a4dd3c"
       ],
@@ -15898,7 +15900,7 @@
       },
       "success_message": "You recover a Heavy Old Tome for the temple record.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ],
@@ -15959,7 +15961,7 @@
       },
       "success_message": "The restored record opens the Energy Portal.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:12-21:sha256:e2f59c283220a2cd003a34584cfecc91b89df9b34af7c9205192ab89bed177da"
@@ -16001,7 +16003,7 @@
       },
       "success_message": "The cosmic mechanism starts gathering energy.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_servants_mechanism.lua:1-67:sha256:af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc",
@@ -16044,7 +16046,7 @@
       },
       "success_message": "The cosmic mechanism starts gathering energy.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_servants_mechanism.lua:1-67:sha256:af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc",
@@ -16084,7 +16086,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa",
@@ -16127,7 +16129,7 @@
       },
       "success_message": "The chamber opens.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x127-y128.b3:1:sha256:f818c8913aab12300cd2e84dc6593a76215f758a8b83c8ac9c62c5329b29b3e7",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Lloyd",
@@ -16347,7 +16349,7 @@
       },
       "success_message": "The ancient guardian is defeated. Follow the restored path.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x128-y128.b3:1:sha256:e8f96a7b6754fcf438b1a55bbe0d73cedd6e4e3321b0b6c33303c294dffe7f3b",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16403,7 +16405,7 @@
       },
       "success_message": "The ancient guardian is defeated. Follow the restored path.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x128-y123.b3:1:sha256:dcfa219637e4fe4d31dbc93bf592057d93ef3d37d6bdd10c1d183235637b4fc6",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16459,7 +16461,7 @@
       },
       "success_message": "The ancient guardian is defeated. Follow the restored path.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x127-y128.b3:1:sha256:f818c8913aab12300cd2e84dc6593a76215f758a8b83c8ac9c62c5329b29b3e7",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16521,7 +16523,7 @@
       },
       "success_message": "The ancient guardian is defeated. Follow the restored path.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z10-x130-y121.b3:1:sha256:8eda13410a87ebf971595eeacb54bbe16eb2ba2bfc379fc4f1cd3af7fd8a48ef",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16583,7 +16585,7 @@
       },
       "success_message": "The ancient guardian is defeated. Follow the restored path.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x128-y123.b3:1:sha256:dcfa219637e4fe4d31dbc93bf592057d93ef3d37d6bdd10c1d183235637b4fc6",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16639,7 +16641,7 @@
       },
       "success_message": "The ancient guardian is defeated. Follow the restored path.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z14-x124-y128.b3:1:sha256:2a5e9f0f36729af80ae8a40c92d07ebde9b20410966aefc248512247cb73e791",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16694,7 +16696,7 @@
       },
       "success_message": "You secure the Dragon Mother egg and restore the selected Ice Portal route.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z03-x128-y127.b3:1:sha256:4143a9190fa20ae867b2cc015dcc6e974fdfbd786c6eb91f750cb5d832ba9072",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16750,7 +16752,7 @@
       },
       "success_message": "Find Ivalisse's father, disguised as a chalice.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16813,7 +16815,7 @@
       },
       "success_message": "The password zzubaran opens the fire route.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
       ]
@@ -16859,7 +16861,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c"
@@ -16921,7 +16923,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c",
@@ -16997,7 +16999,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c",
@@ -17076,7 +17078,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c",
@@ -17152,7 +17154,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c",
@@ -17231,7 +17233,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c",
@@ -17307,7 +17309,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c",
@@ -17387,7 +17389,7 @@
       },
       "success_message": "The silver Death Knell rings over the grave site.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17454,7 +17456,7 @@
       },
       "success_message": "The silver Death Knell rings over the grave site.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17520,7 +17522,7 @@
       },
       "success_message": "The silver Death Knell rings over the grave site.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17575,7 +17577,7 @@
       },
       "success_message": "You grind the skull into bone meal. Place a grave flower beside the apparatus and distil it.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17640,7 +17642,7 @@
       },
       "success_message": "The bone meal and grave flower become a potion with a skull cork. Ask Norbert for the scalpel.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17718,7 +17720,7 @@
       },
       "success_message": "You drink the potion and enter the Brain Grounds. Use the scalpel on the ulcer twenty times.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ]
@@ -17777,7 +17779,7 @@
       },
       "success_message": "You take one personal ulcer probe.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17850,7 +17852,7 @@
       },
       "success_message": "Return the twenty personal samples to Para Norbert.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ]
@@ -17909,7 +17911,7 @@
       },
       "success_message": "You collect a personal lost soul.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -17983,7 +17985,7 @@
       },
       "success_message": "You purify one lost soul.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ],
@@ -18063,7 +18065,7 @@
       },
       "success_message": "Return the twenty purified souls to Norbert.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ]

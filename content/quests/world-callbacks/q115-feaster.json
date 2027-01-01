@@ -1063,7 +1063,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
       ],
       "activation": {
@@ -1121,7 +1121,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
       ],
       "activation": {
@@ -1179,7 +1179,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
       ],
       "activation": {

@@ -10,7 +10,7 @@ pub const ITEM_PHYSICAL_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261001-item-physical-promotion-v1.json"
 );
 pub const ITEM_PHYSICAL_PACKET_SHA256: &str =
-    "663e9084893bb8b64f82813633fc9d9b3e3cfc4e6731424a87b3b9600d5e6f72";
+    "99d5ea415a82253d09129249ccd19d421bbdaf0ddc55a9e3c16e37996ac46236";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,

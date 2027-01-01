@@ -274,6 +274,7 @@ def document():
         row["definition"]["identity"]["key"]: index
         for index, row in enumerate(json.loads(quest_bytes)["records"])
     }
+    readings = json.loads(Path(__file__).with_name("classic-quest-readings.json").read_bytes())
     for prop in json.loads(classic.read_bytes())["wiki_items"]:
         if "read_callback" not in prop:
             continue
@@ -293,6 +294,25 @@ def document():
             classic.relative_to(ROOT).as_posix(),
         ]
         row["success_message"] = item["attrs"]["text"]
+        if row["key"] == "oteryn:quest-callback/iron-helmet-porgol-account":
+            row["success_message"] = readings["iron_helmet"]["text"]
+            row["sources"][1] = readings["iron_helmet"]["source"]
+        elif row["key"] == "oteryn:quest-callback/isle-of-the-mists-book":
+            island = readings["isle_of_the_mists"]
+            row["sources"].insert(2, island["source"])
+            start = position(32831, 32294, 7)
+            destination = position(32858, 32336, 7)
+            rows.append({
+                "key": "oteryn:quest-callback/isle-of-the-mists-entry",
+                "quest": row["quest"], "trigger": "step_in",
+                "selector": {"position": start,
+                             "native": {"position": start, "ordinal": 1, "appearance": 1949}},
+                "reversible": False, "passages": [], "teleport": destination,
+                "storage": [], "offerings": [], "return_on_failure": True,
+                "sources": island["entry_sources"],
+                "effects": {"base_vocation": "druid",
+                            "step_in_transition": {"teleport": {"destination": destination}}},
+            })
         rows.append(row)
     import questpc2_access
 
@@ -301,7 +321,7 @@ def document():
 
     galthen_world.extend(ROOT, rows, callback, position)
     for row in rows:
-        encounter = row["effects"]["encounter"]
+        encounter = row["effects"].get("encounter")
         if encounter:
             for player in encounter["players"]:
                 player["from"] = player.pop("from_")
@@ -322,6 +342,12 @@ def document():
     import questpc_explore_bindings
 
     for row in questpc_explore_bindings.callbacks(ROOT):
+        if (row["key"].startswith("oteryn:quest-callback/m01b/grave-danger/s1/")
+                and row["key"].rsplit("/", 1)[1] in {"femor-hills", "ice-islands", "orclands", "vengoth"}):
+            row["storage"].append({
+                "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+                "minimum": 0, "maximum": 0, "set": 0, "preserve": True,
+            })
         if row["key"] == engenc_asura_entry.ENTRY:
             asura = json.loads((ROOT / engenc_asura_entry.OUTPUT).read_bytes())["quests"][0][
                 "stages"
@@ -374,7 +400,9 @@ def document():
         failure_message="Erayo spotted you at the entrance.",
     )
     rows.append(erayo)
-    return {"schema": 1, "callbacks": sorted(rows, key=lambda row: row["key"])}
+    # Keep the island's entrance and its book in journey order (stable sort).
+    order = {"oteryn:quest-callback/isle-of-the-mists-entry": "oteryn:quest-callback/isle-of-the-mists-book"}
+    return {"schema": 1, "callbacks": sorted(rows, key=lambda row: order.get(row["key"], row["key"]))}
 
 
 def registered_callbacks():
