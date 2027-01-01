@@ -259,12 +259,12 @@ pub fn rows(page: Page) -> &'static [Row] {
         Page::Screenshots => &[
             check!(
                 "screenshots.reward_chest",
-                "Capture reward-chest treasure",
+                "Treasure Found",
                 screenshots.reward_chest
             ),
             check!(
                 "screenshots.achievement",
-                "Capture on achievement",
+                "Capture on Achievement",
                 screenshots.on_achievement
             ),
             Row {
@@ -290,17 +290,17 @@ pub fn rows(page: Page) -> &'static [Row] {
             },
             check!(
                 "screenshots.bestiary-complete",
-                "Capture on bestiary entry completed",
+                "Capture on Bestiary Entry Completed",
                 screenshots.on_bestiary_complete
             ),
             check!(
                 "screenshots.bestiary-unlock",
-                "Capture on bestiary entry unlocked",
+                "Capture on Bestiary Entry Unlocked",
                 screenshots.on_bestiary_unlock
             ),
             check!(
                 "screenshots.boss",
-                "Capture on boss defeated",
+                "Capture on Boss Defeated",
                 screenshots.on_boss_defeat
             ),
             check!(
@@ -332,37 +332,37 @@ pub fn rows(page: Page) -> &'static [Row] {
             ),
             check!(
                 "screenshots.level",
-                "Capture on level up",
+                "Capture on Level Up",
                 screenshots.on_level
             ),
             check!(
                 "screenshots.low-health",
-                "Capture on low health",
+                "Capture on Low Health",
                 screenshots.on_low_health
             ),
             check!(
                 "screenshots.player-attacking",
-                "Capture when a player attacks you",
+                "Player Attacking",
                 screenshots.on_player_attacking
             ),
             check!(
                 "screenshots.record-damage",
-                "Capture on highest damage dealt",
+                "Capture on Highest Damage Dealt",
                 screenshots.on_record_damage
             ),
             check!(
                 "screenshots.record-healing",
-                "Capture on highest healing done",
+                "Capture on Highest Healing Done",
                 screenshots.on_record_healing
             ),
             check!(
                 "screenshots.skill",
-                "Capture on skill up",
+                "Capture on Skill Up",
                 screenshots.on_skill
             ),
             check!(
                 "screenshots.valuable-loot",
-                "Capture on tracked loot",
+                "Capture on Tracked Loot",
                 screenshots.on_valuable_loot
             ),
         ],

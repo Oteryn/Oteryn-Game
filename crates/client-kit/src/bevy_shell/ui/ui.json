@@ -1413,7 +1413,7 @@
   "hotkeys.button": {"min_height": 22, "padding": [3, 3, 3, 3], "background": [56, 56, 56, 255]},
   "hotkeys.cell": {"min_width": 0, "padding": [3, 6, 3, 6]},
   "hotkeys.picture": {"width": 32, "height": 32},
-  "diagnostics.overlay": {"top": 24, "right": 8, "width": 380, "position": "absolute", "flow": "column", "background": [5, 5, 5, 209]},
+  "diagnostics.panel": {"top": 24, "right": 8, "width": 380, "position": "absolute", "flow": "column", "background": [5, 5, 5, 209]},
   "diagnostics.panel": {"padding": [25, 12, 10, 12], "row_gap": 7, "max_height": "96%", "flow": "column", "max_width": "96%"},
   "diagnostics.recording": {"top": 48, "right": 8, "position": "absolute"},
   "diagnostics.report": {"text_rgb": [227, 230, 236], "width": "100%", "shrink": 0},

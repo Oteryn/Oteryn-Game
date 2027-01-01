@@ -62,13 +62,13 @@ pub(super) fn setup(mut commands: Commands) {
         .spawn((
             Overlay,
             sheet::styled(
-                "diagnostics.overlay",
+                "diagnostics.panel",
                 Node {
                     display: Display::None,
                     ..default()
                 },
             ),
-            sheet::background("diagnostics.overlay"),
+            sheet::background("diagnostics.panel"),
             GlobalZIndex(400),
             Pickable::IGNORE,
         ))

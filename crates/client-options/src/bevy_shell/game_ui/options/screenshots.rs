@@ -18,7 +18,7 @@ pub fn build(
     let label = commands.spawn(source::text(
         "F12 saves a BMP of the window. Folder: absolute path, or empty for the default Oteryn/screenshots folder. Then click Use folder.",
         source::font(skins.font.clone(), false),
-    )).id();
+    )).try_insert((TextLayout::default(), crate::bevy_shell::ui::sheet::named("options.label"))).id();
     let field = commands
         .spawn((
             Folder(draft.screenshots.effective().directory),
