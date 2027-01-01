@@ -13,8 +13,16 @@ fn standing(
     ms: [u32; 8],
     others: &[oteryn_session::VisibleAppearance],
 ) -> Result<PlayView, Box<dyn std::error::Error>> {
-    let mut view = PlayView::new(TileCoord::new(100, 200), 7, &[])?;
-    let mut push = pushed(at(100, 200, 7), 0, others);
+    standing_at(at(100, 200, 7), ms, others)
+}
+
+fn standing_at(
+    own: oteryn_session::ActorPosition,
+    ms: [u32; 8],
+    others: &[oteryn_session::VisibleAppearance],
+) -> Result<PlayView, Box<dyn std::error::Error>> {
+    let mut view = PlayView::new(TileCoord::new(own.x, own.y), own.floor, &[])?;
+    let mut push = pushed(own, 0, others);
     if let Some(own) = push
         .appearances
         .as_mut()
@@ -69,6 +77,33 @@ fn a_creature_in_the_way_takes_the_key_without_a_step_or_a_turn() -> TestResult 
         view.arrow(StepDir::West);
         assert_eq!(view.send_step()?, Some(StepDir::West));
     }
+    Ok(())
+}
+
+/// West of (32967, 32626, 5) is the edge of the Waterfall: blocked and without a forecast, but
+/// the server takes the player over it. A wall beside it still takes the key.
+#[test]
+fn the_edge_of_the_waterfall_is_asked_for_and_a_wall_is_not() -> TestResult {
+    let (link, mut commands, _) = crate::play::play_channel();
+    // North, east, south, west, then the diagonals.
+    let ms = [0, 300, 300, 0, 300, 300, 300, 300];
+    let mut view = standing_at(at(32967, 32626, 5), ms, &[])?;
+    for (x, y) in [(32966, 32626), (32967, 32625)] {
+        view.local.world_mut().blocked_tiles.insert((5, x, y));
+    }
+    view.arrow(StepDir::North);
+    assert_eq!(view.send_step()?, None, "a wall");
+    view.arrow(StepDir::West);
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::West)
+    );
+    assert_eq!(
+        view.own(),
+        TileCoord::new(32967, 32626),
+        "the server says where the step ends"
+    );
     Ok(())
 }
 

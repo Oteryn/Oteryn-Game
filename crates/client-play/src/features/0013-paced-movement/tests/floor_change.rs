@@ -51,7 +51,7 @@ pub(super) fn actor(identity: u8, position: ActorPosition, moved: u64) -> Visibl
 /// The server's window around `own` with the `others` it lists. The surface stays in the window
 /// of the first floor below it, but is not visible from there.
 pub(super) fn pushed(own: ActorPosition, moved: u64, others: &[VisibleAppearance]) -> Pushed {
-    let tiles = (7..=own.floor)
+    let tiles = (own.floor.min(7)..=own.floor)
         .rev()
         .flat_map(|floor| {
             (own.y - 3..=own.y + 3)
