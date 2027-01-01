@@ -201,6 +201,7 @@ pub(super) fn management_content(link: &PlayLink) -> Content {
 pub(super) fn banker(body: &mut Body) {
     body.width(350.);
     body.line(body.panel, 0);
+    body.status(body.panel, 1);
     // The buttons depend on what the session allows and stand in the form's order.
     let actions: Vec<usize> = (0..body.layout.buttons.len()).collect();
     body.footer(&actions);
@@ -215,7 +216,7 @@ pub(super) fn banker_content(link: &PlayLink) -> Content {
         };
     };
     let management = link.hireling_management_panel();
-    let mut text = management
+    let text = management
         .entries
         .iter()
         .find(|entry| entry.hireling == identity)
@@ -231,11 +232,8 @@ pub(super) fn banker_content(link: &PlayLink) -> Content {
                 format!("{}\n{status}", entry.name)
             },
         );
-    if let Some(feedback) = management.feedback {
-        text = format!("{text}\n{feedback}");
-    }
     Content {
-        lines: vec![text],
+        lines: vec![text, management.feedback.unwrap_or_default().to_owned()],
         ..default()
     }
 }

@@ -43,3 +43,24 @@ fn level(app: &mut App, value: &str) {
         }
     }
 }
+
+#[test]
+fn publishing_keeps_the_row_of_the_answer_in_the_listing_form() -> Result {
+    let (mut app, _commands, _outbox) = manage_team(Some(advertised(10)))?;
+    listing_texts(&mut app, ["40", "90", "15", "5", "2", "1", "2", "7", "12"]);
+    let reserved = |app: &mut App, wanted: &str| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Text, &Node)>()
+            .iter(world)
+            .find(|(_, text, node)| text.0 == wanted && node.min_height == px(14.))
+            .map(|(entity, _, node)| (entity, node.display))
+    };
+    let before = reserved(&mut app, "").ok_or("the empty row")?;
+    assert_eq!(before.1, Display::Flex);
+    click(&mut app, Kind::Publish(Vec::new()))?;
+    app.update();
+    let waiting = reserved(&mut app, tr!("Waiting for the server"));
+    assert_eq!(waiting, Some(before));
+    Ok(())
+}

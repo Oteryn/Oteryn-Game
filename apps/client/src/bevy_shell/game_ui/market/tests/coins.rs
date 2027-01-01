@@ -65,6 +65,13 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
         1
     );
     app.update();
+    // The body is drawn again with every answer and keeps its scroll position.
+    let body = named(&mut app, "coin_market.body")?;
+    assert!(
+        app.world()
+            .get::<crate::bevy_shell::game_ui::dialog::RememberScroll>(body)
+            .is_some()
+    );
     let waiting = named(&mut app, "coin_market.action.6")?;
     assert!(
         app.world()

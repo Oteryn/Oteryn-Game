@@ -78,10 +78,14 @@ pub(super) fn boost(body: &mut Body) {
     body.footer(&[0]);
 }
 
-pub(super) fn boost_content(link: &PlayLink) -> Content {
-    let mut panel = link.daily_boost_panel();
-    // The pictures of the day stay while the server is asked again.
+/// The pictures of the day stay while the server is asked again.
+fn calm(mut panel: daily_boost::DailyBoostPanel) -> daily_boost::DailyBoostPanel {
     panel.pending &= panel.boost.is_none();
+    panel
+}
+
+pub(super) fn boost_content(link: &PlayLink) -> Content {
+    let panel = calm(link.daily_boost_panel());
     let cards = daily_boost::spotlight_cards(&panel);
     let status = if cards.is_empty() {
         daily_boost::panel_text(&panel)
@@ -121,4 +125,23 @@ fn the_last_world_event_stays_while_the_server_is_asked_again() {
     panel.pending = false;
     panel.feedback = Some("Refused");
     assert_eq!(world_text(&panel), world_event::panel_text(&panel));
+}
+
+#[cfg(test)]
+#[test]
+fn the_boosted_creatures_stay_while_the_server_is_asked_again() {
+    let mut panel = daily_boost::DailyBoostPanel {
+        selected: true,
+        pending: true,
+        ..Default::default()
+    };
+    assert!(calm(panel.clone()).pending, "nothing to show yet");
+    panel.boost = Some(oteryn_client_runtime::cui3::daily_boost::DailyBoostView {
+        reset_epoch: 1,
+        creature_key: "creature.rat".into(),
+        boss_key: "creature.orc_warlord".into(),
+    });
+    assert_eq!(daily_boost::spotlight_cards(&calm(panel.clone())).len(), 2);
+    panel.feedback = Some("Refused");
+    assert!(daily_boost::spotlight_cards(&calm(panel)).is_empty());
 }

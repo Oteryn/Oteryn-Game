@@ -96,3 +96,16 @@ fn text_window_writable_unchanged() -> TestResult {
     assert_eq!(editor.visible_lines, Some(20.));
     Ok(())
 }
+
+#[test]
+fn the_row_of_the_answer_is_there_before_the_answer() -> TestResult {
+    let mut world = render(None, "A sign.")?;
+    let rows: Vec<Val> = world
+        .query::<(&Text, &Node)>()
+        .iter(&world)
+        .filter(|(text, _)| text.0.is_empty())
+        .map(|(_, node)| node.min_height)
+        .collect();
+    assert_eq!(rows, [px(14.)]);
+    Ok(())
+}

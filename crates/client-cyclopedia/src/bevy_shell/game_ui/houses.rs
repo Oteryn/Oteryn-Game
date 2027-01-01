@@ -525,3 +525,24 @@ fn the_time_of_the_server_goes_on_while_the_window_is_open() {
     assert_eq!(server_time((1_000, came), later), 5_401_000);
     assert_eq!(server_time((1_000, later), came), 1_000);
 }
+
+#[cfg(test)]
+#[test]
+fn a_change_during_a_question_adds_no_line_to_the_houses() {
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    link.bevy_house_list_fixture();
+    let panel = link.house_panel();
+    let fields = panel.fields.clone();
+    let revision = panel.activity_revision;
+    assert!(link.house_submit(revision, &panel.model, &panel.fields, fields, 0));
+    let asked = link.house_panel().model.pending;
+    assert!(asked.is_some());
+    let mut state = HouseWindow::default();
+    state.change(&link, 2, |fields| fields[3] = "1000".into());
+    assert_eq!(state.notice, "");
+    assert_eq!(
+        link.house_panel().model.pending,
+        asked,
+        "nothing else is sent"
+    );
+}
