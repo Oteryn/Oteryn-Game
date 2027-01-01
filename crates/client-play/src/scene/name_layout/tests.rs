@@ -111,16 +111,56 @@ fn names_stay_at_their_creatures_in_a_crowd() -> Result<(), BatchError> {
 #[test]
 fn the_name_and_the_bar_stay_in_the_view() -> Result<(), BatchError> {
     let mut scene = scene(0)?;
-    let zoom = scene.view.tile_px() as f32 / 32.;
     let origin = scene.view.origin();
     add(&mut scene, RAT, origin, 8);
     let place = scene.information(Some(RAT), origin, 1., 90.);
     assert_eq!(place.name, [0., 0.]);
-    assert_eq!(place.bar, [0., 12. * zoom]);
+    assert_eq!(place.bar, [0., 12.]);
 
     // While the camera scrolls, the edge of the view is somewhere else on the map.
     scene.scroll = [5., 7.];
     let place = scene.information(Some(RAT), origin, 1., 90.);
     assert_eq!(place.name, [-5., -7.]);
+    Ok(())
+}
+
+/// The icons of a creature hang from its bar: a jump of the bar is a jump of the icon.
+#[test]
+fn the_bar_does_not_jump_when_the_name_reaches_the_edge() -> Result<(), BatchError> {
+    for zoom in [32, 64, 96] {
+        let mut scene = scene(0)?;
+        scene.set_tile_px(zoom)?;
+        let origin = scene.view.origin();
+        add(&mut scene, RAT, origin, 0);
+        let (_, height) = scene.view.viewport_px();
+        for (tile, way) in [
+            (origin, -1.),
+            (
+                TileCoord::new(origin.x, origin.y + (height / zoom) as i32 - 1),
+                1.,
+            ),
+        ] {
+            let mut last: Option<Information> = None;
+            for step in 0..zoom {
+                // The camera moves the creature over the edge, pixel by pixel.
+                scene.scroll = [0., way * step as f32];
+                let place = scene.information(Some(RAT), tile, 1., 40.);
+                let shown = [place.name[1], place.bar[1]].map(|y| y + scene.scroll[1]);
+                if let Some(last) = last {
+                    for (now, before) in shown.into_iter().zip([last.name[1], last.bar[1]]) {
+                        assert!(
+                            (now - before).abs() <= 1.,
+                            "{zoom} {way} {step}: {before} {now}"
+                        );
+                    }
+                }
+                last = Some(Information {
+                    name: [0., shown[0]],
+                    bar: [0., shown[1]],
+                    width: 0.,
+                });
+            }
+        }
+    }
     Ok(())
 }

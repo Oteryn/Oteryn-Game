@@ -520,12 +520,16 @@ pub fn frame(
 /// The arrow pair on one side of the game window.
 pub fn arrows(commands: &mut Commands, skins: &Skins, side: Side) -> Entity {
     let strip = commands
-        .spawn(sheet::styled(
-            "sidebar.arrows",
-            Node {
-                width: px(ARROW.x),
-                ..default()
-            },
+        .spawn((
+            sheet::styled(
+                "sidebar.arrows",
+                Node {
+                    width: px(ARROW.x),
+                    ..default()
+                },
+            ),
+            sheet::background("sidebar.arrows"),
+            crate::bevy_shell::local_art::skin::Dress::Stone,
         ))
         .id();
     for add in [true, false] {

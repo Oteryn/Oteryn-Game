@@ -1,5 +1,6 @@
 //! Game screen region layout spawned at play start.
 use super::*;
+use crate::bevy_shell::local_art::skin::Dress;
 use crate::bevy_shell::ui::{sheet, window_tree};
 
 pub fn setup(
@@ -36,7 +37,14 @@ pub fn setup(
             },
         ))
         .id();
-    let status_bar = region(&mut commands);
+    // The bar leaves a part of its rows empty, and no part of the window may stay black.
+    let status_bar = commands
+        .spawn((
+            sheet::named("hud.status_bar"),
+            sheet::background("hud.status_bar"),
+            Dress::Stone,
+        ))
+        .id();
     // The world camera draws under this node, so the node has no background of its own.
     let world = commands
         .spawn((WorldRegion, sheet::named("hud.world")))

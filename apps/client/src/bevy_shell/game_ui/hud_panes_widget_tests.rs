@@ -235,6 +235,23 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     Ok(())
 }
 
+/// The window clears to black, so what stands beside and above the map has a ground of its own.
+#[test]
+fn nothing_beside_the_map_stays_black() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let mut app = playing_app(fixture.path().join("ground.json"))?;
+    app.update();
+    let arrow = entity_with::<SidebarArrow>(&mut app, |_| true)?;
+    let strip = app.world().get::<ChildOf>(arrow).ok_or("strip")?.parent();
+    let bar = app.world().resource::<super::super::StatusBar>().0;
+    for part in [strip, bar] {
+        let ground = app.world().get::<BackgroundColor>(part).ok_or("ground")?.0;
+        assert_eq!(ground.alpha(), 1.);
+        assert_ne!(ground, Color::BLACK);
+    }
+    Ok(())
+}
+
 #[test]
 fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestResult {
     let fixture = tempfile::tempdir()?;

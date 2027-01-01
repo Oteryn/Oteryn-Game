@@ -71,11 +71,11 @@ impl Scene {
             bind(point[0] + left, bar_width, view[0], scroll[0]),
             bind(under, bar_height, view[1], scroll[1]),
         ];
-        // At the edge of the view one makes room for the other.
+        // At the edge of the view one makes room for the other, without a jump on the way there.
         if name[1] <= -scroll[1] {
-            bar[1] = name[1] + NAME_PX * zoom;
+            bar[1] = name[1] + name_height;
         } else if bar[1] + bar_height + scroll[1] >= view[1] {
-            name[1] = bar[1] - NAME_PX * zoom;
+            name[1] = bar[1] - name_height;
         }
         Information {
             name,
