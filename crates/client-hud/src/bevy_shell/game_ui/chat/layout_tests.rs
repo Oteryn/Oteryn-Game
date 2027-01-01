@@ -456,7 +456,7 @@ fn unread_chat(
     });
     app.insert_non_send(owner)
         .init_resource::<ChatState>()
-        .add_systems(Update, project)
+        .add_systems(Update, (project, second_tab::update).chain())
         .add_systems(Last, widgets::overflow_colors);
     app.update();
     let link = chat_link(&app)?;
@@ -768,7 +768,7 @@ fn visible_server_notices_mark_the_hidden_server_log_unread() -> TestResult {
     app.world_mut()
         .get_mut::<Node>(chat)
         .ok_or("chat region")?
-        .width = px(160.);
+        .width = px(222.);
     app.update();
     let strip = single::<With<Tabs>>(&mut app)?;
     let server_log = app.world().get::<Children>(strip).ok_or("tabs")?[1];
@@ -862,7 +862,7 @@ fn npc_reply_selects_the_npc_tab() -> TestResult {
 #[test]
 fn short_channel_tabs_give_up_padding_before_clipping_local_chat() -> TestResult {
     for zoom in [0.75, 1., 1.5, 2.] {
-        let mut app = app(Vec2::new(510. * zoom, 190. * zoom), zoom)?;
+        let mut app = app(Vec2::new(572. * zoom, 190. * zoom), zoom)?;
         let strip = single::<With<Tabs>>(&mut app)?;
         app.world_mut().entity_mut(strip).despawn_children();
         let mut ids = Vec::new();

@@ -453,6 +453,8 @@ fn project(
         state.page = Page::History;
     }
     filter::seed(&mut state, &snapshot);
+    // The page and the answers taken above decide what the window shows of the snapshot.
+    let drawn = displayed(&state, &snapshot);
     // The fields of a history stay, with the cursor in them, unless another text belongs there.
     let typed: Vec<(usize, Entity)> = fields
         .iter()
