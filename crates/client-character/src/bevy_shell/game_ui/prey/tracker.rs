@@ -154,20 +154,20 @@ fn renewal(option: u8, cards: u8) -> LocalPicture {
 }
 
 fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Slot, cards: u8) {
+    let name = format!("prey.tracker.slot.{}", slot.slot);
     let line = commands
         .spawn((
             ChildOf(parent),
-            Name::new(format!("prey.tracker.slot.{}", slot.slot)),
             bevy::ui_widgets::Button,
-            Node {
-                width: percent(100.),
-                min_height: px(30.),
-                column_gap: px(3.),
-                padding: px(2.).all(),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(65, 65, 65)),
+            sheet::background(&name),
+            sheet::styled(
+                name,
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(open_prey)
         .id();

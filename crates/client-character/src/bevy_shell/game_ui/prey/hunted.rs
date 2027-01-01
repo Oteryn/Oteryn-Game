@@ -1,5 +1,6 @@
 //! What an active slot shows: the hunted creature, its bonus beside it and the time left below.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::prey::prey::Slot;
 
 /// A hunt lasts two hours.
@@ -9,19 +10,19 @@ const HUNT: u64 = 7200;
 fn framed(commands: &mut Commands, row: Entity, name: String, width: f32) -> Entity {
     commands
         .spawn((
-            Name::new(name),
-            BackgroundColor(Color::srgb_u8(59, 59, 59)),
-            BorderColor::all(Color::srgb_u8(29, 29, 29)),
-            Node {
-                width: px(width),
-                height: px(134.),
-                border: px(1.).all(),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::background(&name),
+            sheet::border_color(&name),
+            sheet::styled(
+                name,
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .id()
@@ -47,13 +48,7 @@ pub(super) fn locked(commands: &mut Commands, skin: &Skins, face: Entity) {
 /// The row of the creature and its bonus.
 fn pair(commands: &mut Commands, face: Entity) -> Entity {
     commands
-        .spawn((
-            Node {
-                column_gap: px(4.),
-                ..default()
-            },
-            ChildOf(face),
-        ))
+        .spawn((sheet::styled("prey.pair", Node::default()), ChildOf(face)))
         .id()
 }
 

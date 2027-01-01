@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::window_focus::DefaultButton;
+use crate::bevy_shell::ui::sheet;
 
 pub(super) fn project(
     mut commands: Commands,
@@ -83,22 +84,19 @@ pub(super) fn project(
         .id();
     let frame = commands
         .spawn((
-            Name::new("prey.frame"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(super::super::otui::PREY[0]),
-                height: px(super::super::otui::PREY[1]),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(29.),
-                    ..px(16.).all()
+            sheet::styled(
+                "prey.frame",
+                Node {
+                    width: px(super::super::otui::PREY[0]),
+                    height: px(super::super::otui::PREY[1]),
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            ),
         ))
         .id();
     commands.entity(overlay).add_child(frame);
@@ -110,50 +108,51 @@ pub(super) fn project(
     );
     let root = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            sheet::styled(
+                "prey.content",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             bevy::ui_widgets::ScrollArea,
             crate::bevy_shell::game_ui::dialog::RememberScroll("prey", 0),
         ))
         .id();
     let footer = commands
         .spawn((
-            Name::new("prey.footer"),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(5.),
-                row_gap: px(5.),
-                flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
-                padding: UiRect::top(px(10.)),
-                border: UiRect::top(px(2.)),
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            sheet::styled(
+                "prey.footer",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::border_color("prey.footer"),
         ))
         .id();
     commands.entity(frame).add_children(&[root, footer]);
     describe::tab_bar(&mut commands, &skin, root);
     let details = commands
         .spawn((
-            Name::new("prey.details"),
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                min_height: px(101.),
-                width: percent(100.),
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(4.), px(5.)),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            Name::new("prey.details"),
+            sheet::layout(
+                "prey.details",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     describe::line(&mut commands, &skin, details);
@@ -181,12 +180,14 @@ pub(super) fn project(
     if let Some(reply) = &panel.confirmed {
         let status = commands
             .spawn((
-                Node {
-                    column_gap: px(16.),
-                    flex_wrap: FlexWrap::Wrap,
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "prey.status",
+                    Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 ChildOf(details),
             ))
             .id();
@@ -395,12 +396,14 @@ pub(super) fn project(
             );
         } else if panel.confirmed.is_some() {
             let slots = commands
-                .spawn(Node {
-                    width: percent(100.),
-                    column_gap: px(6.),
-                    flex_shrink: 0.,
-                    ..default()
-                })
+                .spawn(sheet::styled(
+                    "prey.slots",
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ))
                 .id();
             commands.entity(root).add_child(slots);
             for id in 1..=3 {
@@ -409,21 +412,16 @@ pub(super) fn project(
                 };
                 let card = commands
                     .spawn((
-                        Name::new(format!("prey.slot.{id}")),
                         source::frame(skin.inset.clone(), [1.; 4]),
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            width: px(218.),
-                            flex_grow: 1.,
-                            min_width: px(0.),
-                            height: px(329.),
-                            row_gap: px(5.),
-                            padding: UiRect {
-                                top: px(5.),
-                                ..px(7.).all()
+                        sheet::styled(
+                            format!("prey.slot.{id}"),
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                flex_grow: 1.,
+                                min_width: px(0.),
+                                ..default()
                             },
-                            ..default()
-                        },
+                        ),
                     ))
                     .id();
                 commands.entity(slots).add_child(card);
@@ -456,63 +454,66 @@ pub(super) fn project(
                     .try_insert(TextLayout::justify(Justify::Center));
                 // The creatures of an offer fill the place; a hunt has frames of its own.
                 let (edge, inset) = if picking { (1., 3.) } else { (0., 0.) };
+                let name = format!("prey.face.{id}");
                 let face = commands
                     .spawn((
-                        Name::new(format!("prey.face.{id}")),
-                        BackgroundColor(Color::srgb_u8(59, 59, 59)),
-                        BorderColor::all(Color::srgb_u8(29, 29, 29)),
-                        Node {
-                            width: px(204.),
-                            max_width: percent(100.),
-                            height: if slot.state == 1 { px(204.) } else { Val::Auto },
-                            flex_shrink: 0.,
-                            border: px(edge).all(),
-                            padding: px(inset).all(),
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            row_gap: px(2.),
-                            ..default()
-                        },
+                        sheet::background(&name),
+                        sheet::border_color(&name),
+                        sheet::styled(
+                            name,
+                            Node {
+                                max_width: percent(100.),
+                                height: if slot.state == 1 { px(204.) } else { Val::Auto },
+                                flex_shrink: 0.,
+                                border: px(edge).all(),
+                                padding: px(inset).all(),
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..default()
+                            },
+                        ),
                     ))
                     .id();
                 let root = commands
                     .spawn((
-                        Name::new(format!("prey.actions.{id}")),
                         bevy::ui_widgets::ScrollArea,
-                        Node {
-                            width: percent(100.),
-                            flex_grow: 1.,
-                            min_height: px(0.),
-                            overflow: Overflow::scroll_y(),
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(3.),
-                            ..default()
-                        },
+                        sheet::styled(
+                            format!("prey.actions.{id}"),
+                            Node {
+                                width: percent(100.),
+                                flex_grow: 1.,
+                                min_height: px(0.),
+                                overflow: Overflow::scroll_y(),
+                                flex_direction: FlexDirection::Column,
+                                ..default()
+                            },
+                        ),
                     ))
                     .id();
                 commands.entity(card).add_children(&[face, root]);
                 // The button that sends the choice stands at the right end.
                 let choices = commands
                     .spawn((
-                        Node {
-                            width: percent(100.),
-                            flex_shrink: 0.,
-                            flex_direction: if slot.state == 1 {
-                                FlexDirection::RowReverse
-                            } else {
-                                FlexDirection::Row
+                        sheet::styled(
+                            "prey.choices",
+                            Node {
+                                width: percent(100.),
+                                flex_shrink: 0.,
+                                flex_direction: if slot.state == 1 {
+                                    FlexDirection::RowReverse
+                                } else {
+                                    FlexDirection::Row
+                                },
+                                justify_content: if slot.state == 1 {
+                                    JustifyContent::FlexEnd
+                                } else {
+                                    JustifyContent::FlexStart
+                                },
+                                flex_wrap: FlexWrap::Wrap,
+                                ..default()
                             },
-                            justify_content: if slot.state == 1 {
-                                JustifyContent::FlexEnd
-                            } else {
-                                JustifyContent::FlexStart
-                            },
-                            flex_wrap: FlexWrap::Wrap,
-                            row_gap: px(2.),
-                            column_gap: px(2.),
-                            ..default()
-                        },
+                        ),
                         ChildOf(root),
                     ))
                     .id();
@@ -636,16 +637,17 @@ pub(super) fn project(
                                         kind: Kind::Select(id, index),
                                     },
                                 ))
-                                .try_insert(Node {
-                                    width: px(68.),
-                                    height: px(68.),
-                                    flex_shrink: 0.,
-                                    flex_direction: FlexDirection::Column,
-                                    align_items: AlignItems::Center,
-                                    justify_content: JustifyContent::Center,
-                                    overflow: Overflow::clip(),
-                                    ..default()
-                                })
+                                .try_insert(sheet::layout(
+                                    "prey.candidate",
+                                    Node {
+                                        flex_shrink: 0.,
+                                        flex_direction: FlexDirection::Column,
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        overflow: Overflow::clip(),
+                                        ..default()
+                                    },
+                                ))
                                 .observe(activate)
                                 .id();
                             if chosen == Some(index) {
