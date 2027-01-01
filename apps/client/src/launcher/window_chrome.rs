@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     ecs::system::NonSendMarker,
     input_focus::{InputFocus, InputFocusVisible},
@@ -51,17 +52,15 @@ pub(super) fn spawn(
 ) -> Result<()> {
     let controls = commands
         .spawn((
-            Node {
-                height: px(32.),
-                flex_shrink: 0.,
-                margin: UiRect::left(px(10.)),
-                border: UiRect::left(px(1.)),
-                padding: UiRect::left(px(9.)),
-                column_gap: px(1.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BorderColor::all(Color::srgba_u8(154, 139, 105, 61)),
+            sheet::styled(
+                "entry.window_controls",
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            sheet::border_color("entry.window_controls"),
             ChildOf(mast),
         ))
         .id();
@@ -81,14 +80,15 @@ pub(super) fn spawn(
                 Hovered::default(),
                 Name::new(name),
                 TabIndex(5 + index as i32),
-                Node {
-                    width: px(30.),
-                    height: px(30.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    border_radius: BorderRadius::all(px(5.)),
-                    ..default()
-                },
+                sheet::styled_as(
+                    "entry.window_control",
+                    Node {
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        border_radius: BorderRadius::all(px(5.)),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::NONE),
                 ChildOf(controls),
             ))
@@ -100,11 +100,7 @@ pub(super) fn spawn(
         let icon = commands
             .spawn((
                 glyph,
-                Node {
-                    width: px(16.),
-                    height: px(16.),
-                    ..default()
-                },
+                sheet::styled("entry.window_control.glyph", Node::default()),
                 Pickable::IGNORE,
                 ChildOf(control),
             ))
@@ -116,10 +112,7 @@ pub(super) fn spawn(
 
     commands.spawn((
         Frame,
-        Node {
-            border: UiRect::all(px(1.)),
-            ..layer()
-        },
+        sheet::styled("entry.frame", layer()),
         BorderColor::all(Color::srgb_u8(128, 113, 77)),
         Pickable::IGNORE,
         ZIndex(6),
@@ -127,14 +120,13 @@ pub(super) fn spawn(
     ));
     let grip = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(0.),
-                bottom: px(0.),
-                width: px(12.),
-                height: px(12.),
-                ..default()
-            },
+            sheet::styled(
+                "entry.grip",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ),
             ZIndex(5),
             ChildOf(root),
         ))
@@ -148,16 +140,18 @@ pub(super) fn spawn(
         .id();
     for (offset, length) in [(2., 6.), (4., 4.)] {
         commands.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(offset),
-                bottom: px(offset),
-                width: px(length),
-                height: px(1.),
-                ..default()
-            },
+            sheet::styled(
+                "entry.grip.line",
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(offset),
+                    bottom: px(offset),
+                    width: px(length),
+                    ..default()
+                },
+            ),
             UiTransform::from_rotation(Rot2::degrees(-45.)),
-            BackgroundColor(Color::srgba_u8(176, 154, 105, 128)),
+            sheet::background("entry.grip.line"),
             Pickable::IGNORE,
             ChildOf(grip),
         ));

@@ -1,5 +1,6 @@
 //! Channel choice and load cells of the directory.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 pub(super) fn channel_click(
     click: On<PointerClick>,
@@ -91,12 +92,14 @@ pub(super) fn load_cell(
         let col = child(
             commands,
             row,
-            Node {
-                width: percent(COLS[3]),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "selection.channel.load",
+                Node {
+                    width: percent(COLS[3]),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         );
         label(
             commands,
@@ -109,13 +112,13 @@ pub(super) fn load_cell(
         let meter = child(
             commands,
             col,
-            Node {
-                width: percent(86.),
-                max_width: px(80.),
-                height: px(6.),
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.channel.meter",
+                Node {
+                    width: percent(86.),
+                    ..default()
+                },
+            ),
         );
         commands
             .entity(meter)
@@ -124,11 +127,14 @@ pub(super) fn load_cell(
         let fill = child(
             commands,
             meter,
-            Node {
-                width: percent(100. * ratio),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "selection.channel.meter.fill",
+                Node {
+                    width: percent(100. * ratio),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         );
         let load = if status == Availability::Full {
             Role::RealmLoadFull
@@ -146,14 +152,16 @@ pub(super) fn load_cell(
     let col = child(
         commands,
         row,
-        Node {
-            width: percent(COLS[4]),
-            justify_content: JustifyContent::FlexEnd,
-            column_gap: px(7.),
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        sheet::styled(
+            "selection.channel.state",
+            Node {
+                width: percent(COLS[4]),
+                justify_content: JustifyContent::FlexEnd,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ),
     );
     let caption = match status {
         Availability::Open => "Wolny",

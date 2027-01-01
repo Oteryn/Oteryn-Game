@@ -1,5 +1,6 @@
 //! The headings over the character list: a press sorts by that column, a second one turns it.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 /// The columns as the row shows them, with the saved column number and their share of the row.
 const COLUMNS: [(u8, &str, f32); 5] = [
@@ -32,19 +33,15 @@ pub(super) fn header(
 ) {
     let header = commands
         .spawn((
-            Name::new("selection.header"),
-            Node {
-                width: percent(100.),
-                height: px(22.),
-                flex_shrink: 0.,
-                // The border and padding of a row, and the pin at its end.
-                padding: UiRect {
-                    left: px(10.),
-                    right: px(51.),
+            // The padding is the border and padding of a row, and the pin at its end.
+            sheet::styled(
+                "selection.header",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
                     ..default()
                 },
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -54,15 +51,16 @@ pub(super) fn header(
             .spawn((
                 bevy::ui_widgets::Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                Node {
-                    width: percent(share),
-                    height: percent(100.),
-                    min_width: px(0.),
-                    column_gap: px(4.),
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "selection.sort",
+                    Node {
+                        width: percent(share),
+                        height: percent(100.),
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
                 ChildOf(header),
             ))
             .id();
@@ -89,12 +87,15 @@ fn arrow(commands: &mut Commands, parent: Entity, descending: bool) {
             } else {
                 "selection.sort.ascending"
             }),
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled_as(
+                "selection.sort.arrow",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -108,12 +109,15 @@ fn arrow(commands: &mut Commands, parent: Entity, descending: bool) {
         commands.spawn((
             ImageNode::new(Handle::default()),
             Drawn::new(Role::CharacterAccent),
-            Node {
-                width: px(width),
-                height: px(1.5),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "selection.sort.arrow.line",
+                Node {
+                    width: px(width),
+                    height: px(1.5),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(arrow),
         ));

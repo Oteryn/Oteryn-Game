@@ -1,5 +1,6 @@
 //! Retained admission news and calendar, independent of the connection form lifecycle.
 use super::{login_state::Bulletin as State, *};
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ScrollArea;
 
 #[derive(Component)]
@@ -40,16 +41,14 @@ pub(super) fn featured_hint(commands: &mut Commands, sans: &Handle<Font>) -> Ent
     let (key, fallback, message) = hints[index];
     let hint = commands
         .spawn((
-            Name::new("login.featured_hint"),
-            Node {
-                width: percent(100.),
-                min_height: px(62.),
-                padding: UiRect::all(px(8.)),
-                column_gap: px(10.),
-                align_items: AlignItems::Center,
-                border: UiRect::top(px(1.)),
-                ..default()
-            },
+            sheet::styled(
+                "login.featured_hint",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Paint(Role::NewsHint),
             Pickable::IGNORE,
         ))
@@ -59,12 +58,13 @@ pub(super) fn featured_hint(commands: &mut Commands, sans: &Handle<Font>) -> Ent
     let caption = commands
         .spawn((
             front_page::label(message, sans, 12., Role::NewsHint),
-            Node {
-                width: px(220.),
-                flex_grow: 1.,
-                min_width: px(0.),
-                ..default()
-            },
+            sheet::styled(
+                "login.featured_hint.text",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(hint).add_children(&[icon, caption]);
@@ -82,12 +82,15 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
             GameModal,
             // Over the sign-in's own message box, which can still be open under the news.
             GlobalZIndex(161),
-            Node {
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..front_page::full()
-            },
+            sheet::styled(
+                "login.news.overlay",
+                Node {
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..front_page::full()
+                },
+            ),
             Paint(Role::NewsScrim),
         ))
         .id();
@@ -98,17 +101,15 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
                 order: 3,
                 modal: true,
             },
-            Node {
-                width: px(606.),
-                max_width: percent(94.),
-                height: px(406.),
-                max_height: percent(92.),
-                padding: UiRect::axes(px(22.), px(18.)),
-                flex_direction: FlexDirection::Column,
-                border: UiRect::all(px(1.)),
-                row_gap: px(14.),
-                ..default()
-            },
+            sheet::styled(
+                "login.news.panel",
+                Node {
+                    max_width: percent(94.),
+                    max_height: percent(92.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             Paint(Role::NewsPanel),
             ChildOf(modal),
         ))
@@ -119,13 +120,14 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
     ));
     let nav = commands
         .spawn((
-            Node {
-                column_gap: px(7.),
-                row_gap: px(5.),
-                flex_wrap: FlexWrap::Wrap,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "login.news.months",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -134,14 +136,14 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
             NewsScroll,
             ScrollArea,
             ScrollPosition::default(),
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                border: UiRect::all(px(1.)),
-                padding: UiRect::all(px(17.)),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "login.news.scroll",
+                Node {
+                    flex_grow: 1.,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             Paint(Role::NewsPage),
             ChildOf(panel),
         ))
@@ -150,22 +152,27 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
         Body,
         front_page::label("", sans, 14., Role::NewsPage),
         bevy::text::LineHeight::RelativeToFont(1.52),
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "login.news.text",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         ChildOf(scroll),
     ));
     let footer = commands
         .spawn((
-            Node {
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                flex_shrink: 0.,
-                column_gap: px(12.),
-                ..default()
-            },
+            sheet::styled(
+                "login.news.footer",
+                Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -196,13 +203,13 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
                 bevy::ui_widgets::Button,
                 TabIndex(index as i32),
                 Hovered::default(),
-                Node {
-                    height: px(33.),
-                    padding: UiRect::horizontal(px(12.)),
-                    border: UiRect::all(px(1.)),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "login.news.button",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 Paint(role),
                 ChildOf(if close { footer } else { nav }),
             ))

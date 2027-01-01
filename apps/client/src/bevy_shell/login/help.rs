@@ -1,4 +1,5 @@
 use super::{front_page::label, *};
+use crate::bevy_shell::ui::sheet;
 #[derive(Component)]
 pub(in crate::bevy_shell) struct HelpMenu;
 #[derive(Component)]
@@ -24,25 +25,25 @@ pub(super) fn button(
             TabIndex(4),
             control,
             Hovered::default(),
-            Node {
-                width: if menu { percent(100.) } else { Val::Auto },
-                min_height: px(34.),
-                flex_shrink: 0.,
-                padding: UiRect::horizontal(px(12.)),
-                align_items: AlignItems::Center,
-                justify_content: if menu {
-                    JustifyContent::SpaceBetween
-                } else {
-                    JustifyContent::Center
+            sheet::styled(
+                "login.help.button",
+                Node {
+                    width: if menu { percent(100.) } else { Val::Auto },
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: if menu {
+                        JustifyContent::SpaceBetween
+                    } else {
+                        JustifyContent::Center
+                    },
+                    border: if menu {
+                        UiRect::bottom(px(1.))
+                    } else {
+                        px(1.).all()
+                    },
+                    ..default()
                 },
-                border: if menu {
-                    UiRect::bottom(px(1.))
-                } else {
-                    px(1.).all()
-                },
-                column_gap: px(12.),
-                ..default()
-            },
+            ),
             Paint(role),
             ChildOf(parent),
         ))
@@ -51,16 +52,7 @@ pub(super) fn button(
     commands.spawn((label(caption, face, 13., role), ChildOf(b)));
     if menu {
         commands.spawn((
-            Node {
-                width: px(6.),
-                height: px(6.),
-                border: UiRect {
-                    top: px(1.),
-                    right: px(1.),
-                    ..default()
-                },
-                ..default()
-            },
+            sheet::styled("login.help.chevron", Node::default()),
             UiTransform::from_rotation(Rot2::degrees(45.)),
             Paint(Role::HelpChevron),
             Pickable::IGNORE,
@@ -74,10 +66,7 @@ pub(super) fn menu(commands: &mut Commands, page: &front_page::Page) {
     let face = &page.sans;
     commands.spawn((
         label("Pomoc i konto", face, 15., Role::HelpTitle),
-        Node {
-            margin: UiRect::axes(px(12.), px(7.)),
-            ..default()
-        },
+        sheet::styled("login.help.title", Node::default()),
         ChildOf(top),
     ));
     for (control, caption) in [
@@ -156,18 +145,18 @@ pub(super) fn outside(
     }
     dismiss(&mut commands, &menus);
 }
-fn card() -> impl Bundle {
+fn card(name: &'static str) -> impl Bundle {
     (
-        Node {
-            width: px(490.),
-            max_width: percent(94.),
-            max_height: percent(92.),
-            padding: px(22.).all(),
-            border: px(1.).all(),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(9.),
-            ..default()
-        },
+        Name::new(name),
+        sheet::styled_as(
+            "login.card",
+            Node {
+                max_width: percent(94.),
+                max_height: percent(92.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
         Paint(Role::HelpCard),
     )
 }
@@ -178,17 +167,22 @@ pub(super) fn connection(
     face: &Handle<Font>,
 ) -> Entity {
     commands.entity(advanced).insert((
-        Node {
-            display: Display::None,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..layer()
-        },
+        sheet::styled_as(
+            "login.advanced_scrim",
+            Node {
+                display: Display::None,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..layer()
+            },
+        ),
         ZIndex(5),
         Paint(Role::HelpScrim),
         ChildOf(modal),
     ));
-    let body = commands.spawn((card(), ChildOf(advanced))).id();
+    let body = commands
+        .spawn((card("login.connection"), ChildOf(advanced)))
+        .id();
     commands.spawn((
         label("Ustawienia połączenia", face, 19., Role::HelpTitle),
         ChildOf(body),
@@ -199,12 +193,11 @@ pub(super) fn alert(commands: &mut Commands, root: Entity, face: &Handle<Font>) 
     commands.entity(root).insert(Paint(Role::HelpScrim));
     let panel = commands
         .spawn((
-            card(),
+            card("login.alert"),
             TabGroup {
                 order: 3,
                 modal: true,
             },
-            Name::new("login.alert"),
             ChildOf(root),
         ))
         .id();
@@ -220,11 +213,13 @@ pub(super) fn alert(commands: &mut Commands, root: Entity, face: &Handle<Font>) 
     ));
     let actions = commands
         .spawn((
-            Node {
-                justify_content: JustifyContent::End,
-                column_gap: px(10.),
-                ..default()
-            },
+            sheet::styled(
+                "login.alert.actions",
+                Node {
+                    justify_content: JustifyContent::End,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
