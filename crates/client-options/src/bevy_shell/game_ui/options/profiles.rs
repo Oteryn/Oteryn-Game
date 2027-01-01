@@ -1,5 +1,6 @@
 //! Row 149: the hotkey pages' hotkey sets (select, add, rename, remove) and Chat On / Chat Off.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{text::EditableText, ui_widgets::Activate};
 
 #[derive(Component)]
@@ -34,11 +35,13 @@ pub fn build(
             keys::localized("Preset", "Zestaw"),
             source::font(skins.font.clone(), false),
         ),
-        Node {
-            width: px(73.),
-            align_self: AlignSelf::Center,
-            ..default()
-        },
+        sheet::styled(
+            "options.preset.caption",
+            Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ),
         ChildOf(bar),
     ));
     for name in sets.presets.keys() {
@@ -115,11 +118,13 @@ pub fn build(
             keys::localized("Edit keys", "Edytuj skróty"),
             source::font(skins.font.clone(), false),
         ),
-        Node {
-            width: px(73.),
-            align_self: AlignSelf::Center,
-            ..default()
-        },
+        sheet::styled(
+            "options.preset.caption",
+            Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ),
         ChildOf(bar),
     ));
     for (caption, chat_on) in [

@@ -1,6 +1,7 @@
 //! The slider and the list of an option page.
 use super::*;
 use crate::bevy_shell::local_art::{controls::STEPS, skin::Dress};
+use crate::bevy_shell::ui::sheet;
 use bevy::ui::{MaxTrackSizingFunction, MinTrackSizingFunction};
 use bevy::ui_widgets::{Slider, SliderRange, SliderStep, SliderThumb, SliderValue};
 
@@ -61,12 +62,13 @@ fn row(
             caption,
             cell(
                 1,
-                Node {
-                    width: look.caption,
-                    min_width: px(0.),
-                    margin: UiRect::right(px(5.)),
-                    ..default()
-                },
+                sheet::layout(
+                    "options.row.caption",
+                    Node {
+                        width: look.caption,
+                        ..default()
+                    },
+                ),
             ),
         ))
         .id();
@@ -191,14 +193,16 @@ pub(super) fn number(
             TabIndex(-1),
             cell(
                 column,
-                Node {
-                    width: px(STEP),
-                    height: px(STEP),
-                    border: px(1.).all(),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::layout(
+                    "options.row.step",
+                    Node {
+                        width: px(STEP),
+                        height: px(STEP),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             ),
         ));
         commands.entity(row).add_child(step);
@@ -206,13 +210,7 @@ pub(super) fn number(
     if !unit.is_empty() {
         commands.spawn((
             source::text(unit, source::font(skins.font.clone(), false)),
-            cell(
-                3,
-                Node {
-                    margin: UiRect::left(px(3.)),
-                    ..default()
-                },
-            ),
+            cell(3, sheet::layout("options.row.unit", Node::default())),
             ChildOf(row),
         ));
     }

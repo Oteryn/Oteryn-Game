@@ -1,5 +1,6 @@
 //! Expandable explanations remain in the scrolling page, beside their controls.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 
 #[derive(Component)]
 struct Help(Entity);
@@ -9,24 +10,28 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
         return editor;
     };
     let container = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(3.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.help",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     let line = commands
-        .spawn(Node {
-            display: Display::Grid,
-            width: percent(100.),
-            flex_shrink: 0.,
-            column_gap: px(5.),
-            grid_template_columns: vec![GridTrack::flex(1.), GridTrack::px(12.)],
-            align_items: AlignItems::Center,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.help.line",
+            Node {
+                display: Display::Grid,
+                width: percent(100.),
+                flex_shrink: 0.,
+                grid_template_columns: vec![GridTrack::flex(1.), GridTrack::px(12.)],
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
         .id();
     let detail = commands
         .spawn((
@@ -35,14 +40,15 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
                 localized(explanation),
                 source::font(skins.font.clone(), false),
             ),
-            Node {
-                display: Display::None,
-                width: percent(100.),
-                min_width: px(0.),
-                flex_shrink: 0.,
-                padding: UiRect::all(px(4.)),
-                ..default()
-            },
+            sheet::styled_as(
+                "options.help.text",
+                Node {
+                    display: Display::None,
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -66,16 +72,16 @@ fn sign(commands: &mut Commands, id: &str) -> Entity {
             TabIndex(0),
             Control::Help,
             Name::new(id.to_owned()),
-            Node {
-                width: px(12.),
-                height: px(12.),
-                border: px(1.).all(),
-                border_radius: BorderRadius::MAX,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled_as(
+                "options.help.sign",
+                Node {
+                    border_radius: BorderRadius::MAX,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BorderColor::all(ink),
-            BackgroundColor(Color::srgb_u8(56, 56, 56)),
+            sheet::background("options.help.sign"),
         ))
         .id();
     for (top, height) in [(1., 1.), (3., 5.)] {

@@ -181,14 +181,15 @@ pub fn build(
                     Button,
                     Edit::Select(id),
                     bevy::input_focus::tab_navigation::TabIndex(0),
-                    Node {
-                        width: percent(100.),
-                        height: px(24.),
-                        flex_shrink: 0.,
-                        align_items: AlignItems::Center,
-                        column_gap: px(6.),
-                        ..default()
-                    },
+                    sheet::styled_as(
+                        "options.shortcuts.row",
+                        Node {
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                     BackgroundColor(color),
                 ))
                 .observe(edit)

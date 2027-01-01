@@ -208,12 +208,13 @@ fn cells(
                     if value.is_empty() { "—" } else { value },
                     source::font(skins.font.clone(), false),
                 ),
-                Node {
-                    width: percent(width),
-                    min_width: px(0.),
-                    padding: UiRect::axes(px(6.), px(3.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "hotkeys.cell",
+                    Node {
+                        width: percent(width),
+                        ..default()
+                    },
+                ),
                 ChildOf(parent),
             ))
             .try_insert((TextLayout::default(), TextColor(color)));

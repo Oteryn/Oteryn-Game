@@ -2,6 +2,7 @@
 //! `updateHotkeyForm`): each row tells its key and action in the colour of its kind, and the
 //! type of the object decides which uses can be chosen.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui::world_interaction::menu::Action;
 
 /// What a key can do; the index is the editor's mode.
@@ -106,11 +107,7 @@ pub(super) fn spawn(commands: &mut Commands, list: Entity, skins: &Skins, row: &
                     color: Color::NONE,
                     ..default()
                 },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    ..default()
-                },
+                sheet::styled("hotkeys.picture", Node::default()),
                 Pickable::IGNORE,
             ))
             .id();

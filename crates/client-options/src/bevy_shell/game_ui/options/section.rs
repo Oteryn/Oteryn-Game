@@ -1,5 +1,6 @@
 //! Shared pieces of the option pages whose editors are lists, text fields and buttons.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{text::EditableText, ui_widgets::TextInput};
 
 /// A wrapped page caption.
@@ -48,14 +49,15 @@ pub fn action(
 /// A wrapping row of section buttons.
 pub(super) fn bar(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(4.),
-            row_gap: px(2.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "options.bar",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
     entity
@@ -78,12 +80,14 @@ pub fn field(
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
             Name::new(id.to_owned()),
-            Node {
-                width: percent(100.),
-                height: px(24.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled_as(
+                "options.field",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
         ))
         .id();
