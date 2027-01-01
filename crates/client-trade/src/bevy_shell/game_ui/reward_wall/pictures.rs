@@ -6,6 +6,7 @@ use super::{
     },
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui_bevy as source;
 
 /// Where a day of the cycle stands for the player.
@@ -62,25 +63,27 @@ pub(super) fn summary(
             ))
             .try_insert((
                 TextLayout::justify(Justify::Center),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(16.),
-                    top: px(13.),
-                    width: px(34.),
-                    ..default()
-                },
+                sheet::styled(
+                    "reward_wall.badge.number",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
             ));
     }
     commands
         .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.summary",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    ..default()
+                },
+            ),
             ChildOf(line),
         ))
         .id()
@@ -98,15 +101,16 @@ pub fn day(
         .spawn((
             Pickable::IGNORE,
             source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(20.),
-                margin: UiRect::top(px(5.)),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.day_field",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(column),
         ))
         .id();

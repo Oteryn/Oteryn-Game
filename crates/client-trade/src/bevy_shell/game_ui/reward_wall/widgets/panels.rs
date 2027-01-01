@@ -1,5 +1,6 @@
 //! The streak at the right of the reward wall and the part below its days.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::parts::{Symbol, arrow},
     local_art::Art,
@@ -21,13 +22,14 @@ pub(super) fn streak_panel(commands: &mut Commands, skin: &Skins, columns: Entit
         .id();
     let gap = commands
         .spawn((
-            Node {
-                width: px(34.),
-                height: px(20.),
-                align_self: AlignSelf::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.streak.arrow",
+                Node {
+                    align_self: AlignSelf::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(side),
         ))
         .id();
@@ -177,29 +179,29 @@ pub(super) fn lower_part(
 ) -> Entity {
     let lower = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_shrink: 0.,
-                column_gap: px(16.),
-                padding: UiRect::left(px(17.)),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.lower",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(body),
         ))
         .id();
     let premium = commands
         .spawn((
-            Node {
-                width: px(145.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                padding: UiRect::right(px(16.)),
-                border: UiRect::right(px(1.)),
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            sheet::styled(
+                "reward_wall.premium_box",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
+            sheet::border_color("reward_wall.premium_box"),
             ChildOf(lower),
         ))
         .id();
@@ -232,14 +234,16 @@ pub(super) fn lower_part(
     );
     commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                ..default()
-            },
+            sheet::styled(
+                "reward_wall.detail",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(lower),
         ))
         .id()
