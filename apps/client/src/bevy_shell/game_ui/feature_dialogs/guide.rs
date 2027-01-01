@@ -240,9 +240,20 @@ fn browse(
 }
 
 type IndexFilter = Or<(With<Browse>, With<Topic>)>;
+type IndexControls<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Node,
+        Option<&'static Browse>,
+        Option<&'static Topic>,
+        &'static Children,
+    ),
+    IndexFilter,
+>;
 pub(super) fn project_index(
     state: Res<State>,
-    mut controls: Query<(&mut Node, Option<&Browse>, Option<&Topic>, &Children), IndexFilter>,
+    mut controls: IndexControls<'_, '_>,
     mut texts: Query<&mut Text>,
 ) {
     for (mut node, control, topic, children) in &mut controls {
