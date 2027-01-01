@@ -1,5 +1,6 @@
 //! Immediate, persisted button-strip editing. The manager itself cannot be hidden.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{
     game_ui::{GameModal, modal::ModalGuard},
     ui::{Skins, window_tree},
@@ -171,11 +172,13 @@ pub fn project_manager(
         let caption = crate::bevy_shell::ui::toolbar::shortcut_label(caption);
         let visible = ids.iter().any(|entry| entry == id);
         let row = commands
-            .spawn(Node {
-                column_gap: px(5.),
-                flex_shrink: 0.,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "manage_shortcuts.row",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(list).add_child(row);
         button(

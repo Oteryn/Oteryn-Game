@@ -352,13 +352,11 @@ pub fn setup(
         .spawn((
             ActionHint,
             source::text("", source::font(skins.font.clone(), true)),
-            sheet::styled(
-                "action_bar.hint",
-                Node {
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ),
+            Node {
+                max_height: px(13.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
         ))
         .id();
     commands

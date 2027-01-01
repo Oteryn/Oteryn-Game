@@ -1,5 +1,6 @@
 //! Local hover/cursor projection over the existing confirmed play presentation.
 use super::{owner::HostOwner, ui::Skins};
+use crate::bevy_shell::ui::sheet;
 use crate::play::{HoverTooltip, PointerAction};
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
@@ -138,20 +139,15 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             HintRoot,
             source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                padding: UiRect {
-                    left: px(8.),
-                    right: px(8.),
-                    top: px(21.),
-                    bottom: px(8.),
+            sheet::styled(
+                "hint.window",
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::None,
+                    overflow: Overflow::clip(),
+                    ..default()
                 },
-                max_width: px(400.),
-                max_height: px(100.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            ),
             GlobalZIndex(120),
             Pickable::IGNORE,
         ))

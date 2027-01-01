@@ -219,14 +219,16 @@ pub fn project(
                         revision: list.revision,
                     },
                     Hovered::default(),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        display: Display::None,
-                        border: px(1.).all(),
-                        align_items: AlignItems::Center,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "part.list.cell",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ),
                     BackgroundColor(Color::NONE),
                     BorderColor::all(Color::NONE),
                     ChildOf(list.content),

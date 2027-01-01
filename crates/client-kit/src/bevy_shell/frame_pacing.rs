@@ -1,5 +1,6 @@
 //! Frame-rate limits and the FPS/lag indicator from the retained performance preferences.
 use super::{game_ui::WorldRegion, owner::HostOwner, ui::Skins};
+use crate::bevy_shell::ui::sheet;
 use crate::play::PerformancePacer;
 use bevy::{prelude::*, window::PrimaryWindow};
 use oteryn_client_ui_bevy as source;
@@ -53,15 +54,15 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands.spawn((
         Indicator,
         bevy::ui::RelativeCursorPosition::default(),
-        Name::new("performance.indicator"),
         source::text("", source::font(skins.font.clone(), true)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(4.),
-            top: px(4.),
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "performance.indicator",
+            Node {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                ..default()
+            },
+        ),
         ZIndex(30),
     ));
 }

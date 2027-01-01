@@ -1,5 +1,6 @@
 //! The scroll bar of the amount windows: from 1 to the whole stack.
 use super::super::ui::Skins;
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     prelude::*,
     ui_widgets::{Slider, SliderRange, SliderThumb, SliderValue, TrackClick},
@@ -62,12 +63,14 @@ pub fn spawn(
             SliderValue(amount as f32),
             Name::new(name),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(16.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled_as(
+                "part.amount_slider",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(slider).add_child(travel);

@@ -4,6 +4,7 @@
 //! Structural reference: edubart/otclient gameinterface.otui:70-77,
 //! revision dab86e610991092fe8b2471f7de55a7c986b3cd2; implemented with Bevy picking.
 use super::modal::ModalGuard;
+use crate::bevy_shell::ui::sheet;
 use crate::window_layout::{WINDOW, WINDOW_EXTENT, WindowLayout};
 use bevy::{
     camera::NormalizedRenderTarget,
@@ -378,18 +379,19 @@ fn maintain(
 pub fn spawn(commands: &mut Commands, target: Entity, id: &'static str) -> Entity {
     commands
         .spawn((
-            Name::new("Resize console"),
             Splitter {
                 id,
                 target,
                 gesture: None,
             },
-            Node {
-                width: percent(100.),
-                height: px(6.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "Resize console",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgb(0.32, 0.32, 0.32)),
         ))
         .observe(start)

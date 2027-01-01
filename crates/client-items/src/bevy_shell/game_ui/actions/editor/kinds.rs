@@ -135,8 +135,8 @@ pub(super) fn spawn_footer(commands: &mut Commands, panel: Entity, skins: &Skins
 }
 
 /// 43 x 20, or as wide as a longer translated word needs.
-pub(super) fn footer_button() -> Node {
-    sheet::layout(
+pub(super) fn footer_button() -> impl Bundle {
+    sheet::styled(
         "action_editor.footer_button",
         Node {
             flex_shrink: 0.,
@@ -175,7 +175,10 @@ fn row(
         .id();
     // A choice has no button around it; the check box stands in a sunk frame.
     if radio {
-        commands.entity(row).remove::<(source::Frame, ImageNode)>();
+        commands
+            .entity(row)
+            .remove::<(source::Frame, ImageNode)>()
+            .try_insert(Name::new("action_editor.radio"));
     } else {
         commands
             .entity(row)

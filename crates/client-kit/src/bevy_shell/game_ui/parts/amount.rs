@@ -144,11 +144,13 @@ pub fn amount(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Amou
             TabIndex(0),
             part,
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                height: px(16.),
-                ..default()
-            },
+            sheet::styled(
+                "part.amount.track",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
             ChildOf(row),
         ))
         .observe(slide)

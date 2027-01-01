@@ -60,6 +60,7 @@ fn row(
         ))
         .try_insert((
             caption,
+            Name::new("options.row.caption"),
             cell(
                 1,
                 sheet::layout(
@@ -191,6 +192,7 @@ pub(super) fn number(
             STEPS[usize::from(up)],
             // The arrow keys move the slider itself.
             TabIndex(-1),
+            sheet::Rule("options.row.step"),
             cell(
                 column,
                 sheet::layout(
@@ -210,6 +212,7 @@ pub(super) fn number(
     if !unit.is_empty() {
         commands.spawn((
             source::text(unit, source::font(skins.font.clone(), false)),
+            Name::new("options.row.unit"),
             cell(3, sheet::layout("options.row.unit", Node::default())),
             ChildOf(row),
         ));

@@ -127,8 +127,9 @@ pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
                 border: px(1.).all(),
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(96, 96, 96)),
-            BorderColor::all(Color::srgb_u8(125, 125, 125)),
+            Name::new("part.scrollbar.thumb"),
+            sheet::background("part.scrollbar.thumb"),
+            sheet::border_color("part.scrollbar.thumb"),
         ))
         .id();
     commands.entity(parent).add_child(id);
