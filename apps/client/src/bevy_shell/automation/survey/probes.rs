@@ -150,10 +150,10 @@ enum Stage {
 
 /// What one frame gives to read.
 #[derive(Clone, Copy)]
-struct Eyes<'a, 'w, 's> {
-    play: &'a ActivePlay,
-    screen: &'a Screen<'w, 's>,
-    sights: &'a Sights<'w, 's>,
+pub(super) struct Eyes<'a, 'w, 's> {
+    pub(super) play: &'a ActivePlay,
+    pub(super) screen: &'a Screen<'w, 's>,
+    pub(super) sights: &'a Sights<'w, 's>,
 }
 
 pub(super) struct Probes {

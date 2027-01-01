@@ -1,6 +1,6 @@
 //! The `survey` step: opens and closes every toolbar window, attacks the nearest monster, speaks,
 //! casts, moves an item, trades with an NPC, uses what is around and carried, presses the action
-//! bar and the buttons of the windows, and watches the actors and the screen. Then it says for
+//! bar, the buttons of the windows and every shortcut, and watches the actors and the screen. Then it says for
 //! each check whether it works. Buttons are activated like in the other steps, so a check does not
 //! prove that the mouse reaches the button.
 use super::{Controls, HostOwner};
@@ -23,6 +23,7 @@ mod contents;
 mod deeds;
 mod probes;
 mod screen;
+mod shortcuts;
 mod sights;
 pub(super) use screen::Screen;
 use screen::{Shown, id};
@@ -66,6 +67,7 @@ enum Stage {
     Deeds,
     Probes,
     Contents,
+    Shortcuts,
     Watch {
         since: Instant,
     },
@@ -83,6 +85,7 @@ impl Stage {
             Self::Deeds => "the deeds",
             Self::Probes => "the uses, buttons and menus",
             Self::Contents => "the buttons of the windows",
+            Self::Shortcuts => "the shortcuts",
             Self::Watch { .. } | Self::Done => "the watching",
         }
     }
@@ -107,6 +110,7 @@ pub(super) struct Survey {
     deeds: deeds::Deeds,
     probes: probes::Probes,
     contents: contents::Contents,
+    shortcuts: shortcuts::Shortcuts,
     watch: sights::Watch,
     findings: Vec<Finding>,
 }
@@ -170,6 +174,7 @@ impl Survey {
             motion: Motion::default(),
             deeds: deeds::Deeds::default(),
             probes: probes::Probes::default(),
+            shortcuts: shortcuts::Shortcuts::default(),
             watch: sights::Watch::default(),
             findings: Vec::new(),
         }
@@ -235,6 +240,12 @@ impl Survey {
             }
             Stage::Contents => {
                 if self.contents.advance(now, controls, commands) {
+                    self.stage = Stage::Shortcuts;
+                }
+            }
+            Stage::Shortcuts => {
+                let shortcuts = &mut self.shortcuts;
+                if shortcuts.advance(now, owner, controls, &self.probes) {
                     self.deeds_over = true;
                     self.stage = Stage::Watch { since: now };
                 }
@@ -418,6 +429,7 @@ impl Survey {
         match self.stage {
             Stage::Deeds => self.deeds.restoring(),
             Stage::Probes => self.probes.restoring(),
+            Stage::Shortcuts => self.shortcuts.restoring(),
             _ => false,
         }
     }
@@ -439,6 +451,7 @@ impl Survey {
         self.findings.extend(self.deeds.finish());
         self.findings.extend(self.probes.finish());
         self.findings.extend(self.contents.finish());
+        self.findings.extend(self.shortcuts.finish());
         self.findings.extend(self.watch.finish());
         self.findings.extend(self.motion.findings());
         self.findings

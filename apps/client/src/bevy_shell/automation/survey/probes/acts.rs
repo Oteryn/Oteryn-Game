@@ -312,7 +312,7 @@ impl Probes {
     }
 
     /// What the player sees now. `since` is when the action began.
-    pub(super) fn evidence(
+    pub(in super::super) fn evidence(
         &self,
         since: Instant,
         eyes: Eyes<'_, '_, '_>,
@@ -371,6 +371,44 @@ impl Probes {
         }
     }
 
+    /// Why the key of this button is not pressed.
+    pub(in super::super) fn leave_slot(
+        &self,
+        slot: usize,
+        play: &ActivePlay,
+    ) -> Option<&'static str> {
+        match play.link.slot_snapshot(slot).and_then(|shown| shown.action) {
+            Some(action) => self.leave_action(&action, play),
+            None => Some("the button is empty"),
+        }
+    }
+
+    fn leave_action(&self, action: &BarAction, play: &ActivePlay) -> Option<&'static str> {
+        let things = play.link.carried_shortcut_items();
+        let players = play
+            .view
+            .visible_entities()
+            .iter()
+            .any(|row| row.kind == EntityKind::Player);
+        let panel = play.link.spell_catalog_panel();
+        let around = Around {
+            carried: &|definition| {
+                things
+                    .iter()
+                    .filter(|item| item.item_definition_ref.get() == definition)
+                    .map(|item| u64::from(item.count.get()))
+                    .sum()
+            },
+            spells: panel.catalog.entries(),
+            may_attack: self.protected == Some(play.view.own_position())
+                || !players
+                || self
+                    .victim
+                    .is_some_and(|victim| play.link.attack_confirmed(victim)),
+        };
+        leave_button(action, &around)
+    }
+
     /// Presses the button of the action bar. Gives its caption, and why it was not pressed.
     pub(super) fn press(
         &self,
@@ -398,29 +436,7 @@ impl Probes {
         if !controls.guard.allows(entity) {
             return Err((caption, "something covers the button"));
         }
-        let things = play.link.carried_shortcut_items();
-        let players = play
-            .view
-            .visible_entities()
-            .iter()
-            .any(|row| row.kind == EntityKind::Player);
-        let panel = play.link.spell_catalog_panel();
-        let around = Around {
-            carried: &|definition| {
-                things
-                    .iter()
-                    .filter(|item| item.item_definition_ref.get() == definition)
-                    .map(|item| u64::from(item.count.get()))
-                    .sum()
-            },
-            spells: panel.catalog.entries(),
-            may_attack: self.protected == Some(play.view.own_position())
-                || !players
-                || self
-                    .victim
-                    .is_some_and(|victim| play.link.attack_confirmed(victim)),
-        };
-        if let Some(why) = leave_button(&action, &around) {
+        if let Some(why) = self.leave_action(&action, play) {
             return Err((caption, why));
         }
         commands.trigger(Activate { entity });

@@ -144,6 +144,35 @@ pub fn keep_own(look: &str, consumed: bool, count: u64) -> Option<&'static str> 
     leave_alone(look).or((consumed && count < 2).then_some("it is the last one"))
 }
 
+/// Why the key of this action is not pressed.
+pub fn leave_shortcut(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "0021-logout-logout-l" | "0021-logout-logout-q" | "utility-change-character" => {
+            "it ends the session"
+        }
+        "utility-next-hotkey-preset" => "it gives the player other keys",
+        "utility-toggle-fullscreen" => "it changes the screen of the player",
+        _ => return None,
+    })
+}
+
+/// Why the key of this action may do nothing that the survey could see.
+pub fn may_be_silent(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "0003-npc-service-open" => "no NPC is chosen",
+        "0014-container-tree-ground-open" => "no container is on the tile",
+        "0087-pvp-expert-open" => "only its picture changes",
+        "0098-quick-loot-nearby" | "utility-quick-loot-area" => "nothing to loot is near",
+        "utility-clear-oldest-message" => "the chat has no message",
+        "utility-close-current-channel" => "this chat tab stays open",
+        "utility-next-channel" | "utility-previous-channel" => "the chat has one tab",
+        "0007-chat-default-channel" | "0007-chat-keybindings" | "0007-chat-temporary-on" => {
+            "the chat is open already"
+        }
+        _ => return None,
+    })
+}
+
 /// What is known when a button of the action bar is pressed.
 pub struct Around<'a> {
     /// How many of an item definition the character carries.
@@ -390,6 +419,15 @@ mod tests {
 
     fn at(x: i32) -> ActorPosition {
         ActorPosition { x, y: 0, floor: 7 }
+    }
+
+    #[test]
+    fn a_key_that_ends_the_session_is_left_alone() {
+        assert!(leave_shortcut("0021-logout-logout-l").is_some());
+        assert!(leave_shortcut("utility-change-character").is_some());
+        assert_eq!(leave_shortcut("0279-skill-progress-open"), None);
+        assert_eq!(may_be_silent("0279-skill-progress-open"), None);
+        assert!(may_be_silent("0003-npc-service-open").is_some());
     }
 
     #[test]
