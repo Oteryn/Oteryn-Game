@@ -1,5 +1,6 @@
 //! Local catalogue search; selection and ownership stay in the appearance owner.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{text::EditableText, ui_widgets::TextInput};
 #[derive(Component)]
 pub struct Field;
@@ -25,24 +26,22 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, root: Entity, value: 
     let field = commands
         .spawn((
             Field,
-            BackgroundColor(Color::srgb_u8(57, 57, 57)),
-            BorderColor::all(Color::srgb_u8(26, 26, 26)),
+            sheet::background("outfit.search"),
+            sheet::border_color("outfit.search"),
             TextInput,
             text,
-            Name::new("outfit.search"),
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
-            Node {
-                width: px(136.),
-                min_width: px(0.),
-                height: px(16.),
-                align_self: AlignSelf::Center,
-                border: px(1.).all(),
-                padding: UiRect::horizontal(px(1.)),
-                ..default()
-            },
+            sheet::styled(
+                "outfit.search",
+                Node {
+                    min_width: px(0.),
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(root).add_child(field);

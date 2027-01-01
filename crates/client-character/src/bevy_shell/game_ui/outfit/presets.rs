@@ -1,5 +1,6 @@
 //! Named local copies of the appearance draft. Applying a preset still requires OK.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::{text::EditableText, ui_widgets::TextInput};
 
 #[derive(Component)]
@@ -51,18 +52,19 @@ pub(super) fn build(
             commands
                 .spawn((
                     NameField(name.into()),
-                    Name::new("outfit.preset.name"),
                     TextInput,
                     text,
                     source::font(skin.font.clone(), false),
                     TextColor(source::TEXT_COLOR),
                     bevy::input_focus::tab_navigation::TabIndex(0),
                     bevy::text::TextCursorStyle::default(),
-                    Node {
-                        width: percent(100.),
-                        min_height: px(25.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "outfit.preset.name",
+                        Node {
+                            width: percent(100.),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id()
         });

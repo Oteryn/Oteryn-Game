@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::local_art::controls::ButtonArt;
+use crate::bevy_shell::ui::sheet;
 
 /// The buttons that turn the figure left and right.
 const TURN: [ButtonArt; 2] = [
@@ -44,38 +45,35 @@ pub fn panel(
     let outer = group(
         commands,
         parent,
-        Node {
-            width: px(width),
-            height: px(height),
-            border: px(2.).all(),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::layout(
+            "outfit.panel",
+            Node {
+                width: px(width),
+                height: px(height),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands.entity(outer).try_insert((Name::new(name), edge()));
     heading(commands, skin, outer, name);
     group(
         commands,
         outer,
-        Node {
-            flex_grow: 1.,
-            min_height: px(0.),
-            padding: UiRect {
-                left: px(4.),
-                right: px(4.),
-                top: px(6.),
-                bottom: px(4.),
+        sheet::styled(
+            "outfit.panel.body",
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                flex_direction: if horizontal {
+                    FlexDirection::Row
+                } else {
+                    FlexDirection::Column
+                },
+                ..default()
             },
-            flex_direction: if horizontal {
-                FlexDirection::Row
-            } else {
-                FlexDirection::Column
-            },
-            column_gap: px(4.),
-            row_gap: px(5.),
-            ..default()
-        },
+        ),
     )
 }
 
@@ -95,17 +93,16 @@ pub(super) fn checkbox(
             bevy::input_focus::tab_navigation::TabIndex(0),
             action,
             edge(),
-            BackgroundColor(Color::srgba_u8(77, 77, 77, 190)),
-            Node {
-                width: px(if filter { 78. } else { 118. }),
-                height: px(22.),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                padding: UiRect::horizontal(px(3.)),
-                align_items: AlignItems::Center,
-                column_gap: px(5.),
-                ..default()
-            },
+            sheet::background("outfit.checkbox"),
+            sheet::styled(
+                "outfit.checkbox",
+                Node {
+                    width: px(if filter { 78. } else { 118. }),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .observe(activate)
         .id();
@@ -117,17 +114,17 @@ pub(super) fn checkbox(
     let check = commands
         .spawn((
             Pickable::IGNORE,
-            BackgroundColor(Color::srgb_u8(44, 44, 44)),
-            BorderColor::all(Color::srgb_u8(112, 112, 112)),
-            Node {
-                width: px(12.),
-                height: px(12.),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::background("outfit.checkbox.mark"),
+            sheet::border_color("outfit.checkbox.mark"),
+            sheet::styled(
+                "outfit.checkbox.mark",
+                Node {
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if checked {
@@ -226,20 +223,16 @@ pub(super) fn portrait_controls(
     if state.show_bars {
         let bars = commands
             .spawn((
-                Name::new("outfit.preview.bars"),
                 Pickable::IGNORE,
-                BackgroundColor(Color::BLACK),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(151.),
-                    top: px(149.),
-                    width: px(27.),
-                    height: px(7.),
-                    flex_direction: FlexDirection::Column,
-                    padding: px(1.).all(),
-                    row_gap: px(1.),
-                    ..default()
-                },
+                sheet::background("outfit.preview.bars"),
+                sheet::styled(
+                    "outfit.preview.bars",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         for (amount, color) in [
@@ -249,11 +242,13 @@ pub(super) fn portrait_controls(
             commands.entity(bars).with_child((
                 Pickable::IGNORE,
                 BackgroundColor(color),
-                Node {
-                    width: percent(amount as f32),
-                    height: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "outfit.preview.bar",
+                    Node {
+                        width: percent(amount as f32),
+                        ..default()
+                    },
+                ),
             ));
         }
         commands.entity(parent).add_child(bars);
