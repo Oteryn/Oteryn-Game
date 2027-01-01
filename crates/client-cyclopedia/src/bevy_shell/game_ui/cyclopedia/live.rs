@@ -51,6 +51,7 @@ pub(super) struct Shown {
     /// The experience rate and its boost.
     rate: [Option<i64>; 2],
     potions: Vec<(u32, Instant)>,
+    about: stats::About,
 }
 impl Shown {
     pub fn read(tab: Tab, link: &PlayLink, panel: &CyclopediaCharacterPanel) -> Option<Self> {
@@ -59,7 +60,8 @@ impl Shown {
             tab,
             Tab::General | Tab::Character(CharacterTab::GeneralStats)
         );
-        if !own || !(stats || tab == Tab::Character(CharacterTab::Misc)) {
+        let profile = tab == Tab::Character(CharacterTab::Inspection);
+        if !own || !(stats || profile || tab == Tab::Character(CharacterTab::Misc)) {
             return None;
         }
         let [rate, boost, ..] = link.skill_resource_values();
@@ -68,8 +70,14 @@ impl Shown {
             rate: if stats { [rate, boost] } else { [None; 2] },
             potions: stats::concoctions(link)
                 .into_iter()
+                .filter(|_| !profile)
                 .map(|potion| (potion.item, potion.ends))
                 .collect(),
+            about: if stats || profile {
+                stats::About::read(link)
+            } else {
+                stats::About::default()
+            },
         })
     }
 }

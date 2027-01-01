@@ -29,7 +29,7 @@ fn line(tab: Tab) -> &'static str {
         Tab::Character(CharacterTab::Misc) => "Momentum: + 4.56%",
         Tab::Character(CharacterTab::RecentDeaths) => "Died at Level 41 by Dragon",
         Tab::Character(CharacterTab::RecentPvpKills) => "Fallen Rival",
-        Tab::Character(CharacterTab::Achievements) => "First Discovery | Grade 1",
+        Tab::Character(CharacterTab::Achievements) => "First Discovery",
         Tab::Items => "sword: 2",
         Tab::Character(CharacterTab::Appearances) => "Shining Nobleman",
         Tab::Mounts => "Armoured War Horse",

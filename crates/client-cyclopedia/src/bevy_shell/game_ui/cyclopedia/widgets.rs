@@ -100,6 +100,7 @@ pub(super) struct Scene<'a> {
     /// The outfit takes the place of the equipment.
     pub outfit: bool,
     pub achievement_sort: AchievementSort,
+    pub achievements: Option<&'a achievements::Collected>,
     /// The marked check boxes, and the places whose amounts are added up.
     pub checked: Places,
     pub counted: Places,
@@ -160,7 +161,7 @@ pub(super) fn render(
     }
     if tab == Tab::Character(CharacterTab::Achievements) {
         if let Some(completion) = panel.achievement_completion {
-            achievement_controls(commands, skin, content, control, panel, completion);
+            achievement_controls(commands, skin, content, control, panel, (completion, scene));
         }
         if panel.achievements.page.is_some() {
             achievements::sort_controls(commands, skin, content, control, scene.achievement_sort);
@@ -400,19 +401,11 @@ fn page_rows(
         }
         Tab::Character(CharacterTab::StoreSummary) => {
             let pairs = rows::pairs(tab, panel);
-            for (label, value) in &pairs {
-                if value.is_empty() {
-                    draw.cell(rows, label.as_str(), percent(100.), value_ink());
-                    continue;
-                }
-                draw.pair(rows, label.as_str(), value.as_str(), value_ink());
+            if pairs.is_empty() {
+                return false;
             }
-            if !pairs.is_empty() {
-                for (label, value) in &scene.facts.purchases {
-                    draw.pair(rows, label.as_str(), value.as_str(), value_ink());
-                }
-            }
-            !pairs.is_empty()
+            purchases::parts(draw, rows, pairs, &scene.facts.purchases);
+            true
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)
         | Tab::KillCredits => inspect::fights(draw, rows, tab, panel),
@@ -424,12 +417,16 @@ fn page_rows(
         Tab::Mounts | Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
             looks(draw, rows, tab, panel, scene.facts)
         }
-        Tab::Character(CharacterTab::Achievements) | Tab::Badges | Tab::Titles => {
-            let lines = if tab == Tab::Character(CharacterTab::Achievements) {
-                achievements::lines(panel, scene.achievement_sort)
-            } else {
-                rows::project(tab, panel)
-            };
+        Tab::Character(CharacterTab::Achievements) => {
+            let listed = achievements::listed(panel, scene.achievement_sort, scene.achievements);
+            let any = listed.is_some();
+            if let Some(listed) = listed {
+                achievements::boxes(draw, rows, panel, listed);
+            }
+            any
+        }
+        Tab::Badges | Tab::Titles => {
+            let lines = rows::project(tab, panel);
             for line in &lines {
                 draw.cell(rows, line.as_str(), percent(100.), value_ink());
             }
@@ -530,7 +527,7 @@ fn achievement_controls(
     parent: Entity,
     control: Control,
     panel: &CyclopediaCharacterPanel,
-    completion: Completion,
+    (completion, scene): (Completion, &Scene),
 ) {
     let controls = commands
         .spawn(sheet::named("cyclopedia.achievements.controls"))
@@ -556,7 +553,18 @@ fn achievement_controls(
             commands.entity(entity).try_insert(Checked);
         }
     }
-    if let Some(page) = &panel.achievements.page {
+    let pages = achievements::listed(panel, scene.achievement_sort, scene.achievements)
+        .and_then(|listed| listed.pages);
+    if let Some((open, pages)) = pages {
+        let number = oteryn_client_ui::lfmt!("Page {}", open + 1);
+        text(commands, skin, controls, format!("{number} / {pages}"));
+        let next = Some(open + 1).filter(|next| *next < pages);
+        for (label, page) in [(tr!("Previous"), open.checked_sub(1)), (tr!("Next"), next)] {
+            let kind = Kind::AchievementPage(page.unwrap_or(open));
+            let control = Control { kind, ..control };
+            button(commands, skin, controls, control, label, page.is_none());
+        }
+    } else if let Some(page) = &panel.achievements.page {
         text(
             commands,
             skin,

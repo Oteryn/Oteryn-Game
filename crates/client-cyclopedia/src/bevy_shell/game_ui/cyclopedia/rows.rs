@@ -1,4 +1,4 @@
-use super::{AchievementSort, CharacterTab, CyclopediaCharacterPanel, Tab};
+use super::{CharacterTab, CyclopediaCharacterPanel, Tab};
 use oteryn_client_ui::cyclopedia_character as model;
 
 /// The title of a vocation in the language of the client.
@@ -81,7 +81,8 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
         | Tab::Items
         | Tab::KillCredits
         | Tab::Character(
-            CharacterTab::Offence
+            CharacterTab::Achievements
+            | CharacterTab::Offence
             | CharacterTab::Defence
             | CharacterTab::Misc
             | CharacterTab::Inspection
@@ -92,9 +93,6 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             .into_iter()
             .map(overview_line)
             .collect(),
-        Tab::Character(CharacterTab::Achievements) => {
-            super::achievements::lines(panel, AchievementSort::default())
-        }
         Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => {
             gallery_entries(tab, panel)
                 .into_iter()

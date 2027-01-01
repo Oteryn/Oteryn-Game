@@ -22,9 +22,7 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub fn outfit_gallery(
-        &self,
-    ) -> (oteryn_client_ui::cyclopedia_character::Gallery, Option<u64>) {
+    pub fn outfit_gallery(&self) -> (oteryn_client_ui::cyclopedia_character::Gallery, Option<u64>) {
         let mailbox = lock(&self.mailbox);
         let opening = Window::Outfit.opening(&mailbox).map(|opening| opening.id);
         (mailbox.cyclopedia_character.gallery.clone(), opening)
@@ -168,7 +166,8 @@ impl PlayLink {
             {
                 let opening = Window::Character.opening(&mailbox);
                 let intent = Intent::SelectTab(CharacterTab::GeneralStats);
-                mailbox.cyclopedia_visible_tab = Some(FeedbackTab::Character(CharacterTab::GeneralStats));
+                mailbox.cyclopedia_visible_tab =
+                    Some(FeedbackTab::Character(CharacterTab::GeneralStats));
                 if enqueue_request(
                     &mut mailbox,
                     &self.commands,
@@ -284,11 +283,7 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub fn cyclopedia_page_request(
-        &self,
-        intent: Intent,
-        displayed: &CyclopediaCharacterPanel,
-    ) {
+    pub fn cyclopedia_page_request(&self, intent: Intent, displayed: &CyclopediaCharacterPanel) {
         use oteryn_client_ui::{combat_occurrences::Page, cyclopedia_character::AugmentIntent};
 
         let mut mailbox = lock(&self.mailbox);
@@ -381,6 +376,15 @@ impl PlayLink {
             mailbox.cyclopedia_character.clone(),
             holdings_input(&mailbox),
         )
+    }
+
+    /// Whether a question of these windows is on its way or waits for its turn.
+    #[cfg(bevy_shell)]
+    pub fn cyclopedia_request_waiting(&self) -> bool {
+        let mailbox = lock(&self.mailbox);
+        !mailbox.cyclopedia_requests.is_empty()
+            || mailbox.cyclopedia_active.is_some()
+            || mailbox.cyclopedia_character.request_pending()
     }
 
     #[cfg(bevy_shell)]

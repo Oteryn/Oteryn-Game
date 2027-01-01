@@ -87,7 +87,12 @@ pub(super) fn profile(
                     ..default()
                 },
             };
-            tile(draw.commands, draw.skins, space, shown);
+            let tile = tile(draw.commands, draw.skins, space, shown);
+            if let Some((_, color)) = facts.marks.iter().find(|(marked, _)| *marked == slot) {
+                draw.commands
+                    .entity(tile)
+                    .try_insert(Outline::new(px(1.), px(-1.), *color));
+            }
         }
     }
     for (kind, icon, label) in [
@@ -136,6 +141,9 @@ pub(super) fn profile(
     if !vocation.is_empty() {
         let label = localized("Vocation", "Profesja");
         fact(draw, parent, label, vocation);
+    }
+    for (label, value) in facts.about.lines() {
+        fact(draw, parent, label, &value);
     }
     if profile.equipment.is_empty() {
         draw.text(

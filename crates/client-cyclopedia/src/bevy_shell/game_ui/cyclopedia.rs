@@ -56,6 +56,8 @@ pub enum Kind {
     BadgeFilter(BadgeFilter),
     /// Orders the achievements on the page.
     AchievementSort(AchievementSort),
+    /// Opens a page of the achievements in the client's own order.
+    AchievementPage(usize),
     Wheel,
     XpBoost,
     Blessings,
@@ -116,6 +118,7 @@ struct State {
     group: Group,
     outfit: bool,
     achievement_sort: AchievementSort,
+    achievements: Option<achievements::Collected>,
     /// The places whose amounts the rows add up.
     places: Places,
     asked: Option<Asked>,
@@ -286,6 +289,7 @@ fn project(
         state.outfit = false;
         state.grid = false;
         state.xp_unavailable = false;
+        state.achievements = None;
     }
     let Some((mut panel, mut holdings_input)) = panel else {
         return;
@@ -307,6 +311,14 @@ fn project(
         play.link.cyclopedia_visible_tab(state.tab.feedback_tab());
         state.initial_request_pending = !play.link.cyclopedia_project_initial_read(intent);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
+    }
+    if state.displayed_tab == state.tab
+        && state.tab == Tab::Character(CharacterTab::Achievements)
+        && state.achievement_sort != AchievementSort::Name
+        && achievements::collect(&mut state.achievements, &play.link, &panel)
+    {
+        (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
+        state.projection_dirty = true;
     }
     let after = (panel.gallery.page.as_ref()).map(|page| (state.tab, page.offset));
     if state.displayed_tab == state.tab && state.looked != after && state.tab.looks_further(&panel)
@@ -391,6 +403,7 @@ fn project(
             holdings::editor(&mut commands, &skins, &draft)
         }
     });
+    let state = &mut *state;
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins, owner.generation()));
@@ -418,6 +431,7 @@ fn project(
             group,
             outfit,
             achievement_sort,
+            achievements: state.achievements.as_ref(),
             checked,
             counted,
             facts: &facts,
@@ -482,8 +496,33 @@ fn perform(
             state.projection_dirty = true;
             return;
         }
+        Kind::AchievementPage(page) => {
+            if let Some(list) = &mut state.achievements {
+                list.open = page;
+            }
+            state.projection_dirty = true;
+            return;
+        }
         Kind::AchievementSort(sort) => {
             state.achievement_sort = sort;
+            if let Some(list) = &mut state.achievements {
+                list.open = 0;
+            }
+            if sort == AchievementSort::Name
+                && let Some(completion) = panel.achievement_completion
+                && panel
+                    .achievements
+                    .page
+                    .as_ref()
+                    .is_some_and(|page| page.page != 0)
+            {
+                // The pages read for another order end far from the top of this one.
+                let intent = Intent::AchievementPage {
+                    completion,
+                    page: 0,
+                };
+                play.link.cyclopedia_page_request(intent, &panel);
+            }
             state.projection_dirty = true;
             return;
         }
@@ -523,6 +562,7 @@ fn perform(
     }
     if matches!(control.kind, Kind::Tab(_) | Kind::Refresh) {
         state.looked = None;
+        state.achievements = None;
     }
     let intent = match control.kind {
         Kind::Tab(tab) => {
@@ -631,6 +671,7 @@ fn perform(
         | Kind::Group(_)
         | Kind::Outfit
         | Kind::AchievementSort(_)
+        | Kind::AchievementPage(_)
         | Kind::HoldingsFilter
         | Kind::HoldingsLocation(_) => {
             return;

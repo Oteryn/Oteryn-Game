@@ -334,7 +334,9 @@ fn cyclopedia_achievement_controls_and_incomplete_row_r60_german() -> TestResult
                 "Zurück",
                 "Weiter",
                 "Seite 1",
-                "Explorer | Stufe 1 | 7 Punkte | Nicht abgeschlossen\nDiscover a new place",
+                "Explorer",
+                "Stufe 1 | 7 Punkte | Nicht abgeschlossen",
+                "Discover a new place",
             ];
             let missing: Vec<_> = expected
                 .into_iter()

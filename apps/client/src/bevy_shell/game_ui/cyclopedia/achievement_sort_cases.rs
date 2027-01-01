@@ -25,9 +25,12 @@ fn listed(app: &mut App) -> Result<Vec<String>, Box<dyn std::error::Error>> {
             continue;
         }
         if let Some(text) = app.world().get::<Text>(entity)
-            && let Some((name, _)) = text.0.split_once(" | Grade ")
+            && app
+                .world()
+                .get::<Name>(entity)
+                .is_some_and(|name| name.as_str() == "cyclopedia.achievement.name")
         {
-            names.push(name.to_owned());
+            names.push(text.0.clone());
         }
         if let Some(children) = app.world().get::<Children>(entity) {
             open.extend(children.iter().rev());

@@ -12,12 +12,21 @@ use crate::{
     bevy_shell::game_ui::{
         art::skill_icon,
         cyclopedia_frame::comma,
+        cyclopedia_items::{worth, worth_mark},
         parts::{HoverText, Picture, picture},
+        species::species_name,
     },
     play::PlayLink,
 };
 use bevy::prelude::*;
-use oteryn_client_runtime::skill_display::SkillDisplay;
+use oteryn_client_runtime::{
+    cyclopedia_character::{
+        Badge,
+        gallery::{Entry, Kind as EntryKind},
+    },
+    depot::ItemEntry,
+    skill_display::SkillDisplay,
+};
 use oteryn_client_ui::{
     cyclopedia_character as model,
     localization::{Language, current},
@@ -49,10 +58,79 @@ pub(super) struct Facts {
     boosts: String,
     /// The running potions.
     pub concoctions: Vec<Concoction>,
-    /// Purchases of the store summary by label and value.
-    pub purchases: Vec<(String, String)>,
+    /// Purchases of the store summary.
+    pub purchases: Vec<purchases::Line>,
     /// The worn items by their slot number; the backpack has none.
     pub worn: Vec<(Option<u8>, Picture)>,
+    /// The colour of the value of an item on the profile, by its slot.
+    pub marks: Vec<(Option<u8>, Color)>,
+    pub about: About,
+}
+
+/// What the client knows about its own character from other windows.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct About {
+    outfit: Option<String>,
+    prey: Vec<&'static str>,
+    title: Option<&'static str>,
+    pub premium: Option<bool>,
+}
+impl About {
+    pub fn read(link: &PlayLink) -> Self {
+        let chosen = link.appearance_panel().confirmed;
+        let prey = link.prey_panel().confirmed;
+        let titles = link.character_info_panel().own_titles;
+        Self {
+            outfit: chosen.map(|worn| {
+                model::Gallery::display_name(&Entry {
+                    kind: EntryKind::Outfit,
+                    key: worn.selection.outfit_key,
+                    look_type: 0,
+                })
+            }),
+            prey: prey.map_or_else(Vec::new, |prey| {
+                let chosen = prey.slots.iter().map(|slot| slot.selected.as_str());
+                chosen.filter_map(species_name).collect()
+            }),
+            title: titles
+                .and_then(|titles| titles.selected)
+                .map(|title| title.name()),
+            premium: link.quick_loot_premium().1,
+        }
+    }
+    /// The lines of the profile below the vocation.
+    pub fn lines(&self) -> Vec<(&'static str, String)> {
+        let mut lines = Vec::new();
+        if let Some(outfit) = &self.outfit {
+            lines.push((localized("Outfit", "Strój"), outfit.clone()));
+        }
+        if !self.prey.is_empty() {
+            lines.push((localized("Prey", "Ofiara"), self.prey.join(", ")));
+        }
+        if let Some(title) = self.title {
+            lines.push((localized("Title", "Tytuł"), title.to_owned()));
+        }
+        lines
+    }
+}
+
+/// The colours of the items that the profile shows; a shared item goes before the worn one.
+fn marks(link: &PlayLink, panel: &CyclopediaCharacterPanel) -> Vec<(Option<u8>, Color)> {
+    let shared = panel.profile.iter().flat_map(|profile| &profile.equipment);
+    let mut items: Vec<_> = shared
+        .filter_map(|item| Some((Some(item.slot), PlayLink::key_definition(&item.definition)?)))
+        .collect();
+    if panel.target.is_none()
+        && let Some(inventory) = link.inventory_panel().inventory
+    {
+        let id = |item: &ItemEntry| item.item_definition_ref.get();
+        items.extend(inventory.main_backpack.iter().map(|item| (None, id(item))));
+        let equipment = inventory.equipment.iter();
+        items.extend(equipment.map(|row| (Some(row.slot as u8), id(&row.item))));
+    }
+    (items.into_iter())
+        .filter_map(|(slot, id)| Some((slot, worth_mark(worth(link, id)?)?)))
+        .collect()
 }
 impl Facts {
     pub fn read(link: &PlayLink, panel: &CyclopediaCharacterPanel) -> Self {
@@ -75,6 +153,8 @@ impl Facts {
                 concoctions: Vec::new(),
                 purchases: Vec::new(),
                 worn: Vec::new(),
+                marks: marks(link, panel),
+                about: About::default(),
             };
         }
         let skills = link.skill_progress_panel().complete;
@@ -142,6 +222,8 @@ impl Facts {
             purchases: purchases::read(link, panel),
             skills,
             worn,
+            marks: marks(link, panel),
+            about: About::read(link),
         }
     }
     /// The own outfit in its colours and with its addons, `size` pixels wide and high.
@@ -397,7 +479,48 @@ pub(super) fn general(
         !panel.selected,
         140.,
     );
+    if panel.target.is_none() {
+        account(draw, left, facts.about.premium);
+    }
+    if let Some(earned) = &panel.badges {
+        badges(draw, left, earned);
+    }
     true
+}
+
+/// The state of the own account.
+fn account(draw: &mut Draw, parent: Entity, premium: Option<bool>) {
+    let green = Color::srgb_u8(68, 173, 37);
+    draw.pair(
+        parent,
+        localized("Online", "Online"),
+        localized("Yes", "Tak"),
+        green,
+    );
+    if let Some(premium) = premium {
+        let (value, ink) = if premium {
+            (localized("Premium", "Premium"), green)
+        } else {
+            (localized("Free", "Darmowe"), Color::srgb_u8(192, 0, 0))
+        };
+        let label = localized("Account Status", "Stan konta");
+        draw.pair(parent, label, value, ink);
+    }
+}
+
+/// The names of the earned badges; the cursor tells what a badge was given for.
+fn badges(draw: &mut Draw, parent: Entity, earned: &[u8]) {
+    let mut earned = Badge::ALL
+        .into_iter()
+        .filter(|badge| earned.contains(&badge.id()))
+        .peekable();
+    if earned.peek().is_some() {
+        draw.text(parent, localized("Badges", "Odznaki"), grey(247));
+    }
+    for badge in earned {
+        let line = draw.text(parent, badge.name(), value_ink());
+        hint(draw, line, badge.description().into());
+    }
 }
 
 fn experience(

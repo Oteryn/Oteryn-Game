@@ -543,12 +543,10 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
     }
     let rows = texts(&mut app);
     for name in ["First discovery", "Second discovery"] {
-        assert!(
-            rows.iter()
-                .any(|row| row.contains(name) && row.contains("Earned: 2023-11-14 22:13:20 UTC")),
-            "{rows:?}"
-        );
+        assert!(rows.iter().any(|row| row == name), "{rows:?}");
     }
+    let earned = "Grade 1 | 1 points | Earned: 2023-11-14 22:13:20 UTC";
+    assert!(rows.iter().any(|row| row == earned), "{rows:?}");
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -802,6 +800,8 @@ mod character_cases;
 #[path = "opening_cases.rs"]
 mod opening_cases;
 
+#[path = "account_cases.rs"]
+mod account_cases;
 #[path = "achievement_sort_cases.rs"]
 mod achievement_sort_cases;
 #[path = "dye_cases.rs"]
