@@ -120,6 +120,13 @@ A mistake in one section (an unknown field, a value out of range) leaves that se
 
 Still compiled: behaviour, sizes as a share of the parent, two-tone edges, the values from `sidebar.otui` and every field that the running game changes itself, such as a tracker's height. Do not add a rule for such a field: the next change by the game replaces it. `hidden` is the exception, it holds against the game. A test compares the names in Rust with the file, so a renamed part fails there.
 
+## Edit a shader while the client runs
+
+1. Build with `--features live-ui` and set `OTERYN_UI_DIR`, as for `ui.json`. At its start the client writes every shader of its own that is missing to `shaders` in that folder, for example `shaders/outline.wgsl`, the outline of what is under the pointer. It never overwrites one that exists.
+2. Edit the file and save. The picture follows within a moment, without a restart or a build. Keep the inputs of the fragment function and the bindings: Rust relies on them.
+3. A mistake in the WGSL hides what the shader draws until the file is right again. An edit that no longer fits the Rust side gives the built-in shader back. The log has the reason in both cases.
+4. To make an edit the default, copy the file over the one in `crates/client-kit/src/bevy_shell` and commit it. After an update of the client, delete your file to get the new one. A new shader takes one line in the list of `live_shaders.rs`.
+
 ## Edit the structure of a window
 
 The section `windows` of `ui.json` holds the parts of a window, their order and how they share the room. Sizes, spacing and colours of a named part stay in `look`, whose rules also win over the arrangement given here.

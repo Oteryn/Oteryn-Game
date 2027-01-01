@@ -81,6 +81,13 @@ fn handle(error: &RenderError, main: &mut World, render: &mut World) -> RenderEr
     if matches!(error.ty, ErrorType::DeviceLost) || is_after_loss(main, now) {
         return renew(error, main, render, now, is_back);
     }
+    #[cfg(feature = "live-ui")]
+    if !is_surface(error)
+        && matches!(error.ty, ErrorType::Validation | ErrorType::Internal)
+        && super::live_shaders::give_back(main, now)
+    {
+        return RenderErrorPolicy::Ignore;
+    }
     if !is_surface(error) || !may_retry(main, now) {
         return RenderErrorHandler::default().0(error, main, render);
     }

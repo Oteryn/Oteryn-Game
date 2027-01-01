@@ -132,6 +132,8 @@ pub(super) fn build_app(
     gameplay_dialogs::install(&mut app);
     health_circle::install(&mut app);
     hints::install(&mut app);
+    #[cfg(feature = "live-ui")]
+    live_shaders::install(&mut app);
     local_art::skin::install(&mut app);
     login::install(&mut app);
     crate::play::set_npc_mark(local_art::npc_talk_mark);
