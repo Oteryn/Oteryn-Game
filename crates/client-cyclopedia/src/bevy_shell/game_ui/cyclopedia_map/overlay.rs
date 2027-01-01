@@ -1,6 +1,6 @@
 //! What stands on the ground: the tinted areas, the marks and the player.
 use super::{
-    super::{parts::HoverText, satellite_map::marker_icon},
+    super::{art, parts::HoverText, satellite_map::marker_icon},
     terrain::Canvas,
     *,
 };
@@ -120,6 +120,8 @@ pub fn tint(
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Spot {
     Flag(AtlasFlagIcon, String),
+    /// An NPC or a house with its mark and its name.
+    Place(u8, String),
     Interest,
 }
 
@@ -141,6 +143,7 @@ pub(super) fn marks(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     state: Res<State>,
+    places: Res<places::Places>,
     mut shown: Local<Option<Shown>>,
 ) {
     let (Some(view), Some(play)) = (state.view, &owner.play) else {
@@ -158,6 +161,10 @@ pub(super) fn marks(
             if state.marks & (1 << mark_of(icon)) != 0 {
                 spots.push(((i32::from(x), i32::from(y)), Spot::Flag(icon, label)));
             }
+        }
+        let bounds = bounds.map(i32::from);
+        for (at, mark, name) in places.within(state.marks, bounds, sight.floor) {
+            spots.push((at, Spot::Place(mark, name.to_owned())));
         }
     }
     for (x, y, floor) in state.panel.map.iter().flat_map(|map| &map.visible) {
@@ -191,6 +198,10 @@ pub(super) fn marks(
                     symbol(&mut commands, flag, mark_of(*icon));
                     label.as_str()
                 }
+                Spot::Place(mark, name) => {
+                    picture(&mut commands, &skins.font, flag, *mark);
+                    name.as_str()
+                }
                 Spot::Interest => {
                     commands.entity(flag).try_insert(
                         crate::bevy_shell::local_art::controls::Sign::new(
@@ -212,6 +223,19 @@ pub(super) fn marks(
         }
     }
     *shown = now;
+}
+
+/// Draws the mark of any box of the "Filter Marks" area.
+pub(super) fn picture(commands: &mut Commands, font: &Handle<Font>, parent: Entity, mark: u8) {
+    let key = match mark {
+        NPC => "npcs",
+        HOUSE => "cyclo-houses",
+        _ => return symbol(commands, parent, mark),
+    };
+    let drawing = art::fixed(commands, font, key, Vec2::splat(SIDE));
+    commands
+        .entity(drawing)
+        .try_insert((Pickable::IGNORE, ChildOf(parent)));
 }
 
 /// Draws a mark, 8 px in both directions.

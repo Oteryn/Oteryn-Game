@@ -132,6 +132,10 @@ impl HouseWindow {
     pub(in crate::bevy_shell::game_ui) fn is_open(&self, generation: u64) -> bool {
         self.open && self.generation == Some(generation)
     }
+    /// Whether the tab uses the list of houses, or still saves an access list with it.
+    pub(in crate::bevy_shell::game_ui) fn busy(&self) -> bool {
+        self.open || self.sent.is_some() || self.ranks.is_some()
+    }
     /// Opens or closes the tab; it always opens with the player's own houses.
     pub fn navigate(&mut self, open: bool, generation: u64) {
         let ranks = (self.ranks.take()).filter(|_| self.generation == Some(generation));

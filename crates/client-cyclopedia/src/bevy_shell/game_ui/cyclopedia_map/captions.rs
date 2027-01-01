@@ -17,6 +17,8 @@ pub(super) fn caption(en: &'static str) -> &'static str {
         "Exploration" => "Eksploracja",
         "Quest marks" => "Znaki zadań",
         "Own quest marks" => "Własne znaki zadań",
+        "NPCs you have met" => "Spotkani NPC",
+        "Houses" => "Domy",
         "All regions" => "Wszystkie regiony",
         "All subareas" => "Wszystkie podobszary",
         "Show every area" => "Pokaż wszystkie obszary",

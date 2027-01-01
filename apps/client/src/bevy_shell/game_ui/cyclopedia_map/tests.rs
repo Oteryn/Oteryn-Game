@@ -841,3 +841,6 @@ mod view_tests;
 
 #[path = "batch35_walk.rs"]
 mod batch35_walk;
+
+#[path = "places_cases.rs"]
+mod places_cases;

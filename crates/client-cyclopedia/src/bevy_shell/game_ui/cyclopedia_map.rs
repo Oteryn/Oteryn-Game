@@ -1,9 +1,11 @@
 //! The Map tab of the Cyclopedia (`tab/map/map.otui`): the marks and views on the left, the
 //! navigation rose with the floors, and the world map around the player. The exploration of the
 //! current subarea, which OTClient does not have, stands below the navigation.
+mod areas;
 mod captions;
 mod drive;
 pub mod overlay;
+pub mod places;
 mod show;
 pub mod terrain;
 mod widgets;
@@ -44,7 +46,10 @@ const ZOOMS: (i8, i8) = (-1, 5);
 /// The marks after the twenty icons of the player: a quest mark of the server and a noted one.
 pub const QUEST: u8 = 20;
 pub const PERSONAL: u8 = 21;
-const MARKS: u8 = 22;
+/// The NPCs the player has met and the houses of the towns.
+pub const NPC: u8 = 22;
+pub const HOUSE: u8 = 23;
+const MARKS: u8 = 24;
 
 /// A button or check box of the tab.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
@@ -189,6 +194,7 @@ impl State {
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<terrain::Cache>()
+        .init_resource::<places::Places>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<InputFocus>()
         .add_systems(
@@ -199,7 +205,10 @@ pub fn install(app: &mut App) {
                 follow,
                 drive::drive,
                 drive::donate,
+                places::meet,
+                places::settle,
                 terrain::paint,
+                areas::hover,
                 overlay::tint,
                 overlay::marks,
                 overlay::place,
@@ -508,11 +517,12 @@ fn wheel(
     event.propagate(false);
 }
 
-/// A click walks to the tile or mark; the right button edits the mark there.
+/// A click walks to the tile or mark; the right button edits the mark there. While every area
+/// shows, a click on one chooses it.
 fn clicked(
     event: On<PointerClick>,
     mut owner: NonSendMut<HostOwner>,
-    state: Res<State>,
+    mut state: ResMut<State>,
     guard: ModalGuard,
     maps: Query<&RelativeCursorPosition>,
     flags: Query<&overlay::Flag>,
@@ -528,6 +538,14 @@ fn clicked(
     }) else {
         return;
     };
+    if event.button == PointerButton::Primary
+        && state.areas
+        && flag.is_none()
+        && let Some(area) = state.area_at((x, y))
+    {
+        state.pick(&area);
+        return;
+    }
     let at = (x, y, i16::from(state.floor));
     let Some(play) = &mut owner.play else {
         return;

@@ -91,6 +91,19 @@ impl PlayView {
             .collect()
     }
 
+    /// The NPCs the client sees now, with their names and places.
+    pub fn npcs(&self) -> impl Iterator<Item = ([u8; 16], &str, (i32, i32, i8))> {
+        self.entities.iter().filter_map(|actor| {
+            let name = actor.display_name.as_ref()?.as_str().ok()?;
+            let at = actor.position;
+            (actor.kind == EntityKind::Npc).then_some((
+                actor.entity.identity,
+                name,
+                (at.x, at.y, i8::try_from(at.floor).ok()?),
+            ))
+        })
+    }
+
     pub fn is_npc(&self, identity: [u8; 16], generation: u64) -> bool {
         self.entities.iter().any(|actor| {
             actor.kind == EntityKind::Npc
