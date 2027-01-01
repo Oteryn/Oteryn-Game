@@ -85,7 +85,7 @@ fn pick(
         .and_then(|point| play.view.click_tile(f64::from(point.x), f64::from(point.y)))
         .and_then(|tile| play.view.shortcut_object_at(tile));
     let Some((definition, subtype)) = item else {
-        editor.feedback = "No object at that position".into();
+        editor.feedback = tr!("No object at that position").into();
         return;
     };
     for (field, mut text) in &mut fields {
@@ -101,5 +101,5 @@ fn pick(
     if !(1..=5).contains(&editor.mode) && editor.mode != EQUIP {
         editor.mode = 4;
     }
-    editor.feedback = "Object selected; Add / Save to assign".into();
+    editor.feedback = tr!("Object selected; Add / Save to assign").into();
 }

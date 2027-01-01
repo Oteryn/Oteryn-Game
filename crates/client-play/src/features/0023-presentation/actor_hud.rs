@@ -65,7 +65,7 @@ impl Options {
             pvp_frame: preferences.game_window.pvp_frame,
             loot_highlight: preferences.game_window.loot_highlight,
             health: preferences.creature_bars && !shared_frontend,
-            scale: preferences.interface_scale,
+            scale: preferences.creature_scale(),
             own_marks: preferences.player_hud_enabled && preferences.hud_marks_own,
             other_marks: preferences.other_hud_enabled && preferences.hud_marks_other,
             npc: preferences.other_hud_enabled && preferences.hud_npc_icons,

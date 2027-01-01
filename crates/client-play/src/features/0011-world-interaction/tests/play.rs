@@ -765,6 +765,34 @@ fn battle_list_and_health_bar_accept_actors_with_icons() -> Result<(), Box<dyn s
     Ok(())
 }
 
+/// The size of the creature information goes on top of the scale of the interface.
+#[cfg(bevy_shell)]
+#[test]
+fn the_bar_over_a_creature_has_the_chosen_size() -> Result<(), Box<dyn std::error::Error>> {
+    let entity = battle_list_creature(oteryn_session::EntityDetail::ActorWithIcons {
+        direction: StepDirection::South,
+        appearance_ref: 1,
+        health_percent: 75,
+        icons: Default::default(),
+    });
+    let mut view = view()?.with_entities(vec![entity])?;
+    let width = |view: &PlayView| {
+        view.creature_health_bars()
+            .iter()
+            .find(|bar| bar.health == 75)
+            .map(|bar| bar.width)
+            .ok_or("bar")
+    };
+    let usual = width(&view)?;
+    let mut preferences = view.preferences().clone();
+    preferences.creature_info_scale = 200;
+    view.set_preferences(preferences)
+        .map_err(|error| format!("{error:?}"))?;
+    let large = width(&view)?;
+    assert!(large > usual * 1.5, "{usual} became {large}");
+    Ok(())
+}
+
 /// G37: a shrine USE never reaches `Dispatch::Use`; it opens the panel and queries the
 /// selected item on command 85, the only imbuement route the server serves.
 #[test]

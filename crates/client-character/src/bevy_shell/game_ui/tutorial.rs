@@ -4,7 +4,7 @@ pub mod vocation;
 use super::{GameRegions, modal::ModalGuard};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{prelude::*, ui_widgets::Activate};
-use oteryn_client_ui::tutorial_notices::NoticePanel;
+use oteryn_client_ui::tutorial_notices::{NoticePanel, hint_text};
 use oteryn_client_ui_bevy as source;
 use std::collections::VecDeque;
 
@@ -125,9 +125,13 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
     let text = commands
         .spawn(source::text(
             &format!(
-                "Tutorial — Step {} of {}\n\n{text}",
-                state.steps.cursor + 1,
-                state.steps.seen.len()
+                "{}\n\n{}",
+                lfmt!(
+                    "Tutorial — Step {} of {}",
+                    state.steps.cursor + 1,
+                    state.steps.seen.len()
+                ),
+                hint_text(text)
             ),
             source::font(skins.font.clone(), false),
         ))
@@ -140,7 +144,7 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
         })
         .id();
     commands.entity(panel).add_child(controls);
-    for (caption, next) in [("Next", true), ("Close", false)] {
+    for (caption, next) in [(tr!("Next"), true), (tr!("Close"), false)] {
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 80.),
@@ -416,5 +420,50 @@ mod widget_tests {
             0
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_polish_player_reads_the_tutorial_box_in_polish() {
+        use oteryn_client_runtime::tutorial_notices::{TutorialNotice, tutorial};
+        use oteryn_client_ui::localization::{Language, with_language};
+        let mut app = App::new();
+        app.init_resource::<State>();
+        app.insert_resource(Skins {
+            buttons: source::ButtonImages {
+                up: default(),
+                down: default(),
+            },
+            checked: default(),
+            unchecked: default(),
+            frame: default(),
+            inset: default(),
+            font: default(),
+        });
+        app.add_systems(Update, render);
+        app.edit_schedule(Update, |schedule| {
+            schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+        });
+        let mut panel = NoticePanel {
+            tutorial_selected: true,
+            ..default()
+        };
+        panel.apply(tutorial(TutorialNotice::Hint(2)));
+        app.world_mut()
+            .resource_mut::<State>()
+            .steps
+            .sync(1, Some(&panel));
+        with_language(Language::Pl, || app.update());
+        let mut texts = app.world_mut().query::<&Text>();
+        let shown: Vec<_> = texts
+            .iter(app.world())
+            .map(|text| text.0.as_str())
+            .collect();
+        for expected in [
+            "Samouczek — krok 1 z 1\n\nSamouczek: wybierz profesję, aby rozpocząć przygodę.",
+            "Dalej",
+            "Zamknij",
+        ] {
+            assert!(shown.contains(&expected), "{expected}: {shown:?}");
+        }
     }
 }

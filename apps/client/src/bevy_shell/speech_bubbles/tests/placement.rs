@@ -92,6 +92,43 @@ fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
     Ok(())
 }
 
+/// A larger speech grows upwards: its middle and its lower edge stay over the speaker.
+#[test]
+fn speech_has_the_chosen_size_and_stays_over_its_speaker() -> TestResult {
+    let mut places = Vec::new();
+    for percent in [100, 150] {
+        let (mut app, outbox) = bubble_app()?;
+        {
+            let mut host = app
+                .world_mut()
+                .non_send_mut::<super::super::super::owner::HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            let mut preferences = play.view.preferences().clone();
+            preferences.speech_scale = percent;
+            play.view
+                .set_preferences(preferences)
+                .map_err(|error| format!("{error:?}"))?;
+        }
+        receive(&mut app, &outbox, vec![local("Ann", "hello", 12)], 1);
+        let shown = bubbles(&mut app);
+        let (entity, _) = shown.first().ok_or("text")?;
+        let size = Vec2::new(80., 20.);
+        app.world_mut()
+            .entity_mut(*entity)
+            .insert(TextLayoutInfo { size, ..default() });
+        app.update();
+        let place = app.world().get::<Transform>(*entity).ok_or("transform")?;
+        let zoom = f32::from(percent) / 100.;
+        assert_eq!(place.scale, Vec3::new(zoom, zoom, 1.));
+        places.push(Vec2::new(
+            place.translation.x + WRAP_WIDTH_PX / 2. * zoom,
+            place.translation.y - size.y * zoom,
+        ));
+    }
+    assert!((places[0] - places[1]).length() < 0.01, "{places:?}");
+    Ok(())
+}
+
 #[test]
 fn a_measured_text_has_a_black_edge_that_follows_its_words() -> TestResult {
     use crate::bevy_shell::text_outline::{COPIES, Outline};

@@ -74,6 +74,8 @@ pub(super) struct PickerState {
     channel: Option<usize>,
     /// Show outfits: 66px rows with the outfit column, otherwise 29px rows.
     outfits: bool,
+    /// Auto Reconnect After Death, as the options last had it.
+    reconnect: bool,
     list: Option<Entity>,
     reveal_selection: bool,
     revision: u64,
@@ -99,6 +101,9 @@ pub(super) struct Skin {
 /// The Show outfits checkbox of one request.
 #[derive(Component)]
 struct OutfitToggle(u64);
+/// The automatic reconnect checkbox of one request.
+#[derive(Component)]
+struct ReconnectToggle(u64);
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -336,6 +341,12 @@ pub(super) fn project(
         state.reveal_selection = true;
         state.revision = state.revision.wrapping_add(1);
     }
+    let reconnect = owner.settings.preferences.game_window.auto_reconnect;
+    if state.reconnect != reconnect {
+        state.reconnect = reconnect;
+        state.reveal_selection = true;
+        state.revision = state.revision.wrapping_add(1);
+    }
     for (mut cell, mut text) in &mut pings {
         if cell.request == request.id
             && let Some(ch) = request
@@ -549,6 +560,23 @@ fn toggle_outfits(
         state.outfits = event.value;
         state.reveal_selection = true;
         state.revision = state.revision.wrapping_add(1);
+    }
+}
+/// `autoReconnectButton` of OTClient's `characterlist.lua`; `render` shows what was saved.
+fn toggle_reconnect(
+    event: On<bevy::ui_widgets::ValueChange<bool>>,
+    toggles: Query<&ReconnectToggle>,
+    guard: ModalGuard,
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<PickerState>,
+) {
+    if guard.allows(event.source)
+        && let Ok(toggle) = toggles.get(event.source)
+        && state.request == Some(toggle.0)
+    {
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.game_window.auto_reconnect = event.value;
+        owner.settings.apply(preferences);
     }
 }
 fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Choice) {

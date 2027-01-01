@@ -153,6 +153,7 @@ impl ReferencePreferences {
             return Err(PreferenceError);
         }
         if self.game_window.loot_style > 2
+            || self.crosshair_style > 2
             || self.game_window.upper_pane_height > 600
             || self.graphics.monitor > 32
             || self.tooltip_delay_ms > 3000
@@ -171,6 +172,9 @@ impl ReferencePreferences {
             || self.arc_distance > 80
             || !(1..=8).contains(&self.arc_size)
             || !(80..=200).contains(&self.interface_scale)
+            || [self.creature_info_scale, self.speech_scale, self.value_scale]
+                .iter()
+                .any(|scale| !(50..=200).contains(scale))
             || !self.spellbook_filter.valid()
             || !self.archive_bindings.valid()
             || !self.frames.valid()

@@ -9,7 +9,7 @@ fn the_yellow_breathes_once_a_second() {
 
 #[test]
 fn the_crosshair_marks_the_four_corners_of_the_tile() {
-    let rgba = crosshair_rgba();
+    let rgba = crosshair_rgba(0);
     let at = |x: usize, y: usize| &rgba[(y * 32 + x) * 4..][..4];
     assert_eq!(rgba.len(), 32 * 32 * 4);
     for (x, y) in [
@@ -30,6 +30,21 @@ fn the_crosshair_marks_the_four_corners_of_the_tile() {
     for (x, y) in [(7, 0), (6, 31), (2, 2), (16, 16)] {
         assert_eq!(at(x, y)[3], 0, "({x}, {y})");
     }
+}
+
+#[test]
+fn the_other_crosshairs_are_a_closed_frame_and_corners_that_move_in_and_out() {
+    let blue = |shown: usize, x: usize, y: usize| {
+        crosshair_rgba(shown)[(y * 32 + x) * 4..][..4] == [0x00, 0xa2, 0xe8, 0xff]
+    };
+    for (x, y) in [(16, 0), (16, 31), (0, 16), (31, 16), (1, 1)] {
+        assert!(blue(FULL, x, y), "({x}, {y})");
+    }
+    assert!(!blue(FULL, 2, 2) && !blue(0, 16, 0));
+    assert!(blue(2, 2, 2) && blue(2, 29, 29) && !blue(2, 1, 1) && !blue(2, 31, 31));
+    assert_eq!([0, 1, 2].map(|style| picture_of(style, 0)), [0, FULL, 0]);
+    let steps = [0, 150, 300, 450, 600].map(|at| picture_of(2, at));
+    assert_eq!(steps, [0, 1, 2, 1, 0]);
 }
 
 #[test]

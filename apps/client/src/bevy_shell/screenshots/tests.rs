@@ -1,5 +1,5 @@
 use super::*;
-use crate::play::screenshot::TestDir;
+use crate::play::screenshot::{TestDir, saved_pixels};
 #[cfg(unix)]
 use crate::play::screenshot::{assert_one_test_passed, one_test_passed};
 use bevy::{
@@ -84,7 +84,7 @@ pub(super) fn wait_for_writes(app: &mut App) -> TestResult {
 }
 
 #[test]
-fn f12_completion_saves_distinct_bmps_in_configured_destination() -> TestResult {
+fn f12_completion_saves_distinct_pngs_in_configured_destination() -> TestResult {
     let fixture = TestDir::new()?;
     let root = fixture.path().to_path_buf();
     let mut app = app(&root, false)?;
@@ -93,11 +93,8 @@ fn f12_completion_saves_distinct_bmps_in_configured_destination() -> TestResult 
     let files = std::fs::read_dir(&root)?.collect::<Result<Vec<_>, _>>()?;
     assert_eq!(files.len(), 2);
     for file in files {
-        let bytes = std::fs::read(file.path())?;
-        assert_eq!(&bytes[..2], b"BM");
-        assert_eq!(i32::from_le_bytes(bytes[18..22].try_into()?), 4);
-        assert_eq!(i32::from_le_bytes(bytes[22..26].try_into()?), 3);
-        assert_eq!(&bytes[54..57], &[60, 40, 20]);
+        let (width, height, rgb) = saved_pixels(&std::fs::read(file.path())?)?;
+        assert_eq!((width, height, &rgb[..3]), (4, 3, &[20, 40, 60][..]));
     }
     assert!(
         app.world()
@@ -114,9 +111,8 @@ fn game_only_crops_rendered_pixels_and_write_errors_reach_player() -> TestResult
     let mut app = app(&root, true)?;
     capture(&mut app)?;
     let path = std::fs::read_dir(&root)?.next().ok_or("capture")??.path();
-    let bytes = std::fs::read(path)?;
-    assert_eq!(i32::from_le_bytes(bytes[18..22].try_into()?), 2);
-    assert_eq!(i32::from_le_bytes(bytes[22..26].try_into()?), 1);
+    let (width, height, _) = saved_pixels(&std::fs::read(path)?)?;
+    assert_eq!((width, height), (2, 1));
     let blocked = root.join("file");
     std::fs::write(&blocked, b"occupied")?;
     app.world_mut()
@@ -370,9 +366,9 @@ fn death_with_backlog_uses_a_private_fallback() -> TestResult {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
                 pending.push(entry.path());
-            } else if entry.path().extension().is_some_and(|ext| ext == "bmp") {
+            } else if entry.path().extension().is_some_and(|ext| ext == "png") {
                 assert_eq!(directory.metadata()?.permissions().mode() & 0o077, 0);
-                assert_eq!(&std::fs::read(entry.path())?[..2], b"BM");
+                saved_pixels(&std::fs::read(entry.path())?)?;
                 captures += 1;
             }
         }
@@ -617,7 +613,7 @@ fn capture_destination_matrix_case() -> TestResult {
     assert_eq!(folder.metadata()?.permissions().mode() & 0o777, 0o700);
     for file in files {
         assert_eq!(file.metadata()?.permissions().mode() & 0o777, 0o600);
-        assert_eq!(&std::fs::read(file.path())?[..2], b"BM");
+        saved_pixels(&std::fs::read(file.path())?)?;
     }
     if !explicit && std::env::var_os("HOME").is_some() {
         use crate::screenshots::{CaptureBacklog, CaptureController, Frame, Rect};

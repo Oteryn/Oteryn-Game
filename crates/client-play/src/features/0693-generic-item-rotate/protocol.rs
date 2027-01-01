@@ -32,21 +32,21 @@ impl Outbox {
             return;
         }
         let message = match (result.status, wire::decode_use_result(&result.payload)) {
-            (CommandStatus::DuplicateOutcomeExpired, _) => "Item rotation result expired.",
+            (CommandStatus::DuplicateOutcomeExpired, _) => tr!("Item rotation result expired."),
             (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Ok(UseDisposition::Committed)) => {
-                "Item rotated."
+                tr!("Item rotated.")
             }
-            (_, Ok(UseDisposition::NothingToUse)) => "This item cannot be rotated.",
-            (_, Ok(UseDisposition::StaleState)) => "The item changed. Select it again to rotate it.",
-            (_, Ok(UseDisposition::TooFar)) => "Move closer.",
-            (_, Ok(UseDisposition::Rejected)) => "Item rotation was refused.",
-            (_, Ok(UseDisposition::Exhausted)) => "You are exhausted.",
-            (_, Ok(UseDisposition::Locked)) => "It is locked.",
-            (_, Ok(UseDisposition::NotPossible)) => "Sorry, not possible.",
+            (_, Ok(UseDisposition::NothingToUse)) => tr!("This item cannot be rotated."),
+            (_, Ok(UseDisposition::StaleState)) => tr!("The item changed. Select it again to rotate it."),
+            (_, Ok(UseDisposition::TooFar)) => tr!("Move closer."),
+            (_, Ok(UseDisposition::Rejected)) => tr!("Item rotation was refused."),
+            (_, Ok(UseDisposition::Exhausted)) => tr!("You are exhausted."),
+            (_, Ok(UseDisposition::Locked)) => tr!("It is locked."),
+            (_, Ok(UseDisposition::NotPossible)) => tr!("Sorry, not possible."),
             (CommandStatus::Rejected, Err(_)) if result.payload.is_empty() => {
-                "Item rotation was refused."
+                tr!("Item rotation was refused.")
             }
-            _ => "Invalid item rotation reply.",
+            _ => tr!("Invalid item rotation reply."),
         };
         mailbox.window_notice(NoticeKind::System, message.into());
     }

@@ -143,7 +143,7 @@ pub(super) const MAIN: [Row; 13] = [
         },
     },
 ];
-pub(super) const EFFECTS: [Row; 12] = [
+pub(super) const EFFECTS: [Row; 13] = [
     check!("effects.enabled", "Show Effects", show_effects),
     check!("effects.lights", "Show Lights", show_lights),
     check!("effects.harmony", "Show Harmony Effects", show_harmony),
@@ -197,6 +197,14 @@ pub(super) const EFFECTS: [Row; 12] = [
         graphics.separator
     ),
     number!(
+        "graphics.floor_fade",
+        "Floor Fading (ms)",
+        0,
+        1000,
+        u16,
+        graphics.floor_fade_ms
+    ),
+    number!(
         "graphics.indoor",
         "Indoor Dimming (%)",
         0,
@@ -238,6 +246,9 @@ impl Row {
             }
             "graphics.separator" => {
                 "Darken visible floors below your character to make floor boundaries easier to distinguish. Zero adds no lower-floor dimming. Show Lights on the Effects page must be enabled."
+            }
+            "graphics.floor_fade" => {
+                "How long a roof or an upper floor takes to fade when you walk under it or out again. Zero shows and hides it at once."
             }
             "graphics.frame_limit" => {
                 "Limit how often the client draws while its window is focused. Zero draws as often as the display allows."

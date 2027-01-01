@@ -83,7 +83,11 @@ pub(super) fn words(
         return Ok(());
     }
     let [left, top] = view.tile_to_screen(tile);
-    let at = [left + view.tile_px() as f32 / 2.0, top - 12.0 - progress * 20.0];
+    let at = [
+        left + view.tile_px() as f32 / 2.0,
+        top - 12.0 - progress * 20.0,
+        1.,
+    ];
     // Tibia does not cap spell words; the catalogue wire bounds them.
     label(batch, view, atlas, font, at, text, PresentationColor::Orange)
 }
@@ -94,12 +98,12 @@ pub(super) fn label(
     view: &TileView,
     atlas: &AtlasImage,
     font: Option<&GameFont>,
-    [center, top]: [f32; 2],
+    [center, top, scale]: [f32; 3],
     text: &str,
     color: PresentationColor,
 ) -> Result<(), BatchError> {
     if let Some(font) = font {
-        return game_text(batch, view, atlas, font, text, [center, top], rgb(color));
+        return game_text(batch, view, atlas, font, text, [center, top, scale], rgb(color));
     }
     let text: Vec<_> = text.chars().collect();
     for (index, character) in text.iter().enumerate() {
@@ -113,10 +117,11 @@ pub(super) fn label(
                         view,
                         atlas,
                         [
-                            center - text.len() as f32 * 3.0 + index as f32 * 6.0 + x as f32,
-                            top + y as f32,
+                            center
+                                + ((index * 6 + x) as f32 - text.len() as f32 * 3.0) * scale,
+                            top + y as f32 * scale,
                         ],
-                        [1.0; 2],
+                        [scale; 2],
                         color,
                     )?;
                 }

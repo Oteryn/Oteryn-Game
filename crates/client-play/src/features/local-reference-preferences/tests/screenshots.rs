@@ -161,8 +161,11 @@ fn manual_screenshot_caller_saves_real_pixels_and_selected_scope()
         .take_screenshot(&mut source)?
         .ok_or("missing screenshot")?;
     let bytes = std::fs::read(&path)?;
-    assert_eq!(&bytes[..2], b"BM");
-    assert_eq!(&bytes[54..60], &[0, 0, 255, 0, 255, 0]);
+    assert!(path.extension().is_some_and(|extension| extension == "png"));
+    assert_eq!(
+        crate::play::screenshot::saved_pixels(&bytes)?,
+        (2, 1, vec![255, 0, 0, 0, 255, 0])
+    );
     assert_eq!(source.0, [true]);
     let mut preferences = state.preferences.clone();
     preferences.screenshots.game_only = false;
@@ -232,7 +235,7 @@ fn screenshot_backlog_and_death_trigger_follow_server_vitals()
         state.process_screenshots(now + Duration::from_millis(2500), Some(&link), &mut source)?;
     assert_eq!(saved.len(), 3); // Two bounded pre-event frames and the event frame.
     for path in saved {
-        assert_eq!(&std::fs::read(path)?[..2], b"BM");
+        crate::play::screenshot::saved_pixels(&std::fs::read(path)?)?;
     }
     assert!(
         state

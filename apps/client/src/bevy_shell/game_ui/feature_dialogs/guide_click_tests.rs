@@ -34,8 +34,8 @@ const PAGES: [(&str, [(&str, &str); 2]); 4] = [
     (
         "Support",
         [
-            ("Bug Reporting", "what you expected to happen"),
             ("Support tickets", "about an account or game issue"),
+            ("Bug Reporting", "what you expected to happen"),
         ],
     ),
 ];
@@ -123,11 +123,9 @@ fn every_category_offers_and_opens_its_own_articles() -> TestResult {
             let mut client = opened(size)?;
             for (category, pages) in PAGES {
                 press::<Browse>(&mut client, category)?;
-                page(
-                    &mut client,
-                    &format!("{category}\n\nChoose an article."),
-                    "",
-                )?;
+                // The first article is open at once.
+                let (first, says) = pages[0];
+                page(&mut client, &format!("{category}\n\n{first}\n\n"), says)?;
                 let mut offered = articles(&mut client.app);
                 offered.sort_unstable();
                 let mut titles = pages.map(|(title, _)| title);

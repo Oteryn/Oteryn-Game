@@ -36,8 +36,8 @@ fn deferred_game_capture_crops_the_viewport_at_dispatch() -> TestResult {
         .next()
         .ok_or("deferred capture missing")??
         .path();
-    let bytes = std::fs::read(path)?;
-    assert_eq!(i32::from_le_bytes(bytes[18..22].try_into()?), 1);
+    let (width, _, _) = crate::play::screenshot::saved_pixels(&std::fs::read(path)?)?;
+    assert_eq!(width, 1);
     Ok(())
 }
 

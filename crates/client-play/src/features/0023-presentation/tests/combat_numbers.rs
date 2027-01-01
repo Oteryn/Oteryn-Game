@@ -148,6 +148,28 @@ fn a_split_hit_draws_its_second_amount_one_line_above_in_its_own_colour() -> Tes
 }
 
 #[test]
+fn numbers_have_the_chosen_size() -> TestResult {
+    let now = Instant::now();
+    let mut heights = Vec::new();
+    for percent in [100, 200] {
+        let (_fixture, mut view, base) = number_view()?;
+        let mut preferences = view.preferences().clone();
+        preferences.value_scale = percent;
+        view.set_preferences(preferences)?;
+        view.receive_presentation(&[damage((70, Red), None)], now);
+        view.project_presentation(now)?;
+        let quads = &view.scene().sprites().instances()[base..];
+        let pixel = f32::from(percent) / 100.;
+        assert!(!quads.is_empty());
+        assert!(quads.iter().all(|quad| quad.size == [pixel; 2]));
+        let rows = quads.iter().map(|quad| quad.position[1]);
+        heights.push(rows.clone().fold(f32::MIN, f32::max) - rows.fold(f32::MAX, f32::min));
+    }
+    assert!((heights[1] - heights[0] * 2.).abs() < 0.01, "{heights:?}");
+    Ok(())
+}
+
+#[test]
 fn split_hits_sum_per_component_only_when_both_colours_match() -> TestResult {
     let now = Instant::now();
     for (second, lines) in [

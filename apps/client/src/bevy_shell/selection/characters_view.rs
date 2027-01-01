@@ -115,6 +115,32 @@ fn emblem(commands: &mut Commands, parent: Entity, skin: &Skin, width: f32) {
     ));
 }
 
+/// A checkbox of the options row, with its caption.
+fn toggle(
+    commands: &mut Commands,
+    (skin, sans): (&Skin, &Handle<Font>),
+    (request_id, id): (u64, &str),
+    caption: &str,
+    on: bool,
+) -> Entity {
+    let toggle = commands
+        .spawn((
+            source::checkbox(source::checkbox_row(false)),
+            PickerControl {
+                request_id,
+                id: id.into(),
+            },
+        ))
+        .id();
+    if on {
+        commands.entity(toggle).insert(Checked);
+    }
+    let picture = if on { &skin.checked } else { &skin.unchecked };
+    commands.spawn((source::checkbox_indicator(picture.clone()), ChildOf(toggle)));
+    label(commands, toggle, sans, caption, 11., Role::SelectionMuted);
+    toggle
+}
+
 #[allow(clippy::too_many_arguments)] // The active request, its interaction state and shared art are separate resources.
 pub(super) fn render(
     commands: &mut Commands,
@@ -419,45 +445,36 @@ pub(super) fn render(
             .entity(options)
             .insert((bevy::ui_widgets::ScrollArea, ScrollPosition::default()));
     }
-    let toggle = commands
-        .spawn((
-            source::checkbox(source::checkbox_row(false)),
-            OutfitToggle(request.id),
-            PickerControl {
-                request_id: request.id,
-                id: "selection.show_outfits".into(),
-            },
-            ChildOf(options),
-        ))
-        .observe(toggle_outfits)
-        .id();
-    if state.outfits {
-        commands.entity(toggle).insert(Checked);
-    }
-    let indicator = commands
-        .spawn((
-            source::checkbox_indicator(if state.outfits {
-                skin.checked.clone()
-            } else {
-                skin.unchecked.clone()
-            }),
-            ChildOf(toggle),
-        ))
-        .id();
-    commands.entity(indicator).insert(Pickable::IGNORE);
-    label(
+    let emblems = toggle(
         commands,
-        toggle,
-        sans,
+        (skin, sans),
+        (request.id, "selection.show_outfits"),
         "Pokaż emblematy",
-        11.,
-        Role::SelectionMuted,
+        state.outfits,
     );
+    commands
+        .entity(emblems)
+        .insert(OutfitToggle(request.id))
+        .observe(toggle_outfits);
+    let reconnect = toggle(
+        commands,
+        (skin, sans),
+        (request.id, "selection.auto_reconnect"),
+        "Wracaj do gry po śmierci",
+        state.reconnect,
+    );
+    commands
+        .entity(reconnect)
+        .insert(ReconnectToggle(request.id))
+        .observe(toggle_reconnect);
+    commands.entity(options).add_children(&[emblems, reconnect]);
     if preview {
-        commands.entity(toggle).insert(Node {
-            display: Display::None,
-            ..default()
-        });
+        for toggle in [emblems, reconnect] {
+            commands.entity(toggle).insert(Node {
+                display: Display::None,
+                ..default()
+            });
+        }
     }
     let unavailable = selected.is_none_or(|r| !r.available);
     let marked = state
@@ -535,11 +552,11 @@ pub(super) fn render(
                 choice,
                 Choice::Create | Choice::Account | Choice::Refresh | Choice::Play
             );
-        if refused || fixed && matches!(choice, Choice::Back) {
+        if refused {
             continue;
         }
         // The options row of a short window shows one line, so its way out sits in the footer,
-        // as it does without a way back to the Worlds.
+        // as it does when going back to the Worlds asks the server again.
         let secondary = matches!(choice, Choice::Create | Choice::Account | Choice::Refresh)
             || matches!(choice, Choice::Cancel) && !short && !fixed;
         let way_out = if fixed {

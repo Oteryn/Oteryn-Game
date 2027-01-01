@@ -27,6 +27,7 @@ impl crate::play::PlayLink {
                     && Some(text) != look.as_ref()
                     && !SILENT.iter().any(|silent| text == silent || text == tr(silent))
             })
+            .map(|text| oteryn_client_ui::localization::feedback(&text))
         };
         [
             told(mailbox.containers.feedback.map(str::to_owned)),
@@ -51,9 +52,11 @@ impl crate::play::PlayLink {
         } else if movement.pending {
             tr!("Moving item…")
         } else {
-            movement.feedback.unwrap_or(tr!(
-                "Drag items between inventory, equipment, containers and map"
-            ))
+            oteryn_client_ui::localization::tr(
+                movement
+                    .feedback
+                    .unwrap_or("Drag items between inventory, equipment, containers and map"),
+            )
         }
     }
 }

@@ -91,7 +91,7 @@ impl Outbox {
             Ok(Response::RewardGranted(_)) => {
                 mailbox
                     .world_context
-                    .set_feedback("You found a reward.".into(), std::time::Instant::now());
+                    .set_feedback(tr!("You found a reward.").into(), std::time::Instant::now());
                 #[cfg(bevy_shell)]
                 publish_use_feedback(&mut mailbox);
                 Ok(())

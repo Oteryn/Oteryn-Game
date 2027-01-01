@@ -33,7 +33,7 @@ pub fn install(app: &mut App) {
 
 pub fn setup(mut commands: Commands, skins: Res<Skins>) {
     let death = overlay(&mut commands, 175, DeathOverlay);
-    let panel = notice_panel(&mut commands, &skins, death, "You are dead");
+    let panel = notice_panel(&mut commands, &skins, death, tr!("You are dead"));
     commands.entity(panel).try_insert(death_controls::Panel);
     let text = commands
         .spawn((

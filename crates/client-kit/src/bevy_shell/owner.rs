@@ -268,7 +268,7 @@ impl HostOwner {
         self.retire_play();
         self.change_scope(None);
         self.phase = Phase::Offline;
-        self.status = format!("Offline — {message}");
+        self.status = lfmt!("Offline — {}", message);
         if let Some(entry) = &mut self.entry {
             entry.leave_play();
         }
@@ -377,7 +377,7 @@ impl HostOwner {
             }
             self.cancel();
             self.phase = Phase::Entering;
-            self.status = "Signing in — waiting for native admission.".into();
+            self.status = tr!("Signing in — waiting for native admission.").into();
             self.automation_mark(crate::automation::trace::Milestone::LoginStarted);
         } else {
             self.login
@@ -696,7 +696,9 @@ impl Drop for HostOwner {
     }
 }
 fn offline_message() -> &'static str {
-    "Offline — no admitted character or world. Use Sign in for connection settings and character selection."
+    tr!(
+        "Offline — no admitted character or world. Use Sign in for connection settings and character selection."
+    )
 }
 
 #[cfg(test)]

@@ -161,6 +161,7 @@ pub fn project(
     };
     let offset = ((size - scene_size) * 0.5).floor();
     let scale = window.scale_factor();
+    let zoom = f32::from(play.view.preferences().speech_scale) / 100.;
     // Speech of every floor hangs over the map.
     let visible: Vec<_> = state.texts.iter().collect();
     for (index, text) in visible.iter().enumerate() {
@@ -195,7 +196,7 @@ pub fn project(
             label.0 = composed;
         }
         // The size is the previous frame's layout; the text stays transparent until it exists.
-        let measured = info.size / scale;
+        let measured = info.size / scale * zoom;
         let shown = if measured.x > 0. {
             colour
         } else {
@@ -228,7 +229,8 @@ pub fn project(
             view.tile_px() as f32 / CELL_PX as f32 / scale,
         );
         // The lines stand in the middle of the wrapping width, not of the longest line.
-        let inset = (logic::WRAP_WIDTH_PX - measured.x) / 2.;
+        let inset = (logic::WRAP_WIDTH_PX * zoom - measured.x) / 2.;
+        transform.scale = Vec3::new(zoom, zoom, 1.);
         transform.translation.x = left - inset + (offset.x - size.x / 2.) / scale;
         transform.translation.y = (size.y / 2. - offset.y) / scale - top;
     }

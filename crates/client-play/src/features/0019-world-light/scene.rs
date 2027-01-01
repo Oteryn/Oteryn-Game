@@ -75,14 +75,19 @@ impl Scene {
     }
 }
 
-/// OTClient's default floor fading interval is 500 ms; reversals retain current opacity.
+/// The new opacity of a floor that fades for `fade_ms`; zero shows or hides it at once, as
+/// `canFloorFade` of OTClient. Reversals retain current opacity.
 #[cfg(any(bevy_shell, test, feature = "test-support"))]
-pub fn fade_alpha(alpha: f32, visible: bool, elapsed_seconds: f32) -> f32 {
-    let step = elapsed_seconds / 0.5;
+pub fn fade_alpha(alpha: f32, visible: bool, elapsed_seconds: f32, fade_ms: u16) -> f32 {
+    let end = if visible { 1.0 } else { 0.0 };
+    if fade_ms == 0 {
+        return end;
+    }
+    let step = elapsed_seconds * 1000. / f32::from(fade_ms);
     if visible {
-        (alpha + step).min(1.0)
+        (alpha + step).min(end)
     } else {
-        (alpha - step).max(0.0)
+        (alpha - step).max(end)
     }
 }
 
@@ -90,10 +95,13 @@ pub fn fade_alpha(alpha: f32, visible: bool, elapsed_seconds: f32) -> f32 {
 mod floorfade_tests {
     #[test]
     fn floor_fade_alpha_over_time() {
-        assert_eq!(super::fade_alpha(1.0, false, 0.0), 1.0);
-        assert_eq!(super::fade_alpha(1.0, false, 0.25), 0.5);
-        assert_eq!(super::fade_alpha(1.0, false, 0.5), 0.0);
-        assert_eq!(super::fade_alpha(0.0, true, 0.25), 0.5);
-        assert_eq!(super::fade_alpha(0.5, true, 0.125), 0.75);
+        assert_eq!(super::fade_alpha(1.0, false, 0.0, 500), 1.0);
+        assert_eq!(super::fade_alpha(1.0, false, 0.25, 500), 0.5);
+        assert_eq!(super::fade_alpha(1.0, false, 0.5, 500), 0.0);
+        assert_eq!(super::fade_alpha(0.0, true, 0.25, 500), 0.5);
+        assert_eq!(super::fade_alpha(0.5, true, 0.125, 500), 0.75);
+        assert_eq!(super::fade_alpha(1.0, false, 0.25, 1000), 0.75);
+        assert_eq!(super::fade_alpha(1.0, false, 0.0, 0), 0.0);
+        assert_eq!(super::fade_alpha(0.0, true, 0.0, 0), 1.0);
     }
 }

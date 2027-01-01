@@ -371,7 +371,7 @@ const BASIC: [Row; 22] = [
     interface::ACTION_BARS[23],
     interface::ACTION_BARS[24],
     interface::ACTION_BARS[25],
-    interface::MAIN[14],
+    interface::MAIN[18],
     graphics::MAIN[7],
     graphics::MAIN[0],
     sound::MAIN[2],
@@ -435,5 +435,31 @@ fn an_unknown_choice_of_a_file_shows_what_the_client_uses() -> Result<(), Box<dy
         .find_map(|page| find(*page, "diagnostics.log_level"))
         .ok_or("log level")?;
     assert_eq!(level.value(&file), Value::Choice(1));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn the_basic_page_keeps_its_loot_row_and_each_map_scale_has_a_slider()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert!(find(Page::Basic, "game_window.loot_style").is_some());
+    let mut draft = Preferences::default();
+    for (id, percent) in [
+        ("interface.creature_scale", 50),
+        ("interface.speech_scale", 150),
+        ("interface.value_scale", 200),
+    ] {
+        let row = find(Page::Interface, id).ok_or(id)?;
+        assert_eq!(row.value(&draft), Value::Number(100), "{id}");
+        assert!(row.set(&mut draft, Value::Number(percent)), "{id}");
+    }
+    assert_eq!(
+        [
+            draft.creature_info_scale,
+            draft.speech_scale,
+            draft.value_scale
+        ],
+        [50, 150, 200]
+    );
     Ok(())
 }

@@ -482,5 +482,16 @@
  "Death by a creature: you lose {} experience points, {}% less thanks to blessings and promotion.",
  "Death by a creature: {}% chance to lose your container, {}% for each worn item.",
  "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.",
- "Skill and magic progress is protected in {}%."
+ "Skill and magic progress is protected in {}%.",
+ "Select {}",
+ "Confirm {}",
+ "Tutorial — Step {} of {}",
+ "Tutorial hint {}: follow the tutorial path.",
+ "{} unavailable",
+ "{} refused",
+ "Captured {}; Add / Save to assign",
+ "{}: invalid or conflicting binding; choose another key",
+ "Offline — {}",
+ "Screenshot saved: {}",
+ "Saved {} screenshot(s)"
 ]

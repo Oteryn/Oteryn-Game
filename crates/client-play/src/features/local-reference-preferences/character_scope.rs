@@ -158,6 +158,9 @@ impl ReferencePreferences {
         self.background_fps = shown.background_fps;
         self.ui_scale = shown.ui_scale;
         self.interface_scale = shown.interface_scale;
+        self.creature_info_scale = shown.creature_info_scale;
+        self.speech_scale = shown.speech_scale;
+        self.value_scale = shown.value_scale;
         self.audio = shown.audio;
         self.audio_device.clone_from(&shown.audio_device);
         self.language_code.clone_from(&shown.language_code);

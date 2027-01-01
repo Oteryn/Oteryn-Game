@@ -142,6 +142,7 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
                         state.crosshair = Some(marks::Crosshair {
                             corner: map + Vec2::from_array(corner) + Vec2::from_array(camera),
                             side: scene.view().tile_px() as f32,
+                            style: preferences.crosshair_style,
                         });
                     }
                     if preferences.highlight_mouse_target {

@@ -1,8 +1,13 @@
 //! The tutorial's five cards submit only a current server offer.
+#[path = "starter.rs"]
+pub mod starter;
+
 use super::super::{GameModal, modal::ModalGuard};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::{
+    lfmt,
+    localization::tr,
     tr,
     tutorial_vocation::{VocationPanel, choices},
 };
@@ -111,9 +116,9 @@ fn project(
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 position_type: PositionType::Absolute,
-                top: percent(20.),
+                top: percent(12.),
                 left: percent(20.),
-                width: px(540.),
+                width: px(620.),
                 max_width: percent(70.),
                 padding: UiRect::all(px(12.)),
                 row_gap: px(8.),
@@ -128,7 +133,7 @@ fn project(
     }
     let title = commands
         .spawn(source::text(
-            "Choose your vocation",
+            tr!("Choose your vocation"),
             source::font(skins.font.clone(), false),
         ))
         .id();
@@ -180,7 +185,11 @@ fn project(
             .id();
         let caption = commands
             .spawn(source::button_caption(
-                &format!("{} {title}", if confirming { "Confirm" } else { "Select" }),
+                &if confirming {
+                    lfmt!("Confirm {}", tr(title))
+                } else {
+                    lfmt!("Select {}", tr(title))
+                },
                 skins.font.clone(),
             ))
             .id();
@@ -202,11 +211,12 @@ fn project(
                 ChildOf(about),
             ));
         }
+        starter::spawn(&mut commands, &skins, root, id);
     }
     if let Some(feedback) = panel.feedback {
         let feedback = commands
             .spawn(source::text(
-                feedback,
+                tr(feedback),
                 source::font(skins.font.clone(), false),
             ))
             .id();
@@ -222,7 +232,7 @@ fn project(
             .observe(retry_offer)
             .id();
         let caption = commands
-            .spawn(source::button_caption("Retry", skins.font.clone()))
+            .spawn(source::button_caption(tr!("Retry"), skins.font.clone()))
             .id();
         commands.entity(retry).add_child(caption);
         commands.entity(root).add_child(retry);
@@ -230,7 +240,7 @@ fn project(
     if panel.pending {
         let waiting = commands
             .spawn(source::text(
-                "Waiting for the server",
+                tr!("Waiting for the server"),
                 source::font(skins.font.clone(), false),
             ))
             .id();
@@ -512,6 +522,56 @@ mod tests {
             app.world_mut().query::<&Choice>().iter(app.world()).count(),
             5
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_polish_player_reads_the_offer_in_polish() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_ui::localization::{Language, with_language};
+        let mut owner = HostOwner::new(None)?;
+        let (link, _rx, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            link,
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        // The test language belongs to this thread.
+        app.edit_schedule(Update, |schedule| {
+            schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+        });
+        app.update();
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+            ))
+            .to_vec(),
+        });
+        with_language(Language::Pl, || app.update());
+        let world = app.world_mut();
+        let texts: Vec<_> = world
+            .query::<&Text>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect();
+        for told in [
+            "Wybierz profesję",
+            "Wybierz: Rycerz",
+            "Na start dostajesz:",
+            "Wytrzymały wojownik walczący wręcz",
+        ] {
+            assert!(texts.iter().any(|text| text == told), "{told}: {texts:?}");
+        }
         Ok(())
     }
 

@@ -89,6 +89,7 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "chat_drag_locked": p.chat_drag_locked,
             "confirm_copy_link": p.confirm_copy_link,
             "cursor_crosshair": p.cursor_crosshair,
+            "crosshair_style": p.crosshair_style,
             "expiry_containers": p.expiry_containers,
             "expiry_inventory": p.expiry_inventory,
             "expiry_unused": p.expiry_unused,

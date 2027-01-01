@@ -57,14 +57,14 @@ fn number(
     view: &TileView,
     atlas: &AtlasImage,
     font: Option<&GameFont>,
-    [center, top]: [f32; 2],
+    [center, top, scale]: [f32; 3],
     value: PresentationValue,
 ) -> Result<(), BatchError> {
     let text = value.value.to_string();
     if let Some(font) = font {
-        return game_text(batch, view, atlas, font, &text, [center, top], rgb(value.color));
+        return game_text(batch, view, atlas, font, &text, [center, top, scale], rgb(value.color));
     }
-    let left = center - (text.len() as f32 * 8.0 - 2.0) / 2.0;
+    let left = center - (text.len() as f32 * 8.0 - 2.0) / 2.0 * scale;
     for (i, digit) in text.bytes().enumerate() {
         for (row, bits) in DIGITS[usize::from(digit - b'0')].iter().enumerate() {
             for column in 0..3 {
@@ -73,8 +73,11 @@ fn number(
                         batch,
                         view,
                         atlas,
-                        [left + (i * 8 + column * 2) as f32, top + row as f32 * 2.0],
-                        [2.0, 2.0],
+                        [
+                            left + (i * 8 + column * 2) as f32 * scale,
+                            top + row as f32 * 2.0 * scale,
+                        ],
+                        [2.0 * scale; 2],
                         value.color,
                     )?;
                 }
@@ -92,10 +95,10 @@ fn game_text(
     atlas: &AtlasImage,
     font: &GameFont,
     text: &str,
-    [center, top]: [f32; 2],
+    [center, top, scale]: [f32; 3],
     levels: [u8; 3],
 ) -> Result<(), BatchError> {
-    let advance = |character| font.glyph(character).map_or(6.0, |glyph| f32::from(glyph.advance));
+    let advance = |character| font.glyph(character).map_or(6.0, |glyph| f32::from(glyph.advance)) * scale;
     let mut pen = (center - text.chars().map(advance).sum::<f32>() / 2.0).round();
     for character in text.chars() {
         if let Some(glyph) = font.glyph(character) {
@@ -104,10 +107,10 @@ fn game_text(
                     if let Some(pixel) = glyph.pixel(x, y) {
                         let [r, g, b, _] = Glyph::tint(pixel, levels);
                         let at = [
-                            pen + f32::from(glyph.x_offset) + x as f32,
-                            top + f32::from(glyph.y_offset) + y as f32,
+                            pen + (f32::from(glyph.x_offset) + x as f32) * scale,
+                            top + (f32::from(glyph.y_offset) + y as f32) * scale,
                         ];
-                        pixel_rgb(batch, view, atlas, at, [1.0; 2], [r, g, b])?;
+                        pixel_rgb(batch, view, atlas, at, [scale; 2], [r, g, b])?;
                     }
                 }
             }
@@ -116,8 +119,8 @@ fn game_text(
             for y in 0..7usize {
                 for x in 0..5usize {
                     if builtin[(((y * 32 + 16) / 8) * 32 + (x * 32 + 16) / 6) * 4 + 3] == 255 {
-                        let at = [pen + x as f32, top + 2.0 + y as f32];
-                        pixel_rgb(batch, view, atlas, at, [1.0; 2], levels)?;
+                        let at = [pen + x as f32 * scale, top + (2.0 + y as f32) * scale];
+                        pixel_rgb(batch, view, atlas, at, [scale; 2], levels)?;
                     }
                 }
             }

@@ -103,9 +103,12 @@ pub(super) fn capture(
         )
         .is_ok()
         {
-            format!("Captured {chord}; Add / Save to assign")
+            lfmt!("Captured {}; Add / Save to assign", chord)
         } else {
-            format!("{chord}: invalid or conflicting binding; choose another key")
+            lfmt!(
+                "{}: invalid or conflicting binding; choose another key",
+                chord
+            )
         };
         editor.capturing = false;
         break;

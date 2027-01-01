@@ -100,6 +100,8 @@ pub enum SelectionAction {
     Create,
     AccountServices,
     Refresh,
+    /// Opens the World and Channel chooser again, on the same sign-in.
+    Worlds,
     PreselectedCharacterUnavailable,
     Cancel,
 }

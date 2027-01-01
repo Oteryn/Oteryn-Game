@@ -60,7 +60,7 @@ impl PlayView {
     pub fn creature_health_bars(&self) -> Vec<CreatureHealthBar> {
         let mut bars = Vec::new();
         let view = self.scene.view();
-        let scale = f32::from(self.preferences().interface_scale) / 100.;
+        let scale = f32::from(self.preferences().creature_scale()) / 100.;
         let camera = self.drawn_camera().unwrap_or([0.; 2]);
         let mut push = |tile: TileCoord, health: u8, entity: Option<EntityRef>| {
             if view.contains(tile) {

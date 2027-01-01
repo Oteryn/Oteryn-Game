@@ -221,9 +221,9 @@ pub fn submit(owner: &HostOwner, state: &mut State, key: Key, button: u8, text: 
         },
     );
     state.feedback = if accepted {
-        "Waiting for server…"
+        tr!("Waiting for server…")
     } else {
-        "Select an option and enter a value within the limits."
+        tr!("Select an option and enter a value within the limits.")
     }
     .into();
     accepted

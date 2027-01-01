@@ -410,7 +410,7 @@ fn activate(
             }
             values[2] = item.item_definition_ref.to_string();
             values[3] = item.sub_type.to_string();
-            editor.feedback = "Object selected; Add / Save to assign".into();
+            editor.feedback = tr!("Object selected; Add / Save to assign").into();
         }
         Control::New => {
             editor.capturing = false;
@@ -421,7 +421,7 @@ fn activate(
         }
         Control::Mode(mode) => {
             if !allowed(&owner, &values[2], *mode) {
-                editor.feedback = "Choose an object that can be used this way first".into();
+                editor.feedback = tr!("Choose an object that can be used this way first").into();
                 return;
             }
             editor.mode = *mode;

@@ -93,6 +93,7 @@ pub fn caption(source: &'static str) -> &'static str {
         "Minimum Ambient Brightness (%)" => "Minimalna jasność otoczenia (%)",
         "Indoor Dimming (%)" => "Przyciemnienie wnętrz (%)",
         "Lower-Floor Dimming (%)" => "Przyciemnienie niższych pięter (%)",
+        "Floor Fading (ms)" => "Zanikanie pięter (ms)",
         "Scale Only by Even Multiples" => "Skaluj tylko o parzyste wielokrotności",
         "Monitor (0 = current)" => "Monitor (0 = bieżący)",
         "Rendering Engine (Restart Required)" => "Silnik graficzny (wymaga restartu)",
@@ -129,6 +130,9 @@ pub fn caption(source: &'static str) -> &'static str {
         }
         "Reduce ambient brightness underground or beneath a roof. Zero adds no indoor dimming; higher values darken the surroundings. Show Lights on the Effects page must be enabled." => {
             "Zmniejsza jasność pod ziemią i pod dachem. Wartość 0 wyłącza przyciemnienie. Włącz oświetlenie na stronie Efekty."
+        }
+        "How long a roof or an upper floor takes to fade when you walk under it or out again. Zero shows and hides it at once." => {
+            "Jak długo zanika dach lub wyższe piętro, gdy wchodzisz pod nie albo spod niego wychodzisz. Zero pokazuje je i ukrywa od razu."
         }
         "Darken visible floors below your character to make floor boundaries easier to distinguish. Zero adds no lower-floor dimming. Show Lights on the Effects page must be enabled." => {
             "Przyciemnia piętra poniżej postaci, aby łatwiej odróżnić ich granice. Wartość 0 wyłącza efekt. Włącz oświetlenie na stronie Efekty."
@@ -198,6 +202,9 @@ pub fn caption(source: &'static str) -> &'static str {
         "Show Tooltips" => "Pokaż podpowiedzi",
         "Tooltip Delay (ms)" => "Opóźnienie podpowiedzi (ms)",
         "Interface Scale (%)" => "Skala interfejsu (%)",
+        "Creature Information Scale (%)" => "Skala nazw i pasków stworzeń (%)",
+        "Speech Scale (%)" => "Skala wypowiedzi (%)",
+        "Damage and Healing Scale (%)" => "Skala obrażeń i leczenia (%)",
         "Show Crosshair Cursor" => "Używaj celownika jako kursora",
         "Open Incoming Private Messages in New Tabs" => {
             "Otwieraj wiadomości prywatne w nowych kartach"
@@ -242,6 +249,9 @@ pub fn caption(source: &'static str) -> &'static str {
         "None" => "Brak",
         "Frames" => "Ramki",
         "Corners" => "Narożniki",
+        "Crosshair Picture" => "Wygląd celownika",
+        "Full Frame" => "Pełna ramka",
+        "Animated" => "Animowany",
         "Show Offline Training Messages" => "Pokaż komunikaty o treningu offline",
         "Show Banner" => "Pokaż baner",
         "Auto Reconnect After Death" => "Wracaj do gry automatycznie po śmierci",
