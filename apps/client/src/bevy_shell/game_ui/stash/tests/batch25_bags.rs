@@ -102,7 +102,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
         has_more: false,
         rows: vec![StashRow {
             handle: [21; 16],
-            definition_key: "oteryn:item.weapon.club.mace".into(),
+            definition_key: "oteryn:item.test.club.mace".into(),
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
@@ -113,7 +113,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
     .map_err(fault)?;
     live.reply(id, CommandStatus::Accepted, &reply)?;
     live.client
-        .option_reads(&format!("oteryn:item.weapon.club.mace (r1) × {quantity}"))
+        .option_reads(&format!("oteryn:item.test.club.mace (r1) × {quantity}"))
 }
 
 fn press(live: &mut Live, caption: &str) -> TestResult {
