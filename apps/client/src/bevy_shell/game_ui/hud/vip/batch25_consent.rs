@@ -146,7 +146,7 @@ fn a_rejected_request_leaves_and_an_expired_one_is_named() -> TestResult {
             let expired =
                 vip::encode_result(7, 3, 0, 0, "").map_err(|error| format!("{error:?}"))?;
             live.server.accept(4, &expired)?;
-            reads(&mut live.client, "VIP entry was not found")?;
+            reads(&mut live.client, "This player is not in your list.")?;
             assert!(
                 caption(&mut live.client.app, "Access granted — Carol").is_none(),
                 "a refused answer grants nothing"

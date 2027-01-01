@@ -270,10 +270,7 @@ fn native_refusal_dialogue_reaches_the_transcript()
                 .conversation
                 .transcript;
             let text = transcript_text(app.world(), transcript);
-            assert!(
-                text.contains("Talk refused: Move closer to the NPC"),
-                "{text}"
-            );
+            assert!(text.contains("Too far away."), "{text}");
             Ok::<(), Error>(())
         })?
     })

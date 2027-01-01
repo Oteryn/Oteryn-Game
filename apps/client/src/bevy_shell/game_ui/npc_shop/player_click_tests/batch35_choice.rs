@@ -224,9 +224,7 @@ fn a_refused_greeting_without_a_window_is_told_on_the_screen() -> TestResult {
             client
                 .outbox
                 .bevy_npc_dialogue_result(oteryn_session::NpcIntentDisposition::NotInRange);
-            client.wait("the refusal", |app| {
-                reads(app, "Talk refused: Move closer to the NPC")
-            })?;
+            client.wait("the refusal", |app| reads(app, "Too far away."))?;
             assert!(client.app.world().resource::<State>().widgets.is_none());
         }
         Ok(())

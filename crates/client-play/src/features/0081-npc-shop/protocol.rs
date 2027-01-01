@@ -453,10 +453,7 @@ fn refresh_refused(shop: &mut LiveShop, refusal: NpcIntentDisposition) {
     if !shop.feedback.is_empty() {
         shop.feedback.push('\n');
     }
-    shop.feedback.push_str(&lfmt!(
-        "Quote refresh refused: {}",
-        oteryn_client_ui::npc_dialogue::intent_feedback(refusal)
-    ));
+    shop.feedback.push_str(oteryn_client_ui::npc_dialogue::intent_feedback(refusal));
 }
 
 fn require_shop_options(session: &impl Stepper) -> Result<(), oteryn_session::SessionError> {

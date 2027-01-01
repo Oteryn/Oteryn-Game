@@ -65,7 +65,7 @@ pub(in crate::play) fn composer(
     let sent = talk(mailbox, commands, npc, &text);
     if !sent {
         mailbox.dialogue.pending = waiting;
-        mailbox.chat.feedback = Some(tr!("The NPC could not complete the request").into());
+        mailbox.chat.feedback = Some(tr!("Sorry, not possible.").into());
         return Some(false);
     }
     reopen_window(mailbox, &text);

@@ -553,10 +553,21 @@ fn art_button(
     key: &'static str,
     size: Vec2,
 ) {
+    use crate::bevy_shell::gameplay_dialogs::popup::context_caption;
+    let hint = match button {
+        WidgetButton::Minimise => "",
+        WidgetButton::Blessings => context_caption("Blessings", "Błogosławieństwa"),
+        WidgetButton::Purse => context_caption("Store Inbox", "Skrzynka sklepu"),
+    };
     let slot = super::super::art::fixed(commands, &skins.font, key, size);
     commands
         .entity(slot)
-        .try_insert((button, Button))
+        .try_insert((
+            button,
+            Button,
+            bevy::picking::hover::Hovered::default(),
+            crate::bevy_shell::hints::Hint(hint.into()),
+        ))
         .observe(widget_button);
     commands.entity(parent).add_child(slot);
 }

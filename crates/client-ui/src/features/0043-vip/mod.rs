@@ -62,7 +62,7 @@ mod tests {
             },
         );
         assert!(!panel.pending);
-        assert!(panel_text(&panel).contains("VIP request rate limited. Wait 3 s"));
+        assert!(panel_text(&panel).contains("You are exhausted. Wait 3 s"));
         Ok(())
     }
 
@@ -80,9 +80,18 @@ mod tests {
                 r#"{"reason":"holder_unavailable"}"#,
                 "VIP data is temporarily unavailable. Try again in a moment.",
             ),
-            ("", "VIP service unavailable"),
-            (r#"{"reason":"unknown"}"#, "VIP service unavailable"),
-            ("{", "VIP service unavailable"),
+            (
+                "",
+                "VIP data is temporarily unavailable. Try again in a moment.",
+            ),
+            (
+                r#"{"reason":"unknown"}"#,
+                "VIP data is temporarily unavailable. Try again in a moment.",
+            ),
+            (
+                "{",
+                "VIP data is temporarily unavailable. Try again in a moment.",
+            ),
         ] {
             request(&mut panel, Intent::Query(0)).ok_or("VIP query")?;
             let bytes = vip::encode_result(9, 0, 0, 0, view).map_err(|_| "encode reply")?;
@@ -150,7 +159,7 @@ mod tests {
                 },
             },
         );
-        assert!(panel_text(&panel).contains("VIP list is full"));
+        assert!(panel_text(&panel).contains("You cannot add more buddies."));
         assert_eq!(panel.revision, 3);
     }
 }

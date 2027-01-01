@@ -78,7 +78,7 @@ fn terminal_refusal_survives_the_servers_closed_update() {
         generation: 1,
     };
     for (refusal, expected) in [
-        (NpcIntentDisposition::NotInRange, "Move closer to the NPC"),
+        (NpcIntentDisposition::NotInRange, "Too far away."),
         (
             NpcIntentDisposition::NoConversation,
             "Start a conversation with the NPC first",
@@ -95,7 +95,7 @@ fn terminal_refusal_survives_the_servers_closed_update() {
         assert!(panel.request(npc, "hi").is_some());
         panel.result(refusal);
         panel.apply(Default::default());
-        assert_eq!(panel.text(), format!("\nTalk refused: {expected}"));
+        assert_eq!(panel.text(), format!("\n{expected}"));
         assert!(panel.visible());
         assert!(!panel.open);
         assert!(panel.target.is_none());

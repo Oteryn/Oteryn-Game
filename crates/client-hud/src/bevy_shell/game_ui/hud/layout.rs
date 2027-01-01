@@ -316,6 +316,37 @@ const POSTURE_GAP: f32 = if COMBAT_GAP >= 1. {
 const POSTURE_TOP: f32 = 1.;
 const POSTURE_WIDTH: f32 = 2. * COMBAT_BUTTON + POSTURE_GAP;
 
+/// What a button of the combat column does, shown beside the pointer.
+fn combat_hint(
+    command: Command,
+) -> (
+    bevy::picking::hover::Hovered,
+    crate::bevy_shell::hints::Hint,
+) {
+    use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+    let text = match command {
+        Command::Chase(ChaseMode::Stand) => {
+            caption("Stand while fighting", "Stój w miejscu podczas walki")
+        }
+        Command::Chase(ChaseMode::Chase) => caption("Chase opponent", "Goń przeciwnika"),
+        Command::Fight(FightMode::Offensive) => caption("Full Attack", "Pełny atak"),
+        Command::Fight(FightMode::Balanced) => caption("Balanced", "Równowaga"),
+        Command::Fight(FightMode::Defensive) => caption("Full Defense", "Pełna obrona"),
+        Command::ToggleExpert => caption("Expert Mode", "Tryb eksperta"),
+        Command::Secure(_) => caption("Secure Mode", "Tryb bezpieczny"),
+        Command::Expert(0) => caption("Dove Mode", "Tryb gołębia"),
+        Command::Expert(1) => caption("White Hand Mode", "Tryb białej dłoni"),
+        Command::Expert(2) => caption("Yellow Hand Mode", "Tryb żółtej dłoni"),
+        Command::Expert(_) => caption("Red Fist Mode", "Tryb czerwonej pięści"),
+        Command::Stop => caption("Stop", "Zatrzymaj"),
+        _ => "",
+    };
+    (
+        bevy::picking::hover::Hovered::default(),
+        crate::bevy_shell::hints::Hint(text.into()),
+    )
+}
+
 /// The combat column of the inventory widget, docked at the right of the equipment.
 pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
     commands
@@ -396,6 +427,7 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
     );
     commands.entity(secure).try_insert((
         CombatControl,
+        combat_hint(Command::Secure(true)),
         BorderColor::all(Color::NONE),
         Name::new("Secure mode"),
         InventoryPart::Secure,
@@ -417,7 +449,11 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
     commands
         .entity(stop)
         .try_insert(InventoryPart::Stop)
-        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
+        .try_insert((
+            CombatControl,
+            combat_hint(Command::Stop),
+            BorderColor::all(Color::NONE),
+        ));
     // Keep Stop aligned below the equipment grid even with expert modes collapsed.
     commands
         .entity(stop)
@@ -458,6 +494,7 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
         let slot = super::super::art::fixed(commands, &skins.font, key, Vec2::splat(COMBAT_BUTTON));
         commands.entity(slot).try_insert((
             CombatControl,
+            combat_hint(command),
             HudAction {
                 generation: 0,
                 command,

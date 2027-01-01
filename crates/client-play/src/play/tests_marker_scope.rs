@@ -445,7 +445,7 @@ fn query_handoff_continues(
         assert!(
             link.cooldown_bar_icons()
                 .iter()
-                .any(|icon| icon.group && icon.id == 1 && icon.tooltip.contains("2000"))
+                .any(|icon| icon.group && icon.id == 1 && icon.cooldown_ms == Some(2000))
         );
     }
     if capability == 182 {

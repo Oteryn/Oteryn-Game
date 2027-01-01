@@ -145,6 +145,18 @@ fn no_target_and_no_shield_leave_the_combat_column_alone() -> TestResult {
                     .any(|node| node.display == Display::Grid)
             })?;
             inside(&mut played, 12)?;
+            let controls = buttons(&mut played.client.app);
+            for control in controls {
+                let hint = played
+                    .client
+                    .app
+                    .world()
+                    .get::<crate::bevy_shell::hints::Hint>(control);
+                assert!(
+                    hint.is_some_and(|hint| !hint.0.is_empty()),
+                    "every combat button tells what it does"
+                );
+            }
             let texts = visible_texts(&mut played.client.app);
             assert!(
                 !texts.iter().any(|text| EMPTY.contains(&text.as_str())),

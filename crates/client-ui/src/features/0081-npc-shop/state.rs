@@ -226,7 +226,7 @@ impl LiveShop {
             return None;
         }
         if !self.can_trade(quote, amount) {
-            self.feedback = "No free backpack slot in the current view; enable Ignore capacity to ask the server".into();
+            self.feedback = tr!("You do not have enough capacity.").into();
             return None;
         }
         let index = self.quote_index(quote)?;
@@ -258,32 +258,10 @@ impl LiveShop {
         }
         self.finish_trade();
         self.feedback = match result {
-            NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
-                crate::npc_dialogue::intent_feedback(result).into()
+            NpcIntentDisposition::Stale => {
+                tr!("The shop quote changed. Check the new price before trading").into()
             }
-            NpcIntentDisposition::Stale => format!(
-                "{}\n{}",
-                tr!("NPC shop refused: stale catalogue or price"),
-                tr!("The shop quote changed. Check the new price before trading")
-            ),
-            NpcIntentDisposition::InsufficientCapacity => {
-                tr!("Trade refused: insufficient backpack space or carrying capacity").into()
-            }
-            _ => {
-                let reason = match result {
-                    NpcIntentDisposition::NotInRange => tr!("NPC shop refused: not in range"),
-                    NpcIntentDisposition::NoConversation => {
-                        tr!("NPC shop refused: no open conversation")
-                    }
-                    NpcIntentDisposition::RateLimited => tr!("NPC shop refused: rate limited"),
-                    _ => tr!("NPC shop request rejected"),
-                };
-                let guidance = lfmt!(
-                    "Trade refused: {}",
-                    crate::npc_dialogue::intent_feedback(result)
-                );
-                format!("{reason}\n{guidance}")
-            }
+            _ => crate::npc_dialogue::intent_feedback(result).into(),
         };
     }
     pub fn text(&self) -> String {

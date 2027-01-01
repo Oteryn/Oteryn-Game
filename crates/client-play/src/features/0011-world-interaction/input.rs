@@ -514,7 +514,7 @@ impl PlayView {
         }
         let own = self.own();
         if own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) > TALK_RANGE {
-            link.system_notice(tr!("Move closer to the NPC").into());
+            link.system_notice(tr!("Too far away.").into());
         } else {
             self.greet_click(tile, link);
         }

@@ -114,7 +114,7 @@ fn the_second_token_offer_is_exchanged_only_after_yes_to_its_quote() -> TestResu
             speaks(&mut played, 4, "Here you are.")?;
 
             says(&mut played, "Ask selected NPC", ADDON)?;
-            reads(&mut played.client, "Talk refused: Move closer to the NPC")?;
+            reads(&mut played.client, "Too far away.")?;
             press(&mut played.client, "Yes (current quote)")?;
             for _ in 0..3 {
                 played.client.app.update();

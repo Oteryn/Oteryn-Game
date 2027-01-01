@@ -169,7 +169,7 @@ fn groups_and_the_public_main_character_change_when_the_server_agrees() -> TestR
             // The first change meets the rate limit and changes nothing on the window.
             press(&mut played.client, "Share publicly")?;
             sent(&mut played, Operation::FriendDisclosure, 1, "", &[1, 2, 3])?;
-            reads(&mut played.client, "VIP request rate limited. Wait 3 s")?;
+            reads(&mut played.client, "You are exhausted. Wait 3 s")?;
             reads(&mut played.client, EVERY_GROUP)?;
             press(&mut played.client, "Share publicly")?;
             sent(&mut played, Operation::FriendDisclosure, 1, "", &[1, 2, 3])?;
@@ -189,7 +189,7 @@ fn groups_and_the_public_main_character_change_when_the_server_agrees() -> TestR
             choose(&mut played.client, "friends.group.3")?;
             press(&mut played.client, "Set friend group")?;
             sent(&mut played, Operation::FriendGroup, 4, "", &[3])?;
-            reads(&mut played.client, "VIP entry was not found")?;
+            reads(&mut played.client, "This player is not in your list.")?;
             row_reads(&mut played.client, "Carol", &["Friend\nFriends"])?;
             pick(&mut played.client, "Carol")?;
             choose(&mut played.client, "friends.group.1")?;
@@ -209,7 +209,10 @@ fn a_block_names_the_typed_character_and_takes_its_invitation_away() -> TestResu
             fill(&mut played.client, 0, "Bbo")?;
             press(&mut played.client, "Block invitations")?;
             sent(&mut played, Operation::FriendInvitationBlock, 1, "Bbo", &[])?;
-            reads(&mut played.client, "Unknown character name")?;
+            reads(
+                &mut played.client,
+                "A player with this name does not exist.",
+            )?;
             row_reads(&mut played.client, "Bob", &["Invites you"])?;
 
             fill(&mut played.client, 0, "Bob")?;

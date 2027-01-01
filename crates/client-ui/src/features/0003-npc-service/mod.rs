@@ -18,13 +18,13 @@ pub struct DialoguePanel {
 pub fn intent_feedback(result: NpcIntentDisposition) -> &'static str {
     match result {
         NpcIntentDisposition::Ok => tr!("Completed"),
-        NpcIntentDisposition::NotInRange => tr!("Move closer to the NPC"),
+        NpcIntentDisposition::NotInRange => tr!("Too far away."),
         NpcIntentDisposition::NoConversation => tr!("Start a conversation with the NPC first"),
-        NpcIntentDisposition::RateLimited => tr!("Too many requests. Wait a moment and try again"),
+        NpcIntentDisposition::RateLimited => tr!("You are exhausted."),
         NpcIntentDisposition::Stale => tr!("The NPC interaction changed. Try again"),
-        NpcIntentDisposition::Rejected => tr!("The NPC could not complete the request"),
-        NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds"),
-        NpcIntentDisposition::InsufficientCapacity => tr!("Not enough room or carrying capacity"),
+        NpcIntentDisposition::Rejected => tr!("Sorry, not possible."),
+        NpcIntentDisposition::InsufficientFunds => tr!("You do not have enough money."),
+        NpcIntentDisposition::InsufficientCapacity => tr!("You do not have enough capacity."),
     }
 }
 
@@ -65,7 +65,7 @@ impl DialoguePanel {
         self.pending = false;
         let before = self.before_greeting.take();
         if result != NpcIntentDisposition::Ok {
-            self.feedback = Some(lfmt!("Talk refused: {}", intent_feedback(result)));
+            self.feedback = Some(intent_feedback(result).into());
             if let Some((target, open, lines)) = before {
                 (self.target, self.open, self.lines) = (target, open, lines);
             } else if matches!(

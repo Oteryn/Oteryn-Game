@@ -51,7 +51,10 @@ fn summary(
             text.push('\n');
         }
     }
-    text.push_str(&format!("Count: {}", item.count));
+    if item.count > 1 {
+        text.push_str(&format!("Count: {}", item.count));
+    }
+    text.truncate(text.trim_end().len());
     text
 }
 
@@ -152,7 +155,8 @@ pub fn project(
         if fresh {
             text.0 = next;
         }
-        if !ready {
+        // An unnamed single item has nothing to tell yet.
+        if !ready || text.0.is_empty() {
             continue;
         }
         if let Some(window) = window {

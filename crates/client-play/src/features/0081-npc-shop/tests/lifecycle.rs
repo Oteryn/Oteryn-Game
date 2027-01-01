@@ -523,7 +523,7 @@ async fn npc_shop_refusals_publish_feedback_and_release_the_gate() -> TestResult
     assert!(!is_pending(&link));
     assert_eq!(
         link.npc_shop_panel().feedback,
-        Some("NPC shop request rejected")
+        Some("Sorry, not possible.")
     );
     peer.reply = NpcIntentDisposition::Stale;
     peer.refresh = NpcIntentDisposition::NotInRange;
@@ -531,7 +531,7 @@ async fn npc_shop_refusals_publish_feedback_and_release_the_gate() -> TestResult
     run(&outbox, &mut peer, commands.try_recv()?).await?;
     let panel = link.npc_shop_panel();
     assert!(!is_pending(&link));
-    assert!(panel.live.feedback.contains("Quote refresh refused"));
+    assert!(panel.live.feedback.contains("Too far away."));
     Ok(())
 }
 

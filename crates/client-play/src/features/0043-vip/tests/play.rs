@@ -274,13 +274,13 @@ fn vip_failed_refresh_and_empty_stash_refusal_keep_play_usable()
                         vip::COMMAND_TYPE_VIP_QUERY,
                         CommandStatus::Rejected,
                         &[][..],
-                        Some("VIP request rejected"),
+                        Some("Sorry, not possible."),
                     ),
                     (
                         vip::COMMAND_TYPE_VIP_LIST,
                         CommandStatus::Accepted,
                         timed_refusal.as_slice(),
-                        Some("VIP request rate limited. Wait 3 s"),
+                        Some("You are exhausted. Wait 3 s"),
                     ),
                     (
                         vip::COMMAND_TYPE_VIP_QUERY,
@@ -483,7 +483,7 @@ fn vip_refreshes_only_successful_mutations_and_gates_pending_requests()
     assert!(refresh_after(&add, &response).is_none());
     oteryn_client_ui::vip::apply_result(&mut panel, &response);
     assert!(!panel.pending);
-    assert!(panel_text(&panel).contains("VIP list is full"));
+    assert!(panel_text(&panel).contains("You cannot add more buddies."));
     Ok(())
 }
 
@@ -765,7 +765,7 @@ fn vip_unavailable_detail_reaches_the_panel_and_keeps_the_list()
     for message in [
         None,
         Some("VIP data is temporarily unavailable. Try again in a moment."),
-        Some("VIP service unavailable"),
+        Some("VIP data is temporarily unavailable. Try again in a moment."),
     ] {
         let sent = crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &query);
         runtime.block_on(sent)??;
