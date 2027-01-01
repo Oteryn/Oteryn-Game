@@ -135,7 +135,7 @@ impl PageView<'_, '_, '_> {
                 Item::FrameRate => {
                     self.commands.spawn((
                         GraphicsStatus,
-                        source::text("Bevy", source::font(self.skins.font.clone(), false)),
+                        source::text("", source::font(self.skins.font.clone(), false)),
                         sheet::styled(
                             "graphics.current",
                             Node {

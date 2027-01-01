@@ -127,9 +127,9 @@ impl SpellbookState {
 }
 pub const GROUPS: &[&str] = &[
     "Any recovery category",
-    "Offense",
+    "Attack",
     "Healing",
-    "Utility",
+    "Support",
     "Special",
     "Nature bursts",
     "Crippling",

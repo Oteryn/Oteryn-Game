@@ -27,12 +27,15 @@ pub struct Answer {
 
 fn word(yes: bool) -> &'static str {
     use oteryn_client_ui::localization::{Language, current};
-    match (current() == Language::Pl, yes) {
-        (false, true) => "Yes",
-        (false, false) => "No",
-        (true, true) => "Tak",
-        (true, false) => "Nie",
-    }
+    let (positive, negative) = match current() {
+        Language::En => ("Yes", "No"),
+        Language::De => ("Ja", "Nein"),
+        Language::Es => ("Sí", "No"),
+        Language::Pl => ("Tak", "Nie"),
+        Language::Pt => ("Sim", "Não"),
+        Language::Sv => ("Ja", "Nej"),
+    };
+    if yes { positive } else { negative }
 }
 
 /// Asks over every window. `owner` gets `Answer`; the box closes without one when `owner` is
@@ -162,5 +165,27 @@ pub(super) fn deliver(
         if owners.contains(owner) {
             commands.trigger(Answer { owner, yes });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oteryn_client_ui::localization::{Language, with_language};
+
+    #[test]
+    fn the_two_answers_follow_the_language() {
+        let words = Language::ALL
+            .map(|language| with_language(language, || (super::word(true), super::word(false))));
+        assert_eq!(
+            words,
+            [
+                ("Yes", "No"),
+                ("Ja", "Nein"),
+                ("Sí", "No"),
+                ("Tak", "Nie"),
+                ("Sim", "Não"),
+                ("Ja", "Nej"),
+            ]
+        );
     }
 }

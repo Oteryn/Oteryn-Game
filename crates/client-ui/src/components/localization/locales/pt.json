@@ -5387,5 +5387,10 @@
  "Guild row to remove (from 1)": "Linha da guilda a remover (desde 1)",
  "Allow guild list": "Permitir guildas da lista",
  "Choose view 0-15, key 1-5 and flags 0-1": "Escolha a vista 0-15, chave 1-5 e bandeiras 0-1",
- "Exiva allow list ({}/200)\r\n{}": "Apresentação da lista ({}/200)\r\n{}"
+ "Exiva allow list ({}/200)\r\n{}": "Apresentação da lista ({}/200)\r\n{}",
+ "Open new channel (Ctrl+O)": "Abrir novo canal (Ctrl+O)",
+ "Close this channel (Ctrl+E)": "Fechar este canal (Ctrl+E)",
+ "Enable chat mode": "Ativar o modo de chat",
+ "Disable chat mode, allow to walk using WASD": "Desativar o modo de chat para andar com WASD",
+ "You cannot create a private chat channel with yourself.": "Você não pode criar um canal de chat privado consigo mesmo."
 }

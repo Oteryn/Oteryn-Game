@@ -154,14 +154,11 @@ impl FramePacer {
                 || "—".into(),
                 |(_, duration)| {
                     let ms = duration.as_millis();
-                    let polish = current() == Language::Pl;
-                    let class = match (ms, polish) {
-                        (0..250, false) => "Low lag",
-                        (0..250, true) => "małe opóźnienie",
-                        (250..500, false) => "Medium lag",
-                        (250..500, true) => "średnie opóźnienie",
-                        (_, false) => "High lag",
-                        (_, true) => "duże opóźnienie",
+                    let [low, medium, high] = lag_classes(current());
+                    let class = match ms {
+                        0..250 => low,
+                        250..500 => medium,
+                        _ => high,
                     };
                     format!("{ms} ms ({class})")
                 },
@@ -169,6 +166,21 @@ impl FramePacer {
             parts.push(format!("Ping: {value}"));
         }
         (!parts.is_empty()).then(|| parts.join(" | "))
+    }
+}
+/// Low, medium and high lag, as the indicator names them.
+fn lag_classes(language: Language) -> [&'static str; 3] {
+    match language {
+        Language::En => ["Low lag", "Medium lag", "High lag"],
+        Language::De => [
+            "geringe Verzögerung",
+            "mittlere Verzögerung",
+            "hohe Verzögerung",
+        ],
+        Language::Es => ["retraso bajo", "retraso medio", "retraso alto"],
+        Language::Pl => ["małe opóźnienie", "średnie opóźnienie", "duże opóźnienie"],
+        Language::Pt => ["atraso baixo", "atraso médio", "atraso alto"],
+        Language::Sv => ["låg fördröjning", "medelhög fördröjning", "hög fördröjning"],
     }
 }
 impl crate::play::PlayLink {

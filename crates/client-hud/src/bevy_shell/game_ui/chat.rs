@@ -5,6 +5,7 @@ use super::{
     GameRegions,
 };
 use crate::bevy_shell::gameplay_dialogs::scale::{Module, ModuleScale};
+use crate::bevy_shell::hints::Hint;
 use bevy::{
     input::mouse::MouseWheel,
     input_focus::{FocusCause, InputFocus},
@@ -508,7 +509,7 @@ pub fn project(
     mut captions: Query<&mut Text, Without<Transcript>>,
     mode_buttons: Query<&Children, With<ModeButton>>,
     mut icons: Query<&mut crate::bevy_shell::gameplay_dialogs::art::ArtIcon>,
-    chat_mode_buttons: Query<&Children, With<ChatModeButton>>,
+    mut chat_mode_buttons: Query<(&Children, &mut Hint), With<ChatModeButton>>,
     (guard, locked): (ModalGuard, Query<(), With<InteractionDisabled>>),
     tabs: Query<Entity, With<Tabs>>,
     controls: Query<(Entity, &Control, Has<UnreadTab>, Has<bevy::ui::Checked>)>,
@@ -672,7 +673,13 @@ pub fn project(
             }
         }
     };
-    for children in &chat_mode_buttons {
+    let mode_hint = if panel.console.mode == ComposerMode::Off {
+        oteryn_client_ui::tr!("Enable chat mode")
+    } else {
+        oteryn_client_ui::tr!("Disable chat mode, allow to walk using WASD")
+    };
+    for (children, mut hint) in &mut chat_mode_buttons {
+        Hint::show(&mut hint, mode_hint);
         for child in children {
             if let Ok(mut text) = captions.get_mut(*child)
                 && text.0 != composer_mode

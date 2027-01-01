@@ -221,3 +221,65 @@ fn the_channel_window_has_the_size_and_places_of_the_original() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_chat_buttons_say_what_they_do() -> TestResult {
+    scenario(|| {
+        let mut client = console(SIZES[0])?;
+        client.click("the other tab", |app| tab(app, &conversation()))?;
+        for (wanted, hint) in [
+            (TOOLS[0], "Close this channel (Ctrl+E)"),
+            (TOOLS[2], "Open new channel (Ctrl+O)"),
+        ] {
+            assert_eq!(
+                client.tooltip_of("a chat button", |app| tool(app, wanted))?,
+                hint
+            );
+        }
+        let mode = node::<With<ChatModeButton>>;
+        assert_eq!(
+            client.tooltip_of("the chat mode button", mode)?,
+            "Disable chat mode, allow to walk using WASD"
+        );
+        client.click("the chat mode button", mode)?;
+        client.wait("the other hint", |app| {
+            mode(app)
+                .and_then(|button| app.world().get::<crate::bevy_shell::hints::Hint>(button))
+                .is_some_and(|hint| hint.0 == "Enable chat mode")
+        })
+    })
+}
+
+#[test]
+fn nobody_writes_to_themselves() -> TestResult {
+    scenario(|| {
+        let mut client = console(SIZES[0])?;
+        let link = client.link()?;
+        link.party_own_character("Bart");
+        let tabs = link.chat_panel().console.channels;
+        assert!(!link.chat_open_conversation(" bart "));
+        let panel = link.chat_panel();
+        assert_eq!(panel.console.channels, tabs);
+        assert_eq!(
+            panel.feedback.as_deref(),
+            Some("You cannot create a private chat channel with yourself.")
+        );
+        // A line of the own character offers only the copies.
+        link.party_own_character("Ally");
+        let line = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &EditableText)>()
+                .iter(world)
+                .find_map(|(entity, text)| {
+                    text.value()
+                        .to_string()
+                        .contains("Mind the stairs.")
+                        .then_some(entity)
+                })
+        };
+        client.player_right_click("the own line", line)?;
+        assert_eq!(client.menu_rows(), ["Select All", "Copy Message"]);
+        Ok(())
+    })
+}

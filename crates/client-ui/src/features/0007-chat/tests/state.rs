@@ -807,7 +807,12 @@ mod channels {
         ));
         assert_eq!(close_current(&mut chat, &mut public, &mut private), None);
         assert_eq!(chat.console.channels.len(), 2);
-        assert!(dialog_rows(&entries, &chat.console)[entries.len() - 1].contains("closed"));
+        assert_eq!(
+            dialog_rows(&entries, &chat.console)
+                .last()
+                .map(String::as_str),
+            Some("NPC")
+        );
     }
 
     #[test]
@@ -868,7 +873,8 @@ mod channels {
         let console = Console::default();
         let rows = dialog_rows(&entries, &console);
         assert_eq!(rows.len(), entries.len());
-        assert!(rows[0].starts_with("World") && rows.iter().any(|row| row.contains("Ana")));
+        assert_eq!(rows[0], "World");
+        assert!(rows.contains(&"Ana's channel".to_owned()), "{rows:?}");
         let mut dialog = ChannelDialog::default();
         dialog.show();
         assert!(dialog.open && dialog.selected == 0);

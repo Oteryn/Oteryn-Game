@@ -437,7 +437,12 @@ pub(super) fn message_menu(
         return;
     };
     let console = play.link.chat_panel().console;
-    let name = message.row.target();
+    // The own name offers nothing but the copies.
+    let own = play.link.party_panel().own_character_name;
+    let name = message
+        .row
+        .target()
+        .filter(|name| !name.eq_ignore_ascii_case(&own));
     let mut actions = Vec::new();
     // Offered only when the report form can open (`rule_violation_open`).
     let report = play.link.player_report_panel();

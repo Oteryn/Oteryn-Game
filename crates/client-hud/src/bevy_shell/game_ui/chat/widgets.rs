@@ -139,6 +139,14 @@ pub fn setup(
         Vec2::splat(TOOL_SIZE),
         console_clicks::bind("closeChannelButton", Action::Close),
     );
+    for (button, hint) in [
+        (channels, oteryn_client_ui::tr!("Open new channel (Ctrl+O)")),
+        (close, oteryn_client_ui::tr!("Close this channel (Ctrl+E)")),
+    ] {
+        commands
+            .entity(button)
+            .try_insert(crate::bevy_shell::hints::Hint(hint.into()));
+    }
     let server_messages = link_button(&mut commands, &skins, ChatLink::ServerMessages);
     let ignore_list = link_button(&mut commands, &skins, ChatLink::IgnoreList);
     let exiva = link_button(&mut commands, &skins, ChatLink::Exiva);
@@ -314,7 +322,9 @@ pub fn setup(
         Vec2::new(CHAT_MODE_WIDTH, INPUT_HEIGHT),
         console_clicks::bind("toggleChat", Action::ComposerMode),
     );
-    commands.entity(chat_mode).try_insert(ChatModeButton);
+    commands
+        .entity(chat_mode)
+        .try_insert((ChatModeButton, crate::bevy_shell::hints::Hint::default()));
     // The client's answer to a line it could not send lies over the end of the log, above
     // the input: it is no message, so it is not in the log.
     let feedback = commands

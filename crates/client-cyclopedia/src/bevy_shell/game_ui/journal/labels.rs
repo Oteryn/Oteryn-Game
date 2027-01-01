@@ -85,9 +85,9 @@ pub fn caption(label: &str) -> &str {
             "Katalog zaklęć jest niedostępny w tej sesji."
         }
         "Check search and maximum level." => "Sprawdź wyszukiwaną frazę i maksymalny poziom.",
-        "Offense" => "Atak",
+        "Attack" => "Atak",
         "Healing" => "Leczenie",
-        "Utility" => "Użytkowe",
+        "Support" => "Wsparcie",
         "Special" => "Specjalne",
         "Nature bursts" => "Wybuchy natury",
         "Crippling" => "Osłabienie",

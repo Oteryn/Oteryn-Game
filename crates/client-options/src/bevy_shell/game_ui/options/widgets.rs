@@ -481,12 +481,12 @@ pub(super) fn graphics_status(
     for mut label in &mut labels {
         if sample.0 >= 0.5 {
             label.0 = format!(
-                "Bevy / {:?}   ·   {:.1} FPS",
+                "{:?}   ·   {:.1} FPS",
                 info.backend,
                 f64::from(sample.1) / sample.0
             );
         } else if label.0.is_empty() {
-            label.0 = format!("Bevy / {:?}", info.backend);
+            label.0 = format!("{:?}", info.backend);
         }
     }
     if sample.0 >= 0.5 {

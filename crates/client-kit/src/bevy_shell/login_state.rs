@@ -98,6 +98,8 @@ impl LoginState {
 pub struct Bulletin {
     pub browser: Option<crate::bulletin::Browser>,
     pub visible: bool,
+    /// The document that last opened the window.
+    shown: String,
     pub calendar: bool,
     pub body: String,
     pub news_day: Option<u64>,
@@ -108,8 +110,12 @@ impl Bulletin {
         let mut browser = crate::bulletin::Browser::default();
         browser.replace(document)?;
         self.browser = Some(browser);
-        self.calendar = false;
-        self.visible = true;
+        // The same news open by themselves once; the News button shows them again.
+        if self.shown != document {
+            document.clone_into(&mut self.shown);
+            self.calendar = false;
+            self.visible = true;
+        }
         self.refresh();
         Ok(())
     }

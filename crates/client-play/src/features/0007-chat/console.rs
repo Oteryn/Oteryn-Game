@@ -148,7 +148,14 @@ impl PlayLink {
     }
     /// Open a private-message tab for a player name.
     pub fn chat_open_conversation(&self, name: &str) -> bool {
-        oteryn_client_ui::chat::open_conversation(&mut lock(&self.mailbox).chat, name)
+        let mut mailbox = lock(&self.mailbox);
+        let own = &mailbox.party.own_character_name;
+        if !own.is_empty() && own.eq_ignore_ascii_case(name.trim()) {
+            mailbox.chat.feedback =
+                Some(tr!("You cannot create a private chat channel with yourself.").into());
+            return false;
+        }
+        oteryn_client_ui::chat::open_conversation(&mut mailbox.chat, name)
     }
     pub(in crate::play) fn chat_close_room(&self, room: oteryn_session::ChatRoom) {
         self.chat_channel_command(|mailbox| {
