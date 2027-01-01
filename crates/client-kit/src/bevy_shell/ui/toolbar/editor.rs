@@ -120,6 +120,9 @@ pub fn install(app: &mut App) {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     else {
+        // Without a developer sheet next to a live sidebar, the checked-in one is the live one.
+        let path = crate::bevy_shell::ui::live_file::checked_in("toolbar/widget_defaults.json");
+        super::widget_styles::install(app, path);
         return;
     };
     adjust::install(app);

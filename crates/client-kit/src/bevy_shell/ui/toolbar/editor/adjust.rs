@@ -1,4 +1,4 @@
-use super::super::widget_styles::{Current, Sheet, parse};
+use super::super::widget_styles::{Current, MAX_RULES, Sheet, over_defaults, parse};
 use super::{Editor, Skins, save, source};
 use bevy::{picking::events::PointerDrag, prelude::*, ui_widgets::Activate};
 use std::{fs, io::Write, path::Path};
@@ -156,11 +156,13 @@ fn refresh(
 
 fn persist(path: &Path, original: &Sheet, current: &Sheet) -> std::io::Result<()> {
     let raw = serde_json::to_string(current)?;
-    if raw.len() > 65536 || parse(&raw).as_ref() != Some(current) {
+    if parse(&raw).as_ref() != Some(current) {
         return Err(std::io::Error::other("invalid sheet"));
     }
     match fs::read_to_string(path) {
-        Ok(old) if parse(&old).as_ref() == Some(original) => save(path, &old, &raw),
+        Ok(old) if parse(&old).map(over_defaults).as_ref() == Some(original) => {
+            save(path, &old, &raw)
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             let mut file = fs::OpenOptions::new()
                 .create_new(true)
@@ -192,8 +194,8 @@ fn begin(edit: &mut Edit, current: &Current) -> Option<String> {
     if edit.preview.as_ref().is_some_and(|s| s != &current.0) {
         return None;
     }
-    if current.0.len() >= 512 && !current.0.contains_key(&name) {
-        edit.note = "Limit 512 styl\u{f3}w";
+    if current.0.len() >= MAX_RULES && !current.0.contains_key(&name) {
+        edit.note = "Za du\u{17c}o styl\u{f3}w";
         return None;
     }
     edit.original.get_or_insert_with(|| current.0.clone());
