@@ -17,7 +17,7 @@ pub struct DialoguePanel {
 /// Player-facing feedback shared by the conversation and live shop windows.
 pub fn intent_feedback(result: NpcIntentDisposition) -> &'static str {
     match result {
-        NpcIntentDisposition::Ok => tr!("Completed"),
+        NpcIntentDisposition::Ok => "",
         NpcIntentDisposition::NotInRange => tr!("Too far away."),
         NpcIntentDisposition::NoConversation => tr!("Start a conversation with the NPC first"),
         NpcIntentDisposition::RateLimited => tr!("You are exhausted."),

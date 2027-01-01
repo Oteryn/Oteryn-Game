@@ -222,7 +222,7 @@ impl LiveShop {
             return None;
         }
         if !self.valid_amount(quote, amount) {
-            self.feedback = tr!("Amount exceeds this offer's server limit").into();
+            self.feedback = tr!("Sorry, not possible.").into();
             return None;
         }
         if !self.can_trade(quote, amount) {
@@ -244,7 +244,7 @@ impl LiveShop {
         self.pending = true;
         self.purchase = (self.attribution_selected && quote.side == NpcTradeSide::Buy)
             .then(|| Purchase::new(quote.npc, self.units_text(quote, amount)));
-        self.feedback = tr!("Trade pending").into();
+        self.feedback.clear();
         Some(intent)
     }
     pub fn finish_trade(&mut self) {
@@ -270,7 +270,7 @@ impl LiveShop {
         } else if self.window.open.is_none() {
             tr!("No open shop. Talk to an NPC and ask for trade.")
         } else {
-            tr!("Live NPC buy/sell quotes")
+            ""
         };
         let gold = if !self.resources_selected {
             tr!("Gold balance: unavailable (capability not selected)").into()

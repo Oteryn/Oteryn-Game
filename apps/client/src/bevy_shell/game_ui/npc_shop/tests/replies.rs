@@ -144,7 +144,8 @@ fn run() -> Result {
         .ok_or("shop widgets")?
         .status;
     let labels = [
-        "Completed",
+        // A done trade needs no words of the client.
+        "",
         "Too far away.",
         "Start a conversation with the NPC first",
         "You are exhausted.",

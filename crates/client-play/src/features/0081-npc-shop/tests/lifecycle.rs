@@ -292,10 +292,12 @@ async fn an_unsent_trade_stops_saying_pending() -> TestResult {
     let mut peer = ShopPeer::default();
     let (link, mut commands, outbox) = setup(&peer);
     Entry::Trade.submit(&link);
-    assert_eq!(link.npc_shop_panel().live.feedback, "Trade pending");
+    assert!(is_pending(&link));
+    assert_eq!(link.npc_shop_panel().live.feedback, "");
     outbox.push(vec![catalogue(8)]);
     run(&outbox, &mut peer, commands.try_recv()?).await?;
     assert!(peer.calls.is_empty());
+    assert!(!is_pending(&link));
     assert_eq!(
         link.npc_shop_panel().live.feedback,
         "The shop quote changed. Check the new price before trading"
@@ -521,10 +523,7 @@ async fn npc_shop_refusals_publish_feedback_and_release_the_gate() -> TestResult
         action.await?;
     }
     assert!(!is_pending(&link));
-    assert_eq!(
-        link.npc_shop_panel().feedback,
-        Some("Sorry, not possible.")
-    );
+    assert_eq!(link.npc_shop_panel().feedback, Some("Sorry, not possible."));
     peer.reply = NpcIntentDisposition::Stale;
     peer.refresh = NpcIntentDisposition::NotInRange;
     Entry::Look.submit(&link);
