@@ -109,3 +109,94 @@ fn the_effect_speaks_polish() -> TestResult {
     );
     Ok(())
 }
+
+/// The button that clears the slot, and whether it is usable.
+fn clear_button(app: &mut App) -> Option<(Entity, bool)> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Control, Has<bevy::ui::InteractionDisabled>)>()
+        .iter(world)
+        .find_map(|(entity, control, stopped)| {
+            matches!(control.kind, Kind::Clear).then_some((entity, !stopped))
+        })
+}
+
+fn shown(app: &mut App, wanted: &str) -> Option<Color> {
+    let world = app.world_mut();
+    world
+        .query::<(&Text, &TextColor)>()
+        .iter(world)
+        .find_map(|(text, color)| (text.0 == wanted).then_some(color.0))
+}
+
+#[test]
+fn the_shrine_counts_the_bank_and_clears_only_what_the_player_can_pay() -> TestResult {
+    use oteryn_client_runtime::npc_shop::resources;
+    let (owner, mut commands, outbox) = host()?;
+    outbox.bevy_market_resources_selected();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.imbue_item(NonZeroU64::MIN);
+    link.open_imbue();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    for (bank, usable) in [(20, false), (1_200, true)] {
+        publish(&outbox, &panel());
+        app.update();
+        let mut asked = false;
+        while let Ok(command) = commands.try_recv() {
+            asked |= matches!(
+                command,
+                crate::combat_input::PlayCommand::Feature(command)
+                    if command.kind == resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+            );
+        }
+        assert!(asked, "the gold is counted");
+        outbox.market_funds_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: resources::encode_reply(&resources::ResourceBalances {
+                carried_gold: 34,
+                bank_gold: bank,
+                ..default()
+            }),
+        });
+        app.update();
+        let total = crate::bevy_shell::game_ui::shared::thousands(34 + bank);
+        assert!(shown(&mut app, &total).is_some(), "{total}");
+        let (button, active) = clear_button(&mut app).ok_or("the clear button")?;
+        assert_eq!(active, usable);
+        let price = shown(&mut app, "100").ok_or("the price")?;
+        assert_eq!(price != Color::srgb_u8(0xc0, 0x40, 0x40), usable);
+        let hint = app
+            .world()
+            .get::<crate::bevy_shell::game_ui::parts::HoverText>(button)
+            .ok_or("the hint")?;
+        assert!(hint.0.starts_with("Your needs have changed?"), "{}", hint.0);
+        // The window opens again after the player went to the bank.
+        let play = app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?;
+        let panel = play.link.imbue_panel();
+        play.link
+            .imbue_dispatch_bound(&panel, ImbueViewAction::Close);
+        app.update();
+        let play = app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?;
+        play.link.imbue_item(NonZeroU64::MIN);
+        play.link.open_imbue();
+    }
+    Ok(())
+}

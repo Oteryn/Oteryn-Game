@@ -16,6 +16,16 @@ impl PlayLink {
     pub fn market_refresh_funds(&self) -> bool {
         self.count_funds(true)
     }
+    /// The carried and the banked gold that the server counted last.
+    #[cfg(bevy_shell)]
+    pub fn counted_gold(&self) -> Option<u64> {
+        let (carried, bank) = lock(&self.mailbox).market.funds?;
+        Some(carried.saturating_add(bank))
+    }
+    #[cfg(bevy_shell)]
+    pub fn gold_being_counted(&self) -> bool {
+        lock(&self.mailbox).market.funds_pending
+    }
     #[cfg(bevy_shell)]
     fn count_funds(&self, automatic: bool) -> bool {
         use oteryn_client_runtime::npc_shop::resources;
