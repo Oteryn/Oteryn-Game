@@ -1,6 +1,7 @@
 //! The two lists of the window: a heading, rows of columns and the scroll bar.
 use super::*;
 use crate::bevy_shell::game_ui::parts;
+use crate::bevy_shell::ui::sheet;
 
 /// A column's heading and width; the last column takes the rest.
 pub(super) type Column = (fn() -> &'static str, f32);
@@ -18,7 +19,6 @@ pub(super) const APPLICANTS: [Column; 4] = [
     (|| tr!("Vocation"), 75.),
     (|| tr!("Status"), 0.),
 ];
-const HEADING: Color = Color::srgb_u8(54, 54, 54);
 const EDGE: Color = Color::srgb_u8(117, 117, 117);
 /// Even, odd and selected rows, as in the other lists.
 const ROWS: [Color; 2] = [Color::srgb_u8(72, 72, 72), Color::srgb_u8(65, 65, 65)];
@@ -34,16 +34,18 @@ fn cell(commands: &mut Commands, parent: Entity, columns: &[Column], index: usiz
     let width = columns.get(index).map_or(0., |column| column.1);
     commands
         .spawn((
-            Node {
-                width: if last { auto() } else { px(width) },
-                flex_grow: if last { 1. } else { 0. },
-                flex_basis: if last { px(0.) } else { auto() },
-                flex_shrink: 0.,
-                min_width: px(0.),
-                padding: UiRect::horizontal(px(2.)),
-                border: UiRect::left(px(if index == 0 { 0. } else { 1. })),
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.cell",
+                Node {
+                    width: if last { auto() } else { px(width) },
+                    flex_grow: if last { 1. } else { 0. },
+                    flex_basis: if last { px(0.) } else { auto() },
+                    flex_shrink: 0.,
+                    min_width: px(0.),
+                    border: UiRect::left(px(if index == 0 { 0. } else { 1. })),
+                    ..default()
+                },
+            ),
             BorderColor::all(Color::NONE),
             Pickable::IGNORE,
             ChildOf(parent),
@@ -57,13 +59,15 @@ pub(super) fn row(commands: &mut Commands, skins: &Skins, list: Entity, columns:
             bevy::ui_widgets::Button,
             bevy::picking::hover::Hovered::default(),
             TabIndex(0),
-            Node {
-                width: percent(100.),
-                min_height: px(16.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.table.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::NONE),
             ChildOf(list),
         ))
@@ -111,15 +115,16 @@ pub(super) fn result_list(
 ) -> (Entity, Entity) {
     let frame = commands
         .spawn((
-            Name::new(name),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                border: px(1.).all(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
+            sheet::styled(
+                name,
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    ..default()
+                },
+            ),
+            sheet::background(name),
             BorderColor {
                 top: Color::srgb_u8(20, 20, 20),
                 left: Color::srgb_u8(20, 20, 20),
@@ -144,13 +149,15 @@ pub(super) fn result_list(
         .id();
     let heading = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(16.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BackgroundColor(HEADING),
+            sheet::styled(
+                "team_finder.table.heading",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background("team_finder.table.heading"),
             ChildOf(table),
         ))
         .id();

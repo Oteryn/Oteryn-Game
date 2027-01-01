@@ -1,5 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::parts::{self, LocalPicture, Symbol};
+use crate::bevy_shell::ui::sheet;
 
 pub(super) fn input(
     commands: &mut Commands,
@@ -22,13 +23,14 @@ pub(super) fn input(
             TextCursorStyle::default(),
             TabIndex(0),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(width),
-                height: px(20.),
-                padding: UiRect::all(px(3.)),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.input",
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(input);
@@ -85,14 +87,14 @@ pub(super) fn right_caption(
 pub(super) fn tab_bar(commands: &mut Commands, page: Entity, name: &'static str) -> Entity {
     commands
         .spawn((
-            Name::new(name),
-            Node {
-                height: px(36.),
-                padding: px(1.).all(),
-                flex_shrink: 0.,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            sheet::styled(
+                name,
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            sheet::background(name),
             ChildOf(page),
         ))
         .id()
@@ -143,32 +145,35 @@ pub(super) fn active_tab(
     icon: TabIcon,
     value: fn() -> &'static str,
 ) {
+    let id = match icon {
+        TabIcon::Join => "team_finder.join.tab",
+        TabIcon::Manage => "team_finder.manage.tab",
+    };
     let tab = commands
         .spawn((
             source::frame(skins.buttons.down.clone(), [1.; 4]),
-            Node {
-                min_width: px(150.),
-                height: px(34.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            Name::new(match icon {
-                TabIcon::Join => "team_finder.join.tab",
-                TabIcon::Manage => "team_finder.manage.tab",
-            }),
+            sheet::styled(
+                id,
+                Node {
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(bar),
         ))
         .id();
     parts::exact(commands, skins, tab, icon.picture());
     let rest = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                padding: UiRect::horizontal(px(5.)),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.tab.caption",
+                Node {
+                    flex_grow: 1.,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             ChildOf(tab),
         ))
         .id();
@@ -185,16 +190,14 @@ pub(super) fn pane(
     let pane = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                min_height: px(0.),
-                padding: UiRect {
-                    top: px(22.),
-                    ..px(7.).all()
+            sheet::styled(
+                "team_finder.pane",
+                Node {
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -220,20 +223,16 @@ pub(super) fn pane(
 /// The groove over the foot of the window: 5 pixels above it, 10 below.
 pub(super) fn groove(commands: &mut Commands, parent: Entity) {
     commands.spawn((
-        Node {
-            width: percent(100.),
-            height: px(2.),
-            margin: UiRect {
-                top: px(5.),
-                bottom: px(10.),
+        sheet::styled(
+            "team_finder.separator",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
                 ..default()
             },
-            border: UiRect::bottom(px(1.)),
-            flex_shrink: 0.,
-            ..default()
-        },
-        BackgroundColor(Color::srgb_u8(32, 32, 32)),
-        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        ),
+        sheet::background("team_finder.separator"),
+        sheet::border_color("team_finder.separator"),
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(parent),
     ));
@@ -241,13 +240,14 @@ pub(super) fn groove(commands: &mut Commands, parent: Entity) {
 
 pub(super) fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let child = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            flex_wrap: FlexWrap::Wrap,
-            row_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "team_finder.row",
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(child);
     child
@@ -269,10 +269,7 @@ pub(super) fn check(commands: &mut Commands, skins: &Skins, parent: Entity) -> (
             bevy::ui_widgets::Button,
             bevy::picking::hover::Hovered::default(),
             TabIndex(0),
-            Node {
-                min_width: px(80.),
-                ..source::checkbox_row(false)
-            },
+            sheet::styled("team_finder.check", source::checkbox_row(false)),
             ChildOf(parent),
         ))
         .observe(activate)
@@ -295,16 +292,16 @@ pub(super) fn check(commands: &mut Commands, skins: &Skins, parent: Entity) -> (
 /// A button at least this wide; a longer translation widens it.
 pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity, width: f32) -> Button {
     let mut entity = commands.spawn(source::button(skins.buttons.clone(), 128.));
-    entity.try_insert(Node {
-        min_width: px(width),
-        min_height: px(20.),
-        padding: UiRect::horizontal(px(4.)),
-        border: px(1.).all(),
-        flex_shrink: 0.,
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..default()
-    });
+    entity.try_insert(sheet::layout(
+        "team_finder.button",
+        Node {
+            min_width: px(width),
+            flex_shrink: 0.,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    ));
     let child = entity.observe(activate).id();
     commands.entity(parent).add_child(child);
     let text = commands
