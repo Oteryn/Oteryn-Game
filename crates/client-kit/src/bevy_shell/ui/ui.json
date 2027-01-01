@@ -1462,6 +1462,97 @@
       {"slot": "equipment", "flow": "column", "width": "100%", "fixed": true},
       {"name": "sidebar.toolbar", "slot": "toolbar", "flow": "column", "width": "100%", "fixed": true}
     ]
+  },
+  "skills": {
+    "name": "skills.content", "flow": "column", "width": "100%", "fixed": true,
+    "children": [
+      {"name": "Skills base", "slot": "header", "flow": "column", "width": "100%", "children": [
+        {"name": "skills.head", "slot": "level", "flow": "column", "width": "100%", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Level", "pl": "Poziom"},
+            {"kind": "label", "name": "skills.value", "slot": "level.value", "max_width": "65%", "fixed": true}
+          ]},
+          {"kind": "place", "slot": "level.bar"}
+        ]},
+        {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+          {"kind": "label", "name": "skills.label", "text": "Experience", "pl": "Doświadczenie"},
+          {"kind": "label", "name": "skills.value", "slot": "experience.value", "max_width": "65%", "fixed": true}
+        ]},
+        {"name": "skills.resource", "slot": "xp_rate", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "XP Gain Rate", "pl": "Tempo PD"},
+            {"kind": "label", "name": "skills.value", "slot": "xp_rate.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "xp_boost", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "XP Boost", "pl": "Premia PD"},
+            {"kind": "label", "name": "skills.value", "slot": "xp_boost.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "hit_points", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Hit Points", "pl": "Punkty uderzeń"},
+            {"kind": "label", "name": "skills.value", "slot": "hit_points.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "mana", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Mana", "pl": "Mana"},
+            {"kind": "label", "name": "skills.value", "slot": "mana.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "soul", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Soul Points", "pl": "Punkty duszy"},
+            {"kind": "label", "name": "skills.value", "slot": "soul.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "capacity", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Capacity", "pl": "Udźwig"},
+            {"kind": "label", "name": "skills.value", "slot": "capacity.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "speed", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Speed", "pl": "Prędkość"},
+            {"kind": "label", "name": "skills.value", "slot": "speed.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "food", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Food", "pl": "Jedzenie"},
+            {"kind": "label", "name": "skills.value", "slot": "food.value", "max_width": "65%", "fixed": true}
+          ]}
+        ]},
+        {"name": "skills.resource", "slot": "stamina", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Stamina", "pl": "Wytrzymałość"},
+            {"kind": "label", "name": "skills.value", "slot": "stamina.value", "max_width": "65%", "fixed": true}
+          ]},
+          {"kind": "place", "slot": "stamina.bar"}
+        ]},
+        {"name": "skills.resource", "slot": "offline_training", "flow": "column", "children": [
+          {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+            {"kind": "label", "name": "skills.label", "text": "Offline Training", "pl": "Trening offline"},
+            {"kind": "label", "name": "skills.value", "slot": "offline_training.value", "max_width": "65%", "fixed": true}
+          ]},
+          {"kind": "place", "slot": "offline_training.bar"}
+        ]}
+      ]},
+      {"kind": "place", "slot": "skills"}
+    ]
+  },
+  "skills_row": {
+    "name": "skills.slot", "flow": "column", "width": "100%",
+    "children": [
+      {"name": "skills.row", "width": "100%", "height": 15, "justify": "space_between", "align": "center", "clip": true, "children": [
+        {"kind": "label", "name": "skills.label", "slot": "label"},
+        {"kind": "label", "name": "skills.value", "slot": "value", "max_width": "65%", "fixed": true}
+      ]},
+      {"kind": "place", "slot": "bar"}
+    ]
   }
 },
 

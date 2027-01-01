@@ -66,7 +66,7 @@ One checked-in file, `crates/client-kit/src/bevy_shell/ui/ui.json`, holds the co
 3. Start the client (or the preview), open the window, edit `ui.json` in that folder and save. F10 and `live_nodes.py list` show node names. A part without a rule takes one as soon as its name has an entry; a part without a name needs one in Rust.
 4. To make the edits the default, copy the changed lines or the whole file back to the path above and commit it. Until then only your client shows them.
 
-After an update of the client, your file still holds the values of the older build, and every one of them wins over a new default. Compare it with the repository and keep only your own lines: a section, rule, field, window or icon that is missing has the compiled value. Or delete the file to get the new one at the next start. A section `windows` without a window of the new build is refused as a whole, with the reason in the log.
+After an update of the client, your file still holds the values of the older build, and every one of them wins over a new default. Compare it with the repository and keep only your own lines: a section, rule, field, window or icon that is missing has the compiled value. Or delete the file to get the new one at the next start. A section `windows` with a mistake, such as a window without a slot of the new build, is refused as a whole, with the reason in the log.
 
 Without `OTERYN_UI_DIR` the client follows the checked-in file of the checkout that built it, or of the one that `OTERYN_ASSET_DIR` names. With `OTERYN_LIVE_SIDEBAR` the look comes from `widget-styles.json` next to that sidebar, and the F10 editor saves there. When `OTERYN_UI_DIR` is set too, both use the section `look` of `ui.json` instead; a save changes only the edited rules and keeps every other byte.
 
@@ -135,15 +135,18 @@ The section `windows` of `ui.json` holds the parts of a window, their order and 
 | --- | --- | --- | --- |
 | `manage_shortcuts` (Manage Buttons) | `show`, `hide`, `up`, `down`, `reset`, `close` | `available`, `displayed` | at once, also in the open window, which keeps its scroll positions |
 | `satellite_map` | `close`, `zoom_in`, `zoom_out`, `floor_up`, `floor_down` | `title`, `map` | at once, also in the open window |
+| `skills` | none | the rows by name with their `.value` and `.bar`; `skills` holds the trained skills | at once |
+| `skills_row` (one trained skill) | none | `label`, `value`, `bar` | at once |
 | `side_panel` (upper part of the right side bar) | none | `minimap`, `vitals`, `equipment`, `toolbar` | after a restart, without a build |
 
 A part is an object. Every field is optional:
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `box` (the default), `scroll`, `label`, `button` or `picture` |
+| `kind` | `box` (the default), `scroll`, `label`, `button`, `picture` or `place` |
 | `name` | the node name; the look sheet takes the rule of this name |
-| `slot` | a place that Rust fills |
+| `slot` | the key by which Rust finds the part, to fill or change it. A `place` has a slot and nothing else: it is no node, Rust hangs its own nodes there |
+| `small` | `true` gives a label the small letters |
 | `action` | what a button does; every button needs one |
 | `text`, `pl` | a text of the language catalogue; `pl` is the Polish text and allows a text that is not in the catalogue. A button has either a text or parts |
 | `art` | the art key of a picture, which also needs `width` and `height` in pixels |
@@ -156,7 +159,7 @@ A part is an object. Every field is optional:
 
 Each action needs at least one button and each slot stands in the window once. You can move, regroup and restyle them and add labels, pictures and boxes. An unknown action, slot, art key, text or field, or a missing slot or action, makes the file invalid: a test fails, and a `live-ui` client keeps the last valid windows and logs the reason. So a file cannot give a button a behaviour that Rust did not offer.
 
-To move another window here, add a `Plan` in `window_tree.rs`, its tree in the file, and a function that maps the action names in the code of that window. The title bars of docked widgets, lists with game data and all windows that are not in the table still have their structure in Rust.
+To move another window here, add a `Plan` in `window_tree/plans.rs`, its tree in the file, and a function that maps the action names in the code of that window. A repeated row is a plan of its own, and the code builds its tree once for each row. Nodes that only the code can build go to a `place` with `Built::put`, without nodes when they are not shown now. `window_tree::fill` builds the parts in a node that exists already; then only the `children` of the tree count. A widget that is built once at the start rebuilds itself in `PreUpdate` when `window_tree::edits` changes. Add the window to `window_tree/tests/windows.rs`. The title bars of docked widgets, lists with game data and all windows that are not in the table still have their structure in Rust.
 
 ## Read and change nodes of the running client
 

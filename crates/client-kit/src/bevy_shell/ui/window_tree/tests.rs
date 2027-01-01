@@ -1,5 +1,6 @@
 use super::*;
 use bevy::ui_widgets::Button;
+mod windows;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const PLAN: Plan = Plan {
@@ -53,6 +54,38 @@ fn compiled(plan: &Plan) -> Result<Item, Box<dyn std::error::Error>> {
 #[test]
 fn the_checked_in_file_is_valid() {
     assert_eq!(read(Section::Windows.compiled()).err(), None);
+    assert_eq!(COMPILED.len(), plans::ALL.len(), "no window is missing");
+}
+
+#[test]
+fn a_window_that_the_file_leaves_out_is_the_compiled_one() -> TestResult {
+    let mut file: BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(Section::Windows.compiled())?;
+    file.remove(SATELLITE_MAP.id);
+    let trees = read(&serde_json::to_string(&file)?)?;
+    assert_eq!(trees.get(SATELLITE_MAP.id), COMPILED.get(SATELLITE_MAP.id));
+    assert_eq!(read("{}")?.len(), plans::ALL.len());
+    Ok(())
+}
+
+#[test]
+fn nodes_of_the_code_take_the_place_that_the_file_gives_them() -> TestResult {
+    let tree: Item = serde_json::from_str(
+        r#"{"children": [{"slot": "a"}, {"kind": "place", "slot": "b"}, {"slot": "c"}]}"#,
+    )?;
+    let mut world = World::new();
+    let parent = world.spawn_empty().id();
+    // One of the nodes stands under the same parent already.
+    let nodes = [world.spawn(ChildOf(parent)).id(), world.spawn_empty().id()];
+    let (first, last) = {
+        let mut commands = world.commands();
+        let built = fill(&mut commands, &skins(), &tree, parent);
+        built.put(&mut commands, "b", &nodes);
+        (built.slot("a").entity, built.slot("c").entity)
+    };
+    world.flush();
+    assert_eq!(children(&world, parent), [first, nodes[0], nodes[1], last]);
+    Ok(())
 }
 
 #[test]
@@ -94,6 +127,14 @@ fn a_tree_with_a_mistake_is_refused() -> TestResult {
         (
             "a size that is no size",
             format!(r#"{list}, {close}, {{"width": "wide"}}"#),
+        ),
+        (
+            "a place with a size",
+            format!(r#"{close}, {{"kind": "place", "slot": "list", "width": 9}}"#),
+        ),
+        (
+            "small letters on a box",
+            format!(r#"{list}, {close}, {{"small": true}}"#),
         ),
         (
             "an action on a box",
