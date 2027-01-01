@@ -158,7 +158,8 @@ pub fn browse(
     match controls.get(event.entity) {
         Ok(Browse::Category(category)) => {
             state.category = *category;
-            state.article = None;
+            // A category opens on its first article.
+            state.article = ARTICLES.iter().position(|article| article.0 == *category);
         }
         Ok(Browse::Article(index)) if ARTICLES[*index].0 == state.category => {
             state.article = Some(*index)
@@ -378,10 +379,13 @@ mod tests {
                     "Walka",
                     "Przewodnik — przeczytano tematów: 1 / 4\n\nWalka\n\nWybierz stworzenie",
                 ),
-                ("Funkcje klienta", "Funkcje klienta\n\nWybierz artykuł."),
                 (
-                    "Edytor stroju",
+                    "Funkcje klienta",
                     "Funkcje klienta\n\nEdytor stroju\n\nWybierz Strój",
+                ),
+                (
+                    "Lista walki",
+                    "Funkcje klienta\n\nLista walki\n\nLista walki pokazuje",
                 ),
             ] {
                 let button = app
