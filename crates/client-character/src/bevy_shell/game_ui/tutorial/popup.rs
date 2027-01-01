@@ -164,18 +164,18 @@ impl Popup {
         ));
         if let Title::None = self.title {
             // The first window of a new character waits for its button.
-            window.insert(GlobalZIndex(150));
+            window.try_insert(GlobalZIndex(150));
         } else {
             // The player may have to fight on beside a hint.
-            window.insert((WindowLayer("tutorial"), GlobalZIndex(110)));
+            window.try_insert((WindowLayer("tutorial"), GlobalZIndex(110)));
         }
         if let Title::Caption = self.title {
-            window.insert((
+            window.try_insert((
                 dialog_frame(skins.frame.clone()),
                 sheet::named("tutorial.popup.captioned"),
             ));
         } else {
-            window.insert((
+            window.try_insert((
                 OtuiDialog,
                 source::frame(skins.frame.clone(), [4.; 4]),
                 sheet::named("tutorial.popup"),

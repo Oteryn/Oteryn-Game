@@ -204,7 +204,7 @@
  "Spell {spell}: Click a tile; Escape cancels", "Spells: {} | Page {}/{}\r\nCast indices can be assigned in the spell action bar.\r\n", "Staff tools\n{summary}\n{feedback}",
  "Stamina: {}:{:02} (hours:minutes)", "Store - {:?}", "Store XP boost +{}%",
  "Store — Purchase history\r\n{}", "Supply Analyser\r\nSupplies used: {}\r\nSupply cost: {} (priced entries)\r\nSupply cost/h: {}\r\nUnpriced supply units: {unpriced} | Unlisted units: {}\r\n{}\r\n", "Survey response saved to {}. You can share or delete this file yourself.",
- "Talisman {} ({}): level {}, bonus {}, next cost {}", "Talisman {}: level {}, bonus {}, next cost {}\n", 
+ "Talisman {} ({}): level {}, bonus {}, next cost {}", "Talisman {}: level {}, bonus {}, next cost {}\n",
  "Task Board — week {}\nPoints: {}  Bounty points: {}  Soulseals: {}\n", "Team Finder\r\n{}", "The server refused the transfer: {}",
  "Time (server Unix ms)     Result     Description | {filter} | {note}", "Timed items\r\n{}\r\n{}", "Total: {total}",
  "Town {}, box {}, page {}, {} items", "Tracked quests ({}/10)", "Tracker: {:?}",

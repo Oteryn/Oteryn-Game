@@ -252,8 +252,9 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
     let sent = client.wait(&format!("the read of {tab:?}"), |_| {
         while let Ok(command) = outbox.poll_cyclopedia_command(&mut commands) {
             if let PlayCommand::Feature(command) = command
-                && command.capability == capability
+                && (command.capability, command.kind) == (capability, kind)
             {
+                // The tab before may still ask again; its command has another kind.
                 found = Some(command);
                 return true;
             }

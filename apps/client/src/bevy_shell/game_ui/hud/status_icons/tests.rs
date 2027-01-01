@@ -804,14 +804,13 @@ fn the_own_skull_stands_among_the_states_with_its_words() -> TestResult {
         }
         app.update();
         let world = app.world_mut();
-        let mut hints: Vec<_> = world
-            .query::<(&Name, &Hint)>()
+        // The strip of the side panel; the one over the map lets an old icon shrink away.
+        let hints: Vec<_> = world
+            .query_filtered::<(&Name, &Hint), Without<Pickable>>()
             .iter(world)
             .filter(|(name, _)| name.as_str().starts_with("Skull "))
             .map(|(_, hint)| hint.0.clone())
             .collect();
-        // The side panel and the bar over the map both have a strip.
-        hints.dedup();
         assert_eq!(hints, told.into_iter().collect::<Vec<_>>());
     }
     Ok(())
