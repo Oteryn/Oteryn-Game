@@ -13,6 +13,7 @@
  "VIP presence is visible": "Status VIP widoczny",
  "VIP presence is hidden": "Status VIP ukryty",
  "Choose the goods to sell.": "Wybierz towar do sprzedania.",
+ "Multiaction {slots}\nChoose up to three spells, objects or texts, or drag buttons of the bar here, then press Multiaction to save. The first action off cooldown will execute.": "Multiakcja {slots}\nWybierz do trzech czarów, przedmiotów lub tekstów albo przeciągnij tu przyciski z paska, a potem zapisz przyciskiem Multiaction. Wykona się pierwsza gotowa akcja.",
  "Streak": "Seria",
  "Event": "Zdarzenie",
  "Refresh to load account/World history.": "Odśwież, aby wczytać historię konta na tym świecie.",

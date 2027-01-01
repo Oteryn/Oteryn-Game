@@ -16,6 +16,7 @@ pub mod assign;
 pub mod capture;
 pub mod catalog;
 pub mod kinds;
+pub mod multi_slots;
 mod objects;
 mod picker;
 use assign::{REFUSED, SAVED, add_to_multi, apply, toggle_multi};
@@ -37,6 +38,10 @@ pub struct EditorState {
     pub pending: Option<Pending>,
     /// The multiaction being composed: spells and objects collect here until it is saved.
     pub multi: Option<Vec<BarAction>>,
+    /// The buttons dropped into the multiaction, which become empty once it is saved.
+    taken: Vec<usize>,
+    /// The place of the multiaction that the player drags.
+    held: Option<usize>,
     /// The spell picked in the spell window.
     pub spell: Option<catalog::Picked>,
     /// The radio choice of the object or passive window.
@@ -53,6 +58,10 @@ pub struct EditorState {
 impl EditorState {
     pub fn active(&self) -> bool {
         self.selected.is_some()
+    }
+    /// Whether the window that collects a multiaction is open.
+    pub(super) fn composing(&self) -> bool {
+        self.active() && self.kind == EditorKind::Multi && self.multi.is_some()
     }
     pub fn open(&mut self, slot: usize, generation: u64) {
         *self = Self {
@@ -101,17 +110,7 @@ impl EditorState {
     /// "Assign Multi-Action", with the actions the slot already has; a single one becomes the first.
     pub(super) fn open_multi(&mut self, slot: usize, generation: u64, saved: Option<&BarAction>) {
         self.open(slot, generation);
-        let actions = match saved {
-            Some(BarAction::Multi { actions }) => actions.clone(),
-            Some(
-                action @ (BarAction::Spell { .. }
-                | BarAction::ParameterSpell { .. }
-                | BarAction::Text { .. }
-                | BarAction::Use { .. }
-                | BarAction::Equip { .. }),
-            ) => vec![action.clone()],
-            _ => Vec::new(),
-        };
+        let actions = multi_slots::parts(saved);
         self.message = assign::multi_message(&actions);
         self.multi = Some(actions);
     }
@@ -189,7 +188,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
                 display: Display::None,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
+            BackgroundColor(multi_slots::SCRIM),
         ))
         .id();
     let panel = commands
@@ -201,6 +200,8 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             },
             bevy::ui_widgets::ScrollArea,
             kinds::Panel,
+            // The window goes aside when it lies over the buttons the player wants to drag.
+            crate::bevy_shell::window_drag::DraggableDialog,
             Node {
                 width: px(kinds::width(EditorKind::Multi)),
                 max_width: percent(98.),
@@ -236,6 +237,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         .try_insert(TextLayout::default())
         .id();
     commands.entity(overview).add_child(description);
+    multi_slots::spawn(&mut commands, overview, &skins);
     // Field order is their index: search, object, text, chord, subtype, tier.
     const FIELD_ROWS: [(&str, &[EditorKind]); 6] = [
         ("Type to search", &[EditorKind::Multi, EditorKind::Spell]),
@@ -503,10 +505,12 @@ fn activate(
         Edit::Multi => {
             state.pending = None;
             let saved = owner.settings.preferences.bar_actions.0.get(&slot);
+            let moved = state.multi.clone().unwrap_or_default();
             let message = toggle_multi(&play.link, slot, saved, &mut state.multi);
             state.message = message;
             // The window closes once the actions are saved, as OTClient's does.
             if state.multi.is_none() {
+                multi_slots::clear_sources(&owner, &state.taken, &moved);
                 state.close();
                 focus.clear();
             }
@@ -826,6 +830,8 @@ pub fn install(app: &mut App) {
             objects::project,
             picker::project,
             kinds::project,
+            multi_slots::open_bars,
+            multi_slots::project,
         )
             .chain()
             .after(project),

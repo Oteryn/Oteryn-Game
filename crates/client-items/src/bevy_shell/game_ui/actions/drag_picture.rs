@@ -17,13 +17,16 @@ pub fn start(
     slots: Query<(&ActionControl, &Generation)>,
     owner: NonSend<HostOwner>,
     editor: Res<editor::EditorState>,
+    windows: Query<Entity, With<editor::EditorRoot>>,
     mut drag: ResMut<SlotDrag>,
 ) {
-    if event.button != PointerButton::Primary
-        || !guard.allows(event.entity)
-        || owner.modal_active()
-        || editor.active()
-    {
+    // The multi-action window takes buttons of the bar; every other window keeps them still.
+    let allowed = if editor.active() {
+        editor.composing() && windows.iter().any(|window| guard.allows(window))
+    } else {
+        guard.allows(event.entity)
+    };
+    if event.button != PointerButton::Primary || !allowed || owner.modal_active() {
         return;
     }
     let Ok((ActionControl::Slot(slot), generation)) = slots.get(event.entity) else {

@@ -13,6 +13,7 @@
  "VIP presence is visible": "VIP-status synlig",
  "VIP presence is hidden": "VIP-status dold",
  "Choose the goods to sell.": "Välj varan du vill sälja.",
+ "Multiaction {slots}\nChoose up to three spells, objects or texts, or drag buttons of the bar here, then press Multiaction to save. The first action off cooldown will execute.": "Flerhandling {slots}\nVälj upp till tre trollformler, föremål eller texter, eller dra hit knappar från fältet, och spara med Multiaction. Den första redo handlingen utförs.",
  "Streak": "Svit",
  "Event": "Händelse",
  "Refresh to load account/World history.": "Uppdatera för att läsa in kontots historik i den här världen.",

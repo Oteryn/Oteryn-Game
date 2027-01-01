@@ -13,6 +13,7 @@
  "VIP presence is visible": "VIP presence is visible",
  "VIP presence is hidden": "VIP presence is hidden",
  "Choose the goods to sell.": "Choose the goods to sell.",
+ "Multiaction {slots}\nChoose up to three spells, objects or texts, or drag buttons of the bar here, then press Multiaction to save. The first action off cooldown will execute.": "Multiaction {slots}\nChoose up to three spells, objects or texts, or drag buttons of the bar here, then press Multiaction to save. The first action off cooldown will execute.",
  "Streak": "Streak",
  "Event": "Event",
  "Refresh to load account/World history.": "Refresh to load account/World history.",

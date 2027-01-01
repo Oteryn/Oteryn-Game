@@ -2,6 +2,7 @@
  "Total profit: {} gp ({} gp each)\r\n",
  "You have {} percent to go",
  "You have {} percent",
+ "Multiaction {slots}\nChoose up to three spells, objects or texts, or drag buttons of the bar here, then press Multiaction to save. The first action off cooldown will execute.",
  "Day {}, jokers spent: {}, this character",
  "Day {}, jokers spent: {}, another account character",
  "Your gold: {} in the main backpack and {} in the bank",

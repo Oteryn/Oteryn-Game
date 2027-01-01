@@ -14,18 +14,18 @@ pub(super) fn multi_message(actions: &[BarAction]) -> String {
                 "{numeral}: {}",
                 actions
                     .get(index)
-                    .map_or_else(|| "Empty".into(), action_label)
+                    .map_or_else(|| tr!("Empty").into(), action_label)
             )
         })
         .collect::<Vec<_>>()
         .join("   ");
-    format!(
-        "Multiaction {slots}\nChoose up to three spells, objects or texts, then press Multiaction to save. \
-         The first action off cooldown will execute."
+    lfmt!(
+        "Multiaction {slots}\nChoose up to three spells, objects or texts, or drag buttons of the bar here, then press Multiaction to save. The first action off cooldown will execute.",
+        slots = slots
     )
 }
 
-fn action_label(action: &BarAction) -> String {
+pub(super) fn action_label(action: &BarAction) -> String {
     match action {
         BarAction::ToggleContainer { definition } => format!("Toggle container #{definition}"),
         BarAction::Special { action } => action.label().into(),
