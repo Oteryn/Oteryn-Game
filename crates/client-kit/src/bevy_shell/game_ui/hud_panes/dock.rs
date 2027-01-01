@@ -23,6 +23,7 @@ impl Widget {
             Self::Vip => "module.vip",
             Self::AnalyticsSelector => "module.analytics_selector",
             Self::Container(view) => super::containers::window_id(view),
+            Self::BattleExtra(list) => super::battle_lists::window_id(list),
         }
     }
     fn from_window_id(id: &str) -> Option<Self> {
@@ -100,12 +101,12 @@ impl PartialEq for SidebarWidgets {
 
 impl SidebarWidgets {
     /// Whether the player left every fixed module in its default place, with or without the second
-    /// right sidebar. The first place of a container window is not a choice of the player.
+    /// right sidebar. The first place of a container or an added battle list is not a choice of the player.
     fn pristine(&self, extra: bool) -> bool {
         let fixed = |entries: &[Entry]| {
             entries
                 .iter()
-                .filter(|entry| !matches!(entry.widget, Widget::Container(_)))
+                .filter(|entry| !entry.widget.comes_and_goes())
                 .copied()
                 .collect::<Vec<_>>()
         };

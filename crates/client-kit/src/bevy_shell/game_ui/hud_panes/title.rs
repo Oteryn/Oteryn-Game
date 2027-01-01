@@ -19,7 +19,8 @@ pub enum SkillsHeader {
 /// The buttons that only this widget has.
 pub(super) fn content_buttons(commands: &mut Commands, skins: &Skins, widget: Widget, bar: Entity) {
     match widget {
-        Widget::BattleList => {
+        Widget::BattleList | Widget::BattleExtra(_) => {
+            let list = OfList(widget.battle().unwrap_or_default());
             for (marker, key, text, label) in [
                 (BattleHeader::Menu, "battle-sort", "=", "Battle list menu"),
                 (
@@ -29,7 +30,7 @@ pub(super) fn content_buttons(commands: &mut Commands, skins: &Skins, widget: Wi
                     "Toggle battle filters",
                 ),
             ] {
-                button(commands, skins, bar, marker, [key, text, label]);
+                button(commands, skins, bar, (marker, list), [key, text, label]);
             }
         }
         Widget::Skills => {
@@ -53,7 +54,7 @@ fn button(
     commands: &mut Commands,
     skins: &Skins,
     bar: Entity,
-    marker: impl Component,
+    marker: impl Bundle,
     [key, text, label]: [&'static str; 3],
 ) {
     let slot = art::styled(commands, &skins.font, key, text, "widget.title.button");

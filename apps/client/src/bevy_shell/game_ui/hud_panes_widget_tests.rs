@@ -106,7 +106,7 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
 
     let titles: Vec<&str> = Widget::ALL
         .iter()
-        .filter(|widget| !matches!(widget, Widget::Container(_)))
+        .filter(|widget| !matches!(widget, Widget::Container(_) | Widget::BattleExtra(_)))
         .map(|widget| widget.title())
         .collect();
     assert_eq!(
@@ -314,7 +314,7 @@ fn widgets_reorder_before_another_widget_or_at_the_end_of_a_dock() {
     let order: Vec<_> = state
         .entries
         .iter()
-        .filter(|entry| !matches!(entry.widget, Widget::Container(_)))
+        .filter(|entry| !matches!(entry.widget, Widget::Container(_) | Widget::BattleExtra(_)))
         .map(|entry| (entry.widget, entry.dock))
         .collect();
     assert_eq!(
@@ -554,12 +554,15 @@ fn sidebar_scrollbars_address_their_own_widget_body() -> TestResult {
     let mut found = Vec::new();
     for (bar, children, handle) in tracks.iter(app.world()) {
         let world = app.world();
-        let body = if handle.0 == Widget::BattleList {
+        let body = if let Some(list) = handle.0.battle() {
+            let page = world.get::<BattlePage>(bar.target).ok_or("battle page")?;
+            assert_eq!(page.list, list);
+            if list == 0 {
+                let rows = world.resource::<super::super::GameRegions>().battle;
+                assert_eq!(page.rows, rows);
+            }
             assert_eq!(
-                world
-                    .get::<ChildOf>(world.resource::<super::super::GameRegions>().battle)
-                    .ok_or("battle list")?
-                    .parent(),
+                world.get::<ChildOf>(page.rows).ok_or("battle list")?.parent(),
                 bar.target
             );
             world
@@ -606,7 +609,7 @@ fn battle_filter_host_is_outside_the_creature_scroll_area() -> TestResult {
     let fixture = tempfile::tempdir()?;
     let mut app = playing_app(fixture.path().join("pinned.json"))?;
     let battle = app.world().resource::<super::super::GameRegions>().battle;
-    let host = entity_with::<BattleFilterHost>(&mut app, |_| true)?;
+    let host = entity_with::<BattleFilterHost>(&mut app, |host| host.0 == 0)?;
     let world = app.world();
     let rows = world.get::<ChildOf>(battle).ok_or("row parent")?.parent();
     assert!(world.get::<bevy::ui_widgets::ScrollArea>(rows).is_some());

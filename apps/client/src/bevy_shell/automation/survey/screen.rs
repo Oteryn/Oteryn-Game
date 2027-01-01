@@ -41,9 +41,11 @@ impl Screen<'_, '_> {
 
     /// Battle list rows come and go with the actors around, so they do not count.
     fn battle_row(&self, entity: Entity) -> bool {
-        self.parents
-            .iter_ancestors(entity)
-            .any(|parent| self.widgets.get(parent) == Ok(&Widget::BattleList))
+        self.parents.iter_ancestors(entity).any(|parent| {
+            self.widgets
+                .get(parent)
+                .is_ok_and(|widget| widget.battle().is_some())
+        })
     }
 
     /// What the texts on the screen say that were not there in `base`, up to `READ` characters.

@@ -130,9 +130,10 @@ pub(super) fn holder(commands: &mut Commands, parent: Entity, view: u8, part: Pa
     node
 }
 
-/// Gives a container window its first place: the right sidebar while it has room, else the
+/// Gives a container or an added battle list its first place: the right sidebar while it has room, else the
 /// first other shown sidebar with room (`findContentPanelAvailable`).
 pub fn place(
+    owner: NonSend<HostOwner>,
     panes: Res<ContainerPanes>,
     sidebar: Option<Res<super::super::Sidebar>>,
     nodes: Query<(&ComputedNode, &Children)>,
@@ -140,19 +141,24 @@ pub fn place(
     mut state: ResMut<SidebarWidgets>,
 ) {
     let Some(sidebar) = sidebar else { return };
-    let fresh: Vec<u8> = panes
+    let lists = if owner.play.is_some() {
+        owner.settings.preferences.battle_lists.len()
+    } else {
+        0
+    };
+    let fresh: Vec<Widget> = panes
         .views
         .keys()
-        .copied()
-        .filter(|view| {
-            state
-                .entry(Widget::Container(*view))
-                .is_some_and(|entry| !entry.placed)
-        })
+        .map(|view| Widget::Container(*view))
+        .chain((1..lists).filter_map(Widget::of_battle_list))
+        .filter(|widget| state.entry(*widget).is_some_and(|entry| !entry.placed))
         .collect();
     let mut taken = [0.; 3];
-    for view in fresh {
-        let wanted = panes.height(view, None) + HEADER + BORDER;
+    for widget in fresh {
+        let wanted = match widget {
+            Widget::Container(view) => panes.height(view, None) + HEADER + BORDER,
+            _ => super::super::otui::BATTLE_H,
+        };
         let room = |pane: Entity| {
             let Ok((node, children)) = nodes.get(pane) else {
                 return 0.;
@@ -177,7 +183,7 @@ pub fn place(
             .unwrap_or(0);
         taken[index] += wanted;
         let dock = docks[index].0;
-        state.place(Widget::Container(view), dock, None);
+        state.place(widget, dock, None);
     }
 }
 

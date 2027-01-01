@@ -25,6 +25,7 @@ use bevy::{
 use containers::{ContainerPanes, ContainerPart, Part};
 use oteryn_client_ui_bevy as source;
 
+pub mod battle_lists;
 pub mod containers;
 pub mod context_menu;
 pub mod dock;
@@ -36,13 +37,11 @@ mod title;
 pub mod tracker;
 pub mod widget;
 
+pub use battle_lists::{BattleFilterHost, BattlePage, BattleTitle, OfList};
 pub use title::{BattleHeader, SkillsHeader};
 
 /// SidebarWidget.qml geometry.
 pub const HEADER: f32 = 15.;
-
-#[derive(Component)]
-pub struct BattleFilterHost;
 pub const BORDER: f32 = 4.;
 pub const MINIMISED: f32 = 19.;
 pub const MIN_CONTENT: f32 = 38.;
@@ -70,6 +69,8 @@ pub enum Widget {
     AnalyticsSelector,
     /// The window of one open container, by its number.
     Container(u8),
+    /// The window of one battle list that the player added, by its number.
+    BattleExtra(u8),
 }
 /// The column a widget is docked in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -95,7 +96,8 @@ pub struct Entry {
     pub height: Option<f32>,
     /// Floating in its own window instead of its dock.
     pub floating: bool,
-    /// A container window got its first place already and is only moved by the player.
+    /// A container or an added battle list got its first place already and is only moved by the
+    /// player.
     pub placed: bool,
     /// A locked window cannot be dragged.
     pub locked: bool,
@@ -158,7 +160,7 @@ impl SidebarWidgets {
         let prev_dock = self.entries[index].dock;
         self.entries[index].dock = dock;
         self.entries[index].floating = false;
-        self.entries[index].placed = matches!(widget, Widget::Container(_));
+        self.entries[index].placed = widget.comes_and_goes();
         let at = self.reorder(index, dock, before);
         if index != at || dock != prev_dock {
             self.placements.push((widget, dock, before));
@@ -307,10 +309,14 @@ pub fn install(app: &mut App) {
                 scroll::repeat,
                 scroll::shade,
                 (
-                    containers::place,
+                    (battle_lists::closed, containers::place).chain(),
                     project,
                     float::project,
-                    (containers::locks, containers::minimise_icons),
+                    (
+                        containers::locks,
+                        containers::minimise_icons,
+                        battle_lists::titles,
+                    ),
                     room::fit,
                 )
                     .chain(),
@@ -380,7 +386,7 @@ pub fn frame(
         _ => None,
     };
     let badge = match widget {
-        Widget::BattleList => "widget-battle",
+        Widget::BattleList | Widget::BattleExtra(_) => "widget-battle",
         Widget::Containers | Widget::Container(_) => "widget-container",
         Widget::Skills => "widget-skills",
         Widget::Vip => "control-vip",
@@ -395,7 +401,7 @@ pub fn frame(
         commands.entity(bar).add_child(icon);
     }
     let font = source::font(skins.font.clone(), false);
-    let title_name = if widget == Widget::BattleList {
+    let title_name = if widget.battle().is_some() {
         "widget.title.battle"
     } else {
         "widget.title"
@@ -418,6 +424,9 @@ pub fn frame(
         .entity(title)
         .try_insert((Pickable::IGNORE, sheet::text_color(title_name)));
     commands.entity(bar).add_child(title);
+    if let Some(list) = widget.battle() {
+        commands.entity(title).try_insert(BattleTitle(list));
+    }
     if let Some(view) = container {
         commands
             .entity(title)
@@ -459,6 +468,7 @@ pub fn frame(
     let scrollable = matches!(
         widget,
         Widget::BattleList
+            | Widget::BattleExtra(_)
             | Widget::Skills
             | Widget::Vip
             | Widget::AnalyticsSelector
@@ -485,58 +495,8 @@ pub fn frame(
             bevy::ui_widgets::ScrollArea,
         ))
         .id();
-    // The filter panel and the creature viewport are siblings in battle.otui.
-    // Keep the resize handle on the whole body, including the pinned filters.
-    let scroll_target = if widget == Widget::BattleList {
-        commands
-            .entity(body)
-            .remove::<bevy::ui_widgets::ScrollArea>()
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.padding = UiRect::default();
-                node.overflow = Overflow::clip();
-            });
-        let filters = commands
-            .spawn((
-                BattleFilterHost,
-                sheet::styled(
-                    "battle.filters.host",
-                    Node {
-                        width: percent(100.),
-                        flex_direction: FlexDirection::Column,
-                        flex_shrink: 1.,
-                        ..default()
-                    },
-                ),
-            ))
-            .id();
-        let rows = commands
-            .spawn((
-                // `battle::menu` opens here instead of the window menu.
-                crate::bevy_shell::ui::window_layout::ContentMenu,
-                bevy::ui_widgets::ScrollArea,
-                sheet::styled(
-                    "battle.list",
-                    Node {
-                        width: percent(100.),
-                        flex_basis: px(22.),
-                        flex_grow: 1.,
-                        flex_shrink: 0.,
-                        padding: UiRect {
-                            top: px(super::otui::BATTLE_FIRST + super::otui::BATTLE_TOP),
-                            right: px(super::otui::SCROLL_W),
-                            ..default()
-                        },
-                        flex_direction: FlexDirection::Column,
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
-                ),
-            ))
-            .id();
-        commands.entity(body).add_children(&[filters, rows]);
-        commands.entity(rows).add_child(content);
-        rows
+    let scroll_target = if let Some(list) = widget.battle() {
+        battle_lists::body(commands, body, list, content)
     } else {
         commands.entity(body).add_child(content);
         body
@@ -657,6 +617,10 @@ pub fn shown(
     if let Widget::Container(view) = widget {
         return panes.is_some_and(|panes| panes.views.contains_key(&view));
     }
+    // A list window is open as long as its list exists.
+    if let Widget::BattleExtra(list) = widget {
+        return owner.settings.preferences.battle_lists.len() > usize::from(list);
+    }
     if widget == Widget::Containers && panes.is_some_and(|panes| panes.idle) {
         return false;
     }
@@ -712,6 +676,11 @@ pub fn activate(
 pub fn close(owner: &mut HostOwner, state: &mut SidebarWidgets, widget: Widget) {
     if let Widget::Container(view) = widget {
         containers::close(owner, view);
+    } else if let Widget::BattleExtra(list) = widget {
+        // `closeModule` of game_battle/battle.lua: the list and its settings go as well.
+        if let Some(play) = &owner.play {
+            play.link.battle_list_remove(usize::from(list));
+        }
     } else if let Some(id @ ("battle" | "vip")) = widget.panel() {
         if owner.settings.preferences.panel_visible(id)
             || owner
@@ -818,17 +787,6 @@ fn project(
             node.flex_grow = grow;
         }
     }
-    let compact = owner
-        .play
-        .as_ref()
-        .and_then(|play| {
-            owner
-                .settings
-                .preferences
-                .battle_lists
-                .get(play.link.active_battle_list())
-        })
-        .is_some_and(|list| list.filters_collapsed);
     for (body, mut node) in &mut nodes.p1() {
         let Some(entry) = state.entry(body.0) else {
             continue;
@@ -838,6 +796,7 @@ fn project(
         } else {
             Display::Flex
         };
+        let compact = battle_lists::folded(&owner, body.0);
         let zoom = dock::zoom(layouts.as_deref(), body.0);
         let fills = entry.floating
             && layouts
@@ -850,7 +809,7 @@ fn project(
             let container = containers::body(body.0, entry.height, panes.as_deref());
             (
                 container.or(entry.height).map_or(Val::Auto, |height| {
-                    let adjusted = if compact && body.0 == Widget::BattleList {
+                    let adjusted = if compact {
                         height
                     } else {
                         body_height(body.0, height, entry.floating, available)
@@ -865,7 +824,7 @@ fn project(
             && available >= heights::TALL_WINDOW
             && !entry.minimised
             && entry.height == body.0.content_height()
-            && (body.0 != Widget::BattleList || !compact)
+            && !compact
             && let Some(outer) = styles
                 .as_deref()
                 .and_then(|sheet| sheet.height(body.0.title()))

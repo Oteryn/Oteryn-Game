@@ -980,6 +980,8 @@ mod batch30_battle_lists;
 mod battle_filters;
 #[path = "tests/battle_menu.rs"]
 mod battle_menu;
+#[path = "tests/battle_windows.rs"]
+mod battle_windows;
 #[path = "tests/status_bar_menu.rs"]
 mod status_bar_menu;
 

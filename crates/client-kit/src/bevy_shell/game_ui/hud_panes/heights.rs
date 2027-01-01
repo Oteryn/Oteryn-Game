@@ -12,7 +12,9 @@ pub(super) fn body_height(widget: Widget, saved: f32, floating: bool, available:
         return saved;
     }
     let outer = match widget {
-        Widget::BattleList if !floating && available >= 720. => super::super::otui::BATTLE_H,
+        Widget::BattleList | Widget::BattleExtra(_) if !floating && available >= 720. => {
+            super::super::otui::BATTLE_H
+        }
         Widget::Skills => super::super::otui::SKILLS_H,
         Widget::Vip => super::super::otui::VIP_H,
         Widget::AnalyticsSelector => super::super::otui::SELECTOR_H,
@@ -44,14 +46,15 @@ fn native_height_respects_manual_heights_and_floating_battle_lists() {
         assert_eq!(body_height(id, 200., true, 900.) + HEADER + BORDER, 150.);
         assert_eq!(body_height(id, 189., false, 900.), 189.);
     }
-    let list = Widget::BattleList;
-    for viewport in [900., 1152., 1440.] {
-        assert_eq!(
-            body_height(list, 75., false, viewport) + HEADER + BORDER,
-            166.
-        );
+    for list in [Widget::BattleList, Widget::BattleExtra(1)] {
+        for viewport in [900., 1152., 1440.] {
+            assert_eq!(
+                body_height(list, 75., false, viewport) + HEADER + BORDER,
+                166.
+            );
+        }
+        assert_eq!(body_height(list, 75., false, 540.), 75.);
+        assert_eq!(body_height(list, 99., false, 1152.), 99.);
+        assert_eq!(body_height(list, 75., true, 1152.), 75.);
     }
-    assert_eq!(body_height(list, 75., false, 540.), 75.);
-    assert_eq!(body_height(list, 99., false, 1152.), 99.);
-    assert_eq!(body_height(list, 75., true, 1152.), 75.);
 }

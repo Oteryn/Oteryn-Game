@@ -173,6 +173,7 @@ mod tests {
             ("minimap", 176., None, [176., 130.]),
             ("module.analytics_selector", 176., None, [176., 38.]),
             ("module.battle_list", 176., None, [176., 38.]),
+            ("module.battle_list.3", 176., None, [176., 38.]),
             ("module.container.corpse", 176., None, [176., 56.]),
             ("module.containers", 176., None, [176., 38.]),
             ("module.skills", 176., None, [176., 38.]),
@@ -200,7 +201,7 @@ mod tests {
             let id = format!("module.container.{view}");
             assert_eq!(size(&id), Some((176., None, [176., 56.])), "{id}");
         }
-        assert_eq!(WINDOWS.len(), 33 + 16);
+        assert_eq!(WINDOWS.len(), 33 + 16 + 3);
     }
 
     #[test]
