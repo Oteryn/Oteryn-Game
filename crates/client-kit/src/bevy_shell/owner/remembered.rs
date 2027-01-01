@@ -15,10 +15,6 @@ const MAX_BYTES: u64 = 256 * 1024;
 type Values = BTreeMap<String, Value>;
 const RETRY: Duration = Duration::from_secs(5);
 
-/// How a write gets the file. A frame of the game takes it only when no other client writes it,
-/// and tries again later; the end of the game waits for it.
-type Lock = fn(&Path) -> io::Result<std::fs::File>;
-
 /// The values of one character.
 #[derive(Default)]
 struct Kept {
@@ -50,12 +46,13 @@ impl Kept {
             .or_else(|| self.saved.as_ref()?.get(name))
     }
     /// Writes the unsaved values into the file as it is now, so the values of another
-    /// client stay. They wait for the next try when that fails.
-    fn save(&mut self, lock: Lock) -> io::Result<()> {
+    /// client stay. They wait for the next try when that fails, or when another client writes
+    /// the file now.
+    fn save(&mut self) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let _lock = lock(path)?;
+        let _lock = crate::atomic_file::try_lock(path)?;
         let mut latest = match load(path) {
             Ok(latest) => latest,
             // A damaged file gets the values known here.
@@ -81,29 +78,39 @@ impl Kept {
 pub(super) struct Remembered {
     characters: RefCell<BTreeMap<[u8; 16], Kept>>,
     retry_at: Cell<Option<Instant>>,
+    /// Whether a value waits only because another client wrote its file at the last try.
+    busy: Cell<bool>,
 }
 
 impl Remembered {
     /// Tries the writes that failed again. Returns whether some still wait.
     pub(super) fn retry(&self) -> bool {
-        self.write(crate::atomic_file::lock)
-    }
-    fn write(&self, lock: Lock) -> bool {
         let Ok(mut characters) = self.characters.try_borrow_mut() else {
             return false;
         };
-        let mut waits = false;
+        let (mut waits, mut busy) = (false, false);
         for kept in characters.values_mut() {
-            if kept.path.is_some() && !kept.unsaved.is_empty() {
-                waits |= kept.save(lock).is_err();
+            if kept.path.is_some()
+                && !kept.unsaved.is_empty()
+                && let Err(error) = kept.save()
+            {
+                waits = true;
+                busy |= error.kind() == io::ErrorKind::WouldBlock;
             }
         }
+        self.busy.set(busy);
         self.retry_at.set(waits.then(|| Instant::now() + RETRY));
         waits
     }
+    /// The same for the end of the game: whether another client still holds a file, so that
+    /// the next try can succeed soon.
+    pub(super) fn retry_busy(&self) -> bool {
+        self.retry();
+        self.busy.get()
+    }
     pub(super) fn poll(&self) {
         if self.retry_at.get().is_some_and(|at| Instant::now() >= at) {
-            self.write(crate::atomic_file::try_lock);
+            self.retry();
         }
     }
 }
@@ -155,7 +162,7 @@ impl HostOwner {
                 return Ok(());
             }
             kept.unsaved.insert(name.to_owned(), value);
-            kept.save(crate::atomic_file::try_lock)
+            kept.save()
         });
         if let Some(Err(error)) = saved {
             self.remembered.retry_at.set(Some(Instant::now() + RETRY));
@@ -292,6 +299,32 @@ fn a_file_that_another_client_writes_does_not_stop_the_game()
     drop(other);
     owner.remembered.retry_at.set(Some(started));
     owner.remembered.poll();
+    assert_eq!(open()?.recall::<bool>("tracker"), Some(true));
+    Ok(())
+}
+
+/// Another client that holds the file for longer than one try keeps no last change from it.
+#[cfg(test)]
+#[test]
+fn the_end_of_the_game_waits_for_a_file_that_another_client_writes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let open = || -> Result<HostOwner, Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(Some(path.clone()))?;
+        owner.enter_character(Some([1; 16]));
+        Ok(owner)
+    };
+    let mut owner = open()?;
+    let file = owner.remembered_path().ok_or("no file")?;
+    let other = crate::atomic_file::lock(&file)?;
+    owner.remember("tracker", &true);
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(other);
+    });
+    owner.flush_local_saves();
+    writer.join().map_err(|_| "the other client")?;
     assert_eq!(open()?.recall::<bool>("tracker"), Some(true));
     Ok(())
 }
