@@ -1,6 +1,7 @@
 //! A dragged action button follows the pointer and the button below it has a white border:
 //! OTClient `ActionButtonLogic.lua`, `button.item.onDragEnter` and `onDragMove`.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::picking::{events::PointerDragStart, hover::Hovered};
 use bevy::window::PrimaryWindow;
 
@@ -107,18 +108,20 @@ pub fn project(
     let picture = commands
         .spawn((
             SlotPicture,
-            Name::new("Dragged action button"),
             source::frame(skins.buttons.up.clone(), [1.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(point.x),
-                top: px(point.y),
-                width: px(SLOT_SIZE),
-                height: px(SLOT_SIZE),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "Dragged action button",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(point.x),
+                    top: px(point.y),
+                    width: px(SLOT_SIZE),
+                    height: px(SLOT_SIZE),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             GlobalZIndex(i32::MAX - 1),
             Pickable::IGNORE,
         ))
@@ -127,12 +130,15 @@ pub fn project(
         let copy = commands
             .spawn((
                 image.clone(),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: px(ICON_SIZE),
-                    height: px(ICON_SIZE),
-                    ..default()
-                },
+                sheet::styled(
+                    "action_bar.dragged.icon",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(ICON_SIZE),
+                        height: px(ICON_SIZE),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
             ))
             .id();

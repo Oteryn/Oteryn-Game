@@ -1,5 +1,5 @@
 use super::*;
-use crate::bevy_shell::game_ui::art::LocalIcons;
+use crate::bevy_shell::{game_ui::art::LocalIcons, ui::sheet};
 
 #[derive(Component)]
 struct Sheet(Entity);
@@ -50,14 +50,17 @@ fn attach(
                     color: Color::NONE,
                     ..default()
                 },
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-1.),
-                    right: px(-1.),
-                    top: px(-1.),
-                    bottom: px(-1.),
-                    ..default()
-                },
+                sheet::styled(
+                    "action_bar.arrow.sheet",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(-1.),
+                        right: px(-1.),
+                        top: px(-1.),
+                        bottom: px(-1.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(parent.parent()).add_child(image);

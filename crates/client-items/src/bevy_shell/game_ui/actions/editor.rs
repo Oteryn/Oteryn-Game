@@ -180,15 +180,18 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             EditorRoot,
             super::super::GameModal,
             GlobalZIndex(120),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             BackgroundColor(multi_slots::SCRIM),
         ))
         .id();

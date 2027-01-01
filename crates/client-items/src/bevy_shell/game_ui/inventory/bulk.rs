@@ -442,15 +442,18 @@ pub fn project(
             Root,
             super::super::GameModal,
             GlobalZIndex(150),
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                position_type: PositionType::Absolute,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0., 0., 0., 0.4)),
+            sheet::styled(
+                "item_bulk.overlay",
+                Node {
+                    width: percent(100.),
+                    height: percent(100.),
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
+            sheet::background("item_bulk.overlay"),
         ))
         .id();
     let panel = commands

@@ -4,6 +4,7 @@ use super::*;
 use crate::bevy_shell::game_ui::{
     GameModal, ItemDragSource, inventory::current_drag_item, viewport::WorldViewport,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::ui::{CalculatedClip, ComputedNode, ComputedStackIndex, UiGlobalTransform};
 use oteryn_session::ItemEntry;
 
@@ -38,12 +39,15 @@ pub fn project(
                     bevy::window::SystemCursorIcon::Crosshair,
                 ),
                 GlobalZIndex(199),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "action_editor.picker",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .observe(pick);
     } else if !picking {

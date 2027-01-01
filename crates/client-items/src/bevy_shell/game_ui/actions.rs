@@ -153,16 +153,19 @@ pub fn setup(
             .spawn((
                 BarRow(bar),
                 crate::bevy_shell::gameplay_dialogs::scale::ModuleRoot(Module::ActionBars),
-                Node {
-                    width: percent(100.),
-                    min_height: px(SLOT_SIZE),
-                    height: px(SLOT_SIZE),
-                    flex_shrink: 0.,
-                    column_gap: px(SLOT_GAP),
-                    row_gap: px(SLOT_GAP),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "action_bar.row",
+                    Node {
+                        width: percent(100.),
+                        min_height: px(SLOT_SIZE),
+                        height: px(SLOT_SIZE),
+                        flex_shrink: 0.,
+                        column_gap: px(SLOT_GAP),
+                        row_gap: px(SLOT_GAP),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let previous = arrows(&mut commands, &skins, bar, -1);
@@ -177,17 +180,20 @@ pub fn setup(
                     bar_size(Vec2::splat(SLOT_SIZE)),
                     bevy::picking::hover::Hovered::default(),
                 ))
-                .try_insert(Node {
-                    width: px(SLOT_SIZE),
-                    min_width: px(SLOT_SIZE),
-                    height: px(SLOT_SIZE),
-                    min_height: px(SLOT_SIZE),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                })
+                .try_insert(sheet::styled(
+                    "action_bar.slot",
+                    Node {
+                        width: px(SLOT_SIZE),
+                        min_width: px(SLOT_SIZE),
+                        height: px(SLOT_SIZE),
+                        min_height: px(SLOT_SIZE),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ))
                 .observe(edit_click)
                 .observe(dragdrop::drop_slot)
                 .observe(drag_picture::start)
@@ -197,14 +203,17 @@ pub fn setup(
                 .spawn((
                     docks::SlotBlank(slot),
                     ImageNode::new(pictures.empty.clone()),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(0.),
-                        top: px(0.),
-                        width: px(SLOT_SIZE),
-                        height: px(SLOT_SIZE),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_bar.slot.blank",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(0.),
+                            top: px(0.),
+                            width: px(SLOT_SIZE),
+                            height: px(SLOT_SIZE),
+                            ..default()
+                        },
+                    ),
                     bar_size(Vec2::splat(SLOT_SIZE)),
                     Visibility::Hidden,
                     Pickable::IGNORE,
@@ -217,12 +226,15 @@ pub fn setup(
                         color: Color::NONE,
                         ..default()
                     },
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: px(ICON_SIZE),
-                        height: px(ICON_SIZE),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_bar.slot.icon",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            width: px(ICON_SIZE),
+                            height: px(ICON_SIZE),
+                            ..default()
+                        },
+                    ),
                     bar_size(Vec2::splat(ICON_SIZE)),
                     Pickable::IGNORE,
                 ))
@@ -242,15 +254,18 @@ pub fn setup(
                         justify: Justify::Center,
                         ..TextLayout::no_wrap()
                     },
-                    Node {
-                        position_type: PositionType::Absolute,
-                        bottom: px(action_style::PARAM_BOTTOM),
-                        left: px(action_style::PARAM_LEFT),
-                        right: px(action_style::PARAM_RIGHT),
-                        max_width: percent(100.),
-                        max_height: percent(66.),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_bar.slot.caption",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            bottom: px(action_style::PARAM_BOTTOM),
+                            left: px(action_style::PARAM_LEFT),
+                            right: px(action_style::PARAM_RIGHT),
+                            max_width: percent(100.),
+                            max_height: percent(66.),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             let hotkey = commands
@@ -262,12 +277,15 @@ pub fn setup(
                     },
                     source::text("", source::font(skins.font.clone(), true)),
                     bar_font(8.),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        top: px(action_style::HOTKEY_TOP),
-                        right: px(action_style::HOTKEY_RIGHT),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_bar.slot.hotkey",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: px(action_style::HOTKEY_TOP),
+                            right: px(action_style::HOTKEY_RIGHT),
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             let overlay = commands
@@ -275,27 +293,33 @@ pub fn setup(
                     SlotCooldown(slot),
                     Name::new(format!("Action slot {} cooldown", slot + 1)),
                     Pickable::IGNORE,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        display: Display::None,
-                        ..default()
-                    },
+                    sheet::styled_as(
+                        "action_bar.slot.cooldown",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            width: percent(100.),
+                            height: percent(100.),
+                            display: Display::None,
+                            ..default()
+                        },
+                    ),
                     cooldown::sweep(0, action_style::PROGRESS),
                 ))
                 .id();
             let seconds = commands
                 .spawn((
                     Pickable::IGNORE,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "action_bar.slot.seconds",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            width: percent(100.),
+                            height: percent(100.),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                    ),
                     children![(
                         SlotSeconds(slot),
                         bevy::ui::widget::TextShadow {
@@ -352,11 +376,14 @@ pub fn setup(
         .spawn((
             ActionHint,
             source::text("", source::font(skins.font.clone(), true)),
-            Node {
-                max_height: px(13.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "action_bar.hint",
+                Node {
+                    max_height: px(13.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands
@@ -400,10 +427,13 @@ pub fn arrows(commands: &mut Commands, skins: &Skins, bar: usize, step: i8) -> E
     commands
         .spawn((
             ArrowGroup(bar),
-            Node {
-                margin,
-                ..default()
-            },
+            sheet::styled(
+                "action_bar.arrows",
+                Node {
+                    margin,
+                    ..default()
+                },
+            ),
         ))
         .add_children(&[single, jump])
         .id()

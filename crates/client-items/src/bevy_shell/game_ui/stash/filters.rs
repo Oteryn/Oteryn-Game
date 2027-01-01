@@ -171,13 +171,15 @@ pub fn open(
         .spawn((
             // Above the stash itself (166).
             GlobalZIndex(167),
-            Node {
-                position_type: PositionType::Absolute,
-                top: percent(100.),
-                left: px(0.),
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "stash.filter_popup",
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: percent(100.),
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(anchor).add_child(popup);
@@ -189,14 +191,17 @@ pub fn open(
                 revision: state.revision,
                 kind: Kind::Menu(combo),
             },
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Vw(-100.),
-                top: Val::Vh(-100.),
-                width: Val::Vw(200.),
-                height: Val::Vh(200.),
-                ..default()
-            },
+            sheet::styled(
+                "stash.filter_outside",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Vw(-100.),
+                    top: Val::Vh(-100.),
+                    width: Val::Vw(200.),
+                    height: Val::Vh(200.),
+                    ..default()
+                },
+            ),
         ))
         .observe(activate)
         .id();

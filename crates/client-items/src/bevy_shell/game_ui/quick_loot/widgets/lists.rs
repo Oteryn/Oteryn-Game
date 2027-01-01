@@ -1,5 +1,6 @@
 //! The two loot lists of `quickloot.lua`, each under its name and what it does.
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::bevy_shell::{game_ui::parts::HoverText, gameplay_dialogs::popup::context_caption};
 
 /// The items of a list by name and picture; a click takes one out.
@@ -55,10 +56,13 @@ pub(super) fn spawn(
                 source::button_caption("×", skins.font.clone()),
                 ChildOf(row),
             ))
-            .try_insert(Node {
-                margin: UiRect::left(auto()),
-                flex_shrink: 0.,
-                ..default()
-            });
+            .try_insert(sheet::styled(
+                "quick_loot.remove.mark",
+                Node {
+                    margin: UiRect::left(auto()),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ));
     }
 }

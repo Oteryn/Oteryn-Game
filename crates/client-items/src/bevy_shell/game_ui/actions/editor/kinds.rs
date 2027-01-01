@@ -167,10 +167,13 @@ fn row(
                 },
             )
         } else {
-            Node {
-                width: percent(100.),
-                ..source::checkbox_row(true)
-            }
+            sheet::layout(
+                "action_editor.check",
+                Node {
+                    width: percent(100.),
+                    ..source::checkbox_row(true)
+                },
+            )
         })
         .id();
     // A choice has no button around it; the check box stands in a sunk frame.
@@ -183,7 +186,10 @@ fn row(
         commands
             .entity(row)
             .remove::<source::ButtonImages>()
-            .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
+            .try_insert((
+                Name::new("action_editor.check"),
+                source::frame(skins.inset.clone(), [1.; 4]),
+            ));
     }
     let mark = commands
         .spawn((
@@ -271,13 +277,16 @@ fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity
     let frame = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(OBJECT_FRAME),
-                height: px(OBJECT_FRAME),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "action_editor.object_frame",
+                Node {
+                    width: px(OBJECT_FRAME),
+                    height: px(OBJECT_FRAME),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let picture = preview(commands);

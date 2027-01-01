@@ -52,14 +52,17 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "inspect.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let panel = commands
@@ -126,13 +129,15 @@ fn worn(
 ) {
     let body = commands
         .spawn((
-            Name::new("inspect.body"),
-            Node {
-                width: percent(100.),
-                height: px(3. * STEP + SLOT),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "inspect.body",
+                Node {
+                    width: percent(100.),
+                    height: px(3. * STEP + SLOT),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
@@ -164,7 +169,10 @@ fn worn(
             node.left = px(f32::from(column - 1) * STEP);
             node.top = px(f32::from(row - 1) * STEP + if column == 2 { 0. } else { LOWER });
         }
-        (source::frame(skin.inset.clone(), [1.; 4]), node)
+        (
+            source::frame(skin.inset.clone(), [1.; 4]),
+            sheet::styled("inspect.slot", node),
+        )
     };
     for (slot, column, row) in BODY {
         if !items.iter().any(|item| item.slot == slot) {
@@ -369,15 +377,17 @@ pub(super) fn render(
             if player.is_none() {
                 let icon = commands
                     .spawn((
-                        Name::new("inspect.picture"),
-                        Node {
-                            width: px(SLOT),
-                            height: px(SLOT),
-                            flex_shrink: 0.,
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "inspect.picture",
+                            Node {
+                                width: px(SLOT),
+                                height: px(SLOT),
+                                flex_shrink: 0.,
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ),
                         ChildOf(header),
                     ))
                     .id();
@@ -446,12 +456,15 @@ pub(super) fn render(
                     source::font(skin.font.clone(), false),
                     TextColor(source::TEXT_COLOR),
                     TextLayout::default(),
-                    Node {
-                        width: percent(100.),
-                        min_height: px((lines as f32 * 13.).max(height - 12.)),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "inspect.details",
+                        Node {
+                            width: percent(100.),
+                            min_height: px((lines as f32 * 13.).max(height - 12.)),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ),
                 ))
                 .id();
             commands.entity(chrome).add_child(details);

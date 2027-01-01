@@ -330,14 +330,17 @@ pub fn project(
             let viewport = commands
                 .spawn((
                     BackpackViewport,
-                    Node {
-                        width: percent(100.),
-                        height: px(height),
-                        flex_direction: FlexDirection::Column,
-                        flex_shrink: 0.,
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
+                    sheet::styled(
+                        "inventory.backpack",
+                        Node {
+                            width: percent(100.),
+                            height: px(height),
+                            flex_direction: FlexDirection::Column,
+                            flex_shrink: 0.,
+                            overflow: Overflow::scroll_y(),
+                            ..default()
+                        },
+                    ),
                     bevy::ui_widgets::ScrollArea,
                     ScrollPosition(Vec2::new(0., offset)),
                 ))
@@ -498,10 +501,13 @@ pub fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str)
         .spawn(source::text(text, source::font(skins.font.clone(), true)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "inventory.label",
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);
@@ -597,18 +603,20 @@ fn stat_box(
 ) {
     let entity = commands
         .spawn((
-            Name::new(name.to_owned()),
             crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
-            Node {
-                width: px(size.x),
-                height: px(size.y),
-                overflow: Overflow::clip(),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                name.to_owned(),
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    overflow: Overflow::clip(),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
         ))
         .id();

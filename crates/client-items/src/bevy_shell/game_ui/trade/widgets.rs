@@ -46,11 +46,14 @@ pub(super) fn build(
             .try_insert(sheet::styled("trade.label", Node::default()));
     }
     let grids = row(commands, root);
-    commands.entity(grids).try_insert(Node {
-        align_items: AlignItems::Start,
-        flex_shrink: 0.,
-        ..default()
-    });
+    commands.entity(grids).try_insert(sheet::styled(
+        "trade.grids",
+        Node {
+            align_items: AlignItems::Start,
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     let state = panel.state.as_ref();
     for (counter, offer) in [
         (false, state.and_then(|s| s.own)),
@@ -266,11 +269,14 @@ fn label_text(commands: &mut Commands, skins: &Skins, parent: Entity, value: &st
     let label = commands
         .spawn((
             source::text(value, source::font(skins.font.clone(), true)),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "trade.text",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(label).try_insert(TextLayout::default());
