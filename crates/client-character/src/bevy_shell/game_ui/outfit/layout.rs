@@ -140,15 +140,16 @@ pub(super) fn checkbox(
         ] {
             commands.entity(check).with_child((
                 Pickable::IGNORE,
-                BackgroundColor(Color::srgb_u8(220, 220, 220)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(x),
-                    top: px(y),
-                    width: px(1.),
-                    height: px(2.),
-                    ..default()
-                },
+                sheet::background("outfit.checkbox.tick"),
+                sheet::styled(
+                    "outfit.checkbox.tick",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(x),
+                        top: px(y),
+                        ..default()
+                    },
+                ),
             ));
         }
     }
@@ -205,16 +206,18 @@ pub(super) fn portrait_controls(
                 ">" => "Turn right",
                 _ => label,
             }),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(x),
-                top: px(y),
-                width: px(w),
-                height: px(20.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled_as(
+                "outfit.preview.button",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(x),
+                    top: px(y),
+                    width: px(w),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ));
         if let Some(turn) = ["<", ">"].iter().position(|sign| *sign == label) {
             commands.entity(control).try_insert(TURN[turn]);

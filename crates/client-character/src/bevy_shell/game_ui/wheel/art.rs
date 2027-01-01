@@ -4,6 +4,7 @@
 use super::parts::LocalPicture;
 use super::*;
 use crate::bevy_shell::local_art::Art;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::wheel_presentation;
 
 pub const MEDIUM: Art = Art::new(
@@ -199,11 +200,14 @@ pub(super) fn priced(
     let line = shell::group(
         commands,
         parent,
-        Node {
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.priced",
+            Node {
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     parts::icon(commands, skins, line, picture, 12.);
     line

@@ -7,6 +7,7 @@ pub mod houses;
 pub mod notices;
 mod submission;
 use super::modal::ModalGuard;
+use crate::bevy_shell::ui::sheet;
 
 use super::{
     super::{owner::HostOwner, ui::Skins},
@@ -96,15 +97,18 @@ pub fn setup(mut commands: Commands) {
         Overlay,
         GameModal,
         GlobalZIndex(180),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "feature_dialog.overlay",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                display: Display::None,
+                ..default()
+            },
+        ),
         BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
     ));
 }

@@ -9,7 +9,7 @@ use crate::bevy_shell::ui::sheet;
 
 /// `StarBase` and `FilterBase`.
 pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &View) {
-    let line = node(commands, body, row(5.));
+    let line = node(commands, body, sheet::styled("bosstiary.top", row(0.)));
     let base = framed(
         commands,
         skins,
@@ -39,7 +39,11 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
         .entity(base)
         .try_insert(Name::new("bosstiary.filter"));
     heading(commands, skins, base, caption("Filter", "Filtr"));
-    let kinds = node(commands, base, row(30.));
+    let kinds = node(
+        commands,
+        base,
+        sheet::styled("bosstiary.filter.types", row(0.)),
+    );
     for (category, text) in [
         (1_u8, caption("Bane", "Zguba")),
         (2, caption("Archfoe", "Arcywróg")),
@@ -49,10 +53,13 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
         let place = node(
             commands,
             kinds,
-            Node {
-                align_items: AlignItems::Center,
-                ..row(4.)
-            },
+            sheet::styled(
+                "bosstiary.filter.type",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..row(0.)
+                },
+            ),
         );
         filter(
             commands,
@@ -67,11 +74,14 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
     let stages = node(
         commands,
         base,
-        Node {
-            width: percent(100.),
-            justify_content: JustifyContent::SpaceBetween,
-            ..row(4.)
-        },
+        sheet::styled(
+            "bosstiary.filter.stages",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(0.)
+            },
+        ),
     );
     for (index, text) in [
         caption("No Kills", "Brak zabójstw"),

@@ -178,10 +178,13 @@ pub(super) fn build(
     }
     if gallery.model.owned_selected && gallery.model.page.is_some() {
         let filters = commands
-            .spawn(Node {
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "outfit.gallery.sources",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(root).add_child(filters);
         for (source, name) in GalleryModel::source_filters() {

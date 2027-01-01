@@ -75,12 +75,15 @@ pub fn panel(
         let icon = commands
             .spawn((
                 ImageNode::new(handle),
-                Node {
-                    width: px(f32::from(image.width)),
-                    height: px(f32::from(image.height)),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "feature_dialog.picture",
+                    Node {
+                        width: px(f32::from(image.width)),
+                        height: px(f32::from(image.height)),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(content).add_child(icon);
@@ -92,10 +95,13 @@ pub fn panel(
         ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "feature_dialog.message",
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(content).add_child(message);

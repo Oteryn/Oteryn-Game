@@ -60,12 +60,15 @@ fn section(commands: &mut Commands, skin: &Skins, parent: Entity, title: &str) -
     let head = node(
         commands,
         area,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "archive.section.head",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     text(commands, skin, head, labels::caption(title), 192);
     area
@@ -75,14 +78,17 @@ fn line(commands: &mut Commands, parent: Entity) -> Entity {
     node(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            min_height: px(ROW),
-            flex_shrink: 0.,
-            column_gap: px(GAP),
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        sheet::styled(
+            "archive.line",
+            Node {
+                width: percent(100.),
+                min_height: px(ROW),
+                flex_shrink: 0.,
+                column_gap: px(GAP),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ),
     )
 }
 
@@ -337,13 +343,16 @@ pub(super) fn detail(
         let middle = node(
             commands,
             area,
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "archive.hint",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         );
         let hint = labels::caption("select a spell to view detailed information.");
         text(commands, skin, middle, hint, 144);
@@ -421,12 +430,15 @@ pub(super) fn detail(
             },
         ));
         let value = text(commands, skin, row, value, 192);
-        commands.entity(value).try_insert(Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            ..default()
-        });
+        commands.entity(value).try_insert(sheet::styled(
+            "archive.detail.value",
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                ..default()
+            },
+        ));
     }
     if !detail.note.is_empty() {
         let note = text(commands, skin, area, &detail.note, 192);

@@ -298,25 +298,30 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
         let row = group(
             commands,
             area,
-            Node {
-                width: percent(100.),
-                min_height: px(if grade == 0 { CIRCLE } else { CIRCLE + LINE }),
-                flex_shrink: 0.,
-                padding: UiRect::left(px(18.)),
-                align_items: AlignItems::FlexStart,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.workshop.grade",
+                Node {
+                    width: percent(100.),
+                    min_height: px(if grade == 0 { CIRCLE } else { CIRCLE + LINE }),
+                    flex_shrink: 0.,
+                    padding: UiRect::left(px(18.)),
+                    align_items: AlignItems::FlexStart,
+                    ..default()
+                },
+            ),
         );
         if grade > 0 {
             commands.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(18. + CIRCLE / 2. - 1.),
-                    top: px(CIRCLE),
-                    bottom: px(0.),
-                    width: px(2.),
-                    ..default()
-                },
+                sheet::styled(
+                    "wheel.workshop.grade.line",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(18. + CIRCLE / 2. - 1.),
+                        top: px(CIRCLE),
+                        bottom: px(0.),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(DIM),
                 ChildOf(row),
             ));
@@ -342,15 +347,18 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
         let text = group(
             commands,
             row,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                min_height: px(CIRCLE),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.workshop.grade.text",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    min_height: px(CIRCLE),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         );
         let mut lines = vec![lfmt!("Grade {}", wording::GRADES[index])];
         lines.extend(details.effects[index].iter().cloned());

@@ -175,14 +175,17 @@ pub(super) fn marks(
             let flag = commands
                 .spawn((
                     Flag(*at),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: px(SIDE),
-                        height: px(SIDE),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "cyclopedia.map.flag",
+                        Node {
+                            position_type: PositionType::Absolute,
+                            width: px(SIDE),
+                            height: px(SIDE),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                     ChildOf(view.marks),
                 ))
                 .id();

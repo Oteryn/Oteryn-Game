@@ -137,14 +137,17 @@ pub(super) fn build(
     let holder = group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.weapons",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let spec = ListSpec {
         cells: Cells::Tiles(CELL),
@@ -275,14 +278,17 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
         commands,
         skins,
         plate,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(0.),
-            width: percent(100.),
-            height: percent(100.),
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.item.ground",
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                top: px(0.),
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        ),
     );
     banner(commands, plate, ground, art::banner(item.stars));
     parts::picture(

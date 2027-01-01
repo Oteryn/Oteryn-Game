@@ -33,11 +33,14 @@ pub fn page(
     let line = node(
         commands,
         main,
-        Node {
-            width: percent(100.),
-            justify_content: JustifyContent::SpaceBetween,
-            ..row(0.)
-        },
+        sheet::styled(
+            "bosstiary.slots.line",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(0.)
+            },
+        ),
     );
     for (index, field) in fields.iter_mut().enumerate() {
         if index == 1 {
@@ -101,7 +104,7 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
             Node {
                 width: percent(100.),
                 align_items: AlignItems::Center,
-                ..row(8.)
+                ..row(0.)
             },
         ),
     );
@@ -124,10 +127,13 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
     node(
         commands,
         line,
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
+        sheet::styled(
+            "bosstiary.progress.space",
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ),
     );
     let bonus = label(
         commands,
@@ -167,7 +173,7 @@ fn body(commands: &mut Commands, skins: &Skins, parent: Entity, boss: Option<&Bo
             "bosstiary.boss",
             Node {
                 align_items: AlignItems::Start,
-                ..row(2.)
+                ..row(0.)
             },
         ),
     );
@@ -215,7 +221,7 @@ fn boosted(
             "bosstiary.boosted",
             Node {
                 align_items: AlignItems::Center,
-                ..column(3.)
+                ..column(0.)
             },
         ),
     );
@@ -280,11 +286,14 @@ fn slot(
             let place = node(
                 commands,
                 base,
-                Node {
-                    flex_grow: 1.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "bosstiary.slot.locked",
+                    Node {
+                        flex_grow: 1.,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             );
             let text = if index == 0 {
                 caption(
@@ -348,11 +357,14 @@ fn slot(
             let line = node(
                 commands,
                 base,
-                Node {
-                    width: percent(100.),
-                    justify_content: JustifyContent::End,
-                    ..row(0.)
-                },
+                sheet::styled(
+                    "bosstiary.slot.select",
+                    Node {
+                        width: percent(100.),
+                        justify_content: JustifyContent::End,
+                        ..row(0.)
+                    },
+                ),
             );
             let select = button(
                 commands,
@@ -396,10 +408,13 @@ fn slot(
             node(
                 commands,
                 base,
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
+                sheet::styled(
+                    "bosstiary.slot.space",
+                    Node {
+                        flex_grow: 1.,
+                        ..default()
+                    },
+                ),
             );
             let price = thousands(*fee);
             let remove = button(
@@ -471,7 +486,7 @@ fn fill(
             "bosstiary.choice",
             Node {
                 align_items: AlignItems::Center,
-                ..column(4.)
+                ..column(0.)
             },
         ),
     );

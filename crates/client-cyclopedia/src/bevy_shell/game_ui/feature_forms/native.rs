@@ -410,15 +410,18 @@ fn fill_row(
     for (value, width) in row.cells.iter().zip(part.columns) {
         let cell = commands
             .spawn((
-                Node {
-                    width: if *width > 0. { px(*width) } else { Val::Auto },
-                    flex_grow: if *width > 0. { 0. } else { 1. },
-                    flex_basis: if *width > 0. { Val::Auto } else { px(0.) },
-                    flex_shrink: if *width > 0. { 0. } else { 1. },
-                    min_width: px(0.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "native_form.cell",
+                    Node {
+                        width: if *width > 0. { px(*width) } else { Val::Auto },
+                        flex_grow: if *width > 0. { 0. } else { 1. },
+                        flex_basis: if *width > 0. { Val::Auto } else { px(0.) },
+                        flex_shrink: if *width > 0. { 0. } else { 1. },
+                        min_width: px(0.),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
                 ChildOf(line),
             ))
@@ -815,13 +818,16 @@ impl Body<'_, '_, '_> {
     pub fn list(&mut self, parent: Entity, height: f32, cells: Cells, rows: Rows) -> Entity {
         let place = self.node(
             parent,
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "native_form.list",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         );
         let list = parts::list(
             self.commands,
@@ -867,12 +873,15 @@ impl Body<'_, '_, '_> {
     pub fn picture(&mut self, parent: Entity, index: usize, size: f32) -> Entity {
         let entity = self.node(
             parent,
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "native_form.picture",
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         self.commands
             .entity(entity)
@@ -923,24 +932,30 @@ impl Body<'_, '_, '_> {
     pub fn status(&mut self, parent: Entity, height: f32) {
         let place = self.node(
             parent,
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "native_form.status",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         );
         self.commands.entity(place).try_insert(ScrollArea);
         let summary = self.label(place, self.text);
         self.commands.entity(summary).try_insert((
             Summary,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "native_form.summary",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ));
     }
 

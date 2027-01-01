@@ -136,14 +136,17 @@ pub(super) fn result_list(
         .id();
     let table = commands
         .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.table",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(frame),
         ))
         .id();
@@ -169,14 +172,17 @@ pub(super) fn result_list(
     let list = commands
         .spawn((
             ScrollArea,
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "team_finder.table.rows",
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(table),
         ))
         .id();
@@ -185,10 +191,13 @@ pub(super) fn result_list(
     let status = label(commands, skins, list, "");
     commands.entity(status).try_insert((
         TextLayout::justify(Justify::Center),
-        Node {
-            margin: auto().all(),
-            ..default()
-        },
+        sheet::styled(
+            "team_finder.table.status",
+            Node {
+                margin: auto().all(),
+                ..default()
+            },
+        ),
     ));
     (list, status)
 }

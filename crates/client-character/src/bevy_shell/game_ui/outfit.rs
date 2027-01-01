@@ -120,15 +120,18 @@ pub fn button(
             source::button(skin.buttons.clone(), 155.),
             Action { generation, kind },
         ))
-        .try_insert(Node {
-            width,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            height: px(height),
-            flex_shrink: 0.,
-            ..default()
-        })
+        .try_insert(sheet::styled(
+            "outfit.button",
+            Node {
+                width,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                height: px(height),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .observe(activate)
         .id();
     let caption = commands
@@ -906,11 +909,14 @@ fn project(
             skin.font.clone(),
         ))
         .id();
-    commands.entity(preview).try_insert(Node {
-        flex_grow: 1.,
-        min_width: px(0.),
-        ..default()
-    });
+    commands.entity(preview).try_insert(sheet::styled(
+        "outfit.status",
+        Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            ..default()
+        },
+    ));
     commands.entity(footer).add_child(preview);
     button(&mut commands, &skin, footer, generation, Kind::Ok, "OK");
     button(

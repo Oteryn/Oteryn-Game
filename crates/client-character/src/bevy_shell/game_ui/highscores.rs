@@ -1,5 +1,6 @@
 //! Highscores presentation over the retained snapshot and request owner.
 pub mod dropdown;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_runtime::highscores::catalogue::BattlEyeStatus as Protection;
 #[cfg(test)]
 #[path = "../../features/0009-highscores/tests/e2e_s11.rs"]
@@ -78,15 +79,18 @@ fn setup(mut commands: Commands) {
         GameModal,
         crate::bevy_shell::ui::window_layout::WindowLayer("highscores"),
         GlobalZIndex(158),
-        Node {
-            display: Display::None,
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "highscores.overlay",
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     ));
 }
 fn project(

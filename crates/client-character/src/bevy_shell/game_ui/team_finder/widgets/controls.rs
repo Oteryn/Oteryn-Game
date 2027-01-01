@@ -75,11 +75,14 @@ pub(super) fn right_caption(
     commands.entity(entity).try_insert((
         Caption(value),
         TextLayout::justify(Justify::Right),
-        Node {
-            width: px(width),
-            align_self: AlignSelf::Center,
-            ..default()
-        },
+        sheet::styled(
+            "team_finder.caption",
+            Node {
+                width: px(width),
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ),
     ));
 }
 

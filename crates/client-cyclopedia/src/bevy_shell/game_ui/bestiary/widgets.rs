@@ -78,10 +78,13 @@ pub(in crate::bevy_shell::game_ui) fn paragraph(
     let id = label(commands, skins, parent, value, GREY);
     commands.entity(id).try_insert((
         TextLayout::default(),
-        Node {
-            max_width: percent(100.),
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.paragraph",
+            Node {
+                max_width: percent(100.),
+                ..default()
+            },
+        ),
     ));
     id
 }
@@ -127,12 +130,14 @@ pub fn card(
         commands,
         skins,
         parent,
-        Node {
-            width: px(size.x),
-            height: px(size.y),
-            padding: px(3.).all().with_top(px(1.)),
-            ..column(0.)
-        },
+        sheet::styled(
+            "bestiary.tile",
+            Node {
+                width: px(size.x),
+                height: px(size.y),
+                ..column(0.)
+            },
+        ),
     );
     if let Some(act) = act {
         commands
@@ -211,33 +216,42 @@ pub(super) fn shell(
     let window = node(
         commands,
         frame.body,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_height: px(0.),
-            ..column(0.)
-        },
+        sheet::styled(
+            "bestiary.content",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                ..column(0.)
+            },
+        ),
     );
     let body = node(
         commands,
         window,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            flex_shrink: 1.,
-            min_height: px(0.),
-            ..column(5.)
-        },
+        sheet::styled(
+            "bestiary.body",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                min_height: px(0.),
+                ..column(0.)
+            },
+        ),
     );
     let line = node(
         commands,
         window,
-        Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "bestiary.notice",
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let notice = paragraph(commands, skins, line, "");
     show_notice(commands, notice, String::new());
@@ -252,7 +266,7 @@ pub(super) fn shell(
                 width: percent(100.),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::End,
-                ..row(5.)
+                ..row(0.)
             },
         ),
     );

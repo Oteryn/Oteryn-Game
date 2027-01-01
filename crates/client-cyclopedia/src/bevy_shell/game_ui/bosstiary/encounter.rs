@@ -17,11 +17,15 @@ pub fn page(
     (rows, selected): &(Vec<Row>, Option<usize>),
     difficulty: bool,
 ) -> Entity {
-    let line = node(commands, body, row(10.));
+    let line = node(
+        commands,
+        body,
+        sheet::styled("bosstiary.encounter.columns", row(0.)),
+    );
     let left = node(
         commands,
         line,
-        sheet::styled("bosstiary.encounter.left", column(6.)),
+        sheet::styled("bosstiary.encounter.left", column(0.)),
     );
     let place = node(
         commands,
@@ -67,7 +71,7 @@ pub fn page(
     let right = node(
         commands,
         line,
-        sheet::styled("bosstiary.encounter.right", column(10.)),
+        sheet::styled("bosstiary.encounter.right", column(0.)),
     );
     let buttons = node(
         commands,
@@ -77,7 +81,7 @@ pub fn page(
             Node {
                 width: percent(100.),
                 flex_wrap: FlexWrap::Wrap,
-                ..row(6.)
+                ..row(0.)
             },
         ),
     );
@@ -119,10 +123,13 @@ pub fn page(
     node(
         commands,
         right,
-        Node {
-            width: percent(100.),
-            ..column(6.)
-        },
+        sheet::styled(
+            "bosstiary.encounter.content",
+            Node {
+                width: percent(100.),
+                ..column(0.)
+            },
+        ),
     )
 }
 

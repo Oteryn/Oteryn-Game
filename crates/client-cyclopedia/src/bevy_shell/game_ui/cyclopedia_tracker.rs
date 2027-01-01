@@ -358,23 +358,29 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             bevy::ui_widgets::ScrollArea,
             // A right click on a row opens the row's menu, not the menu of the window.
             crate::bevy_shell::ui::window_layout::ContentMenu,
-            Node {
-                width: percent(100.),
-                max_height: px(4. * (ROW_HEIGHT + ROW_GAP)),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia_tracker.rows",
+                Node {
+                    width: percent(100.),
+                    max_height: px(4. * (ROW_HEIGHT + ROW_GAP)),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let status = commands
         .spawn((
             ChildOf(root),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia_tracker.status",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     fill_rows(commands, skins, rows, &view.rows);
@@ -417,13 +423,16 @@ fn fill_rows(commands: &mut Commands, skins: &Skins, list: Entity, rows: &[Row])
             .spawn((
                 ChildOf(button),
                 Pickable::IGNORE,
-                Node {
-                    width: percent(100.),
-                    height: px(PORTRAIT),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia_tracker.line",
+                    Node {
+                        width: percent(100.),
+                        height: px(PORTRAIT),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         picture(
@@ -489,11 +498,14 @@ fn text(
             ..default()
         },
         TextColor(ink),
-        Node {
-            min_width: px(0.),
-            flex_grow: grow,
-            flex_shrink: grow,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia_tracker.text",
+            Node {
+                min_width: px(0.),
+                flex_grow: grow,
+                flex_shrink: grow,
+                ..default()
+            },
+        ),
     ));
 }

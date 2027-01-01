@@ -62,11 +62,14 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
         let width = (share * (size.x - 2.)).floor();
         if width > 0. {
             commands.spawn((
-                Node {
-                    width: px(width),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "bestiary.bar.fill",
+                    Node {
+                        width: px(width),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if done { DONE } else { RUNNING }),
                 Dress::Progress,
                 Pickable::IGNORE,
@@ -77,14 +80,17 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
     if let Some(text) = text {
         let over = commands
             .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100.),
-                    height: percent(100.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "bestiary.bar.text",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
                 ChildOf(row),
             ))

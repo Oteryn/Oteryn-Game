@@ -77,14 +77,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
         group(
             commands,
             area,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.perks.layer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0.),
+                    top: px(0.),
+                    width: percent(100.),
+                    height,
+                    ..default()
+                },
+            ),
         )
     };
     let fills = layer(commands, percent(100.));
@@ -295,14 +298,17 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
         let over = group(
             commands,
             cell,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.bar.star",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         );
         commands
             .entity(over)
@@ -349,15 +355,18 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
     let column = group(
         commands,
         parent,
-        Node {
-            width: px(COLUMN),
-            height: percent(100.),
-            padding: px(edge).vertical(),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            justify_content: spread,
-            ..default()
-        },
+        sheet::styled(
+            "proficiency.perks.column",
+            Node {
+                width: px(COLUMN),
+                height: percent(100.),
+                padding: px(edge).vertical(),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: spread,
+                ..default()
+            },
+        ),
     );
     for (index, description) in data.perks.iter().enumerate() {
         let perk = perk(description);
@@ -371,15 +380,16 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
                 Control {
                     kind: Kind::Perk(level, index),
                 },
-                Node {
-                    width: px(76.),
-                    height: px(76.),
-                    flex_shrink: 0.,
-                    border: px(edge).all(),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "proficiency.perk",
+                    Node {
+                        flex_shrink: 0.,
+                        border: px(edge).all(),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(if lit { perk.ground } else { DARK }),
                 BorderColor::all(if lit { metal(true) } else { EDGE }),
                 ChildOf(column),
@@ -429,12 +439,13 @@ fn place(
 fn lock(commands: &mut Commands, parent: Entity) -> Entity {
     let lock = commands
         .spawn((
-            Node {
-                width: px(14.),
-                height: px(18.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "proficiency.lock",
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),
         ))

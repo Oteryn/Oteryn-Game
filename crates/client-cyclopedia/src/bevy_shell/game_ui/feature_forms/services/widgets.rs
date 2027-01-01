@@ -69,15 +69,18 @@ impl Body<'_, '_, '_> {
     pub fn row(&mut self, parent: Entity) -> Entity {
         self.node(
             parent,
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
-                column_gap: px(GAP),
-                row_gap: px(GAP),
-                ..default()
-            },
+            sheet::styled(
+                "service.row",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    column_gap: px(GAP),
+                    row_gap: px(GAP),
+                    ..default()
+                },
+            ),
         )
     }
 
@@ -97,14 +100,17 @@ impl Body<'_, '_, '_> {
         shares.map(|share| {
             self.node(
                 row,
-                Node {
-                    flex_grow: share,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(GAP),
-                    ..default()
-                },
+                sheet::styled(
+                    "service.column",
+                    Node {
+                        flex_grow: share,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(GAP),
+                        ..default()
+                    },
+                ),
             )
         })
     }
@@ -119,11 +125,14 @@ impl Body<'_, '_, '_> {
             .id();
         self.commands.entity(text).try_insert((
             TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "service.text",
+                Node {
+                    max_width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ));
         text
     }
@@ -168,15 +177,18 @@ impl Body<'_, '_, '_> {
             .commands
             .spawn((
                 ScrollArea,
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_width: px(0.),
-                    height: percent(100.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "service.log.scroll",
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        height: percent(100.),
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 ChildOf(frame),
             ))
             .id();
@@ -209,13 +221,16 @@ impl Body<'_, '_, '_> {
     ) {
         let holder = self.node(
             parent,
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "service.list",
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         );
         let list = parts::list(
             self.commands,

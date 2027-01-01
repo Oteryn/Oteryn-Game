@@ -194,12 +194,15 @@ fn project(
         commands.entity(button).add_child(caption);
         commands.entity(row).add_child(button);
         let about = commands
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 1.,
-                min_width: px(0.),
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "vocation.about",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 1.,
+                    min_width: px(0.),
+                    ..default()
+                },
+            ))
             .id();
         commands.entity(row).add_child(about);
         let (role, trained) = role_of(id);

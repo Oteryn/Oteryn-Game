@@ -280,14 +280,17 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("bug_report"),
             GlobalZIndex(160),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "bug_report.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
         ))
         .id();
@@ -440,11 +443,14 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str) -> 
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "bug_report.label",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(parent).add_child(entity);

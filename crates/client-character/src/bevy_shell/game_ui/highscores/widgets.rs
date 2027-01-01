@@ -313,14 +313,17 @@ pub(super) fn body(
             ScrollArea,
             ResultTable,
             ScrollPosition(Vec2::new(0., offset)),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+            sheet::styled(
+                "highscores.results",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(results).add_child(scroll);
@@ -459,13 +462,15 @@ pub(super) fn body(
     let footer = commands
         .spawn((
             ChildOf(root),
-            Name::new("highscores.footer"),
-            Node {
-                width: percent(100.),
-                justify_content: JustifyContent::FlexEnd,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "highscores.footer",
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::FlexEnd,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let close = button(
@@ -581,13 +586,16 @@ pub fn cells(
 ) {
     let row = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: px(ROW_HEIGHT),
-                align_items: AlignItems::Stretch,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "highscores.row",
+                Node {
+                    width: percent(100.),
+                    height: px(ROW_HEIGHT),
+                    align_items: AlignItems::Stretch,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             BackgroundColor(background),
         ))
         .id();
@@ -610,22 +618,25 @@ pub fn cells(
                 } else {
                     Justify::Center
                 }),
-                Node {
-                    width: percent(width * 100. / 666.),
-                    min_width: px(0.),
-                    border: if heading {
-                        px(1.).all()
-                    } else {
-                        UiRect::right(px(if i == 5 { 0. } else { 1. }))
+                sheet::styled(
+                    "highscores.row.cell",
+                    Node {
+                        width: percent(width * 100. / 666.),
+                        min_width: px(0.),
+                        border: if heading {
+                            px(1.).all()
+                        } else {
+                            UiRect::right(px(if i == 5 { 0. } else { 1. }))
+                        },
+                        overflow: Overflow::clip(),
+                        padding: UiRect::axes(
+                            px(if matches!(i, 0 | 1 | 5) { 4. } else { 0. }),
+                            px(if heading { 0. } else { 1. }),
+                        ),
+                        flex_shrink: 0.,
+                        ..default()
                     },
-                    overflow: Overflow::clip(),
-                    padding: UiRect::axes(
-                        px(if matches!(i, 0 | 1 | 5) { 4. } else { 0. }),
-                        px(if heading { 0. } else { 1. }),
-                    ),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                ),
             ))
             .id();
         commands.entity(row).add_child(cell);
@@ -635,12 +646,15 @@ fn filter_row(commands: &mut Commands, parent: Entity) -> Entity {
     commands
         .spawn((
             ChildOf(parent),
-            Node {
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "highscores.filter.row",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .id()
 }
@@ -712,17 +726,20 @@ pub fn button(
                 font_size: bevy::text::FontSize::Px(10.),
                 ..ranking_font(skin.font.clone())
             },
-            Node {
-                max_width: px((width
-                    - match kind {
-                        Kind::Menu(_) => 28.,
-                        Kind::WorldType(_) => 23.,
-                        _ => 3.,
-                    })
-                .max(0.)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "highscores.button.caption",
+                Node {
+                    max_width: px((width
+                        - match kind {
+                            Kind::Menu(_) => 28.,
+                            Kind::WorldType(_) => 23.,
+                            _ => 3.,
+                        })
+                    .max(0.)),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(entity).add_child(text);

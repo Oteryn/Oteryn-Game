@@ -78,14 +78,17 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 order: 2,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "wheel.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let panel = commands
@@ -116,15 +119,17 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
         let row = group(
             commands,
             panel,
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                name,
+                Node {
+                    width: percent(100.),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         );
-        commands.entity(row).try_insert(Name::new(name));
         row
     };
     let tabs = row(commands, "wheel.tabs", TABS);
@@ -302,12 +307,15 @@ impl Window {
             let page = group(
                 commands,
                 self.main,
-                Node {
-                    width: px(MAIN.x),
-                    height: px(MAIN.y),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "wheel.body",
+                    Node {
+                        width: px(MAIN.x),
+                        height: px(MAIN.y),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
             );
             self.body = Some(match state.tab {
                 GEMS => Body::Gems(Box::new(atelier::build(commands, draw, page))),
@@ -618,12 +626,15 @@ pub(super) fn scrolling(commands: &mut Commands, parent: Entity) -> Entity {
     let row = group(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            ..default()
-        },
+        sheet::styled(
+            "wheel.scroll.row",
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+        ),
     );
     let area = commands
         .spawn((

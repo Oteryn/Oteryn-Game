@@ -326,10 +326,13 @@ fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
             view.map,
             caption("No house selected"),
             TEXT,
-            Node {
-                margin: auto().all(),
-                ..default()
-            },
+            sheet::styled(
+                "cyclopedia.houses.map.empty",
+                Node {
+                    margin: auto().all(),
+                    ..default()
+                },
+            ),
         );
     }
     // The chosen house lies over the others.
@@ -349,14 +352,17 @@ fn draw_map(widgets: &mut Widgets, view: View, houses: &[MapHouse]) {
             .map_or(house.label.as_str(), |label| label.1);
         build.commands.spawn((
             Name::new(format!("cyclopedia.houses.entrance.{name}")),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(place(house.pixel.0, 20, 400., 165.)),
-                top: px(place(house.pixel.1, 50, 300., 189.)),
-                width: px(size),
-                height: px(size),
-                ..default()
-            },
+            sheet::styled_as(
+                "cyclopedia.houses.entrance",
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(place(house.pixel.0, 20, 400., 165.)),
+                    top: px(place(house.pixel.1, 50, 300., 189.)),
+                    width: px(size),
+                    height: px(size),
+                    ..default()
+                },
+            ),
             BackgroundColor(color),
             bevy::picking::hover::Hovered::default(),
             HoverText(name.to_owned()),
@@ -388,10 +394,13 @@ pub(super) fn fill(
                 event.cell,
                 caption(text),
                 HEADING,
-                Node {
-                    margin: auto().all(),
-                    ..default()
-                },
+                sheet::styled(
+                    "cyclopedia.houses.turn",
+                    Node {
+                        margin: auto().all(),
+                        ..default()
+                    },
+                ),
             );
             return;
         }
@@ -413,11 +422,14 @@ pub(super) fn fill(
         column,
         &house.name,
         HEADING,
-        Node {
-            align_self: AlignSelf::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "cyclopedia.houses.house.name",
+            Node {
+                align_self: AlignSelf::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     let facts = build.row(column, 4.);
     let size = house.size.map(|size| format!("{size} sqm"));

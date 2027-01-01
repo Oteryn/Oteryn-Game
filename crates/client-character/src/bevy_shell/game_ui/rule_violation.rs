@@ -151,14 +151,17 @@ fn project(
                 order: 5,
                 modal: true,
             },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.55)),
         ))
         .id();
@@ -205,13 +208,16 @@ fn project(
     let body = commands
         .spawn((
             ScrollArea,
-            Node {
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.body",
+                Node {
+                    min_height: px(0.),
+                    flex_grow: 1.,
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(window).add_children(&[caption, body]);
@@ -343,11 +349,14 @@ fn project(
         .spawn((
             Status,
             source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.status",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         ))
         .try_insert(TextLayout::default())
         .id();
@@ -409,14 +418,17 @@ fn choices(commands: &mut Commands, parent: Entity, id: &'static str, height: f3
         .spawn((
             ScrollArea,
             ScrollPosition::default(),
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                margin: UiRect::right(px(super::otui::SCROLL_W)),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "rule_violation.list",
+                Node {
+                    flex_grow: 1.,
+                    min_width: px(0.),
+                    margin: UiRect::right(px(super::otui::SCROLL_W)),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(outer).add_child(list);

@@ -725,10 +725,13 @@ fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details,
         ))
         .try_insert((
             TextLayout::justify(Justify::Center),
-            Node {
-                max_width: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "wheel.atelier.mod.name",
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ),
         ));
     for effect in &line.effects {
         centred(commands, skins, block, effect.clone(), None);
@@ -736,13 +739,16 @@ fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details,
     let row = group(
         commands,
         block,
-        Node {
-            width: percent(100.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "wheel.atelier.mod.icons",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     if let Some(icon) = art::modifier(line.modifier) {
         parts::icon(commands, skins, row, icon, 35.);
