@@ -1,9 +1,5 @@
 //! Dragging a channel tab along the bar, as in OTClient's `moveabletabbar`.
-use super::{
-    commands::Tab,
-    widgets::{Action, Control},
-    *,
-};
+use super::{commands::Tab, *};
 use bevy::picking::{events::PointerDragDrop, pointer::PointerButton};
 
 /// The dropped channel takes the place of the tab under the pointer.
