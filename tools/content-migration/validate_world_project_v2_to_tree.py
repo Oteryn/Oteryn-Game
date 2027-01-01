@@ -24,7 +24,7 @@ from world_project_v2_to_tree import (
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def source_qualified_item_references(reference, root):
+def source_qualified_item_prefix(reference, root):
     """Replay the converter's closed reference producers, never trust tree counts."""
     from boss_conditional_item_reference import extend_records as conditional
     from boss_corpse_terminal_reference import extend_records as terminal
@@ -46,6 +46,11 @@ def source_qualified_item_references(reference, root):
     from qready1_cradle_item_profiles import extend_records as cradle
 
     cradle(records, root)
+    return records
+
+
+def source_qualified_item_references(reference, root):
+    records = source_qualified_item_prefix(reference, root)
     # q115 train 2 reference extensions, in the converter's order.
     from cook_quest_items import extend_references as cook
 
@@ -137,8 +142,7 @@ REWARD_CLAIM_COUNT += len(engclaim_native.CASES) + len(nrwicked_native.records()
 # StarterKit likewise (tools/content-schema/starter-kit-authoring).
 STARTER_KIT_COUNT = 1
 SERVICE_FAMILY_COUNTS = {
-    # Coco, Jimbin and his beer variant add three trade services.
-    "Service.Trade": 345,
+    "Service.Trade": 346,
     "Service.Travel": 59,
     "Service.Bank": 2,
     "Service.Promotion": 7,

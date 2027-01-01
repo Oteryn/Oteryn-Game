@@ -98,7 +98,11 @@ def check_callback_inventory(root=ROOT):
         *(f'onward-{stage}' for stage in range(6)))}
     if not ways_back <= main:
         raise ValueError('QUESTPC7_CALLBACK_GRAVE_WAYS_BACK')
-    present = present - blood_brothers - train3 - boss_levers - ways_back
+    # Require the additional machine independently of the 45 pinned Hero keys.
+    machine = {'oteryn:quest-callback/hero-shared-lava-machine-8'}
+    if not machine <= main:
+        raise ValueError('QUESTPC7_CALLBACK_LAVA_MACHINE')
+    present = present - machine - blood_brothers - train3 - boss_levers - ways_back
     sign_keys = {f'oteryn:quest-callback/questpc7-goblin-sign-{i}' for i in range(1, 4)}
     pond_keys = {'oteryn:quest-callback/questpc7-goblin-pond'} & present
     trunk_keys = {f'oteryn:quest-callback/questpc7-goblin-trunk-{i}{suffix}'
@@ -113,7 +117,7 @@ def check_callback_inventory(root=ROOT):
     # Hero of Rathleton shared machines add 45 main-owner callbacks.
     expected = 151 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main - blood_brothers - train3 - boss_levers - ways_back), len(phase), len(present)) != (163, 2, expected)
+            or (len(main - machine - blood_brothers - train3 - boss_levers - ways_back), len(phase), len(present)) != (163, 2, expected)
             or expected != 165):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
@@ -151,9 +155,9 @@ def check_callback_inventory(root=ROOT):
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
         # The Rust counts include the 55 q115 train 3 callbacks, five boss levers and
         # the thirteen Grave Danger ways back.
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (256, 2));',
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (257, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 258);',
+        'assert_eq!(keys.len() + phase_keys.len(), 259);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')

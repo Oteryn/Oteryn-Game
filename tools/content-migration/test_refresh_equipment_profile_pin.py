@@ -48,6 +48,10 @@ def qengine_speed_packet():
         27267: None,
         27268: None,
         27269: None,
+        # Roshamuul essences and the filled cup have no sourced speed.
+        20138: None,
+        20139: None,
+        20210: None,
     }
     packet = document(*(f"oteryn:item.tibia.i{item}" for item in values))
     for row, speed in zip(packet["records"], values.values(), strict=True):
@@ -63,15 +67,16 @@ class EquipmentPinTests(unittest.TestCase):
         packet["records"].append(ordinary)
         source = TEST.read_text()
         fixed = source_speed_pin(source, packet)
-        # Seven Hidden Threats records join the 22 original exceptions and i123.
-        self.assertIn('("qengine-reward-item-profiles.json", 30)', fixed)
+        # The 32 exact exceptions plus the ordinary zero-speed control.
+        self.assertIn('("qengine-reward-item-profiles.json", 33)', fixed)
         self.assertIn("expected_qengine_reward_speed(key)", fixed)
         self.assertIn("assert_eq!(actual.attributes.speed_bonus, expected", fixed)
         self.assertEqual(source_speed_pin(fixed, packet), fixed)
         invalid = [
             (0, 0), (1, 0), (1, 15.0), (2, 14), (3, 9),
             (4, 0), (5, 0), (6, 0), (13, 0), (21, 0), (22, 0), (28, 0),
-            (29, None), (29, 1), (29, False),
+            (29, 0), (30, 0), (31, 0),
+            (32, None), (32, 1), (32, False),
         ]
         for index, speed in invalid:
             with self.subTest(index=index, speed=speed):
@@ -230,13 +235,13 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[("QNPCFX", 1)];
         qengine_keys = [row['production_definition']['production_key'] for row in qengine['records']]
         args = (document(*qengine_keys, 1, 2, 3), document(4), qengine, document(1))
         fixed, count = regenerate(source, *args)
-        # The seven Hidden Threats records grow both the source packet and the union.
-        self.assertEqual(count, 33)
-        self.assertIn("assert_eq!(added_keys.len(), 29);", fixed)
-        self.assertIn('("qengine-reward-item-profiles.json", 29)', fixed)
+        # The Hidden Threats and Roshamuul records grow both the source packet and the union.
+        self.assertEqual(count, 36)
+        self.assertIn("assert_eq!(added_keys.len(), 32);", fixed)
+        self.assertIn('("qengine-reward-item-profiles.json", 32)', fixed)
         self.assertIn("assert_eq!(venison.attributes.speed_bonus, Some(0))", fixed)
         self.assertIn("assert_eq!(actual.attributes.speed_bonus, expected", fixed)
-        self.assertEqual(regenerate(fixed, *args), (fixed, 33))
+        self.assertEqual(regenerate(fixed, *args), (fixed, 36))
 
 
     def srx3_source(self):
