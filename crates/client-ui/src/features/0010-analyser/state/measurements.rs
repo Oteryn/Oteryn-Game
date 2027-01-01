@@ -25,7 +25,7 @@ impl Clock {
         self.elapsed().as_secs()
     }
 
-    pub(crate) fn elapsed(&self) -> Duration {
+    pub fn elapsed(&self) -> Duration {
         self.0.elapsed()
     }
 }

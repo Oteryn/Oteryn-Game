@@ -14,7 +14,7 @@ fn effect(name: &str, tier: u8) -> Option<&'static serde_json::Value> {
     let found = tiers.iter().find(|entry| entry["tier"] == tier)?;
     Some(&found["effect"])
 }
-fn words(effect: &serde_json::Value) -> Option<String> {
+fn words(effect: &'static serde_json::Value) -> Option<String> {
     let number = |field: &str| effect[field].as_u64();
     let percent = |field: &str| number(field).map(|share| share / 100);
     Some(match effect["kind"].as_str()? {
