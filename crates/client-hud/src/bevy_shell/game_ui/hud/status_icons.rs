@@ -10,6 +10,10 @@ use bevy::{picking::hover::Hovered, prelude::*};
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key, localization::tr};
 use std::time::Duration;
 
+#[path = "status_icons/shrink.rs"]
+pub mod shrink;
+use shrink::{Shrink, merged};
+
 // Timer key, localized panel source and compact HUD label.
 pub type TimerLabel = (&'static str, &'static str, &'static str);
 pub static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyLock::new(|| {
@@ -417,7 +421,16 @@ pub fn project(
         if shown.0 == visible {
             continue;
         }
-        render_icons(&mut commands, &skins, entity, &mut node, &visible, hud);
+        // Only the icons over the map grow and shrink; a switched off strip goes at once.
+        let animated = hud
+            && owner.play.as_ref().is_some_and(|play| {
+                let prefs = play.view.preferences();
+                prefs.player_hud_enabled
+                    && prefs.conditions_hud_enabled
+                    && prefs.resource_hud.conditions
+            });
+        let next = merged(&shown.0, &visible, animated);
+        render_icons(&mut commands, &skins, entity, &mut node, &next, hud);
         shown.0 = visible;
     }
 }
@@ -426,7 +439,7 @@ fn render_icons(
     skins: &Skins,
     entity: Entity,
     node: &mut Node,
-    next: &[Icon],
+    next: &[(&Icon, Option<Shrink>)],
     hud: bool,
 ) {
     commands.entity(entity).despawn_children();
@@ -435,7 +448,7 @@ fn render_icons(
     } else {
         Display::Flex
     };
-    for icon in next {
+    for &(icon, shrink) in next {
         let container = commands
             .spawn((
                 Name::new(icon.key.clone()),
@@ -446,6 +459,11 @@ fn render_icons(
                 },
             ))
             .id();
+        if let Some(shrink) = shrink {
+            commands
+                .entity(container)
+                .try_insert((shrink, shrink.scale()));
+        }
         if hud {
             // These icons lie over the map, so its clicks go through them.
             commands.entity(container).try_insert(Pickable::IGNORE);
