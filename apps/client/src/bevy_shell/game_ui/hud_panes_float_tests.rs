@@ -153,6 +153,26 @@ fn the_minimap_floats_as_a_window_resizable_from_every_edge_with_its_own_zoom() 
 }
 
 #[test]
+fn the_minimap_docks_back_below_a_part_that_came_before_it() -> TestResult {
+    let mut app = floating_app("float-order")?;
+    let region = app
+        .world()
+        .resource::<super::super::super::GameRegions>()
+        .minimap;
+    let home = parent(&app, region).ok_or("home")?;
+    let bars = app.world_mut().spawn(Node::default()).id();
+    app.world_mut().entity_mut(home).insert_children(0, &[bars]);
+    let place = index_in(&app, home, region);
+    let toggle = entity_with::<float::FloatToggle>(&mut app, |toggle| toggle.0 == float::MINIMAP)?;
+    for docked in [None, place] {
+        activate(&mut app, toggle);
+        settle(&mut app);
+        assert_eq!(index_in(&app, home, region), docked);
+    }
+    Ok(())
+}
+
+#[test]
 fn the_chat_floats_moves_and_docks_back_above_nothing_but_its_splitter() -> TestResult {
     use crate::bevy_shell::ui::window_layout::WindowLayouts;
     let mut app = floating_app("float-chat")?;

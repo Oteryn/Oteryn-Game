@@ -557,7 +557,10 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     fields: Query<(Entity, &EditableText, Has<Search>), StashFields>,
-    held: Query<&Control, With<Pressed>>,
+    (held, thumbs): (
+        Query<&Control, With<Pressed>>,
+        Query<&bevy::ui_widgets::ScrollbarDragState>,
+    ),
 ) {
     if !owner.input_locked()
         && let Some(play) = &owner.play
@@ -592,10 +595,12 @@ fn project(
     state.loot_available = loot_available;
     state.market_available = market_available;
     // Closing needs nothing from the list, so an answer never takes the held Close away.
+    // Nor does one take the scrollbar that the player drags.
     if same_session
         && panel.is_some()
         && state.root.is_some()
-        && held.iter().any(|control| control.kind == Kind::Close)
+        && (held.iter().any(|control| control.kind == Kind::Close)
+            || thumbs.iter().any(|thumb| thumb.dragging))
     {
         return;
     }

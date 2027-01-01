@@ -155,7 +155,7 @@ pub(super) fn project(
     mut roots: Local<Vec<(&'static str, Entity, bool)>>,
     regions: Query<(Entity, &Floatable, Option<&Docked>)>,
     frames: Query<(Entity, &WidgetFrame)>,
-    parents: Query<&ChildOf>,
+    (parents, siblings): (Query<&ChildOf>, Query<&Children>),
     mut nodes: Query<&mut Node>,
     layouts: Option<ResMut<WindowLayouts>>,
     draggable: Query<(), With<DraggableDialog>>,
@@ -226,6 +226,15 @@ pub(super) fn project(
             if let Some((region, None)) = region
                 && let Ok(mut node) = nodes.get_mut(content)
             {
+                // Other parts of the panel may have joined its home since the start.
+                let index = siblings
+                    .get(region.home)
+                    .ok()
+                    .and_then(|all| all.iter().position(|part| part == content))
+                    .unwrap_or(region.index);
+                commands
+                    .entity(content)
+                    .try_insert(Floatable { index, ..region });
                 commands.entity(content).try_insert(Docked {
                     flex_grow: node.flex_grow,
                     flex_shrink: node.flex_shrink,

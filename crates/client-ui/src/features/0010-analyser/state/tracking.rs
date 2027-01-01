@@ -5,7 +5,7 @@ pub use drop_alerts::DropAlerts;
 
 use super::Panel;
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt::Write,
     num::NonZeroU32,
     sync::Arc,
@@ -414,15 +414,18 @@ pub fn followed(panel: &Panel, now: Duration) -> Vec<Followed> {
     let (loot, drops) = report.map_or((&panel.loot, &panel.loot_drops), |report| {
         (&report.loot, &report.loot_drops)
     });
+    let mut recent: BTreeMap<u32, Vec<&Drop>> = BTreeMap::new();
+    for drop in drops.iter() {
+        if drop.expires_at.is_some_and(|expiry| now < expiry) {
+            recent.entry(drop.item).or_default().push(drop);
+        }
+    }
     panel
         .loot_tracked
         .iter()
         .map(|item| {
             let mut monsters: Vec<(String, u64)> = Vec::new();
-            for drop in drops.iter().filter(|drop| drop.item == *item) {
-                if drop.expires_at.is_none_or(|expiry| now >= expiry) {
-                    continue;
-                }
+            for drop in recent.get(item).into_iter().flatten() {
                 let name = drop.race.map_or_else(
                     || tr!("Creature (race unavailable)").to_owned(),
                     |race| super::view::race_name(panel, race.get()),

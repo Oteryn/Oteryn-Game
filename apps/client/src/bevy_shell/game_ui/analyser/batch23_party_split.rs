@@ -123,3 +123,41 @@ fn the_party_totals_are_sums_and_the_transfers_leave_equal_shares() -> TestResul
         Ok(())
     })
 }
+
+#[test]
+fn a_member_without_numbers_reads_dashes() -> TestResult {
+    scenario(&[597], async |app, peer| {
+        leader(app, peer).await?;
+        select(app, Tool::Party)?;
+        let (_, id, _) = command(peer).await?;
+        let sent = hunt::HuntInterval {
+            number: 4,
+            elapsed_seconds: 60,
+            source: hunt::ValuationSource::Market,
+            members: vec![hunt::Member {
+                handle: 7,
+                name: "Leader".into(),
+                available: false,
+                ..Default::default()
+            }],
+        };
+        reply(peer, 2, id, &sent.encode()?).await?;
+        when_report(app, "Party interval 4 | 60 s").await?;
+        app.update();
+        let world = app.world_mut();
+        let row = world
+            .query_filtered::<Entity, With<member_rows::Row>>()
+            .single(world)?;
+        let mut shown = Vec::new();
+        let mut open = vec![row];
+        while let Some(entity) = open.pop() {
+            shown.extend(app.world().get::<Text>(entity).map(|text| text.0.clone()));
+            let children = app.world().get::<Children>(entity);
+            open.extend(children.into_iter().flatten().copied());
+        }
+        let values: Vec<_> = shown.iter().filter(|text| *text == "-").collect();
+        assert_eq!(values.len(), 3, "{shown:?}");
+        assert!(!shown.iter().any(|text| text == "0"), "{shown:?}");
+        Ok(())
+    })
+}

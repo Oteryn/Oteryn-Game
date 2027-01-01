@@ -150,11 +150,16 @@ impl PlayLink {
             podium.listing = Listing::Done;
             return;
         }
-        if podium.listing == Listing::Done
-            || furniture.open
-            || furniture.direct
-            || furniture.pending
-        {
+        if podium.listing == Listing::Done {
+            return;
+        }
+        if furniture.open || furniture.direct {
+            // That list may be another one by the time this reading goes on, so it starts again.
+            podium.listing = Listing::Due;
+            podium.podiums.clear();
+            return;
+        }
+        if furniture.pending {
             return;
         }
         let mut next = Intent::Refresh;

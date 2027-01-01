@@ -53,6 +53,11 @@ impl BlessingsPanel {
         Some(row.map_or((0, 0), |row| (u8::from(row.held), row.store_copies)))
     }
 
+    /// The server told which blessings are held, but not how many were bought in the Store.
+    pub fn copies_refused(&self) -> bool {
+        self.holdings_feedback.is_some()
+    }
+
     /// The name of each blessing and how many were bought in the Store, once the server says so.
     pub fn store_copies(&self) -> Vec<(String, u8)> {
         self.extended_holdings

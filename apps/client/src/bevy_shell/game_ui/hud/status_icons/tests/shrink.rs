@@ -71,3 +71,46 @@ fn a_condition_over_the_map_grows_in_and_shrinks_out() -> TestResult {
     assert_eq!(keys(&mut app)?, ["Haste"]);
     Ok(())
 }
+
+#[test]
+fn another_change_does_not_cut_the_movement_of_an_icon() -> TestResult {
+    let (mut app, _commands, _outbox) = super::super::super::tests::app()?;
+    steps(&mut app, 50);
+    publish(&app, conditions(&[(1, 0)]), default(), default(), default())?;
+    steps(&mut app, 50);
+    steps(&mut app, 250);
+    publish(
+        &app,
+        conditions(&[(13, 0)]),
+        default(),
+        default(),
+        default(),
+    )?;
+    steps(&mut app, 50);
+    steps(&mut app, 50);
+    let size = |icons: &[(String, f32)], key: &str| {
+        let found = icons.iter().find(|(name, _)| name == key);
+        found.map(|(_, size)| *size).ok_or("icon")
+    };
+    let before = strip(&mut app)?;
+    // A third condition starts while the poison still shrinks and the haste still grows.
+    publish(
+        &app,
+        conditions(&[(13, 0), (2, 0)]),
+        default(),
+        default(),
+        default(),
+    )?;
+    steps(&mut app, 50);
+    let after = strip(&mut app)?;
+    assert_eq!(after.len(), 3, "{after:?}");
+    assert!(size(&after, "Poison")? < size(&before, "Poison")?);
+    let grown = size(&after, "Haste")?;
+    assert!(
+        grown > size(&before, "Haste")? && grown < 1.,
+        "{before:?} {after:?}"
+    );
+    steps(&mut app, 250);
+    assert!(size(&strip(&mut app)?, "Poison").is_err());
+    Ok(())
+}

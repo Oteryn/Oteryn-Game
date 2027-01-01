@@ -11,7 +11,7 @@ pub struct DamageSource {
     pub name: String,
     /// Its share of all damage taken, as `12.3%`.
     pub share: String,
-    /// Each element with the amount and its share of this source.
+    /// The damage of this source, then each element with the amount and its share of it.
     pub types: Vec<String>,
 }
 
@@ -39,23 +39,25 @@ pub fn damage_sources(panel: &Panel) -> Vec<DamageSource> {
         .into_iter()
         .map(|(key, total)| {
             let of_source: BTreeMap<u32, u64> = types
-                .iter()
-                .filter(|((source, _), _)| source == key)
+                .range((*key, 0)..=(*key, u32::MAX))
                 .map(|((_, element), amount)| (*element, *amount))
                 .collect();
             DamageSource {
                 key: *key,
                 name: source_name(panel, *key),
                 share: share(*total, received),
-                types: largest_first(&of_source)
-                    .into_iter()
-                    .map(|(element, amount)| {
-                        format!(
-                            "{}: {amount} ({})",
-                            element_name(*element),
-                            share(*amount, *total)
-                        )
-                    })
+                types: std::iter::once(format!("{}: {total}", tr!("Damage")))
+                    .chain(
+                        largest_first(&of_source)
+                            .into_iter()
+                            .map(|(element, amount)| {
+                                format!(
+                                    "{}: {amount} ({})",
+                                    element_name(*element),
+                                    share(*amount, *total)
+                                )
+                            }),
+                    )
                     .collect(),
             }
         })

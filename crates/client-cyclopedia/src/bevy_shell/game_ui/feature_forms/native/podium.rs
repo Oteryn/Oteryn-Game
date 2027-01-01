@@ -41,6 +41,16 @@ const ADDONS: usize = 5;
 const LIGHT: usize = 6;
 const SECOND_MOUNT: usize = 7;
 
+/// The name of a podium, numbered where more of the same name stand in the house.
+fn caption(podiums: &[([u8; 16], String)], index: usize, name: &str) -> String {
+    let same = |(_, other): &&([u8; 16], String)| other == name;
+    if podiums.iter().filter(same).count() < 2 {
+        return name.to_owned();
+    }
+    let number = podiums.iter().take(index + 1).filter(same).count();
+    format!("{name} ({number})")
+}
+
 /// The podiums of the house by name, and what stands below the list.
 fn podiums(panel: &oteryn_client_ui::house_podium::Panel, picked: &str) -> (Vec<Row>, String) {
     let picked = picked.replace('-', "");
@@ -48,13 +58,14 @@ fn podiums(panel: &oteryn_client_ui::house_podium::Panel, picked: &str) -> (Vec<
     let rows: Vec<Row> = panel
         .podiums
         .iter()
-        .map(|(item, name)| {
+        .enumerate()
+        .map(|(index, (item, name))| {
             let item: String = item.iter().map(|byte| format!("{byte:02x}")).collect();
             Row {
                 chosen: only || item == picked,
                 values: vec![(ITEM, item.clone())],
                 key: item,
-                cells: vec![name.clone()],
+                cells: vec![caption(&panel.podiums, index, name)],
                 ..default()
             }
         })
@@ -296,4 +307,16 @@ fn build(body: &mut Body, page: Entity) {
         body.list(right, 66., Cells::Rows(16.), rows(1, 0.));
     }
     body.status(page, 78.);
+}
+
+#[test]
+fn podiums_of_one_name_are_told_apart() {
+    let podium = |id: u8, name: &str| ([id; 16], name.to_owned());
+    let panel = oteryn_client_ui::house_podium::Panel {
+        podiums: vec![podium(1, "Podium"), podium(2, "Podium"), podium(3, "Own")],
+        ..default()
+    };
+    let (rows, _) = podiums(&panel, "");
+    let names: Vec<_> = rows.iter().flat_map(|row| &row.cells).collect();
+    assert_eq!(names, ["Podium (1)", "Podium (2)", "Own"]);
 }

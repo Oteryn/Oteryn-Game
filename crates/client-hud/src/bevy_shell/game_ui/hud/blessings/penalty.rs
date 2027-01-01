@@ -1,7 +1,10 @@
 //! What the next death costs and what the promotion saves, in the server's numbers.
 use super::{super::*, Promotion, Rules, wrapped};
 use crate::bevy_shell::ui::sheet;
-use oteryn_client_runtime::cyclopedia_character::blessings_dialog::Snapshot;
+use oteryn_client_runtime::cyclopedia_character::{
+    blessings_dialog::Snapshot,
+    protection::{Consumption, Scenario},
+};
 
 /// The line of this rule.
 #[derive(Component)]
@@ -104,28 +107,53 @@ fn twist() -> &'static str {
     )
 }
 
+/// What the death takes besides experience and items, behind the line of its chances.
+fn used_up(mut line: String, death: &Scenario, regular: u8) -> String {
+    let blessings = match death.consumption {
+        Consumption::Regular if regular > 0 => {
+            Some(oteryn_client_ui::tr!("You lose your regular blessings."))
+        }
+        Consumption::Twist => Some(oteryn_client_ui::tr!("You lose your Twist of Fate.")),
+        Consumption::Regular | Consumption::Keep => None,
+    };
+    let amulet = death
+        .amulet_consumed
+        .then(|| oteryn_client_ui::tr!("You lose your Amulet of Loss."));
+    for lost in blessings.into_iter().chain(amulet) {
+        line.push(' ');
+        line.push_str(lost);
+    }
+    line
+}
+
 fn numbers(details: &Snapshot) -> [String; 4] {
     let pve = details.forecast.pve;
+    let regular = details.forecast.regular_blessings;
     [
         oteryn_client_ui::lfmt!(
             "Death by a creature: you lose {} experience points, {}% less thanks to blessings and promotion.",
             pve.experience_lost,
             details.experience_protection_percent
         ),
-        oteryn_client_ui::lfmt!(
-            "Death by a creature: {}% chance to lose your container, {}% for each worn item.",
-            share(pve.container_per_mille),
-            share(pve.equipment_per_mille)
+        used_up(
+            oteryn_client_ui::lfmt!(
+                "Death by a creature: {}% chance to lose your container, {}% for each worn item.",
+                share(pve.container_per_mille),
+                share(pve.equipment_per_mille)
+            ),
+            &pve,
+            regular,
         ),
         details.forecast.pvp.map_or_else(
             || twist().to_owned(),
             |pvp| {
-                oteryn_client_ui::lfmt!(
+                let line = oteryn_client_ui::lfmt!(
                     "Death by a player: you lose {} experience points; {}% chance to lose your container, {}% for each worn item.",
                     pvp.experience_lost,
                     share(pvp.container_per_mille),
                     share(pvp.equipment_per_mille)
-                )
+                );
+                used_up(line, &pvp, regular)
             },
         ),
         oteryn_client_ui::lfmt!(
@@ -176,5 +204,32 @@ pub(super) fn project(
         if text.0 != line {
             line.clone_into(&mut text.0);
         }
+    }
+}
+
+#[test]
+fn the_line_of_a_death_names_everything_it_takes() {
+    let death = |consumption, amulet_consumed| Scenario {
+        experience_lost: 0,
+        equipment_per_mille: 0,
+        container_per_mille: 0,
+        consumption,
+        amulet_consumed,
+    };
+    for (lost, regular, line) in [
+        (death(Consumption::Keep, false), 5, "Death."),
+        (death(Consumption::Regular, false), 0, "Death."),
+        (
+            death(Consumption::Regular, true),
+            5,
+            "Death. You lose your regular blessings. You lose your Amulet of Loss.",
+        ),
+        (
+            death(Consumption::Twist, false),
+            5,
+            "Death. You lose your Twist of Fate.",
+        ),
+    ] {
+        assert_eq!(used_up("Death.".into(), &lost, regular), line);
     }
 }

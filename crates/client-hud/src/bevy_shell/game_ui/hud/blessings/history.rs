@@ -131,7 +131,10 @@ pub(super) fn turn(
     mut pages: Query<(&Page, &mut Node)>,
     mut captions: Query<&mut Text, With<ToggleHistory>>,
 ) {
-    if open.0 && !widget.is_some_and(|widget| widget.blessings) {
+    if !widget.is_some_and(|widget| widget.blessings) {
+        if !open.0 {
+            return;
+        }
         open.0 = false;
     }
     let promotion = owner

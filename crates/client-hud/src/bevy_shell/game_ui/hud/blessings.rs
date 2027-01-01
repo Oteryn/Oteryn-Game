@@ -133,8 +133,7 @@ pub fn spawn(app: &mut App) {
         .add_systems(
             Update,
             (
-                waiting,
-                penalty::project,
+                (waiting, penalty::project).run_if(opened),
                 (history::turn, history::project).chain(),
             )
                 .after(super::project),
@@ -452,12 +451,22 @@ fn unknown(feedback: Option<&'static str>) -> &'static str {
         oteryn_client_ui::localization::tr,
     )
 }
+/// The window is shown; its parts need no work while it is not.
+fn opened(widget: Option<Res<super::EquipmentWidget>>) -> bool {
+    widget.is_some_and(|widget| widget.blessings)
+}
 fn waiting(owner: NonSend<HostOwner>, mut words: Query<(&mut Text, &mut Node), With<Waiting>>) {
     let Some(play) = &owner.play else {
         return;
     };
     let panel = play.link.blessings_panel();
-    let next = panel.holdings().is_none().then(|| unknown(panel.feedback));
+    let next = if panel.holdings().is_none() {
+        Some(unknown(panel.feedback))
+    } else {
+        panel.copies_refused().then(|| {
+            oteryn_client_ui::tr!("The server has not sent the blessings bought in the Store.")
+        })
+    };
     for (mut text, mut node) in &mut words {
         let display = if next.is_some() {
             Display::Flex

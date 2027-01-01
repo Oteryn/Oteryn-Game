@@ -98,6 +98,13 @@ impl Layout {
             .height
             .map(|height| Vec2::new(self.geometry.width, height) * self.zoom)
     }
+    /// Whether the player never resized the window; zooming in steps rounds its size.
+    fn untouched(&self) -> bool {
+        match (self.size, self.initial_size()) {
+            (Some(size), Some(initial)) => size.abs_diff_eq(initial, 0.5),
+            (size, initial) => size == initial,
+        }
+    }
     pub fn scaled(&self, value: f32) -> f32 {
         value * self.zoom
     }

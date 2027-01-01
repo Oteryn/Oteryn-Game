@@ -209,6 +209,25 @@ fn another_difficulty_is_previewed_and_started_as_far_as_it_is_unlocked() -> Tes
 }
 
 #[test]
+fn another_boss_picked_in_the_list_is_opened_before_it_is_started() -> TestResult {
+    scenario(|| {
+        let mut played = opened(SIZES[0])?;
+        open_boss(&mut played, "Mimar Haffar", BOSS)?;
+        reads(&mut played.client, "Selected difficulty: 1")?;
+        pick(&mut played.client, "Maior Domus")?;
+        for button in ["Preview", "Start"] {
+            press(&mut played.client, button)?;
+            reads(
+                &mut played.client,
+                "Choose a boss or open its difficulty first",
+            )?;
+        }
+        assert!(played.unread(COMMAND_TYPE_BOSS_DIFFICULTY).is_empty());
+        Ok(())
+    })
+}
+
+#[test]
 fn cancel_closes_the_context_and_a_difficulty_above_every_boss_is_not_sent() -> TestResult {
     scenario(|| {
         for size in SIZES {

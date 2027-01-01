@@ -47,7 +47,7 @@ impl Serialize for WindowLayouts {
                     Saved {
                         size: layout
                             .size
-                            .filter(|_| layout.size != layout.initial_size())
+                            .filter(|_| !layout.untouched())
                             .map(|size| size.to_array()),
                         zoom: layout.zoom,
                         offset: layout.offset.to_array(),

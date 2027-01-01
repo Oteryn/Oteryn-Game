@@ -205,6 +205,7 @@ const LABELS: &[[&str;6]] = &[
     ["Więcej", "More", "Mehr", "Más", "Mais", "Mer"],
     ["Mniej", "Less", "Weniger", "Menos", "Menos", "Mindre"],
     ["Pokaż emblematy", "Show emblems", "Wappen zeigen", "Ver emblemas", "Mostrar emblemas", "Visa emblem"],
+    ["Wracaj do gry po śmierci", "Return to the game after death", "Nach dem Tod weiterspielen", "Volver al juego al morir", "Voltar ao jogo ao morrer", "Återvänd till spelet efter döden"],
     ["Trening offline", "Offline training", "Offline-Training", "Entrenar", "Treinar", "Offlineträning"],
     ["Zaznacz trening", "Select training", "Auswählen", "Seleccionar", "Selecionar", "Välj träning"],
     ["Odznacz trening", "Deselect", "Abwählen", "Desmarcar", "Desmarcar", "Avmarkera"],
@@ -300,6 +301,17 @@ mod tests {
                 Some(expected)
             );
         }
+    }
+    #[test]
+    fn the_checkbox_to_return_after_a_death_speaks_the_language_of_the_launcher() {
+        let mut app = App::new();
+        app.insert_resource(LauncherLanguage(Language::En))
+            .add_systems(Update, localize.run_if(refresh_needed));
+        let label = Text::new("Wracaj do gry po śmierci");
+        let entity = app.world_mut().spawn(label).id();
+        app.update();
+        let shown = app.world().get::<Text>(entity).map(|text| text.0.as_str());
+        assert_eq!(shown, Some("Return to the game after death"));
     }
     #[test]
     fn entry_scope_round_trips_without_translating_names_or_chat() {

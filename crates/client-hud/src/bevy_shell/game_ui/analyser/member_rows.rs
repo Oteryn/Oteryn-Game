@@ -18,7 +18,8 @@ struct Line {
     known: bool,
     /// `None` while a price is missing.
     balance: Option<i128>,
-    totals: [u64; 4],
+    /// `None` while the server has no numbers of this member.
+    totals: Option<[u64; 4]>,
 }
 
 #[derive(Component)]
@@ -62,12 +63,12 @@ fn line(member: &Member, leader: Option<&str>) -> Line {
         leader: leader == Some(member.name.as_str()),
         known,
         balance: priced.then(|| i128::from(member.loot_value) - i128::from(member.supply_cost)),
-        totals: [
+        totals: member.available.then_some([
             member.loot_value,
             member.supply_cost,
             member.damage,
             member.healing,
-        ],
+        ]),
     }
 }
 
@@ -128,7 +129,10 @@ pub(super) fn project(
 }
 
 fn row(commands: &mut Commands, list: Entity, skins: &Skins, line: &Line) {
-    let [loot, supplies, damage, healing] = line.totals.map(grouped);
+    let [loot, supplies, damage, healing] = line.totals.map_or_else(
+        || std::array::from_fn(|_| "-".to_owned()),
+        |totals| totals.map(grouped),
+    );
     let balance = line.balance.map_or_else(|| "-".to_owned(), signed);
     let row = commands
         .spawn((
