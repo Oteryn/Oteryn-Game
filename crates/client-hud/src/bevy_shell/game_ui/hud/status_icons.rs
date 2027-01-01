@@ -27,7 +27,24 @@ pub static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyL
 
 // Only the rendered labels/counts are retained, never an independent gameplay state.
 #[derive(Component, Default)]
-pub struct StatusRow(pub Vec<Icon>);
+pub struct StatusRow {
+    /// The active states.
+    shown: Vec<Icon>,
+    /// The icons of the last drawing, with those that shrink away.
+    drawn: Vec<Icon>,
+}
+
+type Rows<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut StatusRow,
+        &'static mut Node,
+        Option<&'static Children>,
+        Has<HudConditions>,
+    ),
+>;
 
 #[derive(Component)]
 pub struct HudConditions;
@@ -241,7 +258,8 @@ pub fn project(
     skins: Res<Skins>,
     time: Res<Time<Real>>,
     mut reads: Local<Reads>,
-    mut rows: Query<(Entity, &mut StatusRow, &mut Node, Has<HudConditions>)>,
+    mut rows: Rows,
+    moving: Query<(&Name, &Shrink)>,
 ) {
     let mut next = Vec::new();
     if let Some(play) = &owner.play {
@@ -400,7 +418,7 @@ pub fn project(
     } else {
         *reads = Reads::default();
     }
-    for (entity, mut shown, mut node, hud) in &mut rows {
+    for (entity, mut row, mut node, children, hud) in &mut rows {
         let visible: Vec<_> = next
             .iter()
             .filter(|icon| {
@@ -424,7 +442,7 @@ pub fn project(
             })
             .cloned()
             .collect();
-        if shown.0 == visible {
+        if row.shown == visible {
             continue;
         }
         // Only the icons over the map grow and shrink; a switched off strip goes at once.
@@ -435,9 +453,17 @@ pub fn project(
                     && prefs.conditions_hud_enabled
                     && prefs.resource_hud.conditions
             });
-        let next = merged(&shown.0, &visible, animated);
+        let moving: Vec<_> = children
+            .into_iter()
+            .flatten()
+            .filter_map(|icon| moving.get(*icon).ok())
+            .map(|(name, shrink)| (name.as_str(), *shrink))
+            .collect();
+        let next = merged(&row, &visible, &moving, animated);
         render_icons(&mut commands, &skins, entity, &mut node, &next, hud);
-        shown.0 = visible;
+        let drawn = next.iter().map(|(icon, _)| (*icon).clone()).collect();
+        row.drawn = drawn;
+        row.shown = visible;
     }
 }
 fn render_icons(

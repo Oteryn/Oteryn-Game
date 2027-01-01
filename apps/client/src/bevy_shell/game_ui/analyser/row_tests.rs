@@ -76,7 +76,7 @@ fn a_click_on_a_damage_source_lists_its_kinds_of_damage() -> TestResult {
     app.update();
     assert_eq!(
         kinds(&mut app, 42).as_deref(),
-        Some("Fire: 90 (75.0%)\nIce: 30 (25.0%)")
+        Some("Damage: 120\nFire: 90 (75.0%)\nIce: 30 (25.0%)")
     );
     assert_eq!(kinds(&mut app, 7), None);
 

@@ -672,7 +672,7 @@ fn camera_label(
     }
     let (_, _, floor, _, _) = play.view.minimap_camera();
     // The top stop is the highest floor. Match the up/down arrows.
-    let floor = f32::from(floor.clamp(0, 15));
+    let floor = f32::from(strips::shown_floor(floor));
     for (mut node, LayerKnob([first, step])) in &mut knobs {
         let top = px(first + floor * step);
         if node.top != top {

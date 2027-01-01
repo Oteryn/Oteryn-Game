@@ -124,8 +124,13 @@ fn day_crop(start: u32, tail: bool) -> (f32, Rect) {
         Rect::new(x as f32, 0., (x + width) as f32, 31.),
     )
 }
+/// The place of a floor on the scale. Some worlds count their floors below zero, and the map
+/// shows those as the positive ones.
+pub(super) fn shown_floor(floor: i16) -> i16 {
+    floor.saturating_abs().min(15)
+}
 fn floor_crop(floor: i16) -> Rect {
-    let x = f32::from(floor.clamp(0, 15)) * 14.;
+    let x = f32::from(shown_floor(floor)) * 14.;
     Rect::new(x, 0., x + 14., 67.)
 }
 pub fn update(
@@ -182,7 +187,7 @@ mod tests {
         }
         assert_eq!(day_crop(123, false).1.width(), 1.);
         assert_eq!(day_crop(0, true).1.width(), 0.);
-        assert_eq!(floor_crop(-1), floor_crop(0));
+        assert_eq!(floor_crop(-7), floor_crop(7));
         assert_eq!(floor_crop(7).min.x, 98.);
         assert_eq!(floor_crop(16).max.x, 224.);
     }

@@ -86,3 +86,23 @@ fn atlas_tracks_selected_floor_and_clock() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_floor_below_zero_has_its_own_place_on_the_scale() -> TestResult {
+    let mut app = fixture()?;
+    let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), -7, &[])?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view = view;
+    app.update();
+    let world = app.world_mut();
+    let top = world
+        .query_filtered::<&Node, With<LayerKnob>>()
+        .single(world)?
+        .top;
+    assert_eq!(top, px(7. * (TRACK - 5.) / 15.));
+    Ok(())
+}

@@ -351,6 +351,8 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
             "Death by a creature: you lose 1000 experience points, 16% less",
             "Death by a creature: 0% chance to lose your container, 0% for each worn item.",
             "Death by a player: you lose 1000 experience points",
+            "You lose your regular blessings.",
+            "You lose your Twist of Fate.",
             "Skill and magic progress is protected in 100%.",
             "You have no promotion with Premium status",
         ] {
@@ -779,5 +781,33 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
             Duration::from_secs(30),
         ));
     }
+    Ok(())
+}
+
+/// The server names the held blessings but refuses how many were bought in the Store.
+#[test]
+fn the_window_tells_that_the_store_copies_are_not_known() -> TestResult {
+    use oteryn_session::CommandStatus::{Accepted, Rejected};
+    let (mut app, _commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    outbox.bevy_blessing_holdings_initialize();
+    app.update();
+    let result = |id, status, payload| GatedCommandResult {
+        command_id: id,
+        server_sequence: id,
+        status,
+        payload,
+    };
+    let details = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/client-ui/src/features/0503-blessings-dialog/fixtures/server-reply.bin"
+    ));
+    outbox.bevy_blessing_holdings_result(&result(1, Rejected, Vec::new()));
+    outbox.bevy_cyclopedia_result(&result(2, Accepted, details.to_vec()));
+    app.update();
+    app.update();
+    assert_eq!(shown_texts(&mut app, "bought in the Store"), 1);
     Ok(())
 }
