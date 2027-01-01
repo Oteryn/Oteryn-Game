@@ -51,18 +51,7 @@ pub(super) fn build(
     parent: Entity,
     filters: &filters::Filters,
 ) -> Left {
-    let item = boxed(
-        commands,
-        skins,
-        parent,
-        sheet::styled(
-            "proficiency.item",
-            Node {
-                width: px(LEFT),
-                ..default()
-            },
-        ),
-    );
+    let item = boxed(commands, skins, parent, sheet::named("proficiency.item"));
     commands
         .entity(item)
         .try_insert(Name::new("proficiency.item"));

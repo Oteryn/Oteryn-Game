@@ -105,15 +105,7 @@ pub(super) fn result_list(
 ) -> (Entity, Entity) {
     let frame = commands
         .spawn((
-            sheet::styled(
-                name,
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    ..default()
-                },
-            ),
+            sheet::named(name),
             sheet::background(name),
             BorderColor {
                 top: Color::srgb_u8(20, 20, 20),

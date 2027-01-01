@@ -13,10 +13,8 @@ use bevy::{
 use oteryn_client_ui_bevy as source;
 
 /// OTClient's window and the width and height of its two columns.
-const WINDOW: Vec2 = Vec2::new(1000., 572.);
 pub(super) const LEFT: f32 = 202.;
-pub(super) const RIGHT: f32 = 756.;
-const BODY: f32 = 490.;
+const RIGHT: f32 = 756.;
 
 enum Right {
     Perks(tree::Tree),
@@ -143,14 +141,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
-            sheet::styled(
-                "proficiency.window",
-                Node {
-                    width: px(WINDOW.x),
-                    height: px(WINDOW.y),
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.window"),
             ChildOf(root),
         ))
         .id();
@@ -164,13 +155,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     let body = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
-            sheet::styled(
-                "proficiency.body",
-                Node {
-                    height: px(BODY),
-                    ..default()
-                },
-            ),
+            sheet::named("proficiency.body"),
             ChildOf(panel),
         ))
         .id();
@@ -182,7 +167,6 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 "proficiency.column",
                 Node {
                     width: px(width),
-                    height: px(BODY),
                     ..default()
                 },
             ),

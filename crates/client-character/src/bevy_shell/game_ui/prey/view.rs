@@ -372,15 +372,7 @@ pub(super) fn project(
                 let card = commands
                     .spawn((
                         source::frame(skin.inset.clone(), [1.; 4]),
-                        sheet::styled(
-                            format!("prey.slot.{id}"),
-                            Node {
-                                flex_direction: FlexDirection::Column,
-                                flex_grow: 1.,
-                                min_width: px(0.),
-                                ..default()
-                            },
-                        ),
+                        sheet::named(format!("prey.slot.{id}")),
                     ))
                     .id();
                 commands.entity(slots).add_child(card);
@@ -441,17 +433,7 @@ pub(super) fn project(
                             "prey.actions",
                             id.into(),
                         ),
-                        sheet::styled(
-                            format!("prey.actions.{id}"),
-                            Node {
-                                width: percent(100.),
-                                flex_grow: 1.,
-                                min_height: px(0.),
-                                overflow: Overflow::scroll_y(),
-                                flex_direction: FlexDirection::Column,
-                                ..default()
-                            },
-                        ),
+                        sheet::named(format!("prey.actions.{id}")),
                     ))
                     .id();
                 commands.entity(card).add_children(&[face, root]);

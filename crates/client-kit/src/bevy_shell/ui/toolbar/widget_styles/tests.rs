@@ -290,12 +290,12 @@ fn names_passed_to(function: &str) -> std::io::Result<std::collections::BTreeSet
 fn no_new_look_is_written_in_the_code() -> std::io::Result<()> {
     let code = window_code()?;
     for (what, most) in [
-        ("BackgroundColor(Color::srgb", 22),
-        ("BorderColor::all(Color::srgb", 10),
-        ("TextColor(Color::srgb", 28),
-        ("width: px(", 213),
-        ("height: px(", 231),
-        ("padding: UiRect::", 25),
+        ("BackgroundColor(Color::srgb", 20),
+        ("BorderColor::all(Color::srgb", 8),
+        ("TextColor(Color::srgb", 25),
+        ("width: px(", 200),
+        ("height: px(", 222),
+        ("padding: UiRect::", 24),
         ("margin: UiRect::", 34),
     ] {
         let found: usize = code.iter().map(|code| code.matches(what).count()).sum();

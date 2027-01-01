@@ -2,7 +2,7 @@
 //! what the chosen ones do.
 use super::{
     art,
-    shell::{DARK, RIGHT, boxed, group, hover, label, metal, star},
+    shell::{DARK, boxed, group, hover, label, metal, star},
     weapons::mastered,
     wording::{grouped, perk},
     *,
@@ -14,8 +14,6 @@ use oteryn_client_ui::weapon_proficiency::mastery_target;
 
 /// OTClient's tree has seven columns.
 const LEVELS: usize = 7;
-const COLUMN: f32 = RIGHT / LEVELS as f32;
-const PERKS: f32 = 354.;
 const EDGE: Color = Color::srgb_u8(96, 96, 96);
 const BAR: Color = Color::srgb_u8(54, 112, 60);
 const LOCK: Color = Color::srgb_u8(128, 128, 128);
@@ -46,30 +44,8 @@ pub(super) struct Tree {
 }
 
 pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> Tree {
-    let stars = group(
-        commands,
-        parent,
-        sheet::styled(
-            "proficiency.levels",
-            Node {
-                width: px(RIGHT),
-                ..default()
-            },
-        ),
-    );
-    let area = boxed(
-        commands,
-        skins,
-        parent,
-        sheet::styled(
-            "proficiency.perks",
-            Node {
-                width: px(RIGHT),
-                height: px(PERKS),
-                ..default()
-            },
-        ),
-    );
+    let stars = group(commands, parent, sheet::named("proficiency.levels"));
+    let area = boxed(commands, skins, parent, sheet::named("proficiency.perks"));
     let layer = |commands: &mut Commands, height: Val| {
         group(
             commands,
@@ -89,17 +65,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
     commands
         .entity(area)
         .try_insert(Name::new("proficiency.perks"));
-    let details = group(
-        commands,
-        parent,
-        sheet::styled(
-            "proficiency.details",
-            Node {
-                width: px(RIGHT),
-                ..default()
-            },
-        ),
-    );
+    let details = group(commands, parent, sheet::named("proficiency.details"));
     commands
         .entity(details)
         .try_insert(Name::new("proficiency.details"));
@@ -173,13 +139,7 @@ impl Tree {
             for share in fills {
                 let column = commands
                     .spawn((
-                        sheet::styled(
-                            "proficiency.level",
-                            Node {
-                                width: px(COLUMN),
-                                ..default()
-                            },
-                        ),
+                        sheet::named("proficiency.level"),
                         sheet::background("proficiency.level"),
                         sheet::border_color("proficiency.level"),
                         ChildOf(place),
@@ -249,17 +209,7 @@ fn rest(commands: &mut Commands, parent: Entity, border: UiRect) {
 fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progress) {
     let row = group(commands, parent, sheet::named("proficiency.bars"));
     for (index, goal) in progress.goals.iter().enumerate() {
-        let cell = group(
-            commands,
-            row,
-            sheet::styled(
-                "proficiency.bar",
-                Node {
-                    width: px(COLUMN),
-                    ..default()
-                },
-            ),
-        );
+        let cell = group(commands, row, sheet::named("proficiency.bar"));
         let color = if progress.experience >= *goal {
             metal(progress.mastered)
         } else {
@@ -319,7 +269,6 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
         sheet::styled(
             "proficiency.perks.column",
             Node {
-                width: px(COLUMN),
                 padding: px(edge).vertical(),
                 justify_content: spread,
                 ..default()
@@ -429,7 +378,6 @@ fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
             sheet::styled(
                 "proficiency.detail",
                 Node {
-                    width: px(COLUMN),
                     border,
                     ..default()
                 },

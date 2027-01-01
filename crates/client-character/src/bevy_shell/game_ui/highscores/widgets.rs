@@ -299,7 +299,7 @@ pub(super) fn body(
             let own = label(commands, skin, results, &summary);
             commands
                 .entity(own)
-                .try_insert(TextColor(Color::srgb_u8(145, 219, 145)));
+                .try_insert(sheet::text_color("highscores.own_rank"));
         } else if let Some(message) = oteryn_client_ui::highscores::missing_own_rank_text(panel) {
             label(commands, skin, results, term(message));
         }
