@@ -32,7 +32,8 @@ pub(in crate::play) fn submit(
     } else {
         let boss = boss.trim();
         // The context belongs to the boss the server opened, not to one only picked since.
-        if !matches!(intent, Intent::Cancel) && !boss.is_empty() && boss != panel.boss_key {
+        let opened = &panel.boss_key;
+        if !matches!(intent, Intent::Cancel) && !boss.is_empty() && !opened.is_empty() && boss != opened {
             panel.feedback = Some(tr!("Choose a boss or open its difficulty first"));
             return None;
         }

@@ -710,8 +710,11 @@ mod tests {
         let offers = |app: &mut App| {
             let world = app.world_mut();
             world
-                .query_filtered::<Entity, With<ScrollArea>>()
-                .single(world)
+                .query_filtered::<(Entity, &Name), With<ScrollArea>>()
+                .iter(world)
+                .find(|(_, name)| name.as_str() == "tutorial.vocation.list")
+                .map(|(entity, _)| entity)
+                .ok_or("the list of offers")
         };
         let list = offers(&mut app)?;
         assert!(
