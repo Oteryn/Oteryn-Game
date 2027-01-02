@@ -228,6 +228,8 @@ include!("full_row_a30_mount.rs");
 include!("full_row_a31_mount.rs");
 include!("full_row_a32_mount.rs");
 include!("full_row_a33_mount.rs");
+include!("full_row_a34_mount.rs");
+include!("full_row_a35_mount.rs");
 include!("full_row_a12_mount.rs");
 include!("full_row_a10_mount.rs");
 include!("full_row_a03_mount.rs");
@@ -4013,6 +4015,20 @@ pub(super) async fn journeys(
             if e2e_row_selected(339) {
                 verdict::indexed("A33.full", async {
                     full_row_a33::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(340) {
+                verdict::indexed("A34.full", async {
+                    full_row_a34::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(341) {
+                verdict::indexed("A35.full", async {
+                    full_row_a35::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
