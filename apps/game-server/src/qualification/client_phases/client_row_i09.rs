@@ -1,13 +1,12 @@
-//! CLIENT-I09 capture: rotate compiled, fixed chair 2358 through ordinary USE, then capture the
+//! CLIENT-I09 capture: rotate compiled, fixed chair 2358 through the Rotate command, then capture the
 //! domain-17 map delta that reports chair 2359. The replay owner is `oteryn-session`:
 //! `crates/session/src/map_transport.rs::apply` decodes and validates the delta and queues the
 //! client-visible `SessionEvent::WorldMap`; `Session::take_events` exposes it to the native client.
 use super::*;
 use oteryn_dev_client::SessionEvent;
+use oteryn_protocol_oteryn::item_rotate as rotate;
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
-use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
-};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseTarget, WorldObjectTarget};
 
 // This non-House chair is adjacent to the chair reserved for I09.full.
 const CHAIR: TilePos = TilePos {
@@ -126,15 +125,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .to_be_bytes(),
     );
     let intent = |revision| {
-        encode_item_use_intent(&UseIntent {
-            target: UseTarget::WorldObject(WorldObjectTarget {
-                placement: placement.clone(),
-                expected_revision: revision,
-            }),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: None,
-        })
+        rotate::encode(&UseTarget::WorldObject(WorldObjectTarget {
+            placement: placement.clone(),
+            expected_revision: revision,
+        }))
         .map_err(|error| format!("I09 intent encode: {error:?}"))
     };
     let before = client
@@ -144,7 +138,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("I09 predecessor map snapshot absent")?;
     let before_sequence = client.last_server_sequence();
     client.take_events();
-    let reply = client.session_mut().world_context_use(&intent(0)?).await?;
+    let reply = character_prep::command_unless_busy(
+        &mut client,
+        rotate::CAPABILITY_ITEM_ROTATE_V1,
+        rotate::COMMAND_TYPE_ITEM_ROTATE,
+        &intent(0)?,
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted
         || crate::qualification::decode_use_reply(&reply.payload)
             .map_err(|error| format!("I09 result decode: {error:?}"))?
@@ -222,7 +222,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     )?;
-    let stale = client.session_mut().world_context_use(&intent(0)?).await?;
+    // The world-use gate allows one use in 200 ms.
+    client.service_liveness(Duration::from_millis(250)).await?;
+    let stale = character_prep::command_unless_busy(
+        &mut client,
+        rotate::CAPABILITY_ITEM_ROTATE_V1,
+        rotate::COMMAND_TYPE_ITEM_ROTATE,
+        &intent(0)?,
+    )
+    .await?;
     if crate::qualification::decode_use_reply(&stale.payload)
         .map_err(|error| format!("I09 stale decode: {error:?}"))?
         != UseDisposition::StaleState
