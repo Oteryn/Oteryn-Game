@@ -142,10 +142,10 @@ fn named_battle_lists_filter_sort_save_and_attack_live_entities()
     let path = fixture.path().join("clientgap-battle.json");
     let mut store = PreferenceStore::defaults(path.clone());
     store.apply(preferences.clone())?;
-    assert_eq!(
-        PreferenceStore::load(path.clone())?.preferences(),
-        &preferences
-    );
+    // No window shows the limit of the health, so it does not come back with the next start.
+    let mut kept = preferences.clone();
+    kept.battle_lists[0].max_health = 100;
+    assert_eq!(PreferenceStore::load(path.clone())?.preferences(), &kept);
     let original = std::fs::read(&path)?;
     preferences.battle_lists[1].name = " ".into();
     assert!(store.apply(preferences).is_err());

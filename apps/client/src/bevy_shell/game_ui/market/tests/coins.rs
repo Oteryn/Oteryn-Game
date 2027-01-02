@@ -172,6 +172,8 @@ fn coin_market_accept_sends_the_shown_terms_once_and_only_from_its_session() -> 
     assert_eq!((asked.action, number), (8, operation.replace('-', "")));
     answer(&outbox, 5, &recorded)?;
     app.update();
+    assert_eq!(request(&mut commands)?, book);
+    answer(&outbox, 6, &five_coins(100))?;
     app.update();
     let retained = coins(&app)?;
     press(&mut app, "coin_market.retry")?;
