@@ -7,6 +7,17 @@ impl PlayLink {
         let details = mailbox.daily_reward.details.as_ref()?;
         mailbox.reward_reset.filter(|(epoch, _)| *epoch == details.epoch)
     }
+    /// The calendar while its window is open.
+    #[cfg(bevy_shell)]
+    pub fn reward_calendar(&self) -> Option<oteryn_client_ui::daily_reward::Calendar> {
+        let mailbox = lock(&self.mailbox);
+        let panel = &mailbox.daily_reward;
+        if panel.calendar_open {
+            panel.calendar.clone()
+        } else {
+            None
+        }
+    }
     #[must_use]
     pub fn daily_reward_panel(&self) -> DailyRewardPanel {
         lock(&self.mailbox).daily_reward.clone()

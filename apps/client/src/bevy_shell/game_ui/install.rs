@@ -6,8 +6,9 @@ use super::{
     dialog, feature_dialogs, feature_forms, forge, highscores, hotkeys, hud, hud_panes,
     imbuement_tracker, imbuing, inventory, item_details, journal, layout, map_zoom, market,
     minimap, modal, npc_shop, options, outfit, parts, party, prey, proficiency, project,
-    projection, quick_loot, reward_wall, rule_violation, satellite_map, stash, store, store_inbox,
-    task_board, task_tracker, team_finder, trade, tutorial, unjustified_points, wheel,
+    projection, quick_loot, reward_calendar, reward_wall, rule_violation, satellite_map, stash,
+    store, store_inbox, task_board, task_tracker, team_finder, trade, tutorial, unjustified_points,
+    wheel,
 };
 use bevy::prelude::*;
 
@@ -62,6 +63,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     store::install(app);
     store_inbox::install(app);
     satellite_map::install(app);
+    reward_calendar::install(app);
     reward_wall::install(app);
     super::row_menu::install(app);
     team_finder::install(app);

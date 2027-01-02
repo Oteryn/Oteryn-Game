@@ -18,6 +18,9 @@ pub struct DailyRewardPanel {
     /// Latest confirmed claim observations in this session, not account-wide history.
     pub claim_receipts: [Option<(u8, u32)>; 8],
     pub feedback: Option<&'static str>,
+    /// The reward calendar. The server has no message for it yet, so a game leaves it empty.
+    pub calendar: Option<super::Calendar>,
+    pub calendar_open: bool,
 }
 
 impl DailyRewardPanel {

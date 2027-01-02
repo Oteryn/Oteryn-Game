@@ -184,6 +184,7 @@ mod tests {
             ("prey", 698., Some(563.), [600., 300.]),
             ("proficiency", 1000., Some(572.), [700., 420.]),
             ("quick_loot", 700., Some(425.), [490., 300.]),
+            ("reward_calendar", 920., Some(570.), [920., 320.]),
             ("reward_wall", 832., Some(331.), [530., 300.]),
             ("satellite_map", 500., None, [350., 300.]),
             ("selection", 745., None, [560., 300.]),
@@ -200,7 +201,7 @@ mod tests {
             let id = format!("module.container.{view}");
             assert_eq!(size(&id), Some((176., None, [176., 56.])), "{id}");
         }
-        assert_eq!(WINDOWS.len(), 32 + 16 + 3 + 3);
+        assert_eq!(WINDOWS.len(), 33 + 16 + 3 + 3);
     }
 
     #[test]

@@ -15,6 +15,15 @@ pub use view::{CYCLE_DAYS, cycle_day, panel_text, streak_bonus_percent, streak_b
 #[path = "tests/state.rs"]
 mod tests;
 
+#[path = "state/calendar.rs"]
+mod calendar;
+pub use calendar::{
+    Calendar, CalendarDay, DayState, Reward, RewardAmount, RewardKind, seconds_left,
+};
+#[cfg(test)]
+#[path = "tests/calendar.rs"]
+mod calendar_tests;
+
 #[path = "state/returner.rs"]
 mod returner;
 pub use returner::{ReturnerOffer, ReturnerRewardPanel};

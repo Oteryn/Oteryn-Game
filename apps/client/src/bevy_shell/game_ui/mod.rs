@@ -61,6 +61,7 @@ pub(crate) mod proficiency;
 pub(crate) mod quick_loot;
 #[cfg(test)]
 mod refusal_tests;
+pub(crate) mod reward_calendar;
 pub(crate) mod reward_wall;
 pub(crate) mod rule_violation;
 pub(crate) mod satellite_map;

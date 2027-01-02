@@ -21,6 +21,18 @@ impl PlayLink {
         lock(&self.mailbox).daily_reward.open = false;
     }
 
+    /// Opens the window of the reward calendar; without a calendar there is nothing to open.
+    #[cfg(bevy_shell)]
+    pub fn reward_calendar_open(&self) {
+        let panel = &mut lock(&self.mailbox).daily_reward;
+        panel.calendar_open = panel.calendar.is_some();
+    }
+
+    #[cfg(bevy_shell)]
+    pub fn reward_calendar_close(&self) {
+        lock(&self.mailbox).daily_reward.calendar_open = false;
+    }
+
     pub fn daily_reward_request_bound(
         &self,
         expected: &oteryn_client_ui::daily_reward::DailyRewardPanel,

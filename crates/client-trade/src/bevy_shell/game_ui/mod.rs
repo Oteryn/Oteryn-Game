@@ -5,6 +5,7 @@ pub mod imbuement_tracker;
 pub mod imbuing;
 pub mod market;
 pub mod npc_shop;
+pub mod reward_calendar;
 pub mod reward_wall;
 pub mod store;
 pub mod task_board;

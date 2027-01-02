@@ -96,6 +96,8 @@ pub enum Kind {
     CollectRemotely,
     Spend,
     KeepToken,
+    /// Opens the reward calendar.
+    Calendar,
     History,
     Help(Help),
     Offers(&'static str),
@@ -159,7 +161,7 @@ fn waits_for_claim(panel: &DailyRewardPanel) -> bool {
             .wall
             .is_some_and(|wall| wall.claim_enabled && !wall.claimed)
 }
-fn inside(mut entity: Option<Entity>, root: Entity, parents: &Query<&ChildOf>) -> bool {
+pub(super) fn inside(mut entity: Option<Entity>, root: Entity, parents: &Query<&ChildOf>) -> bool {
     while let Some(current) = entity {
         if current == root {
             return true;
@@ -176,6 +178,7 @@ fn displayed(panel: &DailyRewardPanel) -> DailyRewardPanel {
     shown.returner_pending = None;
     shown.returner_notified = None;
     shown.returner_open = false;
+    shown.calendar_open = false;
     if shown.wall.is_some() && shown.details.is_some() {
         shown.pending = false;
         shown.details_pending = false;
@@ -329,6 +332,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
     }
     match control.kind {
         Kind::Close => play.link.daily_reward_close(),
+        Kind::Calendar => play.link.reward_calendar_open(),
         // The tile of today collects the reward; every other one only shows it.
         Kind::Preview(day) if !preview_only(expected, Some(day)) && collectable(expected) => {
             state.preview = None;

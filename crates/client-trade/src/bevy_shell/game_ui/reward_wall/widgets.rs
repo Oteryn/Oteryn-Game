@@ -414,6 +414,14 @@ pub(super) fn build(
         local("Refresh", "Odśwież"),
         panel.selected && !panel.pending,
     );
+    if panel.calendar.is_some() {
+        let calendar = Control {
+            kind: Kind::Calendar,
+            ..control
+        };
+        let text = local("Calendar", "Kalendarz");
+        button(commands, skin, actions, calendar, text, true);
+    }
     for (kind, text) in [
         (Kind::Wall, local("Rewards", "Nagrody")),
         (Kind::History, local("History", "Historia")),
