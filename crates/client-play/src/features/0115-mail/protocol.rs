@@ -429,7 +429,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         },
     };
     let payload =
-        mail::encode_intent(&intent).map_err(|_| tr!("Letter text exceeds 7,996 UTF-8 bytes"))?;
+        mail::encode_intent(&intent).map_err(|_| tr!("Letter text exceeds 7,996 characters"))?;
     Ok(FeatureCommand {
         capability: 115,
         kind: 124,

@@ -169,7 +169,7 @@ pub(super) fn send_parameter_cast(
             }
             "Session unavailable"
         } else {
-            "Spell parameter must fit in 128 UTF-8 bytes and contain no control characters."
+            "Spell parameter must fit in 128 characters and contain no control characters."
         };
     mailbox.bar_actions.parameter_feedback = Some((message.into(), std::time::Instant::now()));
 }

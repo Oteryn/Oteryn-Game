@@ -248,7 +248,7 @@ fn invalid_stash_filter_is_reported_without_sending_a_command() {
         panel
             .feedback
             .as_deref()
-            .is_some_and(|message| message.contains("128 UTF-8 bytes"))
+            .is_some_and(|message| message.contains("128 characters"))
     );
 }
 

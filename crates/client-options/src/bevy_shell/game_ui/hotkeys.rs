@@ -173,10 +173,10 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         .id();
     commands.entity(root).add_child(objects);
     for (index, title) in [
-        "Key chord (for example F9)",
+        "Key (for example F9)",
         "Text macro",
-        "Object definition id",
-        "Object subtype",
+        "Object number",
+        "Object kind",
     ]
     .iter()
     .enumerate()
@@ -330,7 +330,7 @@ fn activate(
                 }
                 _ => {
                     editor.feedback =
-                        "Choose a text or object action to replace this binding".into();
+                        "Choose a text or an object to replace what this key does".into();
                 }
             }
         }
@@ -433,7 +433,7 @@ fn activate(
         Control::Save => {
             let Some(a) = action(editor.mode, &values[1], editor.send, &values[2], &values[3])
             else {
-                editor.feedback = "Enter valid object ids".into();
+                editor.feedback = "Choose an object first".into();
                 return;
             };
             let mut result = Ok(());

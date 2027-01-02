@@ -65,7 +65,7 @@ pub fn request(panel: &mut BossEncounterPanel, intent: Intent) -> Option<Feature
             query.after = panel.catalogue.as_ref()?.next?;
         }
         let Some(payload) = query.encode() else {
-            panel.feedback = Some("Search must fit 48 UTF-8 bytes");
+            panel.feedback = Some("Search must fit 48 characters");
             return None;
         };
         panel.pending = true;

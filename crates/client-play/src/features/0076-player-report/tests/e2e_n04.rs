@@ -119,7 +119,7 @@ fn e2e_n04_bug_report_reply_feedback_and_refusal() -> Result<(), Error> {
         let panel = &mailbox.properties.player_report;
         assert_eq!(
             panel.feedback,
-            "Comment must fit 1,024 UTF-8 bytes; target must fit 29 bytes"
+            "Comment must fit 1,024 characters; target must fit 29 characters"
         );
         assert!(panel.bug.reviewed.is_none() && !panel.pending && panel.summary.is_empty());
         activate(&mut mailbox, &link.commands, 5);

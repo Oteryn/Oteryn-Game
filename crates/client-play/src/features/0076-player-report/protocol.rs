@@ -60,7 +60,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
     }
     wire::validate_player_report(&request).map_err(|_| tr!("Invalid report fields"))?;
     let payload = wire::encode_player_report_request(&request)
-        .map_err(|_| tr!("Comment must fit 1,024 UTF-8 bytes; target must fit 29 bytes"))?;
+        .map_err(|_| tr!("Comment must fit 1,024 characters; target must fit 29 characters"))?;
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_PLAYER_REPORT_V1,
         kind: wire::COMMAND_TYPE_PLAYER_REPORT,

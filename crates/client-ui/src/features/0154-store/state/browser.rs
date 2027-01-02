@@ -234,7 +234,7 @@ fn browse_page(
     let payload = match query.encode() {
         Ok(payload) => payload,
         Err(_) => {
-            panel.feedback = Some("Search must fit within 128 UTF-8 bytes".into());
+            panel.feedback = Some("Search must fit within 128 characters".into());
             return None;
         }
     };

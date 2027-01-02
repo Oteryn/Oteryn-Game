@@ -108,7 +108,7 @@ pub fn prepare_request_with_visible(
         }),
     ) else {
         panel.feedback = Some(
-            tr!("Each filter must contain at most 128 UTF-8 bytes and no control characters")
+            tr!("Each filter must contain at most 128 characters and no control characters")
                 .into(),
         );
         return None;

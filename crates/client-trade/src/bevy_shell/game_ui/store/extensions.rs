@@ -187,7 +187,7 @@ pub(super) fn name_feedback(
         Some(NameInputStatus::Checking) => tr!("Checking name syntax…"),
         Some(NameInputStatus::Valid) => tr!("Name syntax is valid"),
         Some(NameInputStatus::Invalid) => tr!("Name has invalid syntax"),
-        Some(NameInputStatus::TooLong) => tr!("Name must fit within 128 UTF-8 bytes"),
+        Some(NameInputStatus::TooLong) => tr!("Name must fit within 128 characters"),
         Some(NameInputStatus::Unavailable) => tr!("Name validation is unavailable"),
         None => "",
     };

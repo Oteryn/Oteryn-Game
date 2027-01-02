@@ -133,7 +133,7 @@ fn a_captured_chord_of_another_action_is_refused_and_keeps_that_action() -> Test
         // A free key is accepted in the same way.
         client.option_type(
             "the key",
-            |app| field_below(app, "Key chord (for example F9)"),
+            |app| field_below(app, "Key (for example F9)"),
             "f9",
         )?;
         client.option_press("Add / Save", |app| button_captioned(app, "Add / Save"))?;

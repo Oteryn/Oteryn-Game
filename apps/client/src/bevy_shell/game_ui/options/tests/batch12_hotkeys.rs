@@ -48,7 +48,7 @@ fn press(client: &mut Client, caption: &str) -> TestResult {
 fn save_as_f9(client: &mut Client) -> TestResult {
     client.option_type(
         "the key",
-        |app| field_below(app, "Key chord (for example F9)"),
+        |app| field_below(app, "Key (for example F9)"),
         "f9",
     )?;
     press(client, "Add / Save")?;
@@ -167,7 +167,7 @@ fn a_radio_row_changes_the_selected_hotkey_at_once() -> TestResult {
             client.option_type("the text", |app| field_below(app, "Text macro"), TEXT)?;
             client.option_type(
                 "the key",
-                |app| field_below(app, "Key chord (for example F9)"),
+                |app| field_below(app, "Key (for example F9)"),
                 "f9",
             )?;
             press(&mut client, "Add / Save")?;

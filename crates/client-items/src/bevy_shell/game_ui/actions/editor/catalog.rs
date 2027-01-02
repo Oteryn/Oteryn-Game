@@ -128,7 +128,7 @@ pub fn assign(owner: &HostOwner, state: &EditorState, slot: usize, values: &[Str
         let Some(action) =
             crate::play::PlayLink::parameter_spell_assignment(&spell.words, &parameter)
         else {
-            return "Choose a spell that takes a parameter and enter up to 128 UTF-8 bytes without quotes or control characters.".into();
+            return "Choose a spell that takes a parameter and enter up to 128 characters without quotes or control characters.".into();
         };
         action
     };
@@ -517,7 +517,7 @@ pub fn choose(
         let Some(spell) =
             crate::play::PlayLink::parameter_spell_assignment(&choice.words, &parameter)
         else {
-            state.message = "Choose a spell that takes a parameter and enter up to 128 UTF-8 bytes without quotes or control characters.".into();
+            state.message = "Choose a spell that takes a parameter and enter up to 128 characters without quotes or control characters.".into();
             return;
         };
         spell
