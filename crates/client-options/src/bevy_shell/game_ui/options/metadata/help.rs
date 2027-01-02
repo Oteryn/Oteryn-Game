@@ -57,7 +57,7 @@ pub fn help(id: &str) -> &'static str {
             "Tiles are drawn only at two, four, six and so on times their original size. This is stricter than whole multiples and replaces that option while it is on."
         }
         "graphics.world_zoom" => {
-            "How large tiles and creatures are in the game window, in percent. It never grows beyond what fits, and choosing a value turns off the automatic fit. Texts do not change."
+            "How close the game map is, in percent. More than 100 shows fewer and larger tiles in the same place; less than 100 makes the map smaller and turns off the automatic fit. Ctrl with the mouse wheel over the map, or with = and -, changes it as well. Texts do not change."
         }
         "graphics.monitor" => {
             "The monitor on which the game is shown, counted from 1. With 0 the game stays on the monitor where its window is now."
@@ -390,7 +390,7 @@ pub fn help(id: &str) -> &'static str {
             "Draws a square around your opponent on the map: red while you attack it, green while you only follow it."
         }
         "game_window.fit_viewport" => {
-            "Makes the map as large as the game window allows. While it is on, the Game Window Scale is not used."
+            "Makes the map as large as its window allows. Drag the edges of the map to resize that window, and then the bar at its top to move it. Resetting the window layout gives the map the whole place again."
         }
         "game_window.upper_pane_height" => {
             "Height of the status bar area at the map, from 0 to 600 pixels. With 0 it is as high as its content."

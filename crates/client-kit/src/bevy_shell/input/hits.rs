@@ -1,4 +1,5 @@
 //! Ordinary world starts consume Bevy's resolved Mouse ownership, never a second UI hit test.
+use crate::bevy_shell::ui::window_layout::ResizeCursor;
 use bevy::{
     ecs::system::SystemParam,
     picking::{
@@ -9,12 +10,14 @@ use bevy::{
     ui_widgets::{Button, Checkbox, ScrollArea, TextInput},
     window::PrimaryWindow,
 };
-/// What takes the pointer inside the world region; a text the player scrolls does so as well.
+/// What takes the pointer inside the world region; a text the player scrolls and the edges of
+/// the map window do so as well.
 pub type UiControls = Or<(
     With<Button>,
     With<Checkbox>,
     With<TextInput>,
     With<ScrollArea>,
+    With<ResizeCursor>,
 )>;
 
 type TouchGeometry = (
@@ -122,6 +125,10 @@ impl WorldPointerHits<'_, '_> {
             }
             return false;
         }
+        self.over_world(id, world)
+    }
+    /// Whether the pointer rests on the map itself, with nothing of the interface over it.
+    pub fn over_world(&self, id: PointerId, world: Entity) -> bool {
         let Some(hits) = self.hover.get(&id) else {
             return false;
         };

@@ -134,6 +134,11 @@ impl LayoutStore {
             }
         }
     }
+    /// Drops what is remembered of `id`, in the file too.
+    pub fn forget(&mut self, id: &str) {
+        self.rejected.remove(id);
+        self.pending_save |= self.layout.0.remove(id).is_some();
+    }
 }
 
 impl Drop for LayoutStore {

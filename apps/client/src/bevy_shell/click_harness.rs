@@ -2,6 +2,7 @@
 //! A control is clicked only where a player could: visible, sized, inside the window and on top.
 use super::{
     Options, build_app,
+    game_ui::layout::LayoutStore,
     owner::{ActivePlay, HostOwner, Phase},
 };
 use crate::{
@@ -80,6 +81,18 @@ impl Client {
         Self::start(size, |_| {}, prepare)
     }
 
+    /// As `new`, with the places that an earlier run left in the layout file.
+    pub fn with_layout(
+        size: [u32; 2],
+        layout: LayoutStore,
+        prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
+    ) -> TestResult<Self> {
+        let install = |app: &mut App| {
+            app.insert_resource(layout);
+        };
+        Self::start(size, install, prepare)
+    }
+
     /// As `new`, with the bars and the language that `run_host` gives the entry screens. The
     /// language is one for the whole process, so only a test in a process of its own calls this.
     #[cfg(target_os = "linux")]
@@ -96,7 +109,7 @@ impl Client {
 
     fn start(
         [width, height]: [u32; 2],
-        install: fn(&mut App),
+        install: impl FnOnce(&mut App),
         prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
     ) -> TestResult<Self> {
         let mut owner = HostOwner::new(None)?;

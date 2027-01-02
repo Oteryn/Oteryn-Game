@@ -48,6 +48,7 @@ pub(crate) mod journal;
 pub(crate) mod layout;
 #[cfg(test)]
 pub(super) mod live_client_tests;
+pub(crate) mod map_window;
 pub(crate) mod map_zoom;
 pub(crate) mod market;
 pub(crate) mod minimap;

@@ -369,13 +369,17 @@ impl PlayView {
             [0.; 2]
         };
         let side = f64::from(view.tile_px());
-        Some(oteryn_renderer::TileCoord::new(
+        let tile = oteryn_renderer::TileCoord::new(
             view.origin()
                 .x
                 .checked_add(((x - f64::from(dx)) / side).floor() as i32)?,
             view.origin()
                 .y
                 .checked_add(((y - f64::from(dy)) / side).floor() as i32)?,
-        ))
+        );
+        // Nothing is known about a tile beyond the ones that the server keeps current.
+        crate::scene::SceneSize::LIVE
+            .reaches((self.own.x, self.own.y), (tile.x, tile.y))
+            .then_some(tile)
     }
 }

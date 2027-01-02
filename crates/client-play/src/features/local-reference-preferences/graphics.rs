@@ -51,8 +51,10 @@ impl GraphicsPreferences {
         }
     }
     pub fn tile_pixels(self, zoom: u16, viewport: [u32; 2]) -> u32 {
-        let fit = (viewport[0] / crate::scene::SCENE_COLUMNS)
-            .min(viewport[1] / crate::scene::SCENE_ROWS)
+        // Closer shows fewer tiles in the same place, so each of them may be larger.
+        let size = crate::scene::SceneSize::at(zoom);
+        let fit = (viewport[0] / size.columns)
+            .min(viewport[1] / size.rows)
             .max(1);
         // At 100% fullscreen zoom, one square tile uses the largest whole-pixel
         // side that fits both axes of the playable region (excluding the HUD).
